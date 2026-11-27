@@ -39,6 +39,28 @@ and transfer's credential check; core never fetches).
   wall-clock: a timing only measures whichever path that machine happened
   to take.
 
+- **REST blobs persist across processes** in a content-addressed `BlobStore`
+  (`<app data>/cache/github-blobs`), attached ONLY by `SkillRepository::new()`;
+  `GithubRest::new` and `with_http_transport` get none, so tests never write
+  the real data root. Every read re-hashes (a mismatch is a miss), so the store
+  needs no invalidation. With a store attached, a `materialize` needing more
+  than `MAX_REST_BLOBS` downloads declines with `BULK_HANDOFF`: gix serves the
+  same commit with zero REST quota, its files backfill the store, and the
+  handoff is NOT recorded as a `rateLimited`/`unavailable` fallback. The check
+  sits in `materialize`, never `read_blobs` — `list` reads blobs too, and a
+  decline there is a clean error, not a re-gix.
+- **Commit and tree GETs are conditional** against an `EtagStore`
+  (`<app data>/cache/github-etags`, attached with the blob store): GitHub does
+  not charge an authorized `304`, so re-checking an unmoved source is free.
+  Entries are keyed by URL, never token — the server decides each 304 for the
+  request's own credential. A 304 serves the stored body but keeps the 304's
+  headers, so the rate-limit reading stays live.
+
+- **A gix major bump can silently break auth detection.** skill-update's
+  `map_git_error` classifies `Auth` by matching the error STRING, and no test
+  feeds it a real gix error. After the bump, run a private repo over gix with
+  and without a token (shallow fetch + materialize, clone) before trusting it.
+
 ## WHERE TO LOOK
 
 | Task                            | File                           |
