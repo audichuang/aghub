@@ -106,7 +106,9 @@ or `git@host:` source discards tokens and reports `uncheckable` `reason: "ssh"`
 there fails the helper: aghub says `Could not read this source` and `gh auth
 status` says the token is invalid, even when it is valid. Confirm it with
 `security show-keychain-info login.keychain-db` (`User interaction is not
-allowed`), then pass `GITHUB_TOKEN` for that one command. The token itself is
+allowed`), then pass `GITHUB_TOKEN` for that one command, taken on the machine you SSH
+from (`gh auth token` there; on the Mac it reads the same locked keychain)
+and sent over stdin rather than the command line. The token itself is
 fine: do not log out or log in again.
 
 ## 2. Read the current state
