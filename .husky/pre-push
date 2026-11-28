@@ -1,6 +1,15 @@
 #!/usr/bin/env sh
 set -e
 
+# A delete-only push (`git push fork --delete <branch>`) ships no code, so
+# don't spend minutes on clippy for it. git feeds "<lref> <lsha> <rref> <rsha>"
+# lines on stdin; a deleted ref has an all-zero local sha.
+pushes_code=
+while read -r _lref lsha _rref _rsha; do
+  case "$lsha" in *[!0]*) pushes_code=1 ;; esac
+done
+[ -n "$pushes_code" ] || exit 0
+
 # Fallback only (GUI git clients may lack cargo): forcing ~/.cargo/bin first would
 # skip a cargo wrapper earlier on PATH (mbx), and plain cargo then fails on its
 # read-only restored outputs (docs/history/tooling.md#target-dir-filled-the-disk).

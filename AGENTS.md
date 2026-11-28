@@ -283,8 +283,9 @@ Reasons are given so you can generalize to the case not listed here.
 ## Agent workflows
 
 - **Issue + PR**: the project is managed on GitHub. A spec, plan or ticket is an
-  issue; a change is a branch and a PR to `main` (`Closes #N`), merged once CI is
-  green and the user has approved that work. The release flow's own pushes to
+  issue; a change is a branch and a PR to `main` (`Closes #N`; `Refs #N` when
+  it settles only part of the issue, then rewrite the issue body to what is
+  left), merged once CI is green and the user has approved that work. The release flow's own pushes to
   `main` (`just release`, repairing a botched tag) are the exception
 - **Issues**: GitHub Issues on the fork — ALWAYS `gh … -R audichuang/aghub`
   (a bare `gh` can resolve to upstream `origin`) — `docs/agents/issue-tracker.md`;
