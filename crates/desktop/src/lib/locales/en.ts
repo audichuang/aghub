@@ -462,6 +462,8 @@ export default {
 		"Can't check: this source type isn't supported.",
 	skillUncheckableNoPath:
 		"Can't check: reinstall the skill to record its source path.",
+	skillUncheckableNotUpstream:
+		"Can't check: the source no longer has this skill's folder (removed or moved upstream).",
 	skillUncheckableGeneric: "Can't check this skill's source.",
 	skillUncheckableTimeout: "Can't check: the source check timed out.",
 	skillUncheckableAmbiguousHost:

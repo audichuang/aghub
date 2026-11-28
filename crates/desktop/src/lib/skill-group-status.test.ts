@@ -143,6 +143,10 @@ test("uncheckableTooltipKey maps known reasons and falls back for unknown ones",
 		"skillUncheckableUnsupported",
 	);
 	assert.equal(uncheckableTooltipKey("noPath"), "skillUncheckableNoPath");
+	assert.equal(
+		uncheckableTooltipKey("notUpstream"),
+		"skillUncheckableNotUpstream",
+	);
 	assert.equal(uncheckableTooltipKey("timeout"), "skillUncheckableTimeout");
 	assert.equal(
 		uncheckableTooltipKey("ambiguousHost"),

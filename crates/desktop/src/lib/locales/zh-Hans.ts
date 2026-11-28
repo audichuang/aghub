@@ -440,6 +440,8 @@ const zhHans: typeof en = {
 	skillUncheckableLocal: "无法检查：这是本地技能。",
 	skillUncheckableUnsupported: "无法检查：不支持此来源类型。",
 	skillUncheckableNoPath: "无法检查：请重新安装技能以记录来源路径。",
+	skillUncheckableNotUpstream:
+		"无法检查：来源已找不到这个技能的文件夹（上游可能已移除或搬移）。",
 	skillUncheckableGeneric: "无法检查此技能的来源。",
 	skillUncheckableTimeout: "无法检查：来源检查超时。",
 	skillUncheckableAmbiguousHost:

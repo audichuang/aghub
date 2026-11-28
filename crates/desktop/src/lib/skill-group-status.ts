@@ -61,6 +61,8 @@ export function uncheckableTooltipKey(reason: string): string {
 			return "skillUncheckableUnsupported";
 		case "noPath":
 			return "skillUncheckableNoPath";
+		case "notUpstream":
+			return "skillUncheckableNotUpstream";
 		case "timeout":
 			return "skillUncheckableTimeout";
 		case "ambiguousHost":
