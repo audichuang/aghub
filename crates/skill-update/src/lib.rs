@@ -523,11 +523,12 @@ fn probe_skill_hash_in_repo(
 	let Some(skill_file) = sanitize_skill_path(repo_root, &marker) else {
 		// `proof_folder` already refused abs/`..`; a marker that is simply not
 		// there means the source dropped the folder, not that the lock lacks one.
-		let reason = if std::fs::symlink_metadata(repo_root.join(&marker)).is_err() {
-			UncheckableReason::NotUpstream
-		} else {
-			UncheckableReason::NoPath
-		};
+		let reason =
+			if std::fs::symlink_metadata(repo_root.join(&marker)).is_err() {
+				UncheckableReason::NotUpstream
+			} else {
+				UncheckableReason::NoPath
+			};
 		return HashProbe::Uncheckable(reason);
 	};
 	let dir = skill_file.parent().unwrap_or(repo_root);
