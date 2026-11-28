@@ -12,6 +12,9 @@ pub enum UncheckableReason {
 	Ssh,
 	UnsupportedScheme,
 	NoPath,
+	/// The lock names a skill folder the fetched source no longer has (deleted
+	/// or moved upstream). Not `NoPath`: reinstalling would not record a path.
+	NotUpstream,
 	Timeout,
 	/// A URL-less `gitlab` lock entry: npx records any non-github
 	/// `/-/tree/` host this way with the host stripped, so the repository

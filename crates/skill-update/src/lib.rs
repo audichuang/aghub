@@ -521,7 +521,21 @@ fn probe_skill_hash_in_repo(
 		Some(dir) => format!("{dir}/SKILL.md"),
 	};
 	let Some(skill_file) = sanitize_skill_path(repo_root, &marker) else {
-		return HashProbe::Uncheckable(UncheckableReason::NoPath);
+		// `proof_folder` already refused abs/`..`. Only a folder that is not there
+		// at all means the source dropped it; a folder whose marker cannot be
+		// resolved (renamed `skill.md`, a bad link) is still "no path".
+		let gone = match folder.as_deref() {
+			Some(dir) if !dir.is_empty() => {
+				std::fs::symlink_metadata(repo_root.join(dir)).is_err()
+			}
+			_ => false,
+		};
+		let reason = if gone {
+			UncheckableReason::NotUpstream
+		} else {
+			UncheckableReason::NoPath
+		};
+		return HashProbe::Uncheckable(reason);
 	};
 	let dir = skill_file.parent().unwrap_or(repo_root);
 	let name = skill::parse(&skill_file).ok().map(|skill| skill.name);
@@ -2351,6 +2365,66 @@ mod tests {
 				now
 			)
 			.is_some());
+	}
+
+	/// A folder the source dropped is not "no path": the lock HAS one, and
+	/// telling the user to reinstall to record it would be wrong advice.
+	#[tokio::test]
+	async fn a_folder_gone_upstream_is_not_upstream_not_no_path() {
+		let dir = tempfile::tempdir().unwrap();
+		std::fs::create_dir_all(dir.path().join("skills/kept")).unwrap();
+		std::fs::write(dir.path().join("skills/kept/SKILL.md"), "k").unwrap();
+		let fetcher = StubFetcher {
+			root: Some(dir.path().to_path_buf()),
+			err: None,
+			calls: Mutex::new(0),
+		};
+		let resolver = StubResolver(None);
+		let mut cache = ResultCache::new(Duration::from_secs(300));
+		let deps = CheckDeps {
+			ref_resolver: None,
+			fetcher: Arc::new(fetcher),
+			resolver: &resolver,
+			cache: &mut cache,
+			per_fetch: Duration::from_secs(5),
+			concurrency: 4,
+			offline: false,
+			overall_deadline: Duration::from_secs(30),
+		};
+		let mut gone = entry("gone", "o/r", Some("main"));
+		gone.skill_path = Some("skills/gone/SKILL.md".into());
+		std::fs::create_dir_all(dir.path().join("skills/lower")).unwrap();
+		// No marker at all: a case-folded `skill.md` would resolve on
+		// NTFS/APFS and make this platform-dependent.
+		std::fs::write(dir.path().join("skills/lower/README.md"), "l").unwrap();
+		let mut lower = entry("lower", "o/r", Some("main"));
+		lower.skill_path = Some("skills/lower/SKILL.md".into());
+		let mut kept = entry("kept", "o/r", Some("main"));
+		kept.skill_path = Some("skills/kept/SKILL.md".into());
+		let out = check_updates(vec![gone, kept, lower], deps).await;
+		let status = |n: &str| {
+			out.iter().find(|o| o.key.name == n).unwrap().status.clone()
+		};
+		assert_eq!(
+			status("gone"),
+			SkillUpdateStatus::Uncheckable {
+				reason: UncheckableReason::NotUpstream
+			}
+		);
+		assert_ne!(
+			status("kept"),
+			SkillUpdateStatus::Uncheckable {
+				reason: UncheckableReason::NotUpstream
+			},
+			"a folder still upstream is not reported as gone"
+		);
+		assert_eq!(
+			status("lower"),
+			SkillUpdateStatus::Uncheckable {
+				reason: UncheckableReason::NoPath
+			},
+			"a folder that is still there is not gone, marker or not"
+		);
 	}
 
 	#[tokio::test]

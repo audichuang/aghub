@@ -177,6 +177,7 @@ fn uncheckable_reason_str(reason: UncheckableReason) -> &'static str {
 		UncheckableReason::Ssh => "ssh",
 		UncheckableReason::UnsupportedScheme => "unsupportedScheme",
 		UncheckableReason::NoPath => "noPath",
+		UncheckableReason::NotUpstream => "notUpstream",
 		UncheckableReason::Timeout => "timeout",
 		UncheckableReason::AmbiguousHost => "ambiguousHost",
 	}

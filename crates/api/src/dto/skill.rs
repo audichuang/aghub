@@ -701,6 +701,7 @@ pub(crate) fn uncheckable_reason_code(
 		UncheckableReason::Ssh => "ssh",
 		UncheckableReason::UnsupportedScheme => "unsupportedScheme",
 		UncheckableReason::NoPath => "noPath",
+		UncheckableReason::NotUpstream => "notUpstream",
 		UncheckableReason::Timeout => "timeout",
 		UncheckableReason::AmbiguousHost => "ambiguousHost",
 	}

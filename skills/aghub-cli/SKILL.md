@@ -267,7 +267,10 @@ Read rather than retry:
 - `uncheckable` is never a pass, and `checked: true` only says the run was
   allowed online, not that this row was fetched. By `reason`: `auth` = missing
   or rejected credential (fix it, do not reinstall); `ssh`, `local`,
-  `unsupportedScheme`, `noPath` = permanent for that source; `ambiguousHost` =
+  `unsupportedScheme`, `noPath` = permanent for that source; `notUpstream` = the source no
+  longer has the locked folder (deleted or moved upstream) — `source diff`
+  shows it as `removed` or `renamed`, reinstalling the same entry will not fix
+  it; `ambiguousHost` =
   a URL-less `gitlab` lock entry (npx strips a self-hosted host), never fetched
   from a guessed gitlab.com — reinstall from the real URL (`apply-update` and
   `source diff`/`sync` refuse it too); `network` with

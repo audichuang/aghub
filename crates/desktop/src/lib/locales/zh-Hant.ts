@@ -439,6 +439,8 @@ const zhHant: typeof en = {
 	skillUncheckableLocal: "無法檢查：這是本機技能。",
 	skillUncheckableUnsupported: "無法檢查：不支援此來源類型。",
 	skillUncheckableNoPath: "無法檢查：請重新安裝技能以記錄來源路徑。",
+	skillUncheckableNotUpstream:
+		"無法檢查：來源已找不到這個技能的資料夾（上游可能已移除或搬移）。",
 	skillUncheckableGeneric: "無法檢查此技能的來源。",
 	skillUncheckableTimeout: "無法檢查：來源檢查逾時。",
 	skillUncheckableAmbiguousHost:
