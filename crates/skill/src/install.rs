@@ -91,10 +91,14 @@ pub fn discover_repo_skills(
 	requested_skills: &[String],
 	install_all: bool,
 ) -> Result<Vec<RepoDiscoveredSkill>, RepoDiscoveryError> {
+	// A fetched tree holds only committed files, so every skill in it exists
+	// upstream. Ignore rules would only make the answer depend on where TMPDIR
+	// sits (an enclosing repo's or the user's global excludes) — and the
+	// catalog listing install uses applies none.
 	let scan_options = scan::ScanOptions {
 		max_depth: 10,
 		full_depth: true,
-		respect_gitignore: true,
+		respect_gitignore: false,
 	};
 	let paths = scan::scan_skills(repo_root, scan_options, vec![])?;
 
@@ -283,6 +287,38 @@ pub fn write_project_install_lock_hashed(
 mod tests {
 	use super::*;
 	use tempfile::TempDir;
+
+	/// Every committed skill exists upstream, wherever TMPDIR sits: neither an
+	/// enclosing repo's `.gitignore` nor the source's own may hide one.
+	#[test]
+	fn fetched_skills_are_found_whatever_ignore_files_say() {
+		let outer = TempDir::new().unwrap();
+		std::process::Command::new("git")
+			.arg("init")
+			.current_dir(outer.path())
+			.output()
+			.expect("git init failed");
+		std::fs::write(outer.path().join(".gitignore"), "fetched/\n").unwrap();
+		let root = outer.path().join("fetched");
+		for name in ["a", "forced"] {
+			let dir = root.join("skills").join(name);
+			std::fs::create_dir_all(&dir).unwrap();
+			std::fs::write(
+				dir.join("SKILL.md"),
+				format!("---\nname: {name}\ndescription: d\n---\n"),
+			)
+			.unwrap();
+		}
+		std::fs::write(root.join(".gitignore"), "skills/forced/\n").unwrap();
+
+		let mut names: Vec<String> = discover_repo_skills(&root, &[], true)
+			.unwrap()
+			.into_iter()
+			.map(|s| s.name)
+			.collect();
+		names.sort();
+		assert_eq!(names, ["a", "forced"]);
+	}
 
 	#[test]
 	fn repo_skill_selection_policy_is_shared_and_complete() {

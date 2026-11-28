@@ -521,14 +521,20 @@ fn probe_skill_hash_in_repo(
 		Some(dir) => format!("{dir}/SKILL.md"),
 	};
 	let Some(skill_file) = sanitize_skill_path(repo_root, &marker) else {
-		// `proof_folder` already refused abs/`..`; a marker that is simply not
-		// there means the source dropped the folder, not that the lock lacks one.
-		let reason =
-			if std::fs::symlink_metadata(repo_root.join(&marker)).is_err() {
-				UncheckableReason::NotUpstream
-			} else {
-				UncheckableReason::NoPath
-			};
+		// `proof_folder` already refused abs/`..`. Only a folder that is not there
+		// at all means the source dropped it; a folder whose marker cannot be
+		// resolved (renamed `skill.md`, a bad link) is still "no path".
+		let gone = match folder.as_deref() {
+			Some(dir) if !dir.is_empty() => {
+				std::fs::symlink_metadata(repo_root.join(dir)).is_err()
+			}
+			_ => false,
+		};
+		let reason = if gone {
+			UncheckableReason::NotUpstream
+		} else {
+			UncheckableReason::NoPath
+		};
 		return HashProbe::Uncheckable(reason);
 	};
 	let dir = skill_file.parent().unwrap_or(repo_root);
@@ -2387,9 +2393,13 @@ mod tests {
 		};
 		let mut gone = entry("gone", "o/r", Some("main"));
 		gone.skill_path = Some("skills/gone/SKILL.md".into());
+		std::fs::create_dir_all(dir.path().join("skills/lower")).unwrap();
+		std::fs::write(dir.path().join("skills/lower/skill.md"), "l").unwrap();
+		let mut lower = entry("lower", "o/r", Some("main"));
+		lower.skill_path = Some("skills/lower/SKILL.md".into());
 		let mut kept = entry("kept", "o/r", Some("main"));
 		kept.skill_path = Some("skills/kept/SKILL.md".into());
-		let out = check_updates(vec![gone, kept], deps).await;
+		let out = check_updates(vec![gone, kept, lower], deps).await;
 		let status = |n: &str| {
 			out.iter().find(|o| o.key.name == n).unwrap().status.clone()
 		};
@@ -2405,6 +2415,13 @@ mod tests {
 				reason: UncheckableReason::NotUpstream
 			},
 			"a folder still upstream is not reported as gone"
+		);
+		assert_eq!(
+			status("lower"),
+			SkillUpdateStatus::Uncheckable {
+				reason: UncheckableReason::NoPath
+			},
+			"a folder that is still there is not gone, whatever its marker"
 		);
 	}
 
