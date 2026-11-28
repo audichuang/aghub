@@ -233,7 +233,7 @@ fn extract_skill_name(dir: &Path) -> Option<String> {
 /// Recursive directory scan with gitignore filtering.
 ///
 /// Uses the `ignore` crate (ripgrep's gitignore library) to properly
-/// respect .gitignore patterns, nested gitignore files, and global excludes.
+/// respect the scanned tree's own .gitignore files.
 ///
 /// Returns `(path, depth)` pairs using the walker's own depth.
 fn scan_with_gitignore(
@@ -249,7 +249,11 @@ fn scan_with_gitignore(
 		.follow_links(false)
 		.hidden(false) // Don't skip hidden dirs like .claude/skills
 		.git_ignore(true) // Respect .gitignore files
-		.git_global(true) // Respect global gitignore
+		// Only the scanned tree's own ignore files count: it is a fetched source,
+		// and neither an enclosing repo (TMPDIR inside one) nor the user's global
+		// excludes say anything about which upstream skills exist.
+		.parents(false)
+		.git_global(false)
 		.git_exclude(true) // Respect .git/info/exclude
 		.build();
 
@@ -506,6 +510,38 @@ mod tests {
 		// Should find valid-skill, not ignored-skill
 		assert_eq!(result.len(), 1);
 		assert!(result[0].ends_with("valid-skill"));
+	}
+
+	/// The scanned tree is a fetched source in a temp dir. When `TMPDIR` sits
+	/// inside some unrelated git repo, THAT repo's `.gitignore` must not hide
+	/// the source's skills; the source's own `.gitignore` still applies.
+	#[test]
+	fn an_enclosing_repos_gitignore_does_not_hide_fetched_skills() {
+		let outer = TempDir::new().unwrap();
+		std::process::Command::new("git")
+			.arg("init")
+			.current_dir(outer.path())
+			.output()
+			.expect("git init failed");
+		std::fs::write(outer.path().join(".gitignore"), "fetched/\nskills/\n")
+			.unwrap();
+		let base = outer.path().join("fetched");
+		std::fs::create_dir_all(base.join("skills")).unwrap();
+		create_test_skill(&base.join("skills"), "upstream-skill");
+
+		let result = scan_skills(
+			&base,
+			ScanOptions {
+				respect_gitignore: true,
+				full_depth: true,
+				..Default::default()
+			},
+			vec![],
+		)
+		.unwrap();
+
+		assert_eq!(result.len(), 1, "{result:?}");
+		assert!(result[0].ends_with("upstream-skill"));
 	}
 
 	#[test]
