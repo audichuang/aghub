@@ -2394,7 +2394,9 @@ mod tests {
 		let mut gone = entry("gone", "o/r", Some("main"));
 		gone.skill_path = Some("skills/gone/SKILL.md".into());
 		std::fs::create_dir_all(dir.path().join("skills/lower")).unwrap();
-		std::fs::write(dir.path().join("skills/lower/skill.md"), "l").unwrap();
+		// No marker at all: a case-folded `skill.md` would resolve on
+		// NTFS/APFS and make this platform-dependent.
+		std::fs::write(dir.path().join("skills/lower/README.md"), "l").unwrap();
 		let mut lower = entry("lower", "o/r", Some("main"));
 		lower.skill_path = Some("skills/lower/SKILL.md".into());
 		let mut kept = entry("kept", "o/r", Some("main"));
@@ -2421,7 +2423,7 @@ mod tests {
 			SkillUpdateStatus::Uncheckable {
 				reason: UncheckableReason::NoPath
 			},
-			"a folder that is still there is not gone, whatever its marker"
+			"a folder that is still there is not gone, marker or not"
 		);
 	}
 
