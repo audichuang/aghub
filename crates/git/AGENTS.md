@@ -43,7 +43,12 @@ and transfer's credential check; core never fetches).
   (`<app data>/cache/github-blobs`), attached ONLY by `SkillRepository::new()`;
   `GithubRest::new` and `with_http_transport` get none, so tests never write
   the real data root. Every read re-hashes (a mismatch is a miss), so the store
-  needs no invalidation. With a store attached, a `materialize` needing more
+  needs no invalidation — only a size bound: both stores evict
+  least-recently-used past a byte cap, once per store instance on its first
+  write, and every hit refreshes the entry's mtime. Never drop that touch: the
+  ETag store gains one full tree per upstream commit (the tree URL names its
+  SHA), and an LRU without it evicts an unmoved source's entry, turning its free
+  304 into a charged 200. With a store attached, a `materialize` needing more
   than `MAX_REST_BLOBS` downloads declines with `BULK_HANDOFF`: gix serves the
   same commit with zero REST quota, its files backfill the store, and the
   handoff is NOT recorded as a `rateLimited`/`unavailable` fallback. The check
