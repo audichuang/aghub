@@ -7,10 +7,14 @@ messages, but this is the discoverable, durable home.
 
 ## ⚠️ Two different "upstreams" — don't confuse them
 
-- **Fork upstream — [`AkaraChen/aghub`](https://github.com/AkaraChen/aghub)**: the
-  repo this fork descends from. **This file tracks it.** On this clone its `git
-  remote` is named **`origin`** (NOT `upstream`); our own publish remote is
-  **`fork`** — push commits and release tags to `fork`, never to `origin`.
+- **Fork upstream — [`aghub-app/aghub`](https://github.com/aghub-app/aghub)**
+  (formerly `AkaraChen/aghub`; GitHub redirects the old name): the repo this
+  fork descends from. **This file tracks it.** On the Mac mini / Orca clones its
+  `git remote` is **`upstream`** and ours, `audichuang/aghub`, is
+  **`origin`** — push commits and release tags to `origin` only. Older clones
+  may still name them `origin` (upstream) / `fork` (ours), and
+  `scripts/release.sh` still pushes to a remote named `fork`: check
+  `git remote -v` before any push.
 - **Skills-ecosystem upstream — vercel-labs `npx skills` package**: the skill CLI we
   stay round-trip compatible with. Documented by the `npx-skills-contract` and
   `upstream-skills-flow` skills + `CONTEXT.md` ("Skill folder hash" = its GitHub tree
@@ -18,9 +22,11 @@ messages, but this is the discoverable, durable home.
 
 ## Fork baseline
 
-- This fork ships its **own** version line (currently `v2.1.x`), independent of upstream.
-- `git remote`: `origin = https://github.com/AkaraChen/aghub.git` (upstream);
-  `fork = https://github.com/audichuang/aghub.git` (ours — push here).
+- This fork ships its **own** version line (`v2.x`), independent of upstream's
+  `v1.x`: never compare a fork tag with an upstream tag.
+- **Last reviewed upstream release**: `v1.9.2`
+- `git remote`: `origin = https://github.com/audichuang/aghub.git` (ours — push
+  here); `upstream = https://github.com/aghub-app/aghub.git`.
 - **merge-base** with upstream: `ca48d93`.
 - **Last full review**: upstream `main` @ `2a846f29` (2026-10-20) — **74 further
   upstream-only commits** since `72f296f0` (37 dependency bumps). Tally: **2
@@ -208,12 +214,36 @@ or a needed feature lands upstream.
   path + a session same-host check, NOT a blanket rule — preserves this fork's host-scoped
   private-repo scanning (`resolve_token_for_source`).
 
+## Upstream release monitor
+
+`.github/workflows/upstream-monitor.yml` (Mon/Thu 09:00 UTC + `workflow_dispatch`)
+reads upstream's latest **stable** release (`releases/latest`: no drafts, no
+pre-releases) and compares it with the `**Last reviewed upstream release**` line
+in Fork baseline — upstream tags against that baseline only, never against our
+`v2.x` tags. A newer release opens ONE issue labelled `upstream-sync`, titled
+`Upstream release <tag> (aghub-app/aghub)`, unless an issue with that title
+already exists open or closed (closing it without syncing does not reopen it).
+Keep the line's exact shape — the workflow parses
+`` - **Last reviewed upstream release**: `vX.Y.Z` `` and fails when it is missing.
+After a sync, set it to the upstream release you reviewed up to, then close the
+issue with `Closes #N` in the sync PR.
+
 ## Doing the next sync
 
+On the Mac mini, never run local `cargo`, `rustup`, `just preflight` or the
+pre-push hook (it calls `cargo`). Run the Rust half remotely —
+`rust-remote fmt --all -- --check`, `rust-remote clippy --workspace --all-targets -- -D warnings`,
+`rust-remote test --workspace` (or `nextest run --workspace`) and
+`rust-remote test --workspace --doc` — and the non-Rust half locally (`bun`
+format/lint/typecheck/tests, `node scripts/check-*.mjs`,
+`bash scripts/check-string-tabs.sh`, `actionlint`). Only when all of it is
+green, push with `git push --no-verify`. `rust-remote` carries no env vars, so
+split any `just` recipe that wraps cargo instead of running it.
+
 ```bash
-git fetch origin main
-git log --no-merges --oneline 72f296f0..origin/main      # full upstream-only list + count
-git log --no-merges --cherry-pick --right-only 72f296f0...origin/main    # not-yet-equivalent
+git fetch upstream main
+git log --no-merges --oneline 72f296f0..upstream/main      # full upstream-only list + count
+git log --no-merges --cherry-pick --right-only 72f296f0...upstream/main    # not-yet-equivalent
 git show <sha>                                            # inspect a candidate
 # For "is it already here?" check our own history by content, not by title:
 git log --oneline -S '<distinctive snippet>' -- <path>
@@ -222,6 +252,7 @@ git log --oneline -S '<distinctive snippet>' -- <path>
 #   1. add a row to ✅ Ported (upstream SHA ↔ our commit) OR ✅ Already-present
 #   2. remove it from the other sections
 #   3. bump "Last full review" SHA + the tally count above
+#   4. bump "Last reviewed upstream release" (the upstream-monitor baseline)
 ```
 
 ### Triage judgment (how to spend the time, learned from prior syncs)
@@ -243,6 +274,7 @@ git log --oneline -S '<distinctive snippet>' -- <path>
   run the affected test suites (the fix's own test updates come along and should go
   green) → **split into one commit per upstream SHA** by passing explicit file lists
   to `git commit`, so each port keeps its own provenance line.
-- **Two standing gotchas:** push to **`fork`**, never `origin` (= upstream); and any
+- **Two standing gotchas:** push to `audichuang/aghub` only, never upstream
+  (`aghub-app/aghub`) — the remote names differ per clone; and any
   `#[cfg(windows)]` item must carry the same `cfg` as its use site, or Windows CI
   clippy goes red on merge (unused-const / dead-code) even though local Linux is green.
