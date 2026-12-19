@@ -1,0 +1,85 @@
+name: Upstream Monitor
+
+# Opens one `upstream-sync` issue per new STABLE release of the fork upstream.
+# This fork ships its own v2.x line while upstream is on v1.x, so fork tags are
+# never compared with upstream's: the baseline is the "Last reviewed upstream
+# release" line in UPSTREAM.md, bumped on every sync (see UPSTREAM.md).
+
+on:
+    schedule:
+        - cron: "0 9 * * 1,4"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    issues: write
+
+concurrency:
+    group: upstream-monitor
+    cancel-in-progress: false
+
+jobs:
+    check:
+        name: Check upstream releases
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            UPSTREAM: aghub-app/aghub
+            REPO: ${{ github.repository }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  sparse-checkout: UPSTREAM.md
+                  sparse-checkout-cone-mode: false
+
+            - name: Compare with the UPSTREAM.md baseline
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  # shellcheck disable=SC2016 # the backticks are literal sed text
+                  baseline=$(sed -nE 's/^- \*\*Last reviewed upstream release\*\*: `(v[0-9][^`]*)`.*/\1/p' UPSTREAM.md | head -n1)
+                  if [ -z "$baseline" ]; then
+                      # shellcheck disable=SC2016
+                      echo '::error file=UPSTREAM.md::missing the "- **Last reviewed upstream release**: `vX.Y.Z`" line'
+                      exit 1
+                  fi
+                  # releases/latest already excludes drafts and pre-releases.
+                  latest=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+                  echo "baseline=$baseline latest=$latest"
+                  newest=$(printf '%s\n%s\n' "${baseline#v}" "${latest#v}" | sort -V | tail -n1)
+                  if [ "$latest" = "$baseline" ] || [ "$newest" != "${latest#v}" ]; then
+                      echo "Up to date: upstream latest stable $latest, baseline $baseline." | tee -a "$GITHUB_STEP_SUMMARY"
+                      exit 0
+                  fi
+
+                  title="Upstream release $latest ($UPSTREAM)"
+                  existing=$(gh api --paginate "repos/$REPO/issues?state=all&labels=upstream-sync&per_page=100" \
+                      --jq ".[] | select(.title == \"$title\") | .html_url")
+                  if [ -n "$existing" ]; then
+                      echo "Already tracked: $existing" | tee -a "$GITHUB_STEP_SUMMARY"
+                      exit 0
+                  fi
+
+                  # Every stable release since the baseline, oldest first.
+                  pending=$(gh api --paginate "repos/$UPSTREAM/releases?per_page=100" \
+                      --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' |
+                      while read -r tag; do
+                          top=$(printf '%s\n%s\n' "${baseline#v}" "${tag#v}" | sort -V | tail -n1)
+                          if [ "$tag" != "$baseline" ] && [ "$top" = "${tag#v}" ]; then echo "$tag"; fi
+                      done | sort -V)
+                  body=$(
+                      echo "Upstream [$UPSTREAM](https://github.com/$UPSTREAM) published stable releases newer than the baseline in UPSTREAM.md (\`$baseline\`):"
+                      echo
+                      while read -r tag; do
+                          echo "- [$tag](https://github.com/$UPSTREAM/releases/tag/$tag)"
+                      done <<<"$pending"
+                      echo
+                      echo "Compare: https://github.com/$UPSTREAM/compare/$baseline...$latest"
+                      echo
+                      echo "Triage per UPSTREAM.md \"Doing the next sync\", then bump its \"Last reviewed upstream release\" line to \`$latest\` and close this issue from the sync PR."
+                  )
+                  gh label create upstream-sync --repo "$REPO" --color 0E8A16 \
+                      --description "New upstream (aghub-app/aghub) release to review" --force
+                  url=$(gh issue create --repo "$REPO" --title "$title" --label upstream-sync --body "$body")
+                  echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
