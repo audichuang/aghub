@@ -17,6 +17,19 @@ Add-Type -Namespace Win -Name Api -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
+[DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct DEVMODE {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+    public ushort dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+    public uint dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+    public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+    public ushort dmLogPixels;
+    public uint dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, dmICMMethod,
+        dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+}
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE settings);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettings(ref DEVMODE settings, uint flags);
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT rect, int size);
 '@
 # Per monitor v2, so that every coordinate below is a physical pixel.
@@ -42,6 +55,13 @@ function Shot([string]$name, $rect) {
     $g.Dispose()
     $bitmap.Dispose()
 }
+# Not Windows Forms' Screen: it keeps the size it first saw.
+function ScreenRect {
+    $r = [Win.Api+RECT]::new()
+    $r.Right = [Win.Api]::GetSystemMetrics(0)
+    $r.Bottom = [Win.Api]::GetSystemMetrics(1)
+    $r
+}
 function WindowShot([string]$name, $hwnd) {
     $r = [Win.Api+RECT]::new()
     [void][Win.Api]::DwmGetWindowAttribute($hwnd, 9, [ref]$r, 16) # extended frame bounds
@@ -64,17 +84,21 @@ function ClickCaption($hwnd, [int]$index) {
     Click ([int]($origin.X + $client.Right - (46 * $index + 23) * $scale)) ([int]($origin.Y + 16 * $scale))
 }
 
-# Through UI Automation, so the check does not depend on where the field is.
-function TypeInSearch($hwnd, [string]$run) {
+# Its name is in the interface language.
+function SearchField($hwnd) {
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $isEdit = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
-    $field = $null
     foreach ($try in 1..20) {
         $field = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $isEdit)
-        if ($field) { break }
+        if ($field) { return $field }
         Start-Sleep -Milliseconds 500
     }
+}
+
+# Through UI Automation, so the check does not depend on where the field is.
+function TypeInSearch($hwnd, [string]$run) {
+    $field = SearchField $hwnd
     Check ($null -ne $field) "$run search field is in the UI Automation tree"
     if (-not $field) { return }
     $box = $field.Current.BoundingRectangle
@@ -122,7 +146,9 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
         [void][Win.Api]::GetClientRect($hwnd, [ref]$client)
         Say "     $run client $($client.Right)x$($client.Bottom) px, working set $([int]($p.WorkingSet64 / 1MB)) MB"
         WindowShot "$run-window" $hwnd
-        Shot "$run-screen" ([Windows.Forms.Screen]::PrimaryScreen.Bounds)
+        $named = SearchField $hwnd
+        if ($named) { Say "     $run search field is named '$($named.Current.Name)'" }
+        Shot "$run-screen" (ScreenRect)
         if ($maximize) {
             ClickCaption $hwnd 1
             Check ([Win.Api]::IsZoomed($hwnd)) "$run maximize button maximizes"
@@ -143,12 +169,18 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
 }
 
 # The runner's desktop starts at 1024x768, too small for the 1200x800 window.
-foreach ($mode in @(@(2560, 1440), @(1920, 1080))) {
-    try { Set-DisplayResolution -Width $mode[0] -Height $mode[1] -Force | Out-Null; break }
-    catch { Say "     $($mode[0])x$($mode[1]) refused: $_" }
+$modes = for ($i = 0; ; $i++) {
+    $mode = [Win.Api+DEVMODE]::new()
+    $mode.dmSize = [Runtime.InteropServices.Marshal]::SizeOf($mode)
+    if (-not [Win.Api]::EnumDisplaySettings($null, $i, [ref]$mode)) { break }
+    if ($mode.dmBitsPerPel -eq 32 -and $mode.dmPelsWidth -le 1920) { $mode }
 }
+$best = $modes | Sort-Object { $_.dmPelsWidth * $_.dmPelsHeight } | Select-Object -Last 1
+if ($best) { Say "     set $($best.dmPelsWidth)x$($best.dmPelsHeight): $([Win.Api]::ChangeDisplaySettings([ref]$best, 0))" }
+Start-Sleep -Seconds 3
 $os = Get-CimInstance Win32_OperatingSystem
-Say "$($os.Caption) $($os.Version); screen $([Windows.Forms.Screen]::PrimaryScreen.Bounds); culture $((Get-Culture).Name)"
+$screen = ScreenRect
+Say "$($os.Caption) $($os.Version); screen $($screen.Right)x$($screen.Bottom); culture $((Get-Culture).Name)"
 Get-CimInstance Win32_VideoController | ForEach-Object { Say "video: $($_.Name)" }
 
 $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
@@ -169,6 +201,12 @@ try {
     Run '100-light' @('-lang', 'zh-Hant') 'button' 96 -type -maximize
     # No -lang: what the system's languages give.
     Run '100-default-lang' @() 'WM_CLOSE' 96
+    # Ask for a Traditional Chinese desktop without its language pack. The log
+    # tells whether the window followed; a runner may not let it.
+    $desktop = 'HKCU:\Control Panel\Desktop'
+    Set-ItemProperty $desktop PreferredUILanguages -Type MultiString -Value @('zh-TW')
+    Run '100-zh-system' @() 'WM_CLOSE' 96
+    Remove-ItemProperty $desktop PreferredUILanguages
     Theme 0
     Run '100-dark' @('-lang', 'zh-Hant') 'WM_CLOSE' 96 -type
 
