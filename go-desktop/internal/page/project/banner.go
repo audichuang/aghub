@@ -195,6 +195,13 @@ func (m *migration) body() {
 	shown, done := m.rows(), false
 	if r := m.result.Get(); r != nil {
 		shown, done = r.Skills, !r.DryRun
+	} else if st := m.preview.State(); st.Err != nil && !st.Fetching {
+		// React empties the list, which reads as nothing left to migrate.
+		kit.Notice(kit.NoticeOptions{
+			Status: kit.StatusDanger, Title: t.T("errorBoundaryTitle"), Description: st.Err.Error(),
+			Trailing: func() { kit.Button(kit.Secondary, kit.ButtonSm, "", t.T("retry"), m.preview.Refetch) },
+		})
+		return
 	}
 	counted := shown
 	if !done {

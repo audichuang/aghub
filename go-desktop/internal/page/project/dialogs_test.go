@@ -129,6 +129,23 @@ func TestMigrationFails(t *testing.T) {
 	// The toast goes before the failing preview stops retrying.
 	h.press(h.tr("skillLayoutApplyN", "count", 2))
 	h.shows(h.tr("skillLayoutMigrateFailed", "message", "disk full"))
+	// The preview fails too: the dialog says so and can read it again. The
+	// banner behind it is inert, so the one retry is the dialog's.
+	offered := func() int {
+		n := 0
+		for _, a := range h.AccessAll() {
+			if a.Role == ui.RoleButton && a.Name == h.tr("retry") {
+				n++
+			}
+		}
+		return n
+	}
+	if !h.until(func() bool { return offered() == 1 }) {
+		t.Fatalf("%d retries offered: %q", offered(), h.Texts())
+	}
+	h.net.Set()
+	h.button(h.tr("retry"))
+	h.shows(h.tr("skillLayoutApplyN", "count", 2), "release-notes")
 }
 
 func TestMigrationPreviewFails(t *testing.T) {

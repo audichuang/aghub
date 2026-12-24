@@ -67,7 +67,7 @@ func directoryPicker(e *page.Env, open *ui.Signal[bool], initial func() string, 
 	}
 
 	kit.Modal(open, kit.ModalOptions{Title: e.T.T("remoteDirectoryPickerTitle"), Close: e.T.T("menu.close")}, func() {
-		ui.Column().Style(s.Padding(kit.Space2), s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		ui.Column().Style(s.Padding(kit.Space2, 5), s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			kit.Form(func() {
 				ui.Row().Style(s.Gap(kit.Space2), s.Align(s.End)).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
@@ -142,7 +142,7 @@ func directoryRows(e *page.Env, state func() query.State[DirectoryListing], goTo
 			})
 		default:
 			ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-				ui.Column().Style(s.Padding(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+				ui.Column().Style(s.Padding(kit.Space2), s.Gap(kit.Space1), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 					for _, entry := range st.Data.Entries {
 						name := entry.Name
 						if name == ".." {
@@ -150,7 +150,7 @@ func directoryRows(e *page.Env, state func() query.State[DirectoryListing], goTo
 						}
 						page.ListItem(name, func() bool { return false }, func() { goTo(entry.Path) }, func() {
 							kit.Icon("FolderOutline", 16, kit.Muted)
-							kit.Line(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.Shrink(1))
+							kit.Line(name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.Shrink(1))
 							kit.Line(entry.Path, kit.TextXS, kit.LineXS, kit.Muted).Style(s.Shrink(1))
 						}).Key(entry.Path)
 					}

@@ -118,7 +118,8 @@ func CreateDialog(e *page.Env, open *ui.Signal[bool]) {
 
 	kit.Modal(open, kit.ModalOptions{Title: e.T.T("addProject"), Close: e.T.T("menu.close")}, func() {
 		kit.Form(func() {
-			ui.Column().Style(s.Padding(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+			// 5: HeroUI's body already has a margin of -3px at the sides.
+			ui.Column().Style(s.Padding(kit.Space2, 5), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 				ui.DynamicOn(f.failure.Get, func(why string) {
 					if why == "" {
 						return
@@ -127,22 +128,25 @@ func CreateDialog(e *page.Env, open *ui.Signal[bool]) {
 						Label(why).Style(s.MarginBottom(kit.Space4))
 				})
 				kit.Fieldset("", func() {
-					if e.Connection == logic.LocalConnectionID {
-						folderArea(e, f, browse, pathError)
-					} else {
-						remotePath(e, f, fillName, pathError)
-					}
-					kit.Field(e.T.T("projectName"),
-						kit.FieldOptions{Required: true, Error: required(f.name, "validationProjectNameRequired")},
-						func() ui.Element {
-							in := kit.Input(f.name, true)
-							in.Placeholder(e.T.T("projectName"))
-							return in.Element
-						})
+					// React's fields are the fieldset's own, a gap-6 apart.
+					ui.Column().Style(s.Gap(kit.Space6), s.Align(s.Stretch)).Children(func() {
+						if e.Connection == logic.LocalConnectionID {
+							folderArea(e, f, browse, pathError)
+						} else {
+							remotePath(e, f, fillName, pathError)
+						}
+						kit.Field(e.T.T("projectName"),
+							kit.FieldOptions{Required: true, Error: required(f.name, "validationProjectNameRequired")},
+							func() ui.Element {
+								in := kit.Input(f.name, true)
+								in.Placeholder(e.T.T("projectName"))
+								return in.Element
+							})
+					})
 				}, nil)
 			})
 			// The footer is inside the form, as React's.
-			ui.Row().Style(s.PaddingTop(kit.Space5-kit.Space2), s.Gap(kit.Space2), s.Justify(s.End), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.PaddingTop(kit.Space1), s.Gap(kit.Space2), s.Justify(s.End), s.NoShrink(true)).Children(func() {
 				kit.Button(kit.Secondary, kit.ButtonMd, "", e.T.T("cancel"), func() { open.Set(false) })
 				kit.Button(kit.Primary, kit.ButtonMd, "", e.T.T("create"), submit)
 			})
