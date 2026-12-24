@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // Store is the inventory under one app data directory. Every method opens its
@@ -200,6 +204,19 @@ func (s Store) Get(id string) (Provider, error) {
 	}
 	defer db.Close()
 	return fetch(db, id)
+}
+
+// Missing is Get's "provider not found" when id is certainly not in the
+// inventory, else nil, also when that cannot be told. It creates no database.
+func (s Store) Missing(id string) error {
+	absent := notFound(id)
+	if _, err := os.Stat(paths.Join(s.Dir, FileName)); errors.Is(err, fs.ErrNotExist) {
+		return absent
+	}
+	if _, err := s.Get(id); err != nil && err.Error() == absent.Error() {
+		return absent
+	}
+	return nil
 }
 
 // checkUnique refuses a latin name another provider than ignoreID has.

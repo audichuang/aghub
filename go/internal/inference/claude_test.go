@@ -135,12 +135,13 @@ func TestClaudeClearRemovesOnlyProviderKeys(t *testing.T) {
 	}
 }
 
-// serde_json removes by swapping the last member into the hole.
-func TestClaudeRemovalOrderAndLayout(t *testing.T) {
+// Unlike the Rust build, whose removal moves the last member into the hole.
+func TestClaudeRemovalKeepsOrder(t *testing.T) {
 	a, _, _ := claudeAt(t)
-	put(t, a.ConfigPath, `{"model":"m","a":1,"apiBaseUrl":"u","b":2,"c":3}`)
+	put(t, a.ConfigPath, `{"model":"m","a":1,"apiBaseUrl":"u","env":{"x":"1","ANTHROPIC_MODEL":"m","y":"2","z":"3"},"b":2,"c":3}`)
 	noError(t, a.ClearProviderConfig())
-	if got, want := text(t, a.ConfigPath), "{\n  \"c\": 3,\n  \"a\": 1,\n  \"b\": 2\n}"; got != want {
+	want := "{\n  \"a\": 1,\n  \"env\": {\n    \"x\": \"1\",\n    \"y\": \"2\",\n    \"z\": \"3\"\n  },\n  \"b\": 2,\n  \"c\": 3\n}"
+	if got := text(t, a.ConfigPath); got != want {
 		t.Fatalf("settings = %q, want %q", got, want)
 	}
 }

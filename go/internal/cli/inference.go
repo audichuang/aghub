@@ -237,6 +237,12 @@ func (p *providerFlags) update(c *Context, args []string) error {
 func deleteProvider(yes *bool) handler {
 	return func(c *Context, args []string) error {
 		if !*yes {
+			// An unknown id gets the answer --yes gives it, not the refusal.
+			quiet := inferenceStore(c)
+			quiet.Verbose, quiet.Warn = false, nil
+			if err := quiet.Missing(args[0]); err != nil {
+				return err
+			}
 			return fmt.Errorf("refusing to delete inference provider '%s' without --yes (this also removes its stored API key)", args[0])
 		}
 		store := inferenceStore(c)

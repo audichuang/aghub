@@ -22,6 +22,15 @@ func boundIDs(store Store, agentID, providerID string) ([]string, error) {
 	return ids, nil
 }
 
+// sameAddress reports whether an agent's address is p's: as Rust compares them
+// (only p's side normalised), or with both sides normalised the same way. The
+// inventory may hold the /v1 form of what was typed, and Rust then left the key
+// in the config.
+func sameAddress(p Provider, found string) bool {
+	want := NormalizeInventoryProvider(p).APIBaseURL
+	return strings.TrimRight(strings.TrimSpace(found), "/") == want || openAIBaseURL(found, &p.Format) == want
+}
+
 // removeOpenCodeReferences matches by base URL and key: OpenCode has no binding
 // rows.
 func removeOpenCodeReferences(store Store, provider Provider, adapter OpenCode) error {
@@ -29,8 +38,6 @@ func removeOpenCodeReferences(store Store, provider Provider, adapter OpenCode) 
 	if err != nil || !stored {
 		return err
 	}
-	url := func(u string) string { return strings.TrimRight(strings.TrimSpace(u), "/") }
-	want := url(NormalizeInventoryProvider(provider).APIBaseURL)
 	state, err := adapter.LoadProviders()
 	if err != nil {
 		return err
@@ -41,7 +48,7 @@ func removeOpenCodeReferences(store Store, provider Provider, adapter OpenCode) 
 		if err != nil {
 			return err
 		}
-		if found && agentKey == key && binding.APIBaseURL != nil && url(*binding.APIBaseURL) == want && !slices.Contains(ids, binding.ID) {
+		if found && agentKey == key && binding.APIBaseURL != nil && sameAddress(provider, *binding.APIBaseURL) && !slices.Contains(ids, binding.ID) {
 			ids = append(ids, binding.ID)
 		}
 	}

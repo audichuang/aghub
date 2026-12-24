@@ -172,7 +172,7 @@ var windowsErrors = strings.NewReplacer(
 
 func deleteCases() []deleteCase {
 	codex := func(config string) func(*sandbox) { return world(func(f *agentFiles) { f.codex = config }) }
-	return []deleteCase{
+	return append(fixedDeleteCases(), []deleteCase{
 		{name: "all agents", setup: world(nil)},
 		{name: "all agents json", args: "--json inference delete -y " + idA, setup: world(nil)},
 		{name: "all agents verbose", args: "-v inference delete --yes " + idA, setup: world(nil)},
@@ -278,7 +278,7 @@ func deleteCases() []deleteCase {
 			}
 			s.write(filepath.Join(s.Home, ".config", "opencode", "key.txt"), "sk-acme")
 		}},
-	}
+	}...)
 }
 
 var rootPaths = regexp.MustCompile(`<ROOT>[^ \n"':]*`)
@@ -402,7 +402,7 @@ func TestInferenceDelete(t *testing.T) {
 			}
 			golden := filepath.Join("testdata", "inference_delete", strings.ReplaceAll(c.name, " ", "_")+".golden")
 			if live {
-				want, got := runDelete(t, c, oracleBin, "o", true), runDelete(t, c, goBin, "g", true)
+				want, got := fixedTranscript(t, c.name, runDelete(t, c, oracleBin, "o", true)), runDelete(t, c, goBin, "g", true)
 				if got != want {
 					t.Errorf("differs from the oracle\n--- oracle\n%s\n--- go\n%s", want, got)
 				}
@@ -413,14 +413,15 @@ func TestInferenceDelete(t *testing.T) {
 				}
 			}
 			got := runDelete(t, c, goBin, "g", false)
-			want, err := os.ReadFile(golden)
+			recorded, err := os.ReadFile(golden)
 			if err != nil {
 				t.Fatal(err)
 			}
+			want := fixedTranscript(t, c.name, string(recorded))
 			if runtime.GOOS == "windows" {
-				want = []byte(windowsErrors.Replace(string(want)))
+				want = windowsErrors.Replace(want)
 			}
-			if got != string(want) {
+			if got != want {
 				t.Errorf("differs from %s\n--- want\n%s\n--- go\n%s", golden, want, got)
 			}
 		})
@@ -430,7 +431,7 @@ func TestInferenceDelete(t *testing.T) {
 // Without --yes nothing is read, so the released oracle can be compared.
 func TestInferenceDeletePreview(t *testing.T) {
 	for _, args := range []string{
-		"inference delete " + idA, "inference delete " + idA + " --json", "inference delete nope",
+		"inference delete " + idA, "inference delete " + idA + " --json",
 		"-v inference delete " + idA,
 	} {
 		t.Run(args, func(t *testing.T) {

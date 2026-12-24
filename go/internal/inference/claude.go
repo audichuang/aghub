@@ -234,25 +234,28 @@ func (a Claude) ClearProviderConfig() error {
 		return err
 	}
 	root, _ := config.(*jsonc.Object)
+	// Delete keeps the order of what stays; Rust moves the last key into the hole.
 	if env := objectAt(config, "env"); env != nil {
 		for _, name := range []string{baseURLEnv, claudeKeyEnv, authTokenEnv, modelEnv, smallFastModelEnv,
 			reasoningModelEnv, haikuModelEnv, sonnetModelEnv, opusModelEnv} {
-			swapRemove(env, name)
+			env.Delete(name)
 		}
 		if env.Len() == 0 {
-			swapRemove(root, "env")
+			root.Delete("env")
 		}
 	}
 	if root != nil {
 		for _, key := range []string{modelKey, legacyBaseURLKey, legacyModelKey, legacySmallFastKey} {
-			swapRemove(root, key)
+			root.Delete(key)
 		}
 	}
 	return a.write(config)
 }
 
-// activeRow is the binding whose URL, key and model settings.json holds.
-func (a Claude) activeRow(store Store, rows []Binding) (*Binding, error) {
+// activeRow is the binding whose URL, key and model settings.json holds. A
+// binding named leaving, about to be removed, also counts when no other does and
+// its address is only the same once normalised (see sameAddress).
+func (a Claude) activeRow(store Store, rows []Binding, leaving string) (*Binding, error) {
 	current, err := a.ConfigState()
 	if err != nil {
 		return nil, err
@@ -261,6 +264,7 @@ func (a Claude) activeRow(store Store, rows []Binding) (*Binding, error) {
 	if current.APIBaseURL != nil {
 		url = *current.APIBaseURL
 	}
+	var loose *Binding
 	for i, row := range rows {
 		provider, err := store.Get(row.ProviderID)
 		if err != nil {
@@ -271,11 +275,17 @@ func (a Claude) activeRow(store Store, rows []Binding) (*Binding, error) {
 			return nil, err
 		}
 		sameKey := !stored && current.APIKey == nil || stored && current.APIKey != nil && key == *current.APIKey
-		if provider.APIBaseURL == url && sameKey && equalOptional(row.Model, current.Model) {
+		if !sameKey || !equalOptional(row.Model, current.Model) {
+			continue
+		}
+		if provider.APIBaseURL == url {
 			return &rows[i], nil
 		}
+		if row.ID == leaving && current.APIBaseURL != nil && sameAddress(provider, url) {
+			loose = &rows[i]
+		}
 	}
-	return nil, nil
+	return loose, nil
 }
 
 // BindingsState is the official login and every bound provider.
@@ -284,7 +294,7 @@ func (a Claude) BindingsState(store Store) (AgentState, error) {
 	if err != nil {
 		return AgentState{}, err
 	}
-	active, err := a.activeRow(store, rows)
+	active, err := a.activeRow(store, rows, "")
 	if err != nil {
 		return AgentState{}, err
 	}
@@ -312,7 +322,7 @@ func (a Claude) ActiveBindingID(store Store) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	row, err := a.activeRow(store, rows)
+	row, err := a.activeRow(store, rows, "")
 	if err != nil || row == nil {
 		return "", err
 	}
@@ -386,7 +396,7 @@ func (a Claude) RemoveBinding(store Store, bindingID string) (AgentBinding, erro
 	if err != nil {
 		return AgentBinding{}, err
 	}
-	active, err := a.activeRow(store, rows)
+	active, err := a.activeRow(store, rows, bindingID)
 	if err != nil {
 		return AgentBinding{}, err
 	}
