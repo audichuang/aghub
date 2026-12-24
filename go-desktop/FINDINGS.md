@@ -58,16 +58,21 @@ MyGo 沒有的，與因此和現在不同的地方：
 - 分不出最小化是按鈕還是 Win+D／Win+M／工作列：Windows 上全部收進系統匣（Tauri 版只有自繪的最小化鈕會）。
 - macOS 的深層連結靠 .app 的宣告，`go build` 的執行檔收不到。打包設定在 `ci/macos/mygo.json`，指令見 `go-desktop.yml`；產出的
   `Info.plist` 有 `aghub`。**沒有實際登錄、點過連結**：開啟 .app 就會登錄 scheme。正式的識別碼、簽章與 dmg 留給打包。
-- 開機啟動的 Run 值是 MyGo 的格式。Tauri 版寫的舊項目（`--minimized`）照樣啟動到系統匣，但 `OpenAtLogin()` 會回
-  false，設定頁上線時要處理。
+- 開機啟動的 Run 登錄值名稱與格式是 MyGo 的，和 Tauri 版的 `aghub` 不同名；兩個並存時設定會顯示關閉，關掉也還是會自動啟動。所以每次啟動先把
+  舊項目換成 MyGo 的（只換指向這個執行檔的；在工作管理員關掉的維持關閉）。Tauri 版以系統管理員身分執行時會寫進 HKLM，那種沒處理。
 - Tauri 版沒有 window-state 外掛，不記視窗位置；原生版會記。
 
-還沒接上（畫面不存在）：深層連結只解析、寫 log（不含網址，MCP 連結可能帶密鑰），沒有匯入對話框與錯誤 toast；選單的
-關於／設定／探索技能／管理 MCP 只寫 log；開機啟動沒有設定開關（先用 `-autostart on|off`，之後用
-`mygo.App.SetOpenAtLogin`）。
+無效的深層連結開回視窗並跳錯誤 toast（冷啟動也是）。**目前是 MyGo 的樣子**（視窗下方中央）；型別已設成 `kit.Toasts` 認得的
+`danger`，視窗呼叫它之後就是 HeroUI 的樣子。
 
-主題偏好：啟動時套用 `store.json` 的 `theme`。Tauri 版把它存在 webview，要等 `store.Migrate` 搬進檔案才有值；平台層只讀檔、不呼叫
-Migrate，因為那會改到已安裝版的資料。語言偏好同樣還沒接。
+等別的票的畫面，接點已備好：
+
+- 有效的深層連結只開回視窗、寫 log（不含網址，MCP 連結可能帶密鑰）。匯入對話框接在 `platform.Links.Receive`。
+- 選單的關於／設定／探索技能／管理 MCP 只寫 log。`platform.Attach` 的 `navigate` 給的是 React 的路由字串，接路由的 push 即可。
+- 開機啟動的開關在設定頁：讀 `mygo.App.OpenAtLogin()`、寫 `mygo.App.SetOpenAtLogin`。在那之前用 `-autostart on|off`。
+
+主題與語言：啟動時呼叫 `store.Migrate`，把 Tauri 版存在 webview 的值搬進 `store.json` 再套用。**會寫入已安裝版的 `store.json`**（多兩個
+欄位，Tauri 版不理會），只搬一次；開發時要用暫存的 `HOME`（Windows 是 `APPDATA`、`LOCALAPPDATA`）執行。
 
 檔案日誌（`internal/platform/log.go`）：行格式、`logConfig` 上限與輪替同 tauri-plugin-log，寫進 MyGo 的 log 目錄，Windows 是
 `%APPDATA%\aghub-go-dev\logs`（Tauri 版在 `%LOCALAPPDATA%`）。目標欄一律是 `aghub`。讀取、匯出、清除日誌屬於設定頁，還沒做。
@@ -76,6 +81,7 @@ Migrate，因為那會改到已安裝版的資料。語言偏好同樣還沒接�
 
 疑似 React／Rust 版問題（照抄或只記錄）：
 
+- 開機啟動的 Run 值沒有給路徑加引號（auto-launch 0.6.0 組成 `路徑 --minimized`），安裝路徑有空白時靠 Windows 逐段猜。原生版有加。
 - ⌘F「搜尋」發出 `window-search-requested`，沒有人收，按了沒反應。
 - ⌘M 給了「管理 MCP」，和「最小化」同鍵，最小化的快捷鍵被蓋掉。
 - `Info.plist` 的 `CFBundleLocalizations` 沒有 `zh-Hant`（原生版的打包設定補上了）。
