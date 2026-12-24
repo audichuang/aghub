@@ -196,6 +196,23 @@ func TestEmptyAndFailedList(t *testing.T) {
 	}
 }
 
+func TestLoading(t *testing.T) {
+	server := httptest.NewServer(stub.New(stub.Options{Delay: time.Hour}))
+	defer func() {
+		server.CloseClientConnections()
+		server.Close()
+	}()
+	m := New(api.New(server.URL+"/api/v1"), i18n.Load("zh-Hant"), "")
+	tt := ui.NewTester(m.View, 1200, 800)
+	defer tt.Close()
+	if err := m.Settle(tt, m.Ready); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find("Loading"); !ok || tt.HasText("anthropics/skills") {
+		t.Errorf("no spinner while the list is held back: %q", tt.Texts())
+	}
+}
+
 func TestConnectionErrorAndRetry(t *testing.T) {
 	m := New(api.New("http://127.0.0.1:1/api/v1"), i18n.Load("zh-Hant"), "")
 	tt := ui.NewTester(m.View, 1200, 800)
