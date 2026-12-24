@@ -4,9 +4,6 @@ package app
 // actions on a skill.
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
 	"net/url"
 	"slices"
 
@@ -14,7 +11,6 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/api/query"
-	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 	skillui "github.com/audichuang/aghub/go-desktop/internal/page/skills"
@@ -31,15 +27,11 @@ type skillsQueries struct {
 	global   *page.Query[api.GlobalSkillLockResponse]
 	project  *page.Query[api.ProjectSkillLockResponse]
 	updates  *page.Query[[]api.SkillUpdateResponse]
-	usage    *page.Query[[]api.SkillUsageResponse]
 	stars    *page.Query[[]string]
-	editors  *page.Query[[]api.ToolInfoDto]
-	prefs    *page.Query[logic.IntegrationPreferences]
-	content  *page.Query[string]
 	tags     *page.Query[logic.SkillTags]
 	withheld *page.Query[[]api.SkillResponse]
 	repairs  *page.Query[api.RepairResponse]
-	tree     *page.Query[api.SkillTreeNodeResponse]
+	sources  *page.Query[api.SourcesListResponse]
 }
 
 // skillsPage is /skills, with ?scope=, and ?skill= or ?source=.
@@ -65,12 +57,6 @@ func (m *Model) skillsPage(r *ui.Route) {
 				m.speedHint()
 			}
 		})
-		// The detail follows whatever skill the panel is showing.
-		ui.Watch(m.activePath, func(path, _ string) {
-			if path != m.detailPath {
-				m.loadDetail(path)
-			}
-		})
 		ui.DynamicOn(func() bool { m.version.Get(); return m.fatal() != nil }, func(failed bool) {
 			if failed {
 				m.loadFailed()
@@ -90,7 +76,6 @@ func (m *Model) bind(k scopeKey) {
 	q := &skillsQueries{}
 	m.q, m.scope = q, k
 	m.skills, m.lock, m.updates, m.haveLock = nil, nil, nil, false
-	m.detailPath, m.content, m.tree, m.contentErr, m.treeErr, m.actionErr = "", "", nil, nil, nil, nil
 
 	list := query.SkillList(a, k.scope, k.path)
 	list.Disabled = !k.ready()
@@ -105,16 +90,15 @@ func (m *Model) bind(k scopeKey) {
 	checks := query.UpdateChecks(a, k.scope, k.path, false, nil)
 	checks.Disabled = !k.ready()
 	q.updates = page.Use(e, checks)
-	q.usage = page.Use(e, query.SkillUsage(a))
 	q.stars = page.Use(e, query.StarredSkills(e.Store))
-	q.editors = page.Use(e, query.CodeEditors(a))
-	q.prefs = page.Use(e, query.IntegrationPreferences(e.Store))
 	q.tags = page.Use(e, query.SkillTags(e.Store))
+	sources := query.SkillSources(a, k.scope, k.path)
+	sources.Disabled = !k.ready()
+	q.sources = page.Use(e, sources)
 	withheld := query.WithheldSkills(a, k.scope, k.path)
 	q.withheld = page.Use(e, withheld)
 	q.repairs = page.Use(e, query.RepairPreview(a, k.scope, k.path))
 	m.readLastCheck()
-	ui.OnCleanup(m.closeDetail)
 	ui.Untrack(func() bool { m.sync(); return true })
 }
 
@@ -133,25 +117,17 @@ func (m *Model) sync() {
 	}
 	m.groups = page.GroupSkills(m.skills, m.agents.Usable)
 
-	var entries []lockEntry
+	var entries []skillui.LockEntry
 	var answered, fetching bool
 	var lockErr error
 	if q.global != nil {
 		s := q.global.Observer.State()
 		answered, fetching, lockErr = s.HasData, s.Fetching, s.Err
-		for _, x := range s.Data.Skills {
-			hash := x.SkillFolderHash
-			if x.ContentHash != nil && *x.ContentHash != "" {
-				hash = *x.ContentHash
-			}
-			entries = append(entries, lockEntry{x.Name, x.Source, x.SourceType, x.SourceURL, hash, deref(x.SkillPath)})
-		}
+		entries = skillui.GlobalEntries(s.Data)
 	} else {
 		s := q.project.Observer.State()
 		answered, fetching, lockErr = s.HasData || !m.scope.ready(), s.Fetching, s.Err
-		for _, x := range s.Data.Skills {
-			entries = append(entries, lockEntry{Name: x.Name, Source: x.Source, SourceType: x.SourceType, Hash: x.ComputedHash})
-		}
+		entries = skillui.ProjectEntries(s.Data)
 	}
 	m.lock, m.haveLock, m.loadingLock, m.lockErr = entries, answered, !answered && fetching, lockErr
 
@@ -162,34 +138,11 @@ func (m *Model) sync() {
 	m.withheld = len(q.withheld.Observer.State().Data)
 	repairs := q.repairs.Observer.State()
 	m.repairs = logic.MigrationBannerModel(repairs.Data, repairs.HasData && repairs.Err == nil).Rows
-	m.usage = q.usage.Observer.State().Data
 	m.starred = map[string]bool{}
 	for _, name := range q.stars.Observer.State().Data {
 		m.starred[name] = true
 	}
 
-	m.editor = q.prefs.Observer.State().Data.CodeEditor
-	if m.editor == "" {
-		editors := q.editors.Observer.State().Data
-		if i := slices.IndexFunc(editors, func(t api.ToolInfoDto) bool { return t.Installed }); i >= 0 {
-			m.editor = editors[i].ID
-		}
-	}
-
-	if q.content != nil {
-		content := q.content.Observer.State()
-		m.content, m.contentErr = content.Data, nil
-		if !content.HasData {
-			m.contentErr = content.Err
-		}
-		tree := q.tree.Observer.State()
-		m.tree, m.treeErr = nil, nil
-		if tree.HasData {
-			m.tree = &tree.Data
-		} else {
-			m.treeErr = tree.Err
-		}
-	}
 }
 
 // fatal is why the skills page has nothing to show, nil when it has.
@@ -207,35 +160,11 @@ func (m *Model) fatal() error {
 // refresh asks again for everything the page shows.
 func (m *Model) refresh() { m.env.Queries.Refetch(query.Key{"skills"}) }
 
-func (m *Model) closeDetail() {
-	if m.q == nil || m.q.content == nil {
-		return
-	}
-	m.q.content.Close()
-	m.q.tree.Close()
-	m.q.content, m.q.tree = nil, nil
-}
-
-// loadDetail reads the SKILL.md and the file tree of the skill at path.
-func (m *Model) loadDetail(path string) {
-	m.closeDetail()
-	m.detailPath, m.content, m.tree = path, "", nil
-	m.contentErr, m.treeErr, m.actionErr = nil, nil, nil
-	m.allLocations = false
-	m.showContent.Set(false)
-	m.showFiles.Set(false)
-	if path != "" && m.q != nil {
-		m.q.content = page.Open(m.env, query.SkillContent(m.api, path, m.scope.scope, m.scope.path))
-		m.q.tree = page.Open(m.env, query.SkillTree(m.api, path, m.scope.scope, m.scope.path))
-		m.sync()
-	}
-	m.changed()
-}
-
 // selectSkill puts the skill in the URL, keeping the scope.
 func (m *Model) selectSkill(name string) {
 	// Whatever else holds the panel gives it up, or the press reads as dead.
 	m.panelMode.Set("")
+	m.importing = false
 	m.replaceSkills(url.Values{"skill": {name}})
 }
 
@@ -261,51 +190,4 @@ func (m *Model) selectScope(scope, path string) {
 		target += "?" + url.Values{"scope": {logic.SerializeScopeParam(scope, path)}}.Encode()
 	}
 	m.env.Router.Replace(target)
-}
-
-func (m *Model) toggleStar(name string) {
-	if err := m.env.Queries.ToggleSkillStar(m.env.Store, name); err != nil {
-		m.env.Toast(kit.ToastOptions{Status: kit.StatusDanger, Title: m.t.T("favoriteSaveError"), Description: err.Error()})
-	}
-}
-
-// openFolder shows the folder of the skill at skillPath in the file manager.
-func (m *Model) openFolder(skillPath string) {
-	m.actionErr = nil
-	m.changed()
-	shown := m.detailPath
-	go func() {
-		if why := m.postOpen(skillPath); why != "" {
-			m.update(func() {
-				if m.detailPath == shown {
-					m.actionErr = &failure{m.t.T("openFolder"), why, func() { m.openFolder(skillPath) }}
-				}
-			})
-		}
-	}()
-}
-
-// postOpen returns why skills/open did not work, "" when it did. It reads the
-// body itself: the route answers 200 with the reason as text when it fails
-// (Rocket's Result<(), String>), so the status says nothing.
-func (m *Model) postOpen(skillPath string) string {
-	body, err := json.Marshal(map[string]string{"skill_path": skillPath})
-	if err != nil {
-		return err.Error()
-	}
-	res, err := m.api.HTTP.Post(m.api.Base+"/skills/open", "application/json", bytes.NewReader(body))
-	if err != nil {
-		return reason(err)
-	}
-	defer res.Body.Close()
-	text, err := io.ReadAll(io.LimitReader(res.Body, 4<<10))
-	switch {
-	case err != nil:
-		return err.Error()
-	case len(text) > 0:
-		return string(text)
-	case res.StatusCode >= 300:
-		return res.Status
-	}
-	return ""
 }

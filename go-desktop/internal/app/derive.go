@@ -30,16 +30,14 @@ func activeGroup(groups []group, selected, agent string) (group, bool) {
 	return first, found
 }
 
-// groupNamed reads the group of name as it is when called.
-func (m *Model) groupNamed(name string) func() (group, bool) {
-	return func() (group, bool) {
-		m.version.Get()
-		i := slices.IndexFunc(m.groups, func(g group) bool { return g.Name == name })
-		if i < 0 {
-			return group{}, false
-		}
-		return m.groups[i], true
+// skillByName reads the group of name as it is when called.
+func (m *Model) skillByName(name string) (group, bool) {
+	m.version.Get()
+	i := slices.IndexFunc(m.groups, func(g group) bool { return g.Name == name })
+	if i < 0 {
+		return group{}, false
 	}
+	return m.groups[i], true
 }
 
 func deref(p *string) string {

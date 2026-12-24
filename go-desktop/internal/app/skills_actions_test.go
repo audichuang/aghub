@@ -184,21 +184,46 @@ func TestBulkManageGroupAgents(t *testing.T) {
 	a.wrote("POST /skills/reconcile", `"added":["codex"]`, `"name":"docx"`, `"confirm":true`)
 }
 
-func TestAddMenuAndSourceViewAreTheSeam(t *testing.T) {
+func TestAddMenuOpensItsPanels(t *testing.T) {
 	a := openActions(t, nil)
 	a.quiet()
-	a.press(zh.T("addSkill"))
-	a.press(zh.T("createCustomSkill"))
-	a.sees("Not ported yet", zh.T("createCustomSkill"))
-	a.press("docx")
-	if a.HasText("Not ported yet") {
-		t.Error("choosing a skill left the panel up")
+	for menu, title := range map[string]string{
+		"createCustomSkill":  "createCustomSkill",
+		"importFromFile":     "importFromFile",
+		"importRemoteSource": "importFromGitRepository",
+	} {
+		a.press(zh.T("addSkill"))
+		a.press(zh.T(menu))
+		a.sees(zh.T(title))
+		a.press("docx")
+		if a.HasText(zh.T(title)) {
+			t.Errorf("choosing a skill left the %s panel up", menu)
+		}
 	}
+}
+
+func TestViewSourceAndImportFromIt(t *testing.T) {
+	a := openActions(t, nil)
+	a.quiet()
+	a.press("docx")
 	a.press(zh.T("viewSkillSource"))
-	a.sees("Not ported yet")
+	a.sees(zh.T("scopeGlobal"), zh.T("importFromThisSource"))
 	if got := a.Location(); !strings.HasPrefix(got, "/skills?source=") {
 		t.Errorf("at %s", got)
 	}
+	a.press(zh.T("importFromThisSource"))
+	a.sees(zh.T("importFromGitRepository"))
+	// Another skill takes the panel back, and the source opens on its list again.
+	a.press("docx")
+	a.press(zh.T("viewSkillSource"))
+	a.sees(zh.T("importFromThisSource"))
+}
+
+func TestViewUnknownSource(t *testing.T) {
+	a := openActions(t, nil)
+	a.env.Go("/skills?source=nobody/nothing")
+	a.settle()
+	a.sees(zh.T("sourceNotInCurrentScope"))
 }
 
 func TestStarSkill(t *testing.T) {

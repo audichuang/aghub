@@ -1,10 +1,7 @@
 package app
 
 import (
-	"errors"
-	"net/url"
 	"runtime"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -138,7 +135,7 @@ func (m *Model) gate() {
 				ui.Dynamic(func() {
 					m.version.Get()
 					if err := m.env.Agents().Err; err != nil {
-						errorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), reason(err), func() {
+						page.ErrorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), page.Reason(err), func() {
 							kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("retry"), m.env.RetryAgents)
 						})
 					}
@@ -148,15 +145,6 @@ func (m *Model) gate() {
 			kit.Centered().Children(func() { kit.Spinner(32) })
 		}
 	})
-}
-
-// reason drops the method and URL net/http puts around why nothing answered.
-func reason(err error) string {
-	var u *url.Error
-	if errors.As(err, &u) {
-		return u.Err.Error()
-	}
-	return err.Error()
 }
 
 // fullWindow holds a card where there is no frame to hold it.
@@ -175,7 +163,7 @@ func (m *Model) connectionError() {
 			if m.offline == nil {
 				return
 			}
-			errorCard(m.t.T("connStatusError"), m.t.T("connErrorTitle", "label", m.t.T("connLocal")), reason(m.offline), func() {
+			page.ErrorCard(m.t.T("connStatusError"), m.t.T("connErrorTitle", "label", m.t.T("connLocal")), page.Reason(m.offline), func() {
 				retrying := func() bool { m.version.Get(); return m.env.Busy() }
 				kit.PendingButton(kit.Primary, kit.ButtonMd, "", m.t.T("connRetry"), retrying, m.env.RetryAgents)
 			})
@@ -187,27 +175,11 @@ func (m *Model) connectionError() {
 // write defaults over them.
 func (m *Model) storeError() {
 	fullWindow(func() {
-		errorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), m.storeErr.Error(), func() {
+		page.ErrorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), m.storeErr.Error(), func() {
 			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("retry"), func() {
 				m.storeErr = m.env.Store.Migrate()
 				m.env.Changed()
 			})
 		})
-	})
-}
-
-// errorCard is the React app's connection error card, used for every failure.
-func errorCard(kind, title, why string, actions func()) {
-	ui.Column().Role(ui.RoleAlert).Style(
-		s.Width(576), s.MaxWidth(s.Fill), s.Align(s.Stretch), s.NoShrink(true), s.Padding(kit.Space5), s.Radius(kit.Radius),
-		s.Background(kit.Surface), s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.3)), s.Shadow(kit.ShadowSm),
-	).Children(func() {
-		kit.Text(strings.ToUpper(kind), kit.TextXS, kit.LineXS, kit.Danger).Style(s.FontWeight(s.Medium))
-		kit.Text(title, kit.TextLg, kit.LineLg, kit.Foreground).Style(s.FontWeight(s.Semibold), s.MarginTop(kit.Space1))
-		kit.Text(why, kit.TextSm, 24, kit.Muted).Style(s.MarginTop(kit.Space2)).Selectable()
-		ui.Row().Style(
-			s.MarginTop(kit.Space5), s.PaddingTop(kit.Space4), s.Gap(kit.Space2), s.Justify(s.End), s.Align(s.Center),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.Border),
-		).Children(actions)
 	})
 }

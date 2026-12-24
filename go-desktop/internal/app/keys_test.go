@@ -82,11 +82,6 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 						add(local(f, id.Name), n.Rhs[i])
 					}
 				}
-			case *ast.CallExpr:
-				// page.NotPorted(e, key) translates its title.
-				if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "NotPorted" {
-					add("titleKey", n.Args[1])
-				}
 			}
 			return true
 		})

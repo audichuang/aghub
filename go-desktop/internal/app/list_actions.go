@@ -23,13 +23,8 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
+	skillui "github.com/audichuang/aghub/go-desktop/internal/page/skills"
 )
-
-// skillImportPanel is the seam for internal/page/skillimport: the create,
-// import and source views take the right panel here.
-func (m *Model) skillImportPanel(titleKey string) {
-	page.NotPorted(m.env, titleKey) //keys: viewSkillSource createCustomSkill importFromFile importRemoteSource
-}
 
 // openPanel shows one of the add menu's panels over whatever was selected.
 func (m *Model) openPanel(mode string) {
@@ -39,11 +34,16 @@ func (m *Model) openPanel(mode string) {
 	m.changed()
 }
 
-// showSource opens the source view of coordinate.
+// showSource opens the source view of coordinate, which a group header gives
+// as the lock's source id.
 func (m *Model) showSource(coordinate string) {
+	if row, ok := m.sourceRow(coordinate); ok {
+		coordinate = logic.SourceCoordinate(row.Source, row.SourceURL)
+	}
 	m.sel.Set()
 	m.multi.Set(false)
 	m.panelMode.Set("")
+	m.importing = false
 	m.replaceSkills(url.Values{"source": {coordinate}})
 }
 
@@ -115,8 +115,8 @@ func (m *Model) floatingBar() {
 // resolveAuth shows the skill and asks which credential reads its source.
 func (m *Model) resolveAuth(name string) {
 	m.selectSkill(name)
-	if i := slices.IndexFunc(m.lock, func(e lockEntry) bool { return e.Name == name }); i >= 0 {
-		if source := m.lock[i].bindingSource(m.scope.scope); source != "" {
+	if i := slices.IndexFunc(m.lock, func(e skillui.LockEntry) bool { return e.Name == name }); i >= 0 {
+		if source := m.lock[i].Binding(m.scope.scope); source != "" {
 			m.dialogs.BindCredential(source)
 		}
 	}
@@ -382,7 +382,7 @@ func (m *Model) tagRow() {
 // hintDue reports an update check running over GitHub sources.
 func (m *Model) hintDue() bool {
 	m.version.Get()
-	return m.checking && slices.ContainsFunc(m.lock, func(e lockEntry) bool { return e.SourceType == "github" })
+	return m.checking && slices.ContainsFunc(m.lock, func(e skillui.LockEntry) bool { return e.SourceType == "github" })
 }
 
 // speedHint says, once a week, that a credential makes checks faster, to a

@@ -22,7 +22,7 @@ func (m *Model) loadFailed() {
 		ui.Dynamic(func() {
 			m.version.Get()
 			if err := m.fatal(); err != nil {
-				errorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), reason(err), func() {
+				page.ErrorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), page.Reason(err), func() {
 					kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("retry"), m.refresh)
 				})
 			}
@@ -162,10 +162,10 @@ func (m *Model) statusStrip() {
 	retry := func() { kit.Button(kit.Ghost, kit.ButtonSm, "", m.t.T("retry"), m.refresh) }
 	// The last answer stays on screen when reading it again fails.
 	if err := cmp.Or(m.skillsErr, m.lockErr); err != nil {
-		strip("ExclamationTriangle", kit.Danger, m.t.T("errorBoundaryTitle"), reason(err), retry)
+		strip("ExclamationTriangle", kit.Danger, m.t.T("errorBoundaryTitle"), page.Reason(err), retry)
 	}
 	if m.updateErr != nil {
-		strip("ExclamationTriangle", kit.Danger, m.t.T("skillUpdateCheckError"), reason(m.updateErr), retry)
+		strip("ExclamationTriangle", kit.Danger, m.t.T("skillUpdateCheckError"), page.Reason(m.updateErr), retry)
 	}
 	m.statusRows()
 }

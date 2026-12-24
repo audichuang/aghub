@@ -16,6 +16,8 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/mcp"
+	"github.com/audichuang/aghub/go-desktop/internal/page/skillimport"
+	skillui "github.com/audichuang/aghub/go-desktop/internal/page/skills"
 	"github.com/audichuang/aghub/go-desktop/internal/page/subagents"
 )
 
@@ -83,6 +85,7 @@ type detail struct {
 	mcpSel, skillSel *page.Selection
 	multi            *ui.Signal[bool]
 	bulkOpen         *ui.Signal[bool]
+	dialogs          *skillui.Dialogs // the skill detail's
 }
 
 func show(e *page.Env, r *ui.Route, project logic.Project) {
@@ -135,6 +138,8 @@ func show(e *page.Env, r *ui.Route, project logic.Project) {
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(d.panel)
 	})
 	d.bulkDelete()
+	d.dialogs = skillui.New(e)
+	d.dialogs.View()
 }
 
 // choose puts the resource on show in the address.
@@ -253,9 +258,7 @@ func (d *detail) list() {
 		OnCreateSubAgent: func() { open("create-sub-agent") },
 		OnRefresh:        d.refetch,
 		OnDelete:         func() { d.bulkOpen.Set(true) },
-		OnViewSource: func(source string) {
-			d.e.Go("/skills?" + url.Values{"scope": {"project:" + d.project.Path}, "source": {source}}.Encode())
-		},
+		OnViewSource:     d.viewSource,
 	}
 	list.ShowOr(func() bool {
 		return slices.ContainsFunc(d.failures(), func(f failure) bool { return f.unread })
@@ -349,19 +352,26 @@ func (d *detail) show(k panelKey) {
 		d.mcp.Create(true, done)
 	case k.mode == "create-sub-agent":
 		d.sub.Create(done)
-	case k.mode != "":
-		d.skillPanel()
+	case k.mode == "create-skill":
+		skillimport.CreatePanel(d.e, skillimport.CreateOptions{ProjectPath: d.project.Path, OnDone: done})
+	case k.mode == "import-skill":
+		skillimport.ImportFolderPanel(d.e, skillimport.FolderOptions{ProjectPath: d.project.Path, OnDone: done})
+	case k.mode == "import-github-skill":
+		skillimport.ImportGitPanel(d.e, skillimport.GitOptions{ProjectPath: d.project.Path, OnDone: done})
 	case k.kind == "mcp" && k.key != "":
 		d.mcp.Show(k.key, func(key string) { d.choose(key, "mcp") })
 	case k.kind == "skill" && k.key != "":
 		ui.DynamicOn(func() bool {
-			return slices.ContainsFunc(d.projectSkills(), func(x api.SkillResponse) bool { return x.Name == k.key })
+			_, there := d.skill(k.key)
+			return there
 		}, func(there bool) {
-			if there {
-				d.skillPanel()
-			} else {
+			if !there {
 				d.nothing()
+				return
 			}
+			skillui.Detail(d.e, skillui.DetailOptions{
+				Name: k.key, ProjectPath: d.project.Path, Skill: d.skill, Dialogs: d.dialogs, OpenSource: d.viewSource,
+			})
 		})
 	case k.kind == "sub-agent" && k.key != "":
 		d.sub.Show(k.key, func(key string) { d.choose(key, "sub-agent") })
@@ -370,10 +380,20 @@ func (d *detail) show(k panelKey) {
 	}
 }
 
-// skillPanel is where the skill's detail and the create and import panels go.
-// shortcut: those are part of the skills page, which does not offer them to
-// other pages yet; call them from here once it does.
-func (d *detail) skillPanel() { page.NotPorted(d.e, "skills") }
+// skill is the project's skill of name as it is now.
+func (d *detail) skill(name string) (page.SkillGroup, bool) {
+	groups := page.GroupSkills(d.projectSkills(), d.e.Agents().Usable)
+	i := slices.IndexFunc(groups, func(g page.SkillGroup) bool { return g.Name == name })
+	if i < 0 {
+		return page.SkillGroup{}, false
+	}
+	return groups[i], true
+}
+
+// viewSource opens the skills page's view of a source of this project.
+func (d *detail) viewSource(source string) {
+	d.e.Go("/skills?" + url.Values{"scope": {"project:" + d.project.Path}, "source": {source}}.Encode())
+}
 
 // nothing is shown while nothing is chosen.
 func (d *detail) nothing() {
