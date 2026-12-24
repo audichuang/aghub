@@ -59,7 +59,7 @@ func (m *Model) emptyPanel() {
 		kit.Text(m.t.T("skillsEmptyStateHint"), kit.TextSm, kit.LineSm, kit.Muted)
 		ui.Row().Style(s.Gap(kit.Space2)).Children(func() {
 			// The market and the import panel are not ported.
-			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("discoverSkills"), nil)
+			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("menu.discoverSkills"), nil)
 			kit.Button(kit.Secondary, kit.ButtonMd, "", m.t.T("importFromFile"), nil)
 		})
 	})
