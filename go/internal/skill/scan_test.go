@@ -34,7 +34,8 @@ func TestScanSkills(t *testing.T) {
 	full := ScanOptions{MaxDepth: 5, FullDepth: true, RespectGitignore: true}
 	depth := func(n int) ScanOptions { return ScanOptions{MaxDepth: n, FullDepth: true} }
 	def := DefaultScanOptions()
-	// files: directory -> frontmatter name
+	// The tests of scan.rs with their literals, plus ignore-rule cases.
+	// dirs: directory -> frontmatter name
 	for label, c := range map[string]struct {
 		dirs     map[string]string
 		extra    map[string]string
@@ -42,22 +43,35 @@ func TestScanSkills(t *testing.T) {
 		priority []string
 		want     []string // directories relative to the base, "." for itself
 	}{
-		"root skill":       {dirs: map[string]string{".": "root-skill"}, opts: def, want: []string{"."}},
-		"root full depth":  {dirs: map[string]string{".": "root-skill", "nested/nested-skill": "n"}, opts: full, want: []string{".", "nested/nested-skill"}},
-		"priority first":   {dirs: map[string]string{"skills/priority": "p", "some/deep/path/deep": "d"}, opts: def, priority: []string{"skills"}, want: []string{"skills/priority"}},
-		"priority full":    {dirs: map[string]string{"skills/priority": "p", "some/deep/path/deep": "d"}, opts: full, priority: []string{"skills"}, want: []string{"skills/priority", "some/deep/path/deep"}},
-		"two priorities":   {dirs: map[string]string{"a/one": "1x", "b/two": "2x"}, opts: def, priority: []string{"a", "b"}, want: []string{"a/one", "b/two"}},
-		"three in one":     {dirs: map[string]string{"s/one": "a", "s/two": "b", "s/three": "c"}, opts: def, priority: []string{"s"}, want: []string{"s/one", "s/three", "s/two"}},
-		"dedup":            {dirs: map[string]string{"skills/dup": "dup", "other/location/dup": "dup"}, opts: full, priority: []string{"skills"}, want: []string{"skills/dup"}},
-		"missing priority": {opts: def, priority: []string{"does-not-exist"}},
-		"file priority":    {extra: map[string]string{"not-a-dir": "x"}, opts: def, priority: []string{"not-a-dir"}},
-		"beyond depth":     {dirs: map[string]string{"a/b/c/d/e/f/deep": "d"}, opts: depth(3)},
-		"depth zero":       {dirs: map[string]string{"subdir/nested": "n"}, opts: depth(0)},
-		"depth one":        {dirs: map[string]string{"shallow": "s", "subdir/nested": "n"}, opts: depth(1), want: []string{"shallow"}},
-		"unicode":          {dirs: map[string]string{"u": "中文技能-ñ-emoji"}, opts: full, want: []string{"u"}},
-		"gitignore": {dirs: map[string]string{"node_modules/skill1": "ignored", "valid": "v"},
-			extra: map[string]string{".git/HEAD": "", ".gitignore": "node_modules/"}, opts: full, want: []string{"valid"}},
-		"gitignore off": {dirs: map[string]string{"node_modules/skill1": "n"},
+		"base path is skill": {dirs: map[string]string{".": "root-skill"}, opts: def, want: []string{"."}},
+		"base path is skill with full depth": {dirs: map[string]string{".": "root-skill", "nested/nested-skill": "nested-skill"},
+			opts: full, want: []string{".", "nested/nested-skill"}},
+		"priority first": {dirs: map[string]string{"skills/priority-skill": "priority-skill", "some/deep/path/deep-skill": "deep-skill"},
+			opts: def, priority: []string{"skills"}, want: []string{"skills/priority-skill"}},
+		"full depth": {dirs: map[string]string{"skills/priority-skill": "priority-skill", "some/deep/path/deep-skill": "deep-skill"},
+			opts: full, priority: []string{"skills"}, want: []string{"skills/priority-skill", "some/deep/path/deep-skill"}},
+		"multiple priority directories": {dirs: map[string]string{"skills1/skill-from-dir1": "skill-from-dir1", "skills2/skill-from-dir2": "skill-from-dir2"},
+			opts: def, priority: []string{"skills1", "skills2"}, want: []string{"skills1/skill-from-dir1", "skills2/skill-from-dir2"}},
+		"multiple skills in priority dir": {dirs: map[string]string{"skills/skill-one": "skill-one", "skills/skill-two": "skill-two", "skills/skill-three": "skill-three"},
+			opts: def, priority: []string{"skills"}, want: []string{"skills/skill-one", "skills/skill-three", "skills/skill-two"}},
+		"found in priority only": {dirs: map[string]string{"priority/priority-only-skill": "priority-only-skill"},
+			opts: def, priority: []string{"priority"}, want: []string{"priority/priority-only-skill"}},
+		"dedup priority vs recursive": {dirs: map[string]string{"skills/duplicate-name": "duplicate-name", "other/location/duplicate-name": "duplicate-name"},
+			opts: full, priority: []string{"skills"}, want: []string{"skills/duplicate-name"}},
+		"priority directory not exists": {opts: def, priority: []string{"does-not-exist"}},
+		"priority path is file": {extra: map[string]string{"not-a-dir": "I am a file, not a directory"},
+			opts: def, priority: []string{"not-a-dir"}},
+		"beyond depth":   {dirs: map[string]string{"a/b/c/d/e/f/deep": "d"}, opts: depth(3)},
+		"max depth zero": {dirs: map[string]string{"subdir/nested-skill": "nested-skill"}, opts: depth(0)},
+		"max depth one": {dirs: map[string]string{"shallow-skill": "shallow-skill", "subdir/nested-skill": "nested-skill"},
+			opts: depth(1), want: []string{"shallow-skill"}},
+		"nested skill directories": {dirs: map[string]string{"root-level-skill": "root-level-skill", "nested/deep/path/deeply-nested-skill": "deeply-nested-skill"},
+			opts: ScanOptions{MaxDepth: 10, FullDepth: true, RespectGitignore: true}, want: []string{"nested/deep/path/deeply-nested-skill", "root-level-skill"}},
+		"special characters": {dirs: map[string]string{"special-skill": "skill-with-hyphens-and_underscores"}, opts: full, want: []string{"special-skill"}},
+		"unicode":            {dirs: map[string]string{"unicode-skill": "中文技能-ñ-emoji"}, opts: full, want: []string{"unicode-skill"}},
+		"gitignore filtering": {dirs: map[string]string{"node_modules/skill1": "ignored-skill", "valid-skill": "valid-skill"},
+			extra: map[string]string{".git/HEAD": "", ".gitignore": "node_modules/"}, opts: full, want: []string{"valid-skill"}},
+		"respect gitignore false": {dirs: map[string]string{"node_modules/skill1": "normally-ignored-skill"},
 			extra: map[string]string{".git/HEAD": "", ".gitignore": "node_modules/"}, opts: depth(5), want: []string{"node_modules/skill1"}},
 		"gitignore outside a repo": {dirs: map[string]string{"a": "a"}, extra: map[string]string{".gitignore": "a"}, opts: full, want: []string{"a"}},
 		".ignore":                  {dirs: map[string]string{"a": "a"}, extra: map[string]string{".ignore": "a"}, opts: full},

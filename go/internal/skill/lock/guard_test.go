@@ -65,6 +65,19 @@ func TestKilledHolderReleases(t *testing.T) {
 	g.Release()
 }
 
+// guard.rs: a_relative_root_resolves_through_the_cwd.
+func TestRelativeRootResolvesThroughCwd(t *testing.T) {
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	must(t, os.Mkdir(filepath.Join(cwd, "sub"), 0o755))
+	t.Chdir(filepath.Join(cwd, "sub"))
+	for path, want := range map[string]string{"..": cwd, ".": filepath.Join(cwd, "sub")} {
+		if got := ResolveExisting(path); got != want {
+			t.Errorf("%q resolved to %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestHeldLockTimesOut(t *testing.T) {
 	root := t.TempDir()
 	spawnHolder(t, root, 30*time.Second)
