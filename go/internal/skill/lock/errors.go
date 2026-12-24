@@ -47,10 +47,7 @@ func IOError(err error) *Error {
 	var errno syscall.Errno
 	if errors.As(err, &errno) {
 		if native := paths.Errno(errno); native != errno {
-			if errno == syscall.EISDIR {
-				out.Kind = KindPermissionDenied
-			}
-			errno = native
+			errno, out.Kind = native, KindPermissionDenied
 		}
 		text := errno.Error()
 		if text != "" && text[0] >= 'a' && text[0] <= 'z' {

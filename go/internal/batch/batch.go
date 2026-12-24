@@ -285,7 +285,8 @@ type Backing struct {
 
 // BackingOf resolves path.
 func BackingOf(path string) Backing {
-	b := Backing{Path: lock.ResolveExisting(path)}
+	// Rust prints this path in its refusals, \\?\ prefix and all.
+	b := Backing{Path: lock.Verbatim(lock.ResolveExisting(path))}
 	if info, err := os.Stat(b.Path); err == nil && runtime.GOOS != "windows" {
 		b.info = info
 	}

@@ -151,8 +151,8 @@ func TestUpdate(t *testing.T) {
 // The lock write is the last step: its failure must take the Master and the
 // link back out and leave the lock as it was.
 func TestInstallLocalRollsBackAfterTheCopy(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a directory that refuses new files")
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file modes")
 	}
 	m, root := project(t)
 	source := filepath.Join(t.TempDir(), "pk")
@@ -165,10 +165,16 @@ func TestInstallLocalRollsBackAfterTheCopy(t *testing.T) {
 	}
 	lockFile := filepath.Join(root, "skills-lock.json")
 	put(t, lockFile, "{\"version\":1,\"skills\":{}}\n")
-	if err := os.Chmod(root, 0o555); err != nil {
+	// What refuses the lock's rename: its directory's mode on unix, the file's
+	// read-only attribute on Windows.
+	sealed, mode := root, os.FileMode(0o555)
+	if runtime.GOOS == "windows" {
+		sealed, mode = lockFile, 0o444
+	}
+	if err := os.Chmod(sealed, mode); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(root, 0o755) })
+	t.Cleanup(func() { os.Chmod(sealed, 0o755) })
 
 	_, err := m.InstallLocal(source, []model.AgentType{model.Claude}, nil)
 	if code(err) != string(model.CodeSkillLock) {

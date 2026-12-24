@@ -368,6 +368,12 @@ func runDelete(t *testing.T, c deleteCase, bin, name string, modes bool) string 
 	}
 	r := s.exec(bin, line(args)...)
 	clean := func(out string) string {
+		if runtime.GOOS == "windows" {
+			// The goldens have the home under the sandbox, as it is on unix.
+			home := filepath.Join(s.Root, "home")
+			out = strings.ReplaceAll(out, s.Home, home)
+			out = strings.ReplaceAll(out, strings.ReplaceAll(s.Home, `\`, `\\`), strings.ReplaceAll(home, `\`, `\\`))
+		}
 		return rootPaths.ReplaceAllStringFunc(s.normalize(out), func(path string) string {
 			if runtime.GOOS != "windows" {
 				return path
