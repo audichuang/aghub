@@ -103,3 +103,4 @@ windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no f
 windows internal/parity TestSkillWritesDiskFull/agents # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/update # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit to fake a full disk with
+windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
