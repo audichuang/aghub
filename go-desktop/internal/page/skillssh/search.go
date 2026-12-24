@@ -160,8 +160,8 @@ func results(e *page.Env, locks *installed, in *installer, q string) {
 	})
 }
 
-// cell is one of four equal columns: the widths the React page asks for sit in a
-// header that react-virtuoso never renders.
+// cell is one of four equal columns. The React page has its column names and
+// widths in a header that react-virtuoso never renders, so there is neither.
 func cell() ui.Element {
 	return ui.Row().Style(s.Width(s.Percent(25)), s.PaddingX(kit.Space2), s.PaddingY(kit.Space2), s.Gap(kit.Space2), s.Align(s.Center), s.NoShrink(true), s.MinWidth(s.Px(0))).
 		Role(ui.RoleCell)
@@ -175,13 +175,6 @@ func wrapped(text string, color s.Color) ui.Element {
 func (x *search) table(locks *installed, in *installer) {
 	t := x.e.T
 	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Role(ui.RoleTable).Label("skills.sh").Children(func() {
-		ui.Row().Style(s.Height(rowHeight), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Border), s.Align(s.Center)).Role(ui.RoleRow).Children(func() {
-			for _, name := range []string{t.T("name"), t.T("installs"), t.T("source"), ""} {
-				cell().Role(ui.RoleColumnHeader).Children(func() {
-					kit.Line(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
-				})
-			}
-		})
 		compact := compactNumber(t)
 		list := ui.List(x.rows, func(f found) int { return f.At }, func(f found, _ ui.ListRow) {
 			if f.At < 0 {
