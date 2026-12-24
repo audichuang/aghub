@@ -231,6 +231,7 @@ func init() {
 
 	scenes = append(scenes,
 		skillimportScene("create", none, nil, create),
+		skillimportScene("create-bottom", none, nil, create, skillimportScroll),
 		skillimportScene("create-invalid", none, nil, create, skillimportClick("建立")),
 		skillimportScene("create-partial", none, refused("POST", "agents/codex/skills", "a skill of that name exists"), create,
 			append(filled, skillimportClick("Codex", "建立"))...),
@@ -258,6 +259,8 @@ func init() {
 		skillimportScene("source-credential", none, needs, source),
 		skillimportScene("source-binding", none, needs, source, binding),
 		skillimportScene("source-confirm", none, nil, source, skillimportClick("全選", "安裝已選取 (2)")),
+		skillimportScene("source-confirm-picked", none, nil, source, skillimportClick("全選", "安裝已選取 (2)"),
+			skillimportPick(ui.RoleCheckBox, "Claude Code"), skillimportPick(ui.RoleCheckBox, "Cursor / OpenCode")),
 		skillimportScene("sync", none, nil, syncDialog),
 		skillimportScene("sync-matched", none, nil, syncDialog, skillimportClick("掃描")),
 		skillimportScene("sync-preview", none, nil, syncDialog, skillimportClick("掃描"), skillimportPick(ui.RoleButton, "pdf-tools")),
