@@ -77,7 +77,7 @@ func codePoints(s string) []uint32 {
 			nfd = append(nfd, c)
 		}
 	}
-	reorder(nfd)
+	reorder(nfd, ccc)
 	return nfd
 }
 

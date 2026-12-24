@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode"
 )
 
 //go:embed data/nfkd.txt
@@ -68,11 +67,11 @@ func NFKC(s string) string {
 			d = append(d, c)
 		}
 	}
-	reorder(d)
+	reorder(d, combiningClass)
 	var out []rune
 	starter, last := -1, -1 // last: class of the previous mark after the starter
 	for _, c := range d {
-		class := int(ccc(c))
+		class := int(combiningClass(c))
 		if starter >= 0 && (last == -1 || last < class) {
 			if p, ok := composite(uint32(out[starter]), c); ok {
 				out[starter] = rune(p)
@@ -92,18 +91,11 @@ func NFKC(s string) string {
 // Lower is Rust's str::to_lowercase: unlike strings.ToLower it maps İ to two
 // code points and a word-final Σ to ς.
 func Lower(s string) string {
-	if !strings.ContainsAny(s, "İΣ") {
-		return strings.ToLower(s)
-	}
 	runes := []rune(s)
-	cased := func(r rune) bool { return unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) }
-	ignorable := func(r rune) bool {
-		return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) || strings.ContainsRune("'.:\u00B7\u2019", r)
-	}
 	casedBeyond := func(i, step int) bool {
 		for i += step; i >= 0 && i < len(runes); i += step {
-			if !ignorable(runes[i]) {
-				return cased(runes[i])
+			if !has("case_ignorable", runes[i]) {
+				return has("cased", runes[i])
 			}
 		}
 		return false
@@ -116,7 +108,7 @@ func Lower(s string) string {
 		case r == 'Σ' && casedBeyond(i, -1) && !casedBeyond(i, 1):
 			b.WriteRune('ς')
 		default:
-			b.WriteRune(unicode.ToLower(r))
+			b.WriteRune(lowerRune(r))
 		}
 	}
 	return b.String()

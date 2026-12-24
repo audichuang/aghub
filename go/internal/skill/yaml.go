@@ -11,8 +11,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
 
 // A decoded value is nil, bool, int64 (negative integers), uint64, float64,
@@ -233,10 +234,10 @@ func rustQuote(s string) string {
 		case 0:
 			out.WriteString(`\0`)
 		default:
-			if unicode.IsPrint(r) && !unicode.Is(unicode.Mn, r) {
-				out.WriteRune(r)
-			} else {
+			if unidata.NeedsEscape(r) {
 				fmt.Fprintf(&out, `\u{%x}`, r)
+			} else {
+				out.WriteRune(r)
 			}
 		}
 	}

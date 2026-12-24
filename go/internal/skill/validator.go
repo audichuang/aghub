@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
@@ -124,9 +123,8 @@ func validateName(name, dir string) []string {
 	if strings.Contains(name, "--") {
 		problems = append(problems, "Skill name cannot contain consecutive hyphens")
 	}
-	// Rust's char::is_alphanumeric: Alphabetic or a number.
 	invalid := func(r rune) bool {
-		return r != '-' && !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.Other_Alphabetic, r)
+		return r != '-' && !unidata.IsAlphanumeric(r)
 	}
 	if strings.IndexFunc(name, invalid) >= 0 {
 		problems = append(problems, "Skill name '"+name+"' contains invalid characters. Only letters, digits, and hyphens are allowed.")

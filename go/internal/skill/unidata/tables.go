@@ -102,7 +102,7 @@ func load() {
 
 const emptyPage = 0xFFFF
 
-// ccc is the canonical combining class.
+// ccc is the canonical combining class in feruca's Unicode version.
 func ccc(cp uint32) uint8 {
 	if cp > 125258 {
 		return 0
@@ -149,10 +149,10 @@ func decomposeHangul(out []uint32, s uint32) []uint32 {
 
 // reorder puts combining marks into canonical order (a stable sort by class
 // inside each run of non-starters).
-func reorder(cps []uint32) {
+func reorder(cps []uint32, class func(uint32) uint8) {
 	for i := 1; i < len(cps); i++ {
 		for j := i; j > 0; j-- {
-			a, b := ccc(cps[j-1]), ccc(cps[j])
+			a, b := class(cps[j-1]), class(cps[j])
 			if b == 0 || a <= b {
 				break
 			}
