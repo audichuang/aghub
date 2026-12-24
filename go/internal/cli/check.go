@@ -292,7 +292,7 @@ func writeSidecar(path string, scope Scope, started string, online bool, views [
 		return err
 	}
 	if err := lock.AtomicWrite(path, append(body, '\n')); err != nil {
-		return &model.ContextError{Context: "write sidecar " + path, Cause: fmt.Errorf("%w%s", err, tempFileAt(err))}
+		return &model.ContextError{Context: "write sidecar " + path, Cause: err}
 	}
 	return nil
 }

@@ -2,14 +2,15 @@ package lock
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
 
@@ -167,15 +168,21 @@ func EnsureWritable(global bool, projectRoot string) error {
 	return nil
 }
 
-// atPath names the temp file that could not be created or written, as Rust's
-// tempfile does; its other steps fail without a name.
+// atPath names the temp file that could not be created or written by its
+// absolute path, as Rust's tempfile does; its other steps fail without a name.
 func atPath(err error) error {
 	var failed *fs.PathError
 	if !errors.As(err, &failed) {
 		return err
 	}
+	path := failed.Path
+	if !filepath.IsAbs(path) {
+		if cwd, err := paths.Getwd(); err == nil {
+			path = paths.Join(cwd, path)
+		}
+	}
 	own := IOError(err)
-	own.Msg += fmt.Sprintf(" at path %q", failed.Path)
+	own.Msg += " at path " + jsonc.Quote(path)
 	return own
 }
 

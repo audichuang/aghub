@@ -21,32 +21,32 @@ import (
 // A write case runs several commands in one sandbox and compares, after each
 // one, the output and every file, link and mode under the sandbox.
 
-type step struct {
+type skillStep struct {
 	args string // words; <ROOT>, <HOME> and <PROJ> are replaced
 	argv []string
 	do   func(*sandbox) // changes the sandbox instead of running a command
 	full string         // ulimit -f: a write past so many blocks fails, "" = no limit
 }
 
-func run(args string) step          { return step{args: args} }
-func argv(args ...string) step      { return step{argv: args} }
-func change(do func(*sandbox)) step { return step{do: do} }
-func limited(blocks, args string) step {
-	return step{args: args, full: blocks}
+func run(args string) skillStep          { return skillStep{args: args} }
+func argv(args ...string) skillStep      { return skillStep{argv: args} }
+func change(do func(*sandbox)) skillStep { return skillStep{do: do} }
+func limited(blocks, args string) skillStep {
+	return skillStep{args: args, full: blocks}
 }
 func inProjectDir(s *sandbox) { s.mkdir(filepath.Join(s.Project, ".claude")); s.Dir = s.Project }
 
-type writeCase struct {
+type skillWriteCase struct {
 	name     string
 	fixture  func(*sandbox)
-	steps    []step
+	steps    []skillStep
 	unixOnly bool
 	// outputOnly: the files differ on purpose, the reason is at the case.
 	outputOnly bool
 }
 
 // Rust's tempfile and Go name a lock temp file with their own random suffix.
-var tempName = regexp.MustCompile(`\.lock\.[0-9A-Za-z]+`)
+var skillTempName = regexp.MustCompile(`\.lock\.[0-9A-Za-z]+`)
 
 var timestamp = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?`)
 
@@ -105,7 +105,7 @@ func tree(s *sandbox) string {
 	return out.String()
 }
 
-func checkWrite(t *testing.T, c writeCase) {
+func checkWrite(t *testing.T, c skillWriteCase) {
 	t.Helper()
 	if c.unixOnly && runtime.GOOS == "windows" {
 		t.Skip("unix only")
@@ -142,8 +142,8 @@ func checkWrite(t *testing.T, c writeCase) {
 				s.Vars[asCLI] = oracleVersion // the oracle does not read it
 				r = s.exec("/bin/sh", append([]string{"-c", `trap "" XFSZ; ulimit -f "$0"; exec "$@"`, st.full, bin}, expanded...)...)
 			}
-			r.stdout = tempName.ReplaceAllString(s.normalize(r.stdout), ".lock.*")
-			r.stderr = tempName.ReplaceAllString(s.normalize(r.stderr), ".lock.*")
+			r.stdout = skillTempName.ReplaceAllString(s.normalize(r.stdout), ".lock.*")
+			r.stderr = skillTempName.ReplaceAllString(s.normalize(r.stderr), ".lock.*")
 			out = append(out, observed{r, tree(s)})
 		}
 		return out
@@ -240,7 +240,7 @@ func zipped(s *sandbox) {
 	}
 }
 
-func readOnly(rel string, mode os.FileMode) func(*sandbox) {
+func skillReadOnly(rel string, mode os.FileMode) func(*sandbox) {
 	return func(s *sandbox) {
 		path := s.at(rel)
 		if err := os.Chmod(path, mode); err != nil {
@@ -256,7 +256,7 @@ func link(target, at string) func(*sandbox) {
 	}
 }
 
-func remove(rel string) step {
+func remove(rel string) skillStep {
 	return change(func(s *sandbox) {
 		if err := os.RemoveAll(s.at(rel)); err != nil {
 			s.t.Fatal(err)
@@ -274,8 +274,8 @@ func lockFor(name, owner, kind, url string) func(*sandbox) {
 
 func TestSkillWrites(t *testing.T) {
 	const from = "add skills --from <ROOT>/src/pk"
-	cases := []writeCase{
-		{name: "manual add", steps: []step{
+	cases := []skillWriteCase{
+		{name: "manual add", steps: []skillStep{
 			run("add skills --name alpha --json"),
 			run("add skills --name alpha --json"),
 			run("add skills --name alpha"),
@@ -283,7 +283,7 @@ func TestSkillWrites(t *testing.T) {
 			run("-a codex add skills --name alpha --json"),
 			run("get skills --json"),
 		}},
-		{name: "manual add fields", steps: []step{
+		{name: "manual add fields", steps: []skillStep{
 			argv("add", "skills", "--name", "My Skill: v2", "-d", "two\nlines", "--author", "a: b", "--version", "1.0",
 				"--tools", "Read, Bash", "--tools", "Edit", "--json"),
 			argv("add", "skills", "--name", "empty", "-d", "", "--author", "", "--version", "", "--tools", "", "--json"),
@@ -293,7 +293,7 @@ func TestSkillWrites(t *testing.T) {
 			argv("add", "skills", "--name", "..", "--json"),
 			run("add skills --name plain -v"),
 		}},
-		{name: "add usage", steps: []step{
+		{name: "add usage", steps: []skillStep{
 			run("add skills --json"),
 			run("add skills --instruction x --name a --json"),
 			run("add skills --instruction= --universal"),
@@ -306,26 +306,26 @@ func TestSkillWrites(t *testing.T) {
 			run("-p add skills --name x --json"),
 			run("-v -p add skills --name x"),
 		}},
-		{name: "manual add over an existing master", fixture: put("home/.aghub/kept/SKILL.md", manifest("kept", "author: me")), steps: []step{
+		{name: "manual add over an existing master", fixture: put("home/.aghub/kept/SKILL.md", manifest("kept", "author: me")), steps: []skillStep{
 			run("-v add skills --name kept -d other --json"),
 		}},
-		{name: "manual add over a master that does not parse", fixture: put("home/.aghub/bad/SKILL.md", "no frontmatter"), steps: []step{
+		{name: "manual add over a master that does not parse", fixture: put("home/.aghub/bad/SKILL.md", "no frontmatter"), steps: []skillStep{
 			run("add skills --name bad --json"),
 		}},
-		{name: "manual add with the slot taken by a folder", fixture: put("home/.claude/skills/taken/notes.txt", "mine"), steps: []step{
+		{name: "manual add with the slot taken by a folder", fixture: put("home/.claude/skills/taken/notes.txt", "mine"), steps: []skillStep{
 			run("add skills --name taken --json"),
 		}},
-		{name: "manual add with the slot taken by a file", fixture: put("home/.claude/skills/taken", "mine"), steps: []step{
+		{name: "manual add with the slot taken by a file", fixture: put("home/.claude/skills/taken", "mine"), steps: []skillStep{
 			run("add skills --name taken --json"),
 		}},
-		{name: "manual add with the slot linked elsewhere", fixture: all(put("other/notes", "x"), link("other", "home/.claude/skills/taken")), steps: []step{
+		{name: "manual add with the slot linked elsewhere", fixture: all(put("other/notes", "x"), link("other", "home/.claude/skills/taken")), steps: []skillStep{
 			run("add skills --name taken --json"),
 		}},
-		{name: "manual add beside an unmigrated copy", fixture: put("home/.claude/skills/old/SKILL.md", manifest("old")), steps: []step{
+		{name: "manual add beside an unmigrated copy", fixture: put("home/.claude/skills/old/SKILL.md", manifest("old")), steps: []skillStep{
 			run("add skills --name old --json"),
 		}},
 
-		{name: "from folder", fixture: source, steps: []step{
+		{name: "from folder", fixture: source, steps: []skillStep{
 			run(from + " --json"),
 			run(from + " --json"),
 			run(from),
@@ -339,111 +339,111 @@ func TestSkillWrites(t *testing.T) {
 			remove("home/.claude/skills/pk"),
 			run(from + " --json"),
 		}},
-		{name: "from spellings", fixture: source, steps: []step{
+		{name: "from spellings", fixture: source, steps: []skillStep{
 			run("add skills --from <ROOT>/src/pk/ --json"),
 			run("-a cursor add skills --from <ROOT>/src/pk/SKILL.md --json"),
 			run("-a kiro add skills --from <ROOT>/home/../src//./pk --json"),
 		}},
-		{name: "from a relative path", fixture: all(source, func(s *sandbox) { s.Dir = filepath.Join(s.Root, "src") }), steps: []step{
+		{name: "from a relative path", fixture: all(source, func(s *sandbox) { s.Dir = filepath.Join(s.Root, "src") }), steps: []skillStep{
 			run("add skills --from pk --json"),
 			run("-a cursor add skills --from ./pk/SKILL.md --json"),
 		}},
-		{name: "from a bare marker", fixture: all(source, func(s *sandbox) { s.Dir = filepath.Join(s.Root, "src", "pk") }), steps: []step{
+		{name: "from a bare marker", fixture: all(source, func(s *sandbox) { s.Dir = filepath.Join(s.Root, "src", "pk") }), steps: []skillStep{
 			run("add skills --from SKILL.md --json"),
 			run("add skills --from ./SKILL.md --json"),
 		}},
-		{name: "from a home path", fixture: put("home/mine/pk/SKILL.md", manifest("pk")), unixOnly: true, steps: []step{
+		{name: "from a home path", fixture: put("home/mine/pk/SKILL.md", manifest("pk")), unixOnly: true, steps: []skillStep{
 			run("add skills --from ~/mine/pk --json"),
 		}},
-		{name: "from the master itself", fixture: put("home/.aghub/pk/SKILL.md", manifest("pk")), steps: []step{
+		{name: "from the master itself", fixture: put("home/.aghub/pk/SKILL.md", manifest("pk")), steps: []skillStep{
 			run("add skills --from <HOME>/.aghub/pk --json"),
 		}},
-		{name: "from a package or a lone file", fixture: all(source, zipped, put("src/one.md", manifest("one"))), steps: []step{
+		{name: "from a package or a lone file", fixture: all(source, zipped, put("src/one.md", manifest("one"))), steps: []skillStep{
 			run("add skills --from <ROOT>/src/pk.skill --json"),
 			run("add skills --from <ROOT>/src/one.md --json"),
 			run("add skills --from <ROOT>/src/pk/scripts/run.sh --json"),
 			run("add skills --from <ROOT>/src/pk/scripts --json"),
 		}},
-		{name: "from a lowercase marker", fixture: put("src/low/skill.md", manifest("low")), steps: []step{
+		{name: "from a lowercase marker", fixture: put("src/low/skill.md", manifest("low")), steps: []skillStep{
 			run("add skills --from <ROOT>/src/low --json"),
 		}},
-		{name: "from renamed", fixture: put("src/pk/SKILL.md", "---\nname: pk\ndescription: d\nzeta: [1, {a: b}]\nalpha: null\n---\n\n\nbody\n\n"), steps: []step{
+		{name: "from renamed", fixture: put("src/pk/SKILL.md", "---\nname: pk\ndescription: d\nzeta: [1, {a: b}]\nalpha: null\n---\n\n\nbody\n\n"), steps: []skillStep{
 			run("add skills --from <ROOT>/src/pk --name New_Name --json"),
 			run("add skills --from <ROOT>/src/pk --name New_Name --json"),
 			run("add skills --from <ROOT>/src/pk --json"),
 		}},
-		{name: "from renamed onto a master", fixture: all(source, put("home/.aghub/taken/SKILL.md", manifest("taken"))), steps: []step{
+		{name: "from renamed onto a master", fixture: all(source, put("home/.aghub/taken/SKILL.md", manifest("taken"))), steps: []skillStep{
 			run(from + " --name taken --json"),
 		}},
-		{name: "from renamed lowercase marker", fixture: put("src/low/skill.md", manifest("low")), steps: []step{
+		{name: "from renamed lowercase marker", fixture: put("src/low/skill.md", manifest("low")), steps: []skillStep{
 			run("add skills --from <ROOT>/src/low --name other --json"),
 		}},
 		{name: "from adopts an identical master", fixture: all(source, put("home/.aghub/pk/SKILL.md", manifest("pk", "license: MIT")),
 			put("home/.aghub/pk/scripts/run.sh", "echo hi\n"), put("home/.aghub/pk/.hidden", "x"),
-			put("home/.aghub/pk/references/__pycache__", "a file of that name")), steps: []step{
+			put("home/.aghub/pk/references/__pycache__", "a file of that name")), steps: []skillStep{
 			run(from + " --json"),
 		}},
-		{name: "from beside a different master", fixture: all(source, put("home/.aghub/pk/SKILL.md", manifest("pk"))), steps: []step{
+		{name: "from beside a different master", fixture: all(source, put("home/.aghub/pk/SKILL.md", manifest("pk"))), steps: []skillStep{
 			run(from + " --json"),
 		}},
-		{name: "from beside a linked master", fixture: all(source, put("other/SKILL.md", manifest("pk")), link("other", "home/.aghub/pk")), steps: []step{
+		{name: "from beside a linked master", fixture: all(source, put("other/SKILL.md", manifest("pk")), link("other", "home/.aghub/pk")), steps: []skillStep{
 			run(from + " --json"),
 		}},
 		{name: "from beside a master holding a link", fixture: all(source, put("home/.aghub/pk/SKILL.md", manifest("pk")),
-			put("other/notes", "x"), link("other", "home/.aghub/pk/ref")), steps: []step{
+			put("other/notes", "x"), link("other", "home/.aghub/pk/ref")), steps: []skillStep{
 			run(from + " --json"),
 		}},
-		{name: "from owned by another source", fixture: all(source, lockFor("pk", "o/r", "github", "https://token@github.com/o/r.git")), steps: []step{
+		{name: "from owned by another source", fixture: all(source, lockFor("pk", "o/r", "github", "https://token@github.com/o/r.git")), steps: []skillStep{
 			run(from + " --json"),
 		}},
 		{name: "from with its own lock entry", fixture: all(source, func(s *sandbox) {
 			lockFor("pk", filepath.Join(s.Root, "src", "pk"), "local", filepath.Join(s.Root, "src", "pk"))(s)
-		}), steps: []step{
+		}), steps: []skillStep{
 			run(from + " --json"),
 		}},
-		{name: "from keeps other lock entries", fixture: all(source, lockFor("other", "o/r", "github", "u")), steps: []step{
+		{name: "from keeps other lock entries", fixture: all(source, lockFor("other", "o/r", "github", "u")), steps: []skillStep{
 			run(from + " --json"),
 		}},
-		{name: "from with a broken lock", fixture: all(source, func(s *sandbox) { globalLock(s, "<<<<<<< HEAD\n") }), steps: []step{
+		{name: "from with a broken lock", fixture: all(source, func(s *sandbox) { globalLock(s, "<<<<<<< HEAD\n") }), steps: []skillStep{
 			run(from + " --json"),
 			run("-v " + from),
 			run("add skills --name manual --json"),
 		}},
-		// The failure after the destructive step: the Master and the link are
+		// The failure after the destructive skillStep: the Master and the link are
 		// written, then the lock cannot be, and both must go.
-		{name: "from rolls back when the lock cannot be written", unixOnly: true, fixture: all(source, lockFor("other", "o/r", "github", "u")), steps: []step{
+		{name: "from rolls back when the lock cannot be written", unixOnly: true, fixture: all(source, lockFor("other", "o/r", "github", "u")), steps: []skillStep{
 			run("add skills --name seed"),
-			change(readOnly("state/skills", 0o555)),
+			change(skillReadOnly("state/skills", 0o555)),
 			run(from + " --json"),
-			change(readOnly("state/skills", 0o755)),
+			change(skillReadOnly("state/skills", 0o755)),
 		}},
-		{name: "from rolls back when the slot is taken", fixture: all(source, put("home/.claude/skills/pk/notes", "mine")), steps: []step{
+		{name: "from rolls back when the slot is taken", fixture: all(source, put("home/.claude/skills/pk/notes", "mine")), steps: []skillStep{
 			run(from + " --json"),
 		}},
 		{name: "from keeps a found master when the slot is taken", fixture: all(source, put("home/.claude/skills/pk/notes", "mine"),
-			put("home/.aghub/pk/SKILL.md", manifest("pk", "license: MIT"))), steps: []step{
+			put("home/.aghub/pk/SKILL.md", manifest("pk", "license: MIT"))), steps: []skillStep{
 			run(from + " --json"),
 		}},
-		{name: "from a source with an unreadable file", unixOnly: true, fixture: all(source, readOnly("src/pk/scripts/run.sh", 0o000)), steps: []step{
+		{name: "from a source with an unreadable file", unixOnly: true, fixture: all(source, skillReadOnly("src/pk/scripts/run.sh", 0o000)), steps: []skillStep{
 			run(from + " --json"),
 		}},
 		{name: "unwritable skills dir", unixOnly: true, fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".claude", "skills")) },
-			readOnly("home/.claude/skills", 0o555)), steps: []step{
+			skillReadOnly("home/.claude/skills", 0o555)), steps: []skillStep{
 			run(from + " --json"),
 			run("add skills --name manual --json"),
 		}},
 		{name: "unwritable store", unixOnly: true, fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".aghub")) },
-			readOnly("home/.aghub", 0o555)), steps: []step{
+			skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
 			run(from + " --json"),
 			run("add skills --name manual --json"),
 		}},
-		{name: "broken agent config", fixture: all(source, put("home/.claude.json", "{")), steps: []step{
+		{name: "broken agent config", fixture: all(source, put("home/.claude.json", "{")), steps: []skillStep{
 			run(from + " --json"),
 			run("add skills --name manual --json"),
 			run("update skills manual --json"),
 		}},
 
-		{name: "project", fixture: all(source, inProjectDir), steps: []step{
+		{name: "project", fixture: all(source, inProjectDir), steps: []skillStep{
 			run("-p add skills --name manual --json"),
 			run("-p add skills --name manual --json"),
 			run("-v -p " + from),
@@ -453,15 +453,15 @@ func TestSkillWrites(t *testing.T) {
 			run("-p update skills pk --tools Read --json"),
 		}},
 		{name: "project with a linked store", fixture: all(source, inProjectDir, func(s *sandbox) { s.mkdir(filepath.Join(s.Root, "elsewhere")) },
-			link("elsewhere", "proj/.aghub")), steps: []step{
+			link("elsewhere", "proj/.aghub")), steps: []skillStep{
 			run("-p add skills --name manual --json"),
 			run("-p " + from + " --json"),
 		}},
-		{name: "project at home", fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".claude")) }), steps: []step{
+		{name: "project at home", fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".claude")) }), steps: []skillStep{
 			run("-p add skills --name manual --json"),
 		}},
 		{name: "global store behind a link", fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Root, "elsewhere")) },
-			link("elsewhere", "home/.aghub")), steps: []step{
+			link("elsewhere", "home/.aghub")), steps: []skillStep{
 			run(from + " --json"),
 			run("-a cursor add skills --name manual --json"),
 		}},
@@ -469,7 +469,7 @@ func TestSkillWrites(t *testing.T) {
 	// Every agent's slot, in both scopes: the notes on shared directories and
 	// the agents that cannot hold skills.
 	for _, agent := range model.AllAgents {
-		cases = append(cases, writeCase{name: "agent " + string(agent), fixture: all(source, inProjectDir), steps: []step{
+		cases = append(cases, skillWriteCase{name: "agent " + string(agent), fixture: all(source, inProjectDir), steps: []skillStep{
 			run("-a " + string(agent) + " add skills --name manual --json"),
 			run("-a " + string(agent) + " " + from + " --json"),
 			run("-a " + string(agent) + " -p add skills --name mine --json"),
@@ -488,39 +488,39 @@ func TestSkillUpdates(t *testing.T) {
 		return all(put(master, content), link("home/.aghub/a", "home/.claude/skills/a"))
 	}
 	fm := func(front, body string) string { return "---\n" + front + "---\n" + body }
-	cases := []writeCase{
+	cases := []skillWriteCase{
 		{name: "fields", fixture: installed(fm("name: a\ndescription: d\nlicense: MIT\nzeta:\n- 1\n- k: v\n'quoted key': \"x: y\"\nAlpha: 1.50\nmulti: |\n  one\n  two\n",
-			"\n\n# Title\n\ntext\n\n")), steps: []step{
+			"\n\n# Title\n\ntext\n\n")), steps: []skillStep{
 			run("update skills a --json"),
 			argv("update", "skills", "a", "-d", "new\ndesc", "--author", "me", "--version", "2", "--tools", " Read ,, Bash "),
 			run("-v update skills a --json"),
 			argv("update", "skills", "a", "--tools", "", "--author", "", "--json"),
 			run("get skills --json"),
 		}},
-		{name: "from disk values", fixture: installed(fm("name: a\ndescription: d\nauthor: 7\nversion: 1.10\nallowed-tools: \"Read, Bash\"\n1: one\ntrue: two\n? [a]\n: b\n", "body")), steps: []step{
+		{name: "from disk values", fixture: installed(fm("name: a\ndescription: d\nauthor: 7\nversion: 1.10\nallowed-tools: \"Read, Bash\"\n1: one\ntrue: two\n? [a]\n: b\n", "body")), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
-		{name: "empty body", fixture: installed(fm("name: a\ndescription: d\n", "")), steps: []step{run("update skills a -d x --json")}},
-		{name: "crlf", fixture: installed("---\r\nname: a\r\ndescription: d\r\nk: v\r\n---\r\nbody\r\nmore\r\n"), steps: []step{run("update skills a -d x --json")}},
-		{name: "nested tags", fixture: installed(fm("name: a\ndescription: d\nk: !x [ !y 1 ]\n", "body")), steps: []step{
+		{name: "empty body", fixture: installed(fm("name: a\ndescription: d\n", "")), steps: []skillStep{run("update skills a -d x --json")}},
+		{name: "crlf", fixture: installed("---\r\nname: a\r\ndescription: d\r\nk: v\r\n---\r\nbody\r\nmore\r\n"), steps: []skillStep{run("update skills a -d x --json")}},
+		{name: "nested tags", fixture: installed(fm("name: a\ndescription: d\nk: !x [ !y 1 ]\n", "body")), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
 		// serde_yaml reads this and cannot write it: both lose the frontmatter.
-		{name: "unwritable value empties the frontmatter", fixture: installed(fm("name: a\ndescription: d\nk: {? {a: b} : c}\n", "body")), steps: []step{
+		{name: "unwritable value empties the frontmatter", fixture: installed(fm("name: a\ndescription: d\nk: {? {a: b} : c}\n", "body")), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
-		{name: "tagged value", fixture: installed(fm("name: a\ndescription: d\nk: !x 1\n", "body")), steps: []step{run("update skills a -d x --json")}},
-		{name: "unmigrated copy", fixture: put("home/.claude/skills/old/SKILL.md", manifest("old", "keep: me")), steps: []step{
+		{name: "tagged value", fixture: installed(fm("name: a\ndescription: d\nk: !x 1\n", "body")), steps: []skillStep{run("update skills a -d x --json")}},
+		{name: "unmigrated copy", fixture: put("home/.claude/skills/old/SKILL.md", manifest("old", "keep: me")), steps: []skillStep{
 			run("update skills old -d x --json"),
 			run("update skills old"),
 		}},
-		{name: "grouped folder", fixture: put("home/.claude/skills/group/deep/SKILL.md", manifest("nested")), steps: []step{
+		{name: "grouped folder", fixture: put("home/.claude/skills/group/deep/SKILL.md", manifest("nested")), steps: []skillStep{
 			run("update skills nested --author z --json"),
 		}},
-		{name: "lowercase marker", fixture: put("home/.claude/skills/low/skill.md", manifest("low")), steps: []step{
+		{name: "lowercase marker", fixture: put("home/.claude/skills/low/skill.md", manifest("low")), steps: []skillStep{
 			run("update skills low -d x --json"),
 		}},
-		{name: "missing and usage", fixture: installed(manifest("a")), steps: []step{
+		{name: "missing and usage", fixture: installed(manifest("a")), steps: []skillStep{
 			run("update skills nope --json"),
 			run("-v update skills nope"),
 			run("update skills a --instruction x --json"),
@@ -531,18 +531,18 @@ func TestSkillUpdates(t *testing.T) {
 		}},
 		{name: "linked manifest stays a link", unixOnly: true, fixture: all(put("dotfiles/SKILL.md", manifest("a")), func(s *sandbox) {
 			s.symlink(filepath.Join(s.Root, "dotfiles", "SKILL.md"), filepath.Join(s.Home, ".claude", "skills", "a", "SKILL.md"))
-		}), steps: []step{run("update skills a -d x --json")}},
-		{name: "read-only manifest is left whole", unixOnly: true, fixture: all(installed(manifest("a")), readOnly(master, 0o444)), steps: []step{
+		}), steps: []skillStep{run("update skills a -d x --json")}},
+		{name: "read-only manifest is left whole", unixOnly: true, fixture: all(installed(manifest("a")), skillReadOnly(master, 0o444)), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
-		{name: "read-only folder, writable manifest", unixOnly: true, fixture: all(installed(manifest("a")), readOnly("home/.aghub/a", 0o555)), steps: []step{
+		{name: "read-only folder, writable manifest", unixOnly: true, fixture: all(installed(manifest("a")), skillReadOnly("home/.aghub/a", 0o555)), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
-		{name: "mode is kept", unixOnly: true, fixture: all(installed(manifest("a")), readOnly(master, 0o600)), steps: []step{
+		{name: "mode is kept", unixOnly: true, fixture: all(installed(manifest("a")), skillReadOnly(master, 0o600)), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
 		{name: "project store linked away", fixture: all(inProjectDir, put("elsewhere/a/SKILL.md", manifest("a")), link("elsewhere", "proj/.aghub"),
-			link("elsewhere/a", "proj/.claude/skills/a")), steps: []step{
+			link("elsewhere/a", "proj/.claude/skills/a")), steps: []skillStep{
 			run("-p update skills a -d x --json"),
 		}},
 	}
@@ -563,12 +563,12 @@ func aged(rel string) func(*sandbox) {
 }
 
 func TestSkillWritesFileMetadata(t *testing.T) {
-	for _, c := range []writeCase{
-		{name: "add", fixture: all(source, aged("src/pk/SKILL.md"), aged("src/pk/scripts/run.sh")), steps: []step{
+	for _, c := range []skillWriteCase{
+		{name: "add", fixture: all(source, aged("src/pk/SKILL.md"), aged("src/pk/scripts/run.sh")), steps: []skillStep{
 			run("add skills --from <ROOT>/src/pk --json"),
 			run("add skills --from <ROOT>/src/pk --name renamed --json"),
 		}},
-		{name: "update", fixture: all(put("home/.claude/skills/a/SKILL.md", manifest("a")), aged("home/.claude/skills/a/SKILL.md")), steps: []step{
+		{name: "update", fixture: all(put("home/.claude/skills/a/SKILL.md", manifest("a")), aged("home/.claude/skills/a/SKILL.md")), steps: []skillStep{
 			run("update skills a --json"),
 		}},
 	} {
@@ -582,21 +582,21 @@ func TestSkillWritesDiskFull(t *testing.T) {
 	big := all(source, put("src/pk/big", strings.Repeat("x", 100_000)))
 	longLock := lockFor("other", "o/r", "github", strings.Repeat("u", 5000))
 	long := "update skills a -d " + strings.Repeat("n", 5000)
-	cases := []writeCase{
-		{name: "file larger than the limit", fixture: big, steps: []step{limited("50", from), limited("50", from+" --name other --json")}},
-		{name: "nothing fits", fixture: source, steps: []step{
+	cases := []skillWriteCase{
+		{name: "file larger than the limit", fixture: big, steps: []skillStep{limited("50", from), limited("50", from+" --name other --json")}},
+		{name: "nothing fits", fixture: source, steps: []skillStep{
 			limited("0", from), limited("0", from+" --json"), limited("0", from+" --name other"), limited("0", from+" --name other --json"),
 			limited("0", "add skills --name manual"), run("add skills --name manual --json"),
 		}},
-		{name: "lock does not fit", fixture: all(source, longLock), steps: []step{
+		{name: "lock does not fit", fixture: all(source, longLock), steps: []skillStep{
 			limited("2", from), limited("2", "-v "+from), limited("2", from+" --json"), limited("2", from+" --name other --json"),
 			limited("2", "add skills --name manual --json"), run(from + " --json"),
 		}},
-		{name: "project lock does not fit", fixture: all(source, inProjectDir), steps: []step{limited("0", "-p "+from+" --json")}},
-		{name: "agents", steps: []step{limited("0", "agents disable zed --json"), limited("0", "agents enable zed")}},
+		{name: "project lock does not fit", fixture: all(source, inProjectDir), steps: []skillStep{limited("0", "-p "+from+" --json")}},
+		{name: "agents", steps: []skillStep{limited("0", "agents disable zed --json"), limited("0", "agents enable zed")}},
 		// Rust truncates the manifest here; TestReplaceFileOnAFullDisk pins that Go does not.
-		{name: "update", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []step{limited("2", long)}},
-		{name: "update json", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []step{limited("2", long+" --json")}},
+		{name: "update", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []skillStep{limited("2", long)}},
+		{name: "update json", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []skillStep{limited("2", long+" --json")}},
 	}
 	for _, c := range cases {
 		c.unixOnly = true
@@ -617,14 +617,14 @@ func TestPluginOwnedSkills(t *testing.T) {
 				strings.ReplaceAll(filepath.Join(s.Root, "plugin"), `\`, `\\`)+`","version":"1.0.0"}]}}`)
 	}
 	owned := manifest("owned")
-	cases := []writeCase{
+	cases := []skillWriteCase{
 		{name: "update inside a plugin", fixture: all(plugin, put("plugin/skills/owned/SKILL.md", owned),
-			link("plugin/skills/owned", "home/.claude/skills/owned")), steps: []step{
+			link("plugin/skills/owned", "home/.claude/skills/owned")), steps: []skillStep{
 			run("update skills owned -d x --json"),
 			run("update skills owned -d x"),
 			run("-v update skills owned -d x"),
 		}},
-		{name: "update beside a plugin", fixture: all(plugin, put("home/.claude/skills/free/SKILL.md", manifest("free"))), steps: []step{
+		{name: "update beside a plugin", fixture: all(plugin, put("home/.claude/skills/free/SKILL.md", manifest("free"))), steps: []skillStep{
 			run("update skills free -d x --json"),
 		}},
 	}
@@ -635,7 +635,7 @@ func TestPluginOwnedSkills(t *testing.T) {
 
 // hold takes the mutation lock of the sandbox's global or project scope, which
 // the binaries of the following steps then fail to get, until release.
-func hold(project bool, held **lock.Guard) step {
+func hold(project bool, held **lock.Guard) skillStep {
 	return change(func(s *sandbox) {
 		scope := lock.Global
 		if project {
@@ -656,14 +656,14 @@ func hold(project bool, held **lock.Guard) step {
 func TestSkillWritesLockHeld(t *testing.T) {
 	var held *lock.Guard
 	release := change(func(*sandbox) { held.Release() })
-	cases := []writeCase{
-		{name: "global", fixture: all(source, put("home/.claude/skills/up/SKILL.md", manifest("up"))), steps: []step{
+	cases := []skillWriteCase{
+		{name: "global", fixture: all(source, put("home/.claude/skills/up/SKILL.md", manifest("up"))), steps: []skillStep{
 			hold(false, &held),
 			run("add skills --from <ROOT>/src/pk --json"),
 			run("update skills up -d z"),
 			release,
 		}},
-		{name: "project", fixture: inProjectDir, steps: []step{
+		{name: "project", fixture: inProjectDir, steps: []skillStep{
 			hold(true, &held),
 			run("-p add skills --name q --json"),
 			release,
@@ -676,8 +676,8 @@ func TestSkillWritesLockHeld(t *testing.T) {
 
 func TestAgentToggles(t *testing.T) {
 	stored := func(text string) func(*sandbox) { return put("app/agents.json", text) }
-	cases := []writeCase{
-		{name: "disable then enable", steps: []step{
+	cases := []skillWriteCase{
+		{name: "disable then enable", steps: []skillStep{
 			run("agents disable codex --json"),
 			run("agents disable claude,jb,codex"),
 			run("-v agents enable codex"),
@@ -686,16 +686,16 @@ func TestAgentToggles(t *testing.T) {
 			run("agents enable claude --json"),
 			run("agents enable all"),
 		}},
-		{name: "bad names", steps: []step{
+		{name: "bad names", steps: []skillStep{
 			run("agents enable nope --json"),
 			run("agents enable all,codex"),
 			run("agents disable ,"),
 		}},
-		{name: "legacy deny-list", fixture: stored(`{"disabled":["codex","future-agent"]}`), steps: []step{run("agents disable zed --json")}},
-		{name: "allow-list", fixture: stored(`{"enabled":["codex","future-agent"],"other":1}`), steps: []step{run("agents enable zed --json")}},
-		{name: "corrupt file is kept", fixture: stored("{not json"), steps: []step{run("agents disable zed --json"), run("agents enable zed")}},
-		{name: "unwritable data dir", unixOnly: true, fixture: all(stored(`{}`), readOnly("app", 0o555)), steps: []step{run("agents disable zed --json")}},
-		{name: "temp name taken", fixture: all(stored(`{}`), put("app/agents.json.tmp/x", "")), steps: []step{run("agents disable zed --json")}},
+		{name: "legacy deny-list", fixture: stored(`{"disabled":["codex","future-agent"]}`), steps: []skillStep{run("agents disable zed --json")}},
+		{name: "allow-list", fixture: stored(`{"enabled":["codex","future-agent"],"other":1}`), steps: []skillStep{run("agents enable zed --json")}},
+		{name: "corrupt file is kept", fixture: stored("{not json"), steps: []skillStep{run("agents disable zed --json"), run("agents enable zed")}},
+		{name: "unwritable data dir", unixOnly: true, fixture: all(stored(`{}`), skillReadOnly("app", 0o555)), steps: []skillStep{run("agents disable zed --json")}},
+		{name: "temp name taken", fixture: all(stored(`{}`), put("app/agents.json.tmp/x", "")), steps: []skillStep{run("agents disable zed --json")}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })

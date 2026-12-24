@@ -45,7 +45,7 @@ func words(line string) []string {
 }
 
 // tree is every file the sandbox holds, with its mode and content.
-func (s *sandbox) tree() string {
+func (s *sandbox) writeTree() string {
 	s.t.Helper()
 	roots := []string{s.Root}
 	if runtime.GOOS == "windows" {
@@ -113,7 +113,7 @@ func runScenario(t *testing.T, sc scenario) {
 			r := s.exec(bin, words(command)...)
 			r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
 			r.stdout, r.stderr = tempName.ReplaceAllString(r.stdout, ".tmpXXXXXX"), tempName.ReplaceAllString(r.stderr, ".tmpXXXXXX")
-			out = append(out, step{r, s.tree()})
+			out = append(out, step{r, s.writeTree()})
 		}
 		s.wipe()
 		return out
@@ -263,7 +263,7 @@ func readOnlyDir(s *sandbox, path string) {
 	s.t.Cleanup(func() { os.Chmod(path, 0o755) })
 }
 
-func seeded(files map[string]string) func(*sandbox) {
+func writeSeeded(files map[string]string) func(*sandbox) {
 	return func(s *sandbox) {
 		for path, content := range files {
 			root := s.Home
@@ -289,7 +289,7 @@ func writeScenarios() []scenario {
 		}
 	}
 
-	seeds := seeded(map[string]string{".claude.json": claudeSeed, ".codex/config.toml": codexSeed})
+	seeds := writeSeeded(map[string]string{".claude.json": claudeSeed, ".codex/config.toml": codexSeed})
 	edits := []string{
 		"add mcps -n new -c run", "update mcps old -c other+b", "update mcps web -u http://i",
 		"disable mcps old", "enable mcps old", "update mcps old -e K=v", "delete mcps web --yes",
@@ -310,7 +310,7 @@ func writeScenarios() []scenario {
 		"hermes":   {".hermes/config.yaml", "# c\nmodel: m\nmcp_servers:\n  old:\n    command: old\n    cwd: /x\n"},
 	}
 	for id, seed := range dialects {
-		out = append(out, scenario{name: "native fields " + id, fixture: seeded(map[string]string{seed.path: seed.content}), steps: []string{
+		out = append(out, scenario{name: "native fields " + id, fixture: writeSeeded(map[string]string{seed.path: seed.content}), steps: []string{
 			"-a " + id + " add mcps -n new -c run", "-a " + id + " update mcps old -c other+b", "-a " + id + " disable mcps old",
 			"-a " + id + " enable mcps old", "-a " + id + " delete mcps new --yes", "-a " + id + " delete mcps old --yes",
 		}})
@@ -326,7 +326,7 @@ func writeScenarios() []scenario {
 
 	for name, content := range map[string]string{"empty": "", "blank": " \n", "null": "null", "array": "[]",
 		"broken": "{", "servers not an object": `{"mcpServers": 1}`} {
-		out = append(out, scenario{name: "claude config " + name, fixture: seeded(map[string]string{".claude.json": content}),
+		out = append(out, scenario{name: "claude config " + name, fixture: writeSeeded(map[string]string{".claude.json": content}),
 			steps: []string{"add mcps -n a -c run", "delete mcps a", "delete mcps a --yes"}})
 	}
 
@@ -502,7 +502,7 @@ func writeScenarios() []scenario {
 			"@-p add sub-agents -n rev -d reviews --instruction body",
 			"@-p reconcile sub-agent --from-agent claude --name rev --add codex --remove claude --yes",
 		}},
-		scenario{name: "codex sub-agent with unmanaged fields", fixture: seeded(map[string]string{
+		scenario{name: "codex sub-agent with unmanaged fields", fixture: writeSeeded(map[string]string{
 			".codex/agents/x.toml": "name = \"x\"\ndescription = \"d\"\ndeveloper_instructions = \"i\"\nmodel = \"m\" # keep\n",
 		}), steps: []string{
 			"-a codex update sub-agents x -d new",
@@ -511,7 +511,7 @@ func writeScenarios() []scenario {
 			"reconcile sub-agent --from-agent codex --name x --add claude",
 			"-a codex delete sub-agents x --yes",
 		}},
-		scenario{name: "extra frontmatter", fixture: seeded(map[string]string{
+		scenario{name: "extra frontmatter", fixture: writeSeeded(map[string]string{
 			".claude/agents/x.md": "---\nname: x\ndescription: d\ntools: Read, Grep\nmodel: opus # why\n---\n\nbody\n",
 		}), steps: []string{
 			"-a claude update sub-agents x -d new",
@@ -520,7 +520,7 @@ func writeScenarios() []scenario {
 			"transfer sub-agent --from-agent opencode --name x --to claude",
 		}},
 		// Deleting one rewrites every sibling under its sanitized name.
-		scenario{name: "sibling rewritten on delete", fixture: seeded(map[string]string{
+		scenario{name: "sibling rewritten on delete", fixture: writeSeeded(map[string]string{
 			".claude/agents/file-name.md": "---\nname: Other Name\ndescription: d\n# note\nmodel: opus\n---\n\nbody\n",
 			".claude/agents/gone.md":      "---\nname: gone\n---\n\nbye\n",
 			".claude/agents/kept.md":      "---\n# lost\nmodel: opus\nname: kept\n---\n\nbody\n",
@@ -535,7 +535,7 @@ func writeScenarios() []scenario {
 			"delete sub-agents gone --yes --json",
 			"update sub-agents keep -d x",
 		}},
-		scenario{name: "a leftover tombstone", fixture: seeded(map[string]string{
+		scenario{name: "a leftover tombstone", fixture: writeSeeded(map[string]string{
 			".claude/agents/gone.md":            "---\nname: gone\n---\n\ng\n",
 			".claude/agents/gone.md.aghub-tomb": "old",
 		}), steps: []string{"delete sub-agents gone", "delete sub-agents gone --yes"}},
@@ -554,7 +554,7 @@ func writeScenarios() []scenario {
 		"claude":   {".claude/agents/x.md": markdownTwin, ".claude/agents/x2.md": markdownTwin},
 		"opencode": {".config/opencode/agents/x.md": markdownTwin, ".config/opencode/agents/x2.md": markdownTwin},
 	} {
-		out = append(out, scenario{name: "same-named sub-agents " + id, fixture: seeded(seed), steps: []string{
+		out = append(out, scenario{name: "same-named sub-agents " + id, fixture: writeSeeded(seed), steps: []string{
 			"-a " + id + " delete sub-agents x", "-a " + id + " update sub-agents x -d new -v",
 			"-a " + id + " -v delete sub-agents x --yes --json", "-a " + id + " get sub-agents --json",
 		}})
