@@ -456,6 +456,7 @@ func (v *view) toggle(r row, agent, label string, installed bool) {
 	}
 	// One write at a time: the next one is planned from what the list says.
 	b.Label(label).AccessSelected(func() bool { return installed }).Disabled(func() bool { return v.pending.Get() != "" })
+	b.Group()
 	b.OnClick(func() { v.click(r, agent) })
 	b.Children(func() {
 		ui.DynamicOn(func() bool { return v.pending.Get() == key }, func(busy bool) {
@@ -463,7 +464,7 @@ func (v *view) toggle(r row, agent, label string, installed bool) {
 				kit.Spinner(kit.Space4)
 				return
 			}
-			kit.Icon(mark, kit.Space3_5, color)
+			kit.Icon(mark, kit.Space3_5, color).Style(s.GroupHover(s.TextColor(kit.Accent)))
 		})
 	})
 }
