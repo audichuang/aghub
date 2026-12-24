@@ -113,7 +113,15 @@ func TestInferenceLocked(t *testing.T) {
 			}
 			var got, want result
 			var both sync.WaitGroup // each waits five seconds, and writes nothing
-			both.Go(func() { want = s.exec(oracleBin, c.args...) })
+			both.Go(func() {
+				// The oracle can exit while its logger is still writing the
+				// warning (seen under x64 emulation on arm64).
+				for range 3 {
+					if want = s.exec(oracleBin, c.args...); strings.Contains(want.stderr, "slow_threshold") {
+						break
+					}
+				}
+			})
 			both.Go(func() { got = s.exec(goBin, c.args...) })
 			both.Wait()
 			if !strings.Contains(want.stderr, "slow statement") || want.code != 1 {

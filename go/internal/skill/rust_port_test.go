@@ -101,7 +101,9 @@ func TestRustHash(t *testing.T) {
 	t.Run("symlinks_are_skipped_not_followed", func(t *testing.T) {
 		dir := tree(t, map[string]string{"real.txt": "r"})
 		outside := tree(t, map[string]string{"secret": "s"})
-		must(t, os.Symlink(filepath.Join(dir, "real.txt"), filepath.Join(dir, "link.txt")))
+		if err := os.Symlink(filepath.Join(dir, "real.txt"), filepath.Join(dir, "link.txt")); err != nil {
+			t.Skip("symlinks unavailable: ", err)
+		}
 		must(t, os.Symlink(outside, filepath.Join(dir, "linkdir")))
 		if folderHash(t, dir) != digest("real.txt", "r") {
 			t.Error("a symlink was followed")

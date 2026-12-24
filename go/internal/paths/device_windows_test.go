@@ -21,14 +21,11 @@ func TestDeviceNamesDoNotExist(t *testing.T) {
 	if !Exists(plain) {
 		t.Error("an ordinary file does not exist")
 	}
-	// Where Windows reads the path as the device, Rust says it is not there; a
-	// version that creates real entries of these names says it is.
+	// Nothing was created: a version that reads these as devices must not take
+	// the device for the file.
 	for _, name := range []string{"con", "nul.txt"} {
-		path := filepath.Join(dir, name)
-		made := os.Mkdir(path, 0o777) == nil
-		t.Logf("%s: mkdir %t, exists %t", name, made, Exists(path))
-		if made != Exists(path) {
-			t.Errorf("%s: mkdir %t but exists %t", name, made, Exists(path))
+		if Exists(filepath.Join(dir, name)) {
+			t.Errorf("%s exists", name)
 		}
 	}
 }

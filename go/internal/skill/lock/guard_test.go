@@ -152,7 +152,9 @@ func TestLockPaths(t *testing.T) {
 	must(t, os.Mkdir(filepath.Join(root, "sub"), 0o755))
 	spellings := []string{root, root + sep, root + sep + "sub" + sep + "..", root + sep + "never-created" + sep + ".."}
 	link := filepath.Join(t.TempDir(), "link")
-	must(t, os.Symlink(root, link))
+	if err := os.Symlink(root, link); err != nil {
+		t.Skip("symlinks unavailable: ", err)
+	}
 	spellings = append(spellings, link)
 	hop := filepath.Join(t.TempDir(), "hop")
 	must(t, os.Symlink(filepath.Join(root, "sub"), hop))

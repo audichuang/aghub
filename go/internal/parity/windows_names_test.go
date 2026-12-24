@@ -61,7 +61,7 @@ func TestNoGit(t *testing.T) {
 			}
 			r := s.exec(goBin, line(args)...)
 			t.Log(r.stdout + r.stderr)
-			if r.code != 1 || !strings.Contains(r.stderr, `Failed to run git: exec: "git": executable file not found`) {
+			if r.code != 1 || !strings.Contains(r.stderr, "git has to be installed") {
 				t.Errorf("exit %d, want 1 and a message naming git:\n%s", r.code, r.stderr)
 			}
 		})
