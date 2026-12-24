@@ -63,6 +63,28 @@ func TestGitImportFlow(t *testing.T) {
 	wait(t, p, "the second scan", func() bool { return p.HasText("release-checklist") })
 }
 
+// The box, the row and the preview button sit on one another.
+func TestGitImportRowClicks(t *testing.T) {
+	done := 0
+	p, rec := open(t, stub.Options{}, func(e *page.Env) {
+		skillimport.ImportGitPanel(e, skillimport.GitOptions{InitialURL: repoURL, OnDone: func() { done++ }})
+	}, nil)
+	click(t, p, "掃描")
+	wait(t, p, "the scan", func() bool { return p.HasText("release-checklist") })
+	click(t, p, "取消全選")
+	press(t, p, ui.RoleCheckBox, "release-checklist")
+	press(t, p, ui.RoleCheckBox, "pdf-tools")
+	press(t, p, ui.RoleCheckBox, "pdf-tools")
+	// The preview of the first row's skill leaves its box alone.
+	press(t, p, ui.RoleButton, "描述")
+	shows(t, p, "anthropic")
+	p.Key(0, ui.KeyEscape)
+	p.Settle(t)
+	click(t, p, "安裝已選")
+	wait(t, p, "the install", func() bool { return len(rec.sent("POST", "skills/git/install")) == 1 })
+	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/release-checklist"],"agents":["claude","codex","cursor","opencode"],"scope":"global","project_root":null}`)
+}
+
 func TestGitImportFailures(t *testing.T) {
 	done := 0
 	scanFails, installFails := true, true

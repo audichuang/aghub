@@ -83,7 +83,7 @@ func ImportFolderPanel(e *page.Env, o FolderOptions) {
 							row.Children(func() {
 								in := kit.Input(path, true).Placeholder(t.T("selectedPath")).ReadOnly(true)
 								input = in.Element.Style(s.Grow(1), s.Basis(s.Px(0)))
-								kit.Button(kit.Secondary, kit.ButtonMd, "Document", t.T("file"), func() { choose(false) })
+								kit.Button(kit.Secondary, kit.ButtonMd, "DocumentOutline", t.T("file"), func() { choose(false) })
 								kit.Button(kit.Secondary, kit.ButtonMd, "FolderOpenOutline", t.T("folder"), func() { choose(true) })
 							})
 							return input

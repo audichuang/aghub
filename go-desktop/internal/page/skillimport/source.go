@@ -352,7 +352,7 @@ func (v *sourceView) section(open *ui.Signal[bool], title, icon string, color s.
 
 // small is the sections' h-7 text-xs button.
 func small(variant kit.Variant, icon, label string, click func()) ui.Element {
-	return kit.Button(variant, kit.ButtonXS, icon, label, click).Style(s.Height(28), s.PaddingX(kit.Space2))
+	return kit.Button(variant, kit.ButtonXS, icon, label, click).Style(s.Height(28), s.PaddingX(kit.Space2), s.Gap(kit.Space2))
 }
 
 // busySmall is small with a label that says what is running.
@@ -733,12 +733,13 @@ func (v *sourceView) orphans(visible bool) {
 				hint = t.T("sourceOrphanHintOne", "count", k.count)
 			}
 			kit.Notice(kit.NoticeOptions{Status: kit.StatusWarning, Title: t.T("sourceOrphanTitle"), Description: hint, Action: func() {
-				busySmall(kit.Secondary, "Trash", func() string {
-					if v.pruning.Get() {
-						return t.T("sourceCleaningOrphans")
+				ui.DynamicOn(v.pruning.Get, func(pruning bool) {
+					label := t.T("sourceCleanOrphans")
+					if pruning {
+						label = t.T("sourceCleaningOrphans")
 					}
-					return t.T("sourceCleanOrphans")
-				}, func() bool { return k.fetching || v.pruning.Get() }, v.prune)
+					kit.Button(kit.Secondary, kit.ButtonSm, "Trash", label, v.prune).Disabled(func() bool { return k.fetching || v.pruning.Get() })
+				})
 			}})
 		}
 		switch {
@@ -905,10 +906,11 @@ func (v *sourceView) groupBox(p *pendingInstall, group logic.SelectionGroup, age
 		}
 	})
 	if group.Shared {
-		kit.CheckboxDescribed(checked, label, v.e.T.T("sourceSharedAgentGroup"), kit.CheckOptions{})
+		// Secondary: the plain box does not show on a dialog's white.
+		kit.CheckboxDescribed(checked, label, v.e.T.T("sourceSharedAgentGroup"), kit.CheckOptions{Secondary: true})
 		return
 	}
-	kit.Checkbox(checked, label, kit.CheckOptions{})
+	kit.Checkbox(checked, label, kit.CheckOptions{Secondary: true})
 }
 
 // install scans the source again and installs from that scan, as the React app
