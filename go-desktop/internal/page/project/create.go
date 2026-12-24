@@ -164,7 +164,7 @@ func folderArea(e *page.Env, f *projectForm, browse func(), pathError func() str
 			s.Cursor(s.CursorPointer),
 		).Label(e.T.T("selectProjectFolder")).OnClick(browse)
 		area.Children(func() {
-			kit.Icon("Folder", 40, kit.Muted).Style(s.MarginBottom(kit.Space2))
+			kit.Icon("FolderOutline", 40, kit.Muted).Style(s.MarginBottom(kit.Space2))
 			kit.Line(e.T.T("selectProjectFolder"), kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
 			kit.Line(e.T.T("clickToBrowse"), kit.TextXS, kit.LineXS, kit.Muted)
 		})

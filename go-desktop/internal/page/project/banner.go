@@ -88,7 +88,7 @@ func (d *detail) banner() {
 			kit.Notice(kit.NoticeOptions{
 				Status: kit.StatusWarning, Title: title, Description: hint,
 				Action: func() {
-					kit.Button(kit.Secondary, kit.ButtonSm, "", t.T("skillLayoutReview"), m.review).Style(s.MarginTop(kit.Space3))
+					kit.Button(kit.Secondary, kit.ButtonSm, "", t.T("skillLayoutReview"), m.review)
 				},
 			})
 		})
@@ -161,7 +161,8 @@ func (m *migration) isPicked(name string) bool {
 func (m *migration) dialog() {
 	t := m.d.e.T
 	kit.WarnIconModal(m.open, kit.ModalOptions{Title: t.T("skillLayoutMigrateTitle"), Width: 512, Close: t.T("menu.close")}, "ArrowPath", func() {
-		ui.Column().Style(s.Padding(kit.Space2), s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		// Modal.Body's p-4, of which the dialog's body already keeps 3.
+		ui.Column().Style(s.Padding(11, 13), s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			kit.Text(t.T("skillLayoutMigrateExplain"), kit.TextSm, kit.LineSm, kit.Muted)
 			ui.Dynamic(m.body)
 		})
@@ -253,7 +254,7 @@ func (m *migration) row(row api.RepairReportDto, done bool) {
 			s.Align(s.Stretch),
 		).Children(func() {
 			ui.Row().Style(s.Gap(kit.Space2), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-				kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Shrink(1))
+				kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium), s.Shrink(1))
 				kit.Line(said, kit.TextXS, kit.LineXS, kit.Danger)
 			})
 			if row.Reason != nil {
@@ -263,7 +264,7 @@ func (m *migration) row(row api.RepairReportDto, done bool) {
 				// The command that unsticks the user, as it is, and to copy.
 				ui.Text(*row.Fix).Selectable().Style(
 					s.Padding(kit.Space2, kit.Space3), s.Radius(kit.Radius), s.Background(kit.SurfaceSecondary),
-					s.Font("monospace"), s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS), s.TextColor(kit.Foreground),
+					s.Font("monospace"), s.BreakAll(true), s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS), s.TextColor(kit.Foreground),
 				)
 			}
 		})
@@ -284,7 +285,7 @@ func (m *migration) row(row api.RepairReportDto, done bool) {
 			box := ui.NewSignal(m.isPicked(row.Name))
 			kit.Checkbox(box, "", kit.CheckOptions{}).Label(row.Name).OnChange(func() { m.toggle(row.Name) })
 		}
-		kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
+		kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
 		kit.Line(said, kit.TextXS, kit.LineXS, kit.Muted)
 	})
 }
