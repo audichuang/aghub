@@ -154,9 +154,6 @@ type AgentSelectorOptions struct {
 }
 
 // AgentSelector chooses any number of agents from a group of tags.
-//
-// shortcut: an error shows under the tags without their red frame, which
-// kit.TagGroup cannot draw; add it there when a form needs it.
 func AgentSelector(t i18n.Table, agents []api.AgentInfo, selected *ui.Signal[[]string], o AgentSelectorOptions) {
 	ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
 		if o.Label != "" {
@@ -185,7 +182,7 @@ func AgentSelector(t i18n.Table, agents []api.AgentInfo, selected *ui.Signal[[]s
 				}
 			}
 		}
-		kit.TagGroup(o.Label, options, selected, true, !o.Secondary)
+		kit.TagGroup(o.Label, options, selected, true, !o.Secondary, o.Error != "")
 		if o.Error != "" {
 			kit.ErrorText(o.Error)
 		}
