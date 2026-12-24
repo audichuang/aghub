@@ -80,9 +80,10 @@ func (v *view) agentList() {
 			ui.Row().Style(s.Width(256)).Children(func() { kit.SearchField(search, t.T("searchAgents")) })
 			kit.ToggleGroupSurface(filter, t.T("agentManagement"), []kit.ToggleItem{
 				{Label: t.T("all")}, {Label: t.T("enabled")}, {Label: t.T("disabled")},
-			})
+			}).Style(s.AlignSelf(s.Center))
 		})
-		card().Children(func() {
+		// React's "transparent" card: no shadow.
+		card().Style(s.Shadow(s.BoxShadow{})).Children(func() {
 			ui.DynamicOn(func() bool { return len(ids()) == 0 }, func(empty bool) {
 				if empty {
 					v.noAgents(func() bool { return search.Get() != "" || filter.Get() != 0 })

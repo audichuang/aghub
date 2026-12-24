@@ -92,8 +92,9 @@ func (v *view) failure(title string) { v.toast(kit.StatusDanger, title, "") }
 func card() ui.Element { return kit.Card().Style(s.Gap(kit.Space5)) }
 
 // texts is a setting's name over what it does.
-func texts(title string, lines ...string) {
-	ui.Column().Style(s.Gap(kit.Space0_5), s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0))).Children(func() {
+func texts(title string, lines ...string) ui.Element {
+	column := ui.Column().Style(s.Gap(kit.Space0_5), s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
+	column.Children(func() {
 		ui.Column().Children(func() {
 			// 24, not text-sm's 20: React's inline span sits in a line of the body text.
 			kit.Text(title, kit.TextSm, 24, kit.Foreground).Style(s.FontWeight(s.Medium))
@@ -107,6 +108,7 @@ func texts(title string, lines ...string) {
 			}
 		}
 	})
+	return column
 }
 
 // setting is a row of a card: its texts and its control.
@@ -124,14 +126,29 @@ func spinner(height float32) {
 	ui.Row().Style(s.Height(height), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() { kit.Spinner(32) })
 }
 
-// failed is a banner saying what went wrong, with a way to try again.
-func (v *view) failed(message string, retry func()) {
+// failed is a banner saying what went wrong, with a way to try again at its
+// far end.
+func (v *view) failed(message string, retry func()) { v.banner(message, false, retry) }
+
+// banner is failed; centered keeps the retry beside the words, in the middle.
+func (v *view) banner(message string, centered bool, retry func()) {
+	gap := float32(kit.Space4)
+	if centered {
+		gap = kit.Space3
+	}
 	ui.Row().Role(ui.RoleAlert).Label(message).Style(
-		s.Gap(kit.Space4), s.Align(s.Center), s.Justify(s.Center), s.Padding(kit.Space3), s.Radius(kit.RadiusSm),
+		s.Gap(gap), s.Align(s.Center), s.Justify(s.Center), s.Padding(kit.Space3), s.Radius(kit.RadiusSm),
 		s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.3)), s.Background(kit.Danger.Alpha(.05)),
 	).Children(func() {
-		kit.Icon("ExclamationCircleOutline", 20, kit.Danger)
-		kit.Text(message, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
+		words := ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center), s.MinWidth(s.Px(0)))
+		if !centered {
+			words.Style(s.Grow(1), s.Basis(s.Px(0)))
+		}
+		words.Children(func() {
+			// HeroUI's EmptyMedia keeps its bottom margin, which lifts the icon.
+			kit.Icon("ExclamationCircleOutline", 20, kit.Danger).Style(s.MarginBottom(kit.Space2))
+			kit.Text(message, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.MinWidth(s.Px(0)))
+		})
 		kit.Button(kit.Secondary, kit.ButtonSm, "", v.e.T.T("retry"), retry)
 	})
 }

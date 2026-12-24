@@ -47,8 +47,7 @@ func (v *view) editorCard(editors *page.Query[[]api.ToolInfoDto], preferences *p
 		return slices.DeleteFunc(slices.Clone(editors.State().Data), func(e api.ToolInfoDto) bool { return !e.Installed })
 	}
 	card().Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(kit.Space4)).Children(func() {
-			texts(t.T("codeEditors"), t.T("codeEditorsDescription"))
+		ui.Row().Style(s.Align(s.Center)).Children(func() {
 			key := func() string {
 				if broken() {
 					return "\x00"
@@ -60,9 +59,11 @@ func (v *view) editorCard(editors *page.Query[[]api.ToolInfoDto], preferences *p
 				return strings.Join(ids, " ")
 			}
 			ui.DynamicOn(key, func(key string) {
+				label := texts(t.T("codeEditors"), t.T("codeEditorsDescription"))
 				if key == "\x00" {
-					ui.Column().Style(s.Grow(3), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-						v.failed(t.T("codeEditorsLoadError"), func() {
+					label.Style(s.Grow(0), s.Basis(s.Auto))
+					ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
+						v.banner(t.T("codeEditorsLoadError"), true, func() {
 							editors.Refetch()
 							preferences.Refetch()
 						})
@@ -102,9 +103,17 @@ func (v *view) editorSelect(installed []api.ToolInfoDto, preferences *page.Query
 	}
 	chosen := ui.NewSignal(ui.Untrack(selected))
 	ui.Watch(selected, func(id, _ string) { chosen.Set(id) })
-	ui.Box().Style(s.Width(224), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+	// Value draws the empty choice too, so the placeholder is its to show.
+	value := func(id string) {
+		if id == "" {
+			kit.Line(t.T("notAvailable"), kit.TextSm, kit.LineSm, kit.Muted)
+			return
+		}
+		draw(id)
+	}
+	ui.Box().Style(s.Width(224), s.Align(s.Stretch), s.NoShrink(true), s.MarginLeft(kit.Space4)).Children(func() {
 		box := kit.SelectBox(chosen, ids, kit.SelectOptions{
-			Secondary: true, NoMark: true, Placeholder: t.T("notAvailable"), Name: name, Content: draw, Value: draw,
+			Secondary: true, NoMark: true, Name: name, Content: draw, Value: value,
 		}).Label(t.T("codeEditors"))
 		box.Disabled(len(ids) == 0)
 	})
@@ -194,9 +203,15 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 	})
 
 	v.createCredential(creating)
-	kit.AlertDialog(deleting, kit.AlertOptions{
+	confirm := func() string {
+		if pending.Get() {
+			return t.T("deleting")
+		}
+		return t.T("delete")
+	}
+	kit.BusyAlertDialog(deleting, confirm, kit.AlertOptions{
 		Title: t.T("deleteCredential"), Body: t.T("deleteCredentialConfirm"), Width: 420, Danger: true,
-		Cancel: t.T("cancel"), Confirm: t.T("delete"), Close: t.T("menu.close"),
+		Cancel: t.T("cancel"), Close: t.T("menu.close"),
 		Pending: pending.Get,
 		OnConfirm: func() {
 			pending.Set(true)
@@ -270,7 +285,7 @@ func (v *view) createCredential(open *ui.Signal[bool]) {
 	kit.Modal(open, kit.ModalOptions{Title: t.T("createCredential"), Close: t.T("menu.close")}, func() {
 		form := kit.Form(func() {
 			kit.Field(t.T("credentialName"), kit.FieldOptions{Required: true, Error: nameError}, func() ui.Element {
-				return kit.Input(name, true).Placeholder(t.T("credentialNamePlaceholder")).AutoFocus()
+				return kit.Input(name, true).Placeholder(t.T("credentialNamePlaceholder")).Element
 			})
 			v.tokenField(token, tokenError)
 		}, submit)

@@ -381,9 +381,9 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 func (v *view) clearDialog(open *ui.Signal[bool]) {
 	t := v.e.T
 	pending := ui.NewSignal(false)
-	kit.AlertDialog(open, kit.AlertOptions{
+	kit.BusyAlertDialog(open, func() string { return t.T("clearLogs") }, kit.AlertOptions{
 		Title: t.T("clearLogs"), Body: t.T("clearLogsConfirm"), Width: 420, Danger: true,
-		Cancel: t.T("cancel"), Confirm: t.T("clearLogs"), Close: t.T("menu.close"),
+		Cancel: t.T("cancel"), Close: t.T("menu.close"),
 		Pending: pending.Get,
 		OnConfirm: func() {
 			pending.Set(true)
