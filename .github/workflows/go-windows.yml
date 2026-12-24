@@ -1,0 +1,252 @@
+name: Go on Windows
+
+# The Go port of aghub-cli against the released Rust binary, both on Windows, in
+# the environments users have: see the job names. The project has no Windows
+# machine, so these runs are the only proof. go.yml covers the other systems.
+
+on:
+    push:
+        # go-win-env: while this workflow is being brought up.
+        branches: ["main", "go-win-env"]
+        paths: ["go/**", ".github/workflows/go-windows.yml"]
+    pull_request:
+        branches: ["main"]
+        paths: ["go/**", ".github/workflows/go-windows.yml"]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+    contents: read
+
+env:
+    TZ: UTC
+    CGO_ENABLED: "0"
+    GO_VERSION: 1.27.5
+    # The parity oracle, as in go.yml.
+    ORACLE_VERSION: v2.44.3
+    ORACLE_SHA256_WINDOWS: cb735ff4f9ec8146e75504053f67220dfcd3741c90f97403f9716f9401f8a78b
+    AGHUB_PARITY_REAL_HOME: "1"
+
+jobs:
+    # Parity and every package's tests, three machines per environment. Defender
+    # is on and nothing is excluded.
+    suite:
+        name: Suite ${{ matrix.env }} ${{ matrix.shard }}/3
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                env:
+                    - windows-2022
+                    - windows-2025
+                    - windows-11-arm
+                    - standard-user
+                    - standard-user-devmode
+                shard: [1, 2, 3]
+                include:
+                    - {
+                          env: windows-2022,
+                          os: windows-2022,
+                          user: admin,
+                          devmode: 0,
+                      }
+                    - {
+                          env: windows-2025,
+                          os: windows-2025,
+                          user: admin,
+                          devmode: 0,
+                      }
+                    - {
+                          env: windows-11-arm,
+                          os: windows-11-arm,
+                          user: admin,
+                          devmode: 0,
+                      }
+                    - {
+                          env: standard-user,
+                          os: windows-2025,
+                          user: standard,
+                          devmode: 0,
+                      }
+                    - {
+                          env: standard-user-devmode,
+                          os: windows-2025,
+                          user: standard,
+                          devmode: 1,
+                      }
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Machine
+              shell: pwsh
+              run: |
+                  go version
+                  git --version
+                  "arch: $(go env GOARCH), processor: $env:PROCESSOR_ARCHITECTURE, drives: $((Get-PSDrive -PSProvider FileSystem).Root -join ' ')"
+                  if ('${{ matrix.env }}' -eq 'windows-11-arm' -and (go env GOARCH) -ne 'arm64') { throw 'not a native arm64 Go' }
+            - name: Defender on
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: Tests, including parity
+              shell: pwsh
+              timeout-minutes: 35
+              env:
+                  AGHUB_CI_ENV: ${{ matrix.env }}
+              run: >
+                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
+                  -Command 'go run ./ci/paritygate -shard ${{ matrix.shard }}/3 -out "$env:AGHUB_CI_OUT\results-${{ matrix.env }}-${{ matrix.shard }}.json"'
+            - name: Peak memory, limit 64 MB
+              if: matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user')
+              shell: pwsh
+              timeout-minutes: 10
+              run: >
+                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
+                  -Command 'go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory.txt"'
+            - name: Memory in the summary
+              if: matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user')
+              shell: pwsh
+              run: |
+                  '### Peak memory', '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+                  Get-Content "$env:RUNNER_TEMP\out\memory.txt" | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+                  '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            - uses: actions/upload-artifact@v7
+              if: ${{ !cancelled() }}
+              with:
+                  name: results-${{ matrix.env }}-${{ matrix.shard }}
+                  path: ${{ runner.temp }}/out/results-*.json
+                  if-no-files-found: error
+                  retention-days: 7
+
+    # Proves that the three machines of each environment ran everything once.
+    shards:
+        name: Shards add up
+        needs: suite
+        if: ${{ !cancelled() }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: results-*
+                  merge-multiple: true
+                  path: results
+            - name: Every test ran exactly once
+              working-directory: go
+              run: >
+                  go run ./ci/paritygate -merge ../results
+                  -envs windows-2022,windows-2025,windows-11-arm,standard-user,standard-user-devmode
+
+    paths:
+        name: Paths ${{ matrix.name }}
+        runs-on: windows-2025
+        timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - {
+                          name: "long, LongPathsEnabled 0",
+                          cases: "long0:standard,long0:admin",
+                      }
+                    - {
+                          name: "long, LongPathsEnabled 1",
+                          cases: "long1:standard,long1:admin",
+                      }
+                    - {
+                          name: "junction and subst",
+                          cases: "junction:standard,subst:standard",
+                      }
+                    - {
+                          name: "UNC and other drive",
+                          cases: "unc:standard,drive:standard",
+                      }
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: Parity with the project elsewhere
+              shell: pwsh
+              run: ./go/ci/windows-paths.ps1 -Cases '${{ matrix.cases }}'
+
+    git:
+        name: Git settings and versions
+        runs-on: windows-2025
+        timeout-minutes: 45
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: autocrlf true, false, input, and an old git
+              shell: pwsh
+              run: ./go/ci/windows-git.ps1
+
+    console:
+        name: Code pages, shells, sinks
+        runs-on: windows-2025
+        timeout-minutes: 40
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: As the administrator
+              shell: pwsh
+              run: ./go/ci/windows-console.ps1
+            - name: As the standard user, Traditional Chinese user locale
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: ./go/ci/windows-run.ps1 -User standard -Command './ci/windows-console.ps1'

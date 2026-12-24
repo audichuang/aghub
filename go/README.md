@@ -45,6 +45,14 @@ profile: only on a disposable runner (it refuses if agent config already exists,
 and removes what the runs added). Sandboxes go under `RUNNER_TEMP` there, outside
 the profile.
 
+## Windows
+
+`.github/workflows/go-windows.yml` is the only proof that the port works on Windows: parity and unit
+tests with Defender on, on three Windows images and as a standard user (name and profile in Chinese,
+with and without Developer Mode), plus path, git, console and memory scenarios. `ci/paritygate -shard`
+splits the suite over machines and `-merge` proves each test ran once. The `ci/windows-*.ps1` scripts
+change the registry, Defender and local users: disposable runners only.
+
 ## Memory
 
     AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli go run ./ci/memory

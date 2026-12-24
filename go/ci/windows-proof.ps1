@@ -1,0 +1,32 @@
+# Runs first inside the standard user's process: shows who it is and fails unless
+# it is not elevated and can make a symlink only with Developer Mode on.
+param([int]$DevMode)
+$ErrorActionPreference = 'Stop'
+"--- standard user: $(whoami)"
+"profile: $env:USERPROFILE"
+whoami /groups
+whoami /priv
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$elevated = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($elevated -or $identity.Groups.Value -contains 'S-1-5-32-544') { throw 'this user is an administrator' }
+if (whoami /priv | Select-String SeCreateSymbolicLinkPrivilege) { throw 'this user holds the symlink privilege' }
+$mode = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock').AllowDevelopmentWithoutDevLicense
+if ($mode -ne $DevMode) { throw "Developer Mode is $mode, wanted $DevMode" }
+
+$probe = Join-Path $env:RUNNER_TEMP "symlink-probe-$PID"
+New-Item -ItemType Directory "$probe\target" | Out-Null
+cmd /c mklink /D "$probe\link" "$probe\target"
+$made = $LASTEXITCODE -eq 0
+Remove-Item -Recurse -Force $probe
+if ($made -ne [bool]$DevMode) { throw "symlink creation $made with Developer Mode $DevMode" }
+"elevated: $elevated, Developer Mode: $mode, can create a symlink: $made"
+
+# The user locale of a Traditional Chinese machine; processes started from here
+# read it. The system code page would need a reboot.
+Set-Culture zh-TW
+"user locale: $((Get-ItemProperty 'HKCU:\Control Panel\International').LocaleName)"
+if ($env:GITHUB_STEP_SUMMARY) {
+    "Standard user $($env:USERPROFILE): not elevated, Developer Mode $mode, symlink creation possible: $made." |
+        Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+}
+'---'

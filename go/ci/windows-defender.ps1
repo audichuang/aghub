@@ -1,0 +1,34 @@
+# Turns Microsoft Defender back on, as on a user's machine: the runner images
+# switch real-time protection off and exclude C:\ and D:\. Fails unless a test
+# virus file is then actually blocked.
+$ErrorActionPreference = 'Stop'
+$p = Get-MpPreference
+foreach ($name in 'ExclusionPath', 'ExclusionProcess', 'ExclusionExtension') {
+    if ($p.$name) { $remove = @{ $name = $p.$name }; Remove-MpPreference @remove }
+}
+Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false `
+    -DisableIOAVProtection $false -DisableScriptScanning $false -DisableArchiveScanning $false
+Start-Sleep 5
+$status = Get-MpComputerStatus
+$status | Format-List AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, AntivirusSignatureLastUpdated
+"exclusions: $((Get-MpPreference).ExclusionPath -join ', ')"
+
+# The EICAR test string, in two halves so that this file is not flagged.
+$eicar = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-' + 'ANTIVIRUS-TEST-FILE!$H+H*'
+$file = Join-Path $env:RUNNER_TEMP 'defender-probe.txt'
+$blocked = $false
+try {
+    [IO.File]::WriteAllText($file, $eicar)
+    foreach ($try in 1..30) {
+        Start-Sleep 1
+        [IO.File]::ReadAllBytes($file) | Out-Null
+    }
+} catch { $blocked = $true }
+if (-not $status.RealTimeProtectionEnabled -or -not $blocked) {
+    throw "Defender is not protecting: real-time $($status.RealTimeProtectionEnabled), test file blocked $blocked"
+}
+'Defender real-time protection is on and blocked the test file.'
+if ($env:GITHUB_STEP_SUMMARY) {
+    "Defender: real-time protection on ($($status.AMRunningMode)), no exclusions, test virus file blocked." |
+        Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+}
