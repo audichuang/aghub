@@ -31,6 +31,13 @@ func (s *sandbox) deny(path string, mode os.FileMode) {
 		s.t.Fatal(err)
 	}
 	sid := "*" + user.User.Sid.String()
+	// A mode that lacks nothing gives back what an earlier call denied.
+	if rights == "" {
+		if out, err := exec.Command("icacls", path, "/remove:d", sid).CombinedOutput(); err != nil {
+			s.t.Fatalf("icacls: %v: %s", err, out)
+		}
+		return
+	}
 	if out, err := exec.Command("icacls", path, "/deny", sid+":("+rights[1:]+")").CombinedOutput(); err != nil {
 		s.t.Fatalf("icacls: %v: %s", err, out)
 	}
