@@ -625,14 +625,15 @@ func TestTransfer(t *testing.T) {
 	b.script(func(string) (int, string) { return 500, `{"error":"disk full","code":"INTERNAL"}` })
 	h.button(h.tr("transfer"))
 	h.shows("disk full")
+	// The toast and Codex's row.
 	var told int
-	for _, a := range h.AccessAll() {
-		if strings.Contains(a.Name+" "+a.Description, "disk full") {
+	for _, text := range h.Texts() {
+		if text == "disk full" {
 			told++
 		}
 	}
-	if told < 2 {
-		t.Errorf("only the toast says it: %q", h.Texts())
+	if told != 2 {
+		t.Errorf("said %d times: %q", told, h.Texts())
 	}
 	b.sent()
 	b.script(func(string) (int, string) {
