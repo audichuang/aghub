@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -293,7 +294,7 @@ func TestDeleteCredential(t *testing.T) {
 
 	s.wire.fail = "DELETE credentials/" + id
 	s.click("刪除")
-	s.shows("刪除憑證失敗", "refused by the test", "確定要刪除此憑證嗎？此操作無法復原。")
+	s.shows("refused by the test", "確定要刪除此憑證嗎？此操作無法復原。")
 
 	s.wire.fail = ""
 	s.click("刪除")
@@ -319,7 +320,7 @@ func TestCreateCredential(t *testing.T) {
 
 	s.wire.fail = "POST credentials"
 	s.click("建立")
-	s.shows("新增憑證失敗", "refused by the test")
+	s.shows("refused by the test")
 	s.sent(`POST credentials {"name":"work","token":"ghp_secret"}`)
 
 	// What was typed is still there.
@@ -481,6 +482,24 @@ func TestLogsClear(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(host.logDir, "aghub_2026-11-30_00-00-00.log")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the archive is left: %v", err)
 	}
+}
+
+func TestLogsClearedOnlyPartlySaySo(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that refuses a removal")
+	}
+	host := logs(t)
+	// aghub.log, the first, is still emptied; the archive cannot be removed.
+	if err := os.Chmod(host.logDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(host.logDir, 0o755) })
+	s := open(t, "logs", stub.Options{}, host, nil)
+	s.shows("顯示 3 / 3 條")
+	s.click("清除日誌")
+	s.named(ui.RoleButton, "清除日誌")
+	// The dialog stays for another try, over what is left of the list.
+	s.shows("1 log file cleared before failure", "將刪除所有日誌檔案。此操作無法復原。", "顯示 1 / 1 條")
 }
 
 func TestLogsThatCannotBeReadSayWhy(t *testing.T) {

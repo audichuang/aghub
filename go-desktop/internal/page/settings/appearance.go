@@ -122,7 +122,7 @@ func (v *view) sidebar() {
 			case 2:
 				// The controls go: showing the defaults as the user's own
 				// settings would invite saving over what could not be read.
-				v.failed(t.T("sidebarLoadError"), q.Refetch)
+				v.alert(t.T("sidebarLoadError"), q.Refetch)
 			default:
 				v.sidebarList(q)
 			}
@@ -158,7 +158,7 @@ func (v *view) sidebarList(q *page.Query[[]logic.SidebarItem]) {
 			).Children(func() {
 				checked := ui.NewSignal(item.Visible)
 				box := kit.Checkbox(checked, "", kit.CheckOptions{Secondary: true}).Label(name)
-				box.Style(s.Grow(1), s.MinWidth(s.Px(0)))
+				box.Style(s.Grow(1), s.MinWidth(s.Px(0)), s.AlignSelf(s.Center))
 				box.Children(func() {
 					ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 						kit.Icon(sidebarIcons[item.ID], 16, kit.Muted)
@@ -197,4 +197,19 @@ func (v *view) sidebarList(q *page.Query[[]logic.SidebarItem]) {
 		})
 	})
 	kit.Text(t.T("sidebarMinimumVisibleHint"), kit.TextXS, kit.LineXS, kit.Muted)
+}
+
+// alert is HeroUI's danger Alert: the reason over its retry, unlike the one line
+// banner of failed.
+func (v *view) alert(message string, retry func()) {
+	ui.Row().Role(ui.RoleAlert).Label(message).Style(
+		s.Background(kit.Surface), s.Radius(kit.RadiusCard), s.Shadow(kit.SurfaceShadow),
+		s.Padding(kit.Space3, kit.Space5), s.Gap(kit.Space5), s.Align(s.Start),
+	).Children(func() {
+		kit.Icon("ExclamationCircleOutline", 16, kit.Danger).Style(s.MarginTop(kit.Space1))
+		ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Start), s.Grow(1), s.Basis(s.Px(0))).Children(func() {
+			kit.Text(message, kit.TextSm, kit.LineSm, kit.Muted)
+			kit.Button(kit.Secondary, kit.ButtonSm, "", v.e.T.T("retry"), retry)
+		})
+	})
 }

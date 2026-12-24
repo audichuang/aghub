@@ -151,7 +151,7 @@ func (v *view) agentCard(id string, updating *ui.Signal[string]) {
 	row.Children(func() {
 		page.AgentIcon(id, first.DisplayName, page.IconLG, true)
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0))).Children(func() {
-			kit.Line(first.DisplayName, kit.TextSm, 24, kit.Foreground).Style(s.FontWeight(s.Medium))
+			kit.Text(first.DisplayName, kit.TextSm, 24, kit.Foreground).Style(s.FontWeight(s.Medium))
 			if len(sources) > 0 {
 				kit.Text(t.T("detectedVia", "sources", strings.Join(sources, " / ")), kit.TextSm, kit.LineSm, kit.Muted)
 			}
@@ -159,6 +159,7 @@ func (v *view) agentCard(id string, updating *ui.Signal[string]) {
 		on := ui.NewSignal(!first.IsDisabled)
 		ui.Watch(func() bool { return !agent().IsDisabled }, func(enabled, _ bool) { on.Set(enabled) })
 		toggle := kit.Switch(on, "").Label(t.T("toggleAgent", "name", first.DisplayName))
+		toggle.Style(s.AlignSelf(s.Center))
 		toggle.Tooltip(func() string {
 			if agent().IsDisabled {
 				return t.T("enableAgentTooltip", "name", first.DisplayName)
