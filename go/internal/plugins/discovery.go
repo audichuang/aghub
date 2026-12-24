@@ -341,7 +341,7 @@ type DiscoveryConfig struct {
 // DefaultDiscoveryConfig is ~/.claude/plugins.
 func DefaultDiscoveryConfig() DiscoveryConfig {
 	dir := paths.Join(os.TempDir(), "aghub/claude/plugins")
-	if home := paths.Home(); home != "" {
+	if home := userHome(); home != "" {
 		dir = paths.Join(home, ".claude/plugins")
 	} else if config := paths.ConfigDir(); config != "" {
 		dir = paths.Join(config, "aghub/claude/plugins")

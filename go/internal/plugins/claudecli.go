@@ -302,7 +302,7 @@ func NewCLI(log Log) (*CLI, error) {
 
 func claudeCandidates() []string {
 	var out []string
-	if home := paths.Home(); home != "" {
+	if home := userHome(); home != "" {
 		for _, dir := range []string{".local", ".npm-global", ".bun", ".volta", ".nvm/current"} {
 			out = append(out, paths.Join(home, dir+"/bin/claude"))
 		}

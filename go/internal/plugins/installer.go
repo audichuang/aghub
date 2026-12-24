@@ -33,7 +33,7 @@ type Installer struct {
 
 // NewInstaller works under ~/.claude/plugins.
 func NewInstaller(git Git, log Log) (*Installer, error) {
-	home := paths.Home()
+	home := userHome()
 	if home == "" {
 		return nil, fmt.Errorf("Cannot find home directory")
 	}

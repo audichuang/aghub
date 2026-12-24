@@ -386,7 +386,7 @@ var ownedRoots rootsCache
 func OwnedRoots(log Log) []Root {
 	// ~/.claude only, not CLAUDE_CONFIG_DIR, as the Rust build.
 	registry := ".claude/plugins/installed_plugins.json"
-	if home := paths.Home(); home != "" {
+	if home := userHome(); home != "" {
 		registry = paths.Join(home, registry)
 	}
 	return ownedRoots.cached(keyOf(registry), time.Now(), func() ([]Root, error) {

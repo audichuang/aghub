@@ -23,9 +23,13 @@ type Settings struct{ PluginConfig *Object }
 // Config is the user config of a plugin.
 func (s Settings) Config(id ID) (any, bool) { return s.PluginConfig.Get(id.String()) }
 
+// userHome is a variable for the tests: Windows takes the home from the Known
+// Folder API, which no environment variable redirects.
+var userHome = paths.Home
+
 // SettingsPath is ~/.claude/settings.json.
 func SettingsPath() (string, error) {
-	home := paths.Home()
+	home := userHome()
 	if home == "" {
 		return "", errors.New("Cannot find home directory")
 	}

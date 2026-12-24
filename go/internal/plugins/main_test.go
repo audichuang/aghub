@@ -43,6 +43,9 @@ func TestMain(m *testing.M) {
 	for _, key := range []string{"HOME", "USERPROFILE"} {
 		os.Setenv(key, home)
 	}
+	if runtime.GOOS == "windows" {
+		userHome = func() string { return os.Getenv("USERPROFILE") }
+	}
 	gitBin, _ = exec.LookPath("git")
 	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")

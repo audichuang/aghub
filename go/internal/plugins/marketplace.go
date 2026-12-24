@@ -37,7 +37,7 @@ func NewMarketplaceRegistry(path string, subdirs []string, upstream string, git 
 
 // NewOfficialRegistry is claude-plugins-official.
 func NewOfficialRegistry(git Git, log Log) (*MarketplaceRegistry, error) {
-	home := paths.Home()
+	home := userHome()
 	if home == "" {
 		return nil, errors.New("Cannot find home directory")
 	}
