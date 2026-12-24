@@ -706,19 +706,21 @@ func (a Codex) RemoveProvider(store Store, providerID string) (AgentBinding, err
 		return none, err
 	}
 	providers.Remove(id)
-	clearSelection(doc, id)
+	clearSelection(doc, id, "model_provider", "model")
 	if err := a.write(doc); err != nil {
 		return none, err
 	}
 	return b, nil
 }
 
-// clearSelection unselects a removed provider at the top level and in profiles.
-func clearSelection(doc *format.TOMLDocument, id string) {
+// clearSelection removes keys at the top level and in the profiles where the
+// removed provider is selected.
+func clearSelection(doc *format.TOMLDocument, id string, keys ...string) {
 	clear := func(t *format.TOMLTable) {
 		if selected, ok := t.String("model_provider"); ok && selected == id {
-			t.Remove("model_provider")
-			t.Remove("model")
+			for _, key := range keys {
+				t.Remove(key)
+			}
 		}
 	}
 	clear(doc.Root)
@@ -775,47 +777,106 @@ func (a Codex) removeUnbound(store Store, provider Provider, key string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	for _, id := range ids {
-		providers.Remove(id)
-		clearSelection(doc, id)
-	}
 	// Rust does not touch the file here, so what stays keeps its bytes.
 	before, _, err := readText(a.ConfigPath)
 	if err != nil {
 		return err
 	}
-	return writeText(a.ConfigPath, likeBefore(before, doc.String()))
+	text, err := editLines(before, func(doc *format.TOMLDocument) {
+		providers, ok := doc.Root.TableLike("model_providers")
+		if !ok {
+			return
+		}
+		for _, id := range ids {
+			providers.Remove(id)
+			// The model is the user's own: no binding says it is the provider's.
+			clearSelection(doc, id, "model_provider")
+		}
+	})
+	if err != nil {
+		return invalidConfig(codexID, a.ConfigPath, err.Error())
+	}
+	return writeText(a.ConfigPath, text)
 }
 
-// likeBefore gives text, before with some lines removed, the line endings, byte
-// order mark and missing final newline that writing TOML loses.
-func likeBefore(before, text string) string {
+// editLines applies edit, which only removes lines, and leaves the others byte
+// for byte: writing TOML alone loses line endings, a byte order mark and a
+// missing final newline. A removed table or key takes the comment directly above
+// it along, but not one that a blank line sets apart.
+func editLines(before string, edit func(*format.TOMLDocument)) (string, error) {
 	rest, marked := strings.CutPrefix(before, "\ufeff")
 	lines := slices.Collect(strings.Lines(rest))
 	eol := "\n"
 	if len(lines) > 0 && strings.HasSuffix(lines[0], "\r\n") {
 		eol = "\r\n"
 	}
-	out, unfinished := "", false
-	for line := range strings.Lines(text) {
-		bare, end := strings.TrimRight(line, "\r\n"), eol
-		i := slices.IndexFunc(lines, func(l string) bool { return strings.TrimRight(l, "\r\n") == bare })
-		unfinished = i >= 0 && !strings.HasSuffix(lines[i], "\n")
-		if i >= 0 {
-			if !unfinished {
-				end = lines[i][len(bare):]
-			}
-			lines = lines[i+1:]
+	bare := func(line string) string { return strings.TrimRight(line, "\r\n") }
+	blank := func(line string) bool { return strings.TrimSpace(line) == "" }
+	aside := func(line string) bool { return blank(line) || strings.HasPrefix(strings.TrimSpace(line), "#") }
+
+	// Blank lines and comments repeat, so each gets its number.
+	var numbered strings.Builder
+	for i, line := range lines {
+		if aside(line) {
+			fmt.Fprintf(&numbered, "#%d#", i)
 		}
-		out += bare + end
+		numbered.WriteString(line)
 	}
-	if unfinished {
-		out = strings.TrimSuffix(out, eol)
+	doc, err := format.ParseTOMLDocument(numbered.String())
+	if err != nil {
+		return "", err
 	}
+	edit(doc)
+
+	out := make([]string, len(lines)+1)
+	next := 0
+	for line := range strings.Lines(doc.String()) {
+		line = bare(line)
+		find := func(from int) int {
+			for i := from; i < len(lines); i++ {
+				if out[i] == "" && bare(lines[i]) == line {
+					return i
+				}
+			}
+			return -1
+		}
+		var i int
+		if n, _ := fmt.Sscanf(line, "#%d#", &i); n == 0 {
+			// The writer groups dotted keys, so a line may come from further up.
+			if i = find(next); i < 0 {
+				i = find(0)
+			}
+		}
+		if i < 0 { // an inline table that lost a member
+			out[next] += line + eol
+			continue
+		}
+		out[i] += lines[i]
+		next = i + 1
+	}
+
+	for from := 0; from < len(lines); from++ {
+		to := from
+		for to < len(lines) && aside(lines[to]) {
+			to++
+		}
+		if to > from && to < len(lines) && out[to] == "" &&
+			(from == 0 || out[from-1] != "" || strings.HasPrefix(strings.TrimSpace(lines[to]), "[")) {
+			apart := to
+			for apart > from && !blank(lines[apart-1]) {
+				apart--
+			}
+			if slices.ContainsFunc(lines[from:apart], func(line string) bool { return !blank(line) }) {
+				copy(out[from:apart], lines[from:apart])
+			}
+		}
+		from = to
+	}
+	text := strings.Join(out, "")
 	if marked {
-		out = "\ufeff" + out
+		text = "\ufeff" + text
 	}
-	return out
+	return text, nil
 }
 
 // LoadProviders reads config.toml alone.

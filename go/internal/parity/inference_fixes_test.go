@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -44,16 +45,11 @@ var keptOrder = deleteChange{
 // inventory has the /v1 form; Rust leaves it in both files.
 var typedRemoved = []deleteChange{
 	// The size lines stand alone: the live transcript adds modes to them.
-	{"(154 bytes)", "(44 bytes)"},
+	{"(154 bytes)", "(26 bytes)"},
 	{"(318 bytes)", "(208 bytes)"},
 	{
-		rust: `{"env":{"ANTHROPIC_BASE_URL":"https://x.example","ANTHROPIC_AUTH_TOKEN":"sk-acme","ANTHROPIC_MODEL":"claude-acme","KEEP":"k"},"model":"claude-acme","z":1}`,
-		fixed: `{
-  "env": {
-    "KEEP": "k"
-  },
-  "z": 1
-}`,
+		rust:  `{"env":{"ANTHROPIC_BASE_URL":"https://x.example","ANTHROPIC_AUTH_TOKEN":"sk-acme","ANTHROPIC_MODEL":"claude-acme","KEEP":"k"},"model":"claude-acme","z":1}`,
+		fixed: `{"env":{"KEEP":"k"},"z":1}`,
 	},
 	{
 		rust: `{
@@ -104,8 +100,21 @@ func sizes(rustSize, size, rust, fixed string) []deleteChange {
 	return []deleteChange{{"(" + rustSize + " bytes)", "(" + size + " bytes)"}, {rust, fixed}}
 }
 
-// refused: Rust deletes the provider although the key is in a config it cannot
-// read; the Go build keeps the provider and says which file.
+// whole is a file Go leaves differently, given all of it.
+func whole(rust, fixed string) []deleteChange {
+	return sizes(strconv.Itoa(len(rust)), strconv.Itoa(len(fixed)), rust, fixed)
+}
+
+// without is text less the given parts.
+func without(text string, parts ...string) string {
+	for _, part := range parts {
+		text = strings.Replace(text, part, "", 1)
+	}
+	return text
+}
+
+// refused: Rust deletes the provider although the key is in a config that can not
+// be read or written; the Go build keeps the provider, so a retry finds the key.
 func refused(message string) []deleteChange {
 	return []deleteChange{
 		{`exit 0
@@ -126,36 +135,13 @@ models:       gpt
 	}
 }
 
-const pickedFixed = `{
-  "model": "claude-mine",
-  "env": {
-    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-mine",
-    "KEEP": "k"
-  },
-  "z": 1
-}`
+const acmeAccess = `"ANTHROPIC_BASE_URL":"https://api.acme.example","ANTHROPIC_AUTH_TOKEN":"sk-acme",`
 
-const neverBoundFixed = `{
-  "model": "claude-mine",
-  "env": {
-    "ANTHROPIC_MODEL": "claude-acme",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-acme",
-    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-mine",
-    "KEEP": "k"
-  },
-  "z": 1
-}`
+// neverBoundCodexFixed keeps the user's models of the selections it removes.
+const neverBoundCodexFixed = `model = "gpt"
 
-const secondKeyFixed = `{
-  "env": {
-    "ANTHROPIC_BASE_URL": "https://api.acme.example/v1",
-    "ANTHROPIC_AUTH_TOKEN": "sk-else",
-    "ANTHROPIC_MODEL": "claude-acme"
-  }
-}`
-
-const unboundCodexFixed = `
 [profiles.work]
+model = "w"
 
 [profiles.other]
 model = "x"
@@ -168,27 +154,12 @@ experimental_bearer_token = "sk-else"
 
 [model_providers.elsewhere] # another address
 base_url = "https://elsewhere.example/v1"
-experimental_bearer_token = "sk-acme"
-
-[model_providers.keep]
-base_url = "https://api.acme.example/v1"
 experimental_bearer_token = "sk-acme"
 `
 
-const neverBoundCodexFixed = `
-[profiles.work]
-
-[profiles.other]
-model = "x"
-model_provider = "otherkey"
-
-# another key
-[model_providers.otherkey]
+const unboundCodexFixed = neverBoundCodexFixed + `
+[model_providers.keep]
 base_url = "https://api.acme.example/v1"
-experimental_bearer_token = "sk-else"
-
-[model_providers.elsewhere] # another address
-base_url = "https://elsewhere.example/v1"
 experimental_bearer_token = "sk-acme"
 `
 
@@ -225,27 +196,6 @@ const removedOpenCode = `{
   }
 }
 `
-
-// reservedSettings is claudeSettings without the address and token: no binding
-// names them, but they are the deleted provider's. Rust leaves them.
-const reservedSettings = `{
-  "permissions": {
-    "allow": [
-      "Read"
-    ]
-  },
-  "model": "claude-acme",
-  "env": {
-    "KEEP": "é ☃ \u0001",
-    "ANTHROPIC_MODEL": "claude-acme",
-    "LAST": "l"
-  },
-  "float": 1.5,
-  "big": 12345678901234567890,
-  "exp": 100000.0,
-  "neg": -0.0,
-  "z": null
-}`
 
 // deleteChanges are the edits that turn a case's recorded transcript into the Go
 // build's. Each must match exactly once.
@@ -300,14 +250,22 @@ var deleteChanges = func() map[string][]deleteChange {
     }}}`, `{"provider": { "k": {"options": null}, "m": {"models": {"a": {"options": null}}}}}`))
 	add("opencode numbers", sizes("93", "90", "[1.5, 100000.0, 0]", "[1.50, 1e5, -0]"))
 	add("opencode untouched entries", sizes("355", "335", rewrittenOpenCode, removedOpenCode))
-	add("codex reserved binding", sizes("282", "279", claudeSettings, reservedSettings))
-	add("claude model picked", sizes("252", "121", pickedSettings, pickedFixed))
-	add("claude never bound", sizes("252", "211", pickedSettings, neverBoundFixed))
-	add("claude second key", sizes("155", "151", secondKey, secondKeyFixed))
+	// No binding names them, but the address and token are the deleted provider's.
+	add("codex reserved binding", whole(claudeSettings, without(claudeSettings,
+		`"ANTHROPIC_BASE_URL":"`+acmeURL+`","ANTHROPIC_AUTH_TOKEN":"sk-acme",`)))
+	add("claude model picked", whole(pickedSettings, without(pickedSettings, acmeAccess,
+		`"ANTHROPIC_MODEL":"claude-acme",`, `"ANTHROPIC_DEFAULT_HAIKU_MODEL":"claude-acme",`)))
+	add("claude never bound", whole(pickedSettings, without(pickedSettings, acmeAccess)))
+	add("claude never bound layout", whole(laidOutSettings, without(laidOutSettings,
+		"\t\"ANTHROPIC_BASE_URL\" : \"https://api.acme.example\",\r\n", ",\r\n\t\"ANTHROPIC_AUTH_TOKEN\": \"sk-acme\"")))
+	add("claude second key", whole(secondKey, without(secondKey, `"ANTHROPIC_API_KEY":"sk-acme",`)))
+	add("claude never bound read only", refused("IO error: Permission denied (os error 13)"))
+	add("codex never bound read only", refused("IO error: Permission denied (os error 13)"))
+	add("codex comments apart", whole(commentsApart, commentsApartFixed))
 	// Rust takes out the bound "acme" alone.
 	boundGone := strings.Replace(unboundCodex, "[model_providers.acme]\nbase_url = \""+acmeURL+"\"\nexperimental_bearer_token = \"sk-acme\"\n\n", "", 1)
-	add("codex unbound tables", sizes("949", "426", boundGone, unboundCodexFixed))
-	add("codex never bound", sizes("1052", "323", unboundCodex, neverBoundCodexFixed))
+	add("codex unbound tables", whole(boundGone, unboundCodexFixed))
+	add("codex never bound", whole(unboundCodex, neverBoundCodexFixed))
 	add("codex unbound crlf", sizes("171", "64", crlf("\n"+unboundCRLF), ""))
 	add("codex inline unbound", sizes("137", "41",
 		"twin = { base_url = \""+acmeURL+"\", experimental_bearer_token = \"sk-acme\" }  # t\n", ""))
@@ -371,6 +329,45 @@ const pickedSettings = `{"model":"claude-mine","env":{"ANTHROPIC_BASE_URL":"http
 
 // secondKey is pickedSettings with the key beside a token that is another one.
 const secondKey = `{"env":{"ANTHROPIC_BASE_URL":"` + acmeURL + `","ANTHROPIC_AUTH_TOKEN":"sk-else","ANTHROPIC_API_KEY":"sk-acme","ANTHROPIC_MODEL":"claude-acme"}}`
+
+// laidOutSettings holds values, line endings and spacing that writing JSON again
+// would alter.
+var laidOutSettings = crlf("{\n\t\"n\": 1.50, \"big\": 123456789012345678901234567890,\n\n  \"u\": \"\\u00e9\",\n\t\"env\" : {\n" +
+	"\t\"ANTHROPIC_BASE_URL\" : \"https://api.acme.example\",\n\t\"KEEP\": \"\\u2603\",\n\t\"ANTHROPIC_AUTH_TOKEN\": \"sk-acme\"\n  }\n}\n")
+
+// commentsApart: a blank line sets the first comment off from the removed table,
+// so it is about "keep"; the models are the user's.
+const commentsApart = `model = "my-own"
+model_provider = "gone"
+
+[profiles.p]
+model = "mine2"
+model_provider = "gone"
+
+[model_providers.keep]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-else"
+# keep: rotate monthly
+# env_key = "OLD"
+
+# about gone
+[model_providers.gone]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-acme"
+`
+
+const commentsApartFixed = `model = "my-own"
+
+[profiles.p]
+model = "mine2"
+
+[model_providers.keep]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-else"
+# keep: rotate monthly
+# env_key = "OLD"
+
+`
 
 // unboundCodex holds, beside the bound "acme", tables no binding owns. "keep" is
 // bound to the other provider and stays whatever it holds.
@@ -460,6 +457,24 @@ func fixedDeleteCases() []deleteCase {
 	return []deleteCase{
 		{name: "claude model picked", setup: claudeOnly(pickedSettings, usualBindings)},
 		{name: "claude never bound", setup: claudeOnly(pickedSettings, nil)},
+		{name: "claude never bound layout", setup: claudeOnly(laidOutSettings, nil)},
+		{name: "claude never bound read only", unixOnly: true, setup: func(s *sandbox) {
+			claudeOnly(pickedSettings, nil)(s)
+			if err := os.Chmod(filepath.Join(s.Home, ".claude", "settings.json"), 0o400); err != nil {
+				s.t.Fatal(err)
+			}
+		}},
+		{name: "codex never bound read only", unixOnly: true, setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: unboundCRLF}.write(s)
+			if err := os.Chmod(filepath.Join(s.Home, ".codex", "config.toml"), 0o400); err != nil {
+				s.t.Fatal(err)
+			}
+		}},
+		{name: "codex comments apart", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: commentsApart}.write(s)
+		}},
 		{name: "claude second key", setup: claudeOnly(secondKey, usualBindings)},
 		// The other bound provider has this address and key: its settings.
 		{name: "claude twin bound", setup: func(s *sandbox) {

@@ -103,7 +103,7 @@ func TestCascadeSweepFailureCanBeRetried(t *testing.T) {
 			}
 			noError(t, os.Chmod(path, 0o600))
 			noError(t, remove())
-			want := map[string]string{"claude": "{\n  \"model\": \"mine\"\n}", "codex": ""}[name]
+			want := map[string]string{"claude": `{"model":"mine"}`, "codex": ""}[name]
 			if got := text(t, path); got != want {
 				t.Errorf("after the retry: %q", got)
 			}
@@ -119,12 +119,20 @@ func TestCascadeKeepsCodexBytes(t *testing.T) {
 	// The blank line and comment above the table go with it.
 	const head, tail = "# header\nmodel = \"m\"   # keep\ntext = \"\"\"\na\n\nb\"\"\"\n", "\n[tui]\ntheme = \"dark\"\n\n# end\n"
 	for name, c := range map[string]struct{ before, after string }{
-		"lf":                {head + twin + tail, head + tail},
-		"crlf":              {crlf(head + twin + tail), crlf(head + tail)},
-		"mixed":             {crlf(head) + twin + tail, crlf(head) + tail},
-		"byte order mark":   {"\ufeff" + head + twin + tail, "\ufeff" + head + tail},
-		"no final newline":  {crlf(head+twin+tail) + "# x", crlf(head+tail) + "# x"},
-		"table at the end":  {crlf(head+"[tui]\n") + "[model_providers.twin]\r\n" + crlf(strings.TrimSpace(strings.SplitAfter(twin, "]\n")[1])), crlf(head + "[tui]\n")},
+		"lf":               {head + twin + tail, head + tail},
+		"crlf":             {crlf(head + twin + tail), crlf(head + tail)},
+		"mixed":            {crlf(head) + twin + tail, crlf(head) + tail},
+		"byte order mark":  {"\ufeff" + head + twin + tail, "\ufeff" + head + tail},
+		"no final newline": {crlf(head+twin+tail) + "# x", crlf(head+tail) + "# x"},
+		"table at the end": {crlf(head+"[tui]\n") + "[model_providers.twin]\r\n" + crlf(strings.TrimSpace(strings.SplitAfter(twin, "]\n")[1])), crlf(head + "[tui]\n")},
+		// Set apart by a blank line, a comment is not the table's.
+		"comment apart":                  {crlf(head + "# mine\n\n# twin\n[model_providers.twin]\n" + strings.SplitAfter(twin, "]\n")[1] + tail), crlf(head + "# mine\n\n" + tail)},
+		"comment between removed tables": {head + twin + "# mine\n\n[model_providers.twin.http_headers]\nx = \"y\"\n" + tail, head + "# mine\n\n" + tail},
+		"comment in the removed table":   {head + strings.Replace(twin, "\nexp", "\n# gone\n\nexp", 1) + tail, head + tail},
+		"dotted keys apart":              {"tui.a = 1\nx = 1\ntui.b = 2\n" + twin, "tui.a = 1\nx = 1\ntui.b = 2\n"},
+		"inline sibling": {"# a\n\nmodel_providers = { b = {}, twin = { base_url = \"https://x.example\", experimental_bearer_token = \"secret\" } }\r\nx = 1\n",
+			"# a\n\nmodel_providers = { b = {}}\nx = 1\n"},
+		"models stay":       {"model = \"mine\"\nmodel_provider = \"twin\"\n" + twin, "model = \"mine\"\n"},
 		"selection cleared": {crlf(head + "[profiles.p]\nmodel_provider = \"twin\"\nx = 1\n" + twin), crlf(head + "[profiles.p]\nx = 1\n")},
 	} {
 		t.Run(name, func(t *testing.T) {
