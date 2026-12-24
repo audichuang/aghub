@@ -5,15 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // join appends name without cleaning base, as Rust's PathBuf::join does.
-func join(base, name string) string {
-	if base == "" || os.IsPathSeparator(base[len(base)-1]) {
-		return base + name
-	}
-	return base + string(os.PathSeparator) + name
-}
+func join(base, name string) string { return paths.Join(base, name) }
 
 // components splits a path as Rust's Path::components does: separators collapse
 // and "." disappears except as the first name of a relative path.

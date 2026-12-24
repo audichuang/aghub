@@ -255,7 +255,7 @@ func (m Mutation) executeRepair(plan repairPlan, dryRun bool) (RepairReport, err
 			}
 			if err := copyPreservingLinks(adopt, plan.master); err != nil {
 				// A partial Master would read as a diverged fork forever.
-				_ = os.RemoveAll(plan.master)
+				_ = paths.RemoveDirAll(plan.master)
 				return report, repairError("copy master out of the shared slot", err)
 			}
 		}
