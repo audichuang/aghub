@@ -2,6 +2,7 @@ package git
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,6 +50,9 @@ type RepoFetchBackend interface {
 	ReadTreeAndBlobs(snapshot RepoSnapshot, selectOIDs func(RepoTree) []string) (RepoTree, []Blob, error)
 	// Materialize writes the selected folders ("" = whole repo) into dest.
 	Materialize(snapshot RepoSnapshot, paths []string, dest string) error
+	// Release frees what the backend holds for a snapshot. Call it when a
+	// source is finished; each Resolve is balanced by one Release.
+	Release(snapshot RepoSnapshot)
 	// AdvertiseTip is the tip commit without downloading objects; "" = absent.
 	AdvertiseTip(source SourceRef, auth *Credentials) (string, error)
 	ListBranches(source SourceRef, auth *Credentials) ([]string, error)
@@ -77,8 +81,14 @@ func entryMatchesSelection(path string, paths []string) bool {
 	return slices.ContainsFunc(paths, func(p string) bool { return pathIsInRoot(path, p) })
 }
 
-// stageSelected materializes the selected entries, reading bytes through load.
-func stageSelected(tree RepoTree, paths []string, dest string, load func(oids []string) (map[string][]byte, error)) error {
+// blobSource is where one blob's content is: in memory, or in file.
+type blobSource struct {
+	data []byte
+	file string
+}
+
+// stageSelected materializes the selected entries, getting content through load.
+func stageSelected(tree RepoTree, paths []string, dest string, load func(oids []string) (map[string]blobSource, error)) error {
 	var selected []TreeEntry
 	var oids []string
 	for _, e := range tree.Entries {
@@ -95,17 +105,28 @@ func stageSelected(tree RepoTree, paths []string, dest string, load func(oids []
 		return err
 	}
 	staged := make([]StagedEntry, 0, len(selected))
+	files := map[string]string{}
 	for _, e := range selected {
-		var data []byte
+		var blob blobSource
 		if e.Mode != Gitlink {
 			var ok bool
-			if data, ok = blobs[e.OID]; !ok {
+			if blob, ok = blobs[e.OID]; !ok {
 				return restFallback("missing blob bytes for oid " + e.OID)
 			}
 		}
-		staged = append(staged, StagedEntry{Path: e.Path, Bytes: data, Mode: e.Mode})
+		if blob.file != "" {
+			// A link's target is validated before anything is written.
+			if e.Mode == Symlink {
+				if blob.data, err = os.ReadFile(blob.file); err != nil {
+					return cloneFailed("Staging materialize failed: " + stageErr(StageIO, err.Error()).Error())
+				}
+			} else {
+				files[e.Path] = blob.file
+			}
+		}
+		staged = append(staged, StagedEntry{Path: e.Path, Bytes: blob.data, Mode: e.Mode})
 	}
-	if err := StageTreeEntries(staged, paths, dest); err != nil {
+	if err := stageEntries(staged, files, paths, dest); err != nil {
 		return cloneFailed("Staging materialize failed: " + err.Error())
 	}
 	return nil
@@ -118,15 +139,34 @@ type GitShallow struct {
 	timeout time.Duration
 
 	mu    sync.Mutex
-	repos map[string]shallowRepo // by commit oid
-	trees map[string]RepoTree    // by tree oid
+	repos map[string]*shallowRepo // by commit oid
+	trees map[string]RepoTree     // by tree oid
 }
 
-type shallowRepo struct{ dir, gitDir string }
+type shallowRepo struct {
+	dir, gitDir string
+	refs        int // unreleased Resolves, guarded by GitShallow.mu
+}
 
 // NewGitShallow takes the network timeout, zero for none.
 func NewGitShallow(timeout time.Duration) *GitShallow {
-	return &GitShallow{timeout: timeout, repos: map[string]shallowRepo{}, trees: map[string]RepoTree{}}
+	return &GitShallow{timeout: timeout, repos: map[string]*shallowRepo{}, trees: map[string]RepoTree{}}
+}
+
+// Release removes the clone once every Resolve that returned it has been
+// released.
+func (g *GitShallow) Release(snapshot RepoSnapshot) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r, ok := g.repos[snapshot.CommitOID]
+	if !ok {
+		return
+	}
+	if r.refs--; r.refs <= 0 {
+		os.RemoveAll(r.dir)
+		delete(g.repos, snapshot.CommitOID)
+		delete(g.trees, snapshot.TreeOID)
+	}
 }
 
 // Close removes every fetched repository.
@@ -144,7 +184,7 @@ func (g *GitShallow) Close() error {
 func (g *GitShallow) fetchTip(source SourceRef, auth *Credentials) (shallowRepo, string, error) {
 	dir, oid, err := FetchRefToTemp(source.URL, source.Ref, auth, g.timeout)
 	if err == nil {
-		return shallowRepo{dir, dir}, oid, nil
+		return shallowRepo{dir: dir, gitDir: dir}, oid, nil
 	}
 	if !shouldTrySystemGit(source.URL) {
 		return shallowRepo{}, "", err
@@ -153,7 +193,7 @@ func (g *GitShallow) fetchTip(source SourceRef, auth *Credentials) (shallowRepo,
 	if serr != nil {
 		return shallowRepo{}, "", err
 	}
-	repo := shallowRepo{dir, filepath.Join(dir, ".git")}
+	repo := shallowRepo{dir: dir, gitDir: filepath.Join(dir, ".git")}
 	oid, serr = revParse(repo.gitDir, "HEAD^{commit}")
 	if serr != nil {
 		os.RemoveAll(dir)
@@ -184,8 +224,9 @@ func (g *GitShallow) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot,
 	if _, ok := g.repos[commit]; ok {
 		os.RemoveAll(repo.dir)
 	} else {
-		g.repos[commit] = repo
+		g.repos[commit] = &repo
 	}
+	g.repos[commit].refs++
 	return RepoSnapshot{CommitOID: commit, TreeOID: tree}, nil
 }
 
@@ -194,9 +235,9 @@ func (g *GitShallow) cached(snapshot RepoSnapshot) (shallowRepo, error) {
 	defer g.mu.Unlock()
 	repo, ok := g.repos[snapshot.CommitOID]
 	if !ok {
-		return repo, cloneFailed("snapshot commit " + snapshot.CommitOID + " is not in the GixShallow cache; call resolve first")
+		return shallowRepo{}, cloneFailed("snapshot commit " + snapshot.CommitOID + " is not in the GixShallow cache; call resolve first")
 	}
-	return repo, nil
+	return *repo, nil
 }
 
 func (g *GitShallow) ReadTree(snapshot RepoSnapshot) (RepoTree, error) {
@@ -334,33 +375,38 @@ func (g *GitShallow) Materialize(snapshot RepoSnapshot, paths []string, dest str
 	if err != nil {
 		return err
 	}
-	return stageSelected(tree, paths, dest, func(oids []string) (map[string][]byte, error) {
+	// Contents go through files: a whole repository may be selected.
+	spool, err := tempDir()
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(spool)
+	return stageSelected(tree, paths, dest, func(oids []string) (map[string]blobSource, error) {
 		repo, err := g.cached(snapshot)
 		if err != nil {
 			return nil, err
 		}
-		objects, err := catFile(repo.gitDir, oids, true)
-		if err != nil {
+		blobs := make(map[string]blobSource, len(oids))
+		var spoolErr error
+		err = catFileEach(repo.gitDir, slices.Compact(slices.Sorted(slices.Values(oids))), true, func(oid string, _ object, body io.Reader) error {
+			file, err := spoolFile(spool, body)
+			spoolErr = err
+			blobs[oid] = blobSource{file: file}
+			return err
+		})
+		switch {
+		case spoolErr != nil:
+			return nil, cloneFailed("Staging materialize failed: " + stageErr(StageIO, spoolErr.Error()).Error())
+		case err != nil:
 			return nil, cloneFailed("Looking up entry " + oids[0] + " failed: " + err.Error())
 		}
-		blobs := make(map[string][]byte, len(oids))
 		for _, oid := range oids {
-			o, ok := objects[oid]
-			if !ok {
+			if _, ok := blobs[oid]; !ok {
 				return nil, cloneFailed("Looking up entry " + oid + " failed: " + objectNotFound(oid).Error())
 			}
-			blobs[oid] = o.data
 		}
 		return blobs, nil
 	})
-}
-
-func blobMap(blobs []Blob) map[string][]byte {
-	m := make(map[string][]byte, len(blobs))
-	for _, b := range blobs {
-		m[b.OID] = b.Bytes
-	}
-	return m
 }
 
 // AdvertiseTip has no system-git tail: a miss is soft and the fetch that follows

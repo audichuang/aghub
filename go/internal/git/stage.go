@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -67,6 +68,12 @@ func stageErr(kind StageErrorKind, detail string) error { return &StageError{kin
 // identical to a clone. Everything is validated before the first write; on error
 // the caller discards dest.
 func StageTreeEntries(entries []StagedEntry, selectionRoots []string, dest string) error {
+	return stageEntries(entries, nil, selectionRoots, dest)
+}
+
+// stageEntries is StageTreeEntries where a file entry named in files takes its
+// content from that file instead of Bytes.
+func stageEntries(entries []StagedEntry, files map[string]string, selectionRoots []string, dest string) error {
 	if err := validateBeforeWrite(entries, selectionRoots, dest); err != nil {
 		return err
 	}
@@ -77,7 +84,7 @@ func StageTreeEntries(entries []StagedEntry, selectionRoots []string, dest strin
 		if e.Mode == Gitlink {
 			continue
 		}
-		if err := stageOne(e, dest); err != nil {
+		if err := stageOne(e, files[e.Path], dest); err != nil {
 			return err
 		}
 	}
@@ -179,7 +186,7 @@ func firstLinkInPath(path string, links map[string]string) (link, suffix string,
 	return "", "", false
 }
 
-func stageOne(e StagedEntry, dest string) error {
+func stageOne(e StagedEntry, file, dest string) error {
 	rel, err := validateEntryPath(e.Path)
 	if err != nil {
 		return err
@@ -200,17 +207,38 @@ func stageOne(e StagedEntry, dest string) error {
 		case Symlink:
 			err = os.Symlink(string(e.Bytes), target)
 		case Executable:
-			if err = os.WriteFile(target, e.Bytes, 0o666); err == nil {
+			if err = writeEntry(target, e.Bytes, file); err == nil {
 				err = os.Chmod(target, 0o755)
 			}
 		default:
-			err = os.WriteFile(target, e.Bytes, 0o666)
+			err = writeEntry(target, e.Bytes, file)
 		}
 	}
 	if err != nil {
 		return stageErr(StageIO, err.Error())
 	}
 	return nil
+}
+
+// writeEntry is os.WriteFile from data, or from file when one is named.
+func writeEntry(target string, data []byte, file string) error {
+	if file == "" {
+		return os.WriteFile(target, data, 0o666)
+	}
+	src, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	if cerr := dst.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // IsValidEntryPath reports whether StageTreeEntries accepts path.

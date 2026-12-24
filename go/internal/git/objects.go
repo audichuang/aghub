@@ -11,6 +11,7 @@ import (
 	"hash"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -36,6 +37,12 @@ func NewBlobHasher(declared uint64) *BlobHasher {
 func (b *BlobHasher) Update(p []byte) {
 	b.seen += uint64(len(p))
 	b.h.Write(p)
+}
+
+// Write is Update as an io.Writer.
+func (b *BlobHasher) Write(p []byte) (int, error) {
+	b.Update(p)
+	return len(p), nil
 }
 
 // Finish returns the hex oid, or false when the fed length differs.
@@ -81,8 +88,27 @@ func objectNotFound(oid string) error {
 // type and size are filled in. A missing object is left out of the result.
 func catFile(gitDir string, oids []string, contents bool) (map[string]object, error) {
 	out := make(map[string]object, len(oids))
+	err := catFileEach(gitDir, oids, contents, func(oid string, o object, body io.Reader) error {
+		if body != nil {
+			o.data = make([]byte, o.size)
+			if _, err := io.ReadFull(body, o.data); err != nil {
+				return err
+			}
+		}
+		out[oid] = o
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// catFileEach hands visit one object at a time as git writes it, so nothing but
+// what visit keeps stays in memory. body is nil without contents.
+func catFileEach(gitDir string, oids []string, contents bool, visit func(oid string, o object, body io.Reader) error) error {
 	if len(oids) == 0 {
-		return out, nil
+		return nil
 	}
 	mode := "--batch-check"
 	if contents {
@@ -90,41 +116,65 @@ func catFile(gitDir string, oids []string, contents bool) (map[string]object, er
 	}
 	for _, oid := range oids {
 		if !isSHA(oid) {
-			return nil, fmt.Errorf("invalid object id '%s'", oid)
+			return fmt.Errorf("invalid object id '%s'", oid)
 		}
 	}
 	cmd := plumbing(context.Background(), remote{}, "--git-dir="+gitDir, "cat-file", mode)
-	raw, err := run(cmd, strings.NewReader(strings.Join(oids, "\n")+"\n"))
-	if err != nil {
-		return nil, err
-	}
-	r := bufio.NewReader(bytes.NewReader(raw))
-	for _, oid := range oids {
-		header, err := r.ReadString('\n')
-		if err != nil {
-			return nil, err
-		}
-		fields := strings.Fields(header)
-		if len(fields) == 2 && fields[1] == "missing" {
-			continue
-		}
-		if len(fields) != 3 {
-			return nil, fmt.Errorf("unexpected cat-file header %q", header)
-		}
-		o := object{kind: fields[1]}
-		if o.size, err = strconv.ParseUint(fields[2], 10, 64); err != nil {
-			return nil, err
-		}
-		if contents {
-			o.data = make([]byte, o.size+1) // trailing LF
-			if _, err := io.ReadFull(r, o.data); err != nil {
-				return nil, err
+	return pipe(cmd, strings.NewReader(strings.Join(oids, "\n")+"\n"), func(r *bufio.Reader) error {
+		for _, oid := range oids {
+			header, err := r.ReadString('\n')
+			if err != nil {
+				return err
 			}
-			o.data = o.data[:o.size]
+			fields := strings.Fields(header)
+			if len(fields) == 2 && fields[1] == "missing" {
+				continue
+			}
+			if len(fields) != 3 {
+				return fmt.Errorf("unexpected cat-file header %q", header)
+			}
+			o := object{kind: fields[1]}
+			if o.size, err = strconv.ParseUint(fields[2], 10, 64); err != nil {
+				return err
+			}
+			var body io.Reader
+			if contents {
+				body = io.LimitReader(r, int64(o.size))
+			}
+			if err := visit(oid, o, body); err != nil {
+				return err
+			}
+			if contents {
+				// What visit left, and the trailing LF.
+				if _, err := io.Copy(io.Discard, body); err != nil {
+					return err
+				}
+				if _, err := r.Discard(1); err != nil {
+					return err
+				}
+			}
 		}
-		out[oid] = o
+		return nil
+	})
+}
+
+// pipe runs cmd with its stdout handed to read as it arrives.
+func pipe(cmd *exec.Cmd, stdin io.Reader, read func(*bufio.Reader) error) error {
+	stdout, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := runTo(cmd, stdin, w)
+		w.Close()
+		done <- err
+	}()
+	readErr := read(bufio.NewReader(stdout))
+	stdout.Close() // a reader that gave up must not leave git blocked
+	runErr := <-done
+	// Short output means git failed: its stderr says why.
+	if runErr != nil && (readErr == nil || errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF)) {
+		return runErr
 	}
-	return out, nil
+	return readErr
 }
 
 const (

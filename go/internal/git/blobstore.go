@@ -1,7 +1,9 @@
 package git
 
 import (
+	"bufio"
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,14 +75,70 @@ func (s *BlobStore) Get(oid string) ([]byte, bool) {
 	return data, true
 }
 
-// Put stores data if it hashes to oid, replacing a corrupted entry.
-func (s *BlobStore) Put(oid string, data []byte) {
+// spool is Get into a file under dir, so the bytes never pass through memory. A
+// hard link costs no copy and outlives a sweep that evicts the entry meanwhile;
+// across filesystems it is a copy.
+func (s *BlobStore) spool(oid, dir string) (string, bool) {
 	p, ok := s.path(oid)
-	if !ok || blobOID(data) != oid {
-		return
+	if !ok {
+		return "", false
 	}
-	writeAtomic(p, data)
+	file := filepath.Join(dir, oid)
+	if os.Link(p, file) != nil {
+		entry, err := os.Open(p)
+		if err != nil {
+			return "", false
+		}
+		defer entry.Close()
+		if file, err = spoolFile(dir, entry); err != nil {
+			return "", false
+		}
+	}
+	if fileOID(file) != oid {
+		return "", false
+	}
+	touch(p)
+	return file, true
+}
+
+// Put stores data if it hashes to oid, replacing a corrupted entry.
+func (s *BlobStore) Put(oid string, data []byte) { s.put(oid, data) }
+
+// put reports whether the entry was written.
+func (s *BlobStore) put(oid string, data []byte) bool {
+	if blobOID(data) != oid {
+		return false
+	}
+	return s.write(oid, bytes.NewReader(data))
+}
+
+// putFile is put for a blob on disk.
+func (s *BlobStore) putFile(oid, src string) bool {
+	if fileOID(src) != oid {
+		return false
+	}
+	f, err := os.Open(src)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return s.write(oid, f)
+}
+
+func (s *BlobStore) write(oid string, content io.Reader) bool {
+	p, ok := s.path(oid)
+	if !ok {
+		return false
+	}
+	written := false
+	if f := createAtomic(p); f != nil {
+		if _, err := io.Copy(f, content); err != nil {
+			f.failed = true
+		}
+		written = f.commit()
+	}
 	s.cap.sweepOnce(s.dir)
+	return written
 }
 
 // ETagStore caches GitHub JSON GETs by URL, never by token: the server decides
@@ -102,25 +160,62 @@ func (s *ETagStore) path(url string) string {
 
 // Get returns the etag and body stored for exactly url.
 func (s *ETagStore) Get(url string) (etag string, body []byte, ok bool) {
+	etag, r, ok := s.open(url)
+	if !ok {
+		return "", nil, false
+	}
+	defer r.Close()
+	body, err := io.ReadAll(r)
+	return etag, body, err == nil
+}
+
+// open is Get with the body left on disk; the caller closes it.
+func (s *ETagStore) open(url string) (string, io.ReadCloser, bool) {
 	p := s.path(url)
-	raw, err := os.ReadFile(p)
+	f, err := os.Open(p)
 	if err != nil {
 		return "", nil, false
 	}
-	parts := bytes.SplitN(raw, []byte("\n"), 3)
-	if len(parts) != 3 || string(parts[0]) != url || len(parts[1]) == 0 || !utf8.Valid(parts[1]) {
-		return "", nil, false
+	r := bufio.NewReader(f)
+	first := make([]byte, len(url)+1)
+	if _, err := io.ReadFull(r, first); err == nil && string(first) == url+"\n" {
+		etag, err := r.ReadString('\n')
+		etag = strings.TrimSuffix(etag, "\n")
+		if err == nil && etag != "" && utf8.ValidString(etag) {
+			touch(p)
+			return etag, struct {
+				io.Reader
+				io.Closer
+			}{r, f}, true
+		}
 	}
-	touch(p)
-	return string(parts[1]), parts[2], true
+	f.Close()
+	return "", nil, false
 }
 
 // Put remembers body as the representation etag names for url.
 func (s *ETagStore) Put(url, etag string, body []byte) {
-	if strings.Contains(url, "\n") || strings.Contains(etag, "\n") || etag == "" {
-		return
+	if f := s.create(url, etag); f != nil {
+		_, _ = f.Write(body)
+		s.commit(f)
 	}
-	writeAtomic(s.path(url), append([]byte(url+"\n"+etag+"\n"), body...))
+}
+
+// create starts an entry whose body is written to it and then committed; nil
+// when it cannot be stored.
+func (s *ETagStore) create(url, etag string) *atomicFile {
+	if strings.Contains(url, "\n") || strings.Contains(etag, "\n") || etag == "" {
+		return nil
+	}
+	f := createAtomic(s.path(url))
+	if f != nil {
+		_, _ = io.WriteString(f, url+"\n"+etag+"\n")
+	}
+	return f
+}
+
+func (s *ETagStore) commit(f *atomicFile) {
+	f.commit()
 	s.cap.sweepOnce(s.dir)
 }
 
@@ -165,20 +260,81 @@ func sweep(dir string, max uint64) {
 // touch marks an entry as used so the sweep keeps it.
 func touch(path string) { _ = os.Chtimes(path, time.Time{}, time.Now()) }
 
-// writeAtomic renames a temp file into place so concurrent runs never see a
-// half-written entry.
-func writeAtomic(path string, data []byte) {
+// atomicFile is a temp file renamed into place on commit, so concurrent runs
+// never see a half-written entry. A failed write is remembered, not returned: a
+// cache must not fail the download being copied into it.
+type atomicFile struct {
+	tmp    *os.File
+	path   string
+	failed bool
+}
+
+func createAtomic(path string) *atomicFile {
 	parent := filepath.Dir(path)
 	if os.MkdirAll(parent, 0o777) != nil {
-		return
+		return nil
 	}
 	tmp, err := os.CreateTemp(parent, ".tmp*")
 	if err != nil {
-		return
+		return nil
 	}
-	defer os.Remove(tmp.Name()) // no-op after the rename
-	_, werr := tmp.Write(data)
-	if cerr := tmp.Close(); werr == nil && cerr == nil {
-		_ = os.Rename(tmp.Name(), path)
+	return &atomicFile{tmp: tmp, path: path}
+}
+
+func (f *atomicFile) Write(p []byte) (int, error) {
+	if !f.failed {
+		_, err := f.tmp.Write(p)
+		f.failed = err != nil
 	}
+	return len(p), nil
+}
+
+// commit reports whether the entry is now in place.
+func (f *atomicFile) commit() bool {
+	defer os.Remove(f.tmp.Name()) // no-op after the rename
+	if f.tmp.Close() != nil || f.failed {
+		return false
+	}
+	return os.Rename(f.tmp.Name(), f.path) == nil
+}
+
+// discard drops an entry that did not arrive whole. A nil receiver is a no-op.
+func (f *atomicFile) discard() {
+	if f != nil {
+		f.failed = true
+		f.commit()
+	}
+}
+
+// spoolFile writes content to a new file under dir. The name is never taken
+// from a server's oid.
+func spoolFile(dir string, content io.Reader) (string, error) {
+	f, err := os.CreateTemp(dir, "blob*")
+	if err != nil {
+		return "", err
+	}
+	_, err = io.Copy(f, content)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return f.Name(), err
+}
+
+// fileOID is blobOID of a file's content, "" when it cannot be read.
+func fileOID(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	h := NewBlobHasher(uint64(info.Size()))
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	oid, _ := h.Finish()
+	return oid
 }

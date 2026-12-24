@@ -87,7 +87,7 @@ func TestMissingObjectErrors(t *testing.T) {
 	}
 
 	g := NewGitShallow(0)
-	g.repos["c"] = shallowRepo{gitDir: gitDir}
+	g.repos["c"] = &shallowRepo{gitDir: gitDir}
 	for oid, want := range map[string]string{
 		gone: "Git clone failed: Looking up blob " + gone + " failed: ",
 		"zz": "Git clone failed: Invalid blob oid 'zz': ",

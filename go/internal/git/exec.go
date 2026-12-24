@@ -155,21 +155,30 @@ func lossy(s string) string {
 
 // run returns stdout; on failure the error text is git's stderr.
 func run(cmd *exec.Cmd, stdin io.Reader) ([]byte, error) {
-	var stdout, stderr bytes.Buffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, &stdout, &stderr
+	var stdout bytes.Buffer
+	if err := runTo(cmd, stdin, &stdout); err != nil {
+		return nil, err
+	}
+	return stdout.Bytes(), nil
+}
+
+// runTo is run with stdout going to the caller's writer.
+func runTo(cmd *exec.Cmd, stdin io.Reader, stdout io.Writer) error {
+	var stderr bytes.Buffer
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &stderr
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
 	case err == nil, errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success():
-		return stdout.Bytes(), nil
+		return nil
 	case errors.As(err, &exit):
 		msg := strings.TrimSpace(lossy(stderr.String()))
 		if msg == "" {
 			msg = "git exited with status " + strconv.Itoa(exit.ExitCode())
 		}
-		return nil, errors.New(msg)
+		return errors.New(msg)
 	default:
-		return nil, errors.New("Failed to run git: " + err.Error())
+		return errors.New("Failed to run git: " + err.Error())
 	}
 }
 

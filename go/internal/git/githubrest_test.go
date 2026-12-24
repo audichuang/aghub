@@ -69,7 +69,12 @@ func reply(status int, body string, headers ...string) (HTTPResponse, error) {
 	for i := 0; i+1 < len(headers); i += 2 {
 		h.Set(headers[i], headers[i+1])
 	}
-	return HTTPResponse{Status: status, Headers: h, Body: []byte(body)}, nil
+	return HTTPResponse{Status: status, Headers: h, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func bodyOf(res HTTPResponse) string {
+	defer res.Body.Close()
+	return string(must(io.ReadAll(res.Body)))
 }
 
 func requestedBlob(url string) (string, bool) {
@@ -576,8 +581,8 @@ func TestTransportGzipAndSharedPool(t *testing.T) {
 	for range 2 {
 		res, err := NewHTTPTransport().Execute(HTTPRequest{URL: srv.URL, Timeout: 5 * time.Second})
 		check(t, err)
-		if string(res.Body) != `{"gzip":"ok"}` {
-			t.Error(string(res.Body))
+		if bodyOf(res) != `{"gzip":"ok"}` {
+			t.Error(bodyOf(res))
 		}
 	}
 	if encoding.Load() != "gzip" || conns.Load() != 1 {
@@ -607,8 +612,8 @@ func TestTransportDropsTokenOnCrossHostRedirect(t *testing.T) {
 	defer srv.Close()
 	res, err := NewHTTPTransport().Execute(HTTPRequest{URL: srv.URL, Headers: buildHeaders("SECRET", true, acceptRaw)})
 	check(t, err)
-	if string(res.Body) != "auth=" {
-		t.Error(string(res.Body))
+	if bodyOf(res) != "auth=" {
+		t.Error(bodyOf(res))
 	}
 }
 
@@ -648,7 +653,7 @@ func TestTransportNeverRestoresADroppedToken(t *testing.T) {
 	defer srv.Close()
 	res, err := NewHTTPTransport().Execute(HTTPRequest{URL: srv.URL, Headers: buildHeaders("SECRET", true, acceptRaw)})
 	check(t, err)
-	if string(res.Body) != "auth=" {
-		t.Error(string(res.Body))
+	if bodyOf(res) != "auth=" {
+		t.Error(bodyOf(res))
 	}
 }

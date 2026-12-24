@@ -1,18 +1,19 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 )
 
 const (
@@ -37,11 +38,12 @@ type HTTPRequest struct {
 	Timeout time.Duration
 }
 
-// HTTPResponse is one response.
+// HTTPResponse is one response. Body is never nil on success and the caller
+// closes it: a tree or a blob is far too large to hand over as one slice.
 type HTTPResponse struct {
 	Status  int
 	Headers http.Header
-	Body    []byte
+	Body    io.ReadCloser
 }
 
 // HTTPTransport is the injectable seam.
@@ -51,7 +53,7 @@ type HTTPTransport interface {
 
 // One client per process so the connection pool is shared. No cookie jar and no
 // default headers: one source's token must not ride on another's request.
-var sharedClient = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+var sharedClient = &http.Client{Transport: pooledTransport(), CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("too many redirects")
 	}
@@ -63,6 +65,14 @@ var sharedClient = &http.Client{CheckRedirect: func(req *http.Request, via []*ht
 	}
 	return nil
 }}
+
+// pooledTransport keeps one idle connection per blob worker; the default of two
+// redials for most of an HTTP/1.1 (proxied) download.
+func pooledTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = DefaultConcurrency
+	return t
+}
 
 func sameOrigin(a, b string) bool {
 	x, errX := parseWebURL(a)
@@ -81,9 +91,9 @@ func (netTransport) Execute(r HTTPRequest) (HTTPResponse, error) {
 		timeout = 30 * time.Second // reqwest's blocking default
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.URL, nil)
 	if err != nil {
+		cancel()
 		return HTTPResponse{}, restFallback("HTTP request failed: " + err.Error())
 	}
 	if r.Headers != nil {
@@ -91,14 +101,46 @@ func (netTransport) Execute(r HTTPRequest) (HTTPResponse, error) {
 	}
 	res, err := sharedClient.Do(req)
 	if err != nil {
+		cancel()
 		return HTTPResponse{}, restFallback("HTTP request failed: " + err.Error())
 	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		return HTTPResponse{}, restFallback("reading response body: " + err.Error())
+	return HTTPResponse{Status: res.StatusCode, Headers: res.Header, Body: netBody{res.Body, cancel}}, nil
+}
+
+type netBody struct {
+	body   io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b netBody) Read(p []byte) (int, error) {
+	n, err := b.body.Read(p)
+	if err != nil && err != io.EOF {
+		err = restFallback("reading response body: " + err.Error())
 	}
-	return HTTPResponse{Status: res.StatusCode, Headers: res.Header, Body: body}, nil
+	return n, err
+}
+
+// Close drains a short unread tail so the connection can be reused.
+func (b netBody) Close() error {
+	_, _ = io.CopyN(io.Discard, b.body, 64<<10)
+	err := b.body.Close()
+	b.cancel()
+	return err
+}
+
+// recordReader tells a failed body read apart from a failure of whatever
+// consumed the body.
+type recordReader struct {
+	r   io.Reader
+	err error
+}
+
+func (r *recordReader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if err != nil && err != io.EOF {
+		r.err = err
+	}
+	return n, err
 }
 
 type repoContext struct {
@@ -109,7 +151,10 @@ type repoContext struct {
 	// cannot interleave their bookkeeping.
 	phase sync.Mutex
 
-	mu        sync.Mutex // guards the fields below
+	refs int // unreleased Resolves, guarded by GithubRest.mu
+
+	mu sync.Mutex // guards the fields below
+	// blobs holds only what no BlobStore took: the store is the cache.
 	blobs     map[string][]byte
 	trees     map[string]RepoTree
 	admission blobAdmission
@@ -120,8 +165,24 @@ type repoContext struct {
 type blobAdmission struct {
 	remaining uint64
 	known     bool
-	resetsAt  time.Time // zero: the reading had no reset header
-	byteSizes map[string]uint64
+	resetsAt  time.Time   // zero: the reading had no reset header
+	listing   []TreeEntry // of the tree last read, for blob sizes
+}
+
+// blobSizes is the listed size of each of oids.
+func (a *blobAdmission) blobSizes(oids []string) map[string]uint64 {
+	wanted := make(map[string]bool, len(oids))
+	for _, oid := range oids {
+		wanted[oid] = true
+	}
+	sizes := make(map[string]uint64, len(oids))
+	for _, e := range a.listing {
+		if wanted[e.OID] && e.Size != nil {
+			sizes[e.OID] = *e.Size
+			delete(wanted, e.OID)
+		}
+	}
+	return sizes
 }
 
 func (a *blobAdmission) observe(remaining uint64, resetsAt time.Time) {
@@ -234,47 +295,60 @@ func (g *GithubRest) execute(url string, headers http.Header, deadline time.Time
 	return res, nil
 }
 
-// request is a JSON GET, conditional when an ETag is stored. A 304 returns the
-// stored body under its own headers, whose rate-limit reading is the live one.
-func (g *GithubRest) request(url, token string, hasToken bool, deadline time.Time) (HTTPResponse, error) {
+// getJSON is a conditional GET whose body streams through decode, never held
+// whole. A 304 decodes the stored body under its own headers, whose rate-limit
+// reading is the live one; a fresh body is copied to the ETag store on its way.
+func (g *GithubRest) getJSON(url, token string, hasToken bool, deadline time.Time, what string, decode func(*json.Decoder) error) (http.Header, error) {
 	headers := buildHeaders(token, hasToken, acceptJSON)
 	var etag string
-	var cached []byte
+	var cached io.ReadCloser
 	var hit bool
 	if g.ETags != nil {
-		if etag, cached, hit = g.ETags.Get(url); hit {
+		if etag, cached, hit = g.ETags.open(url); hit {
+			defer cached.Close()
 			headers.Set("If-None-Match", etag)
 		}
 	}
 	res, err := g.execute(url, headers, deadline)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
-	if res.Status == http.StatusNotModified && hit {
-		res.Status, res.Body = http.StatusOK, cached
-		return res, nil
+	defer res.Body.Close()
+	body := &recordReader{r: res.Body}
+	var src io.Reader = body
+	var save *atomicFile
+	switch {
+	case res.Status == http.StatusNotModified && hit:
+		src = cached
+	case res.Status < 200 || res.Status >= 300:
+		return nil, restFallback(fmt.Sprintf("HTTP %d", res.Status))
+	default:
+		if tag := res.Headers.Get("etag"); g.ETags != nil && tag != "" {
+			if hit {
+				cached.Close() // Windows cannot rename over an open file
+			}
+			if save = g.ETags.create(url, tag); save != nil {
+				src = io.TeeReader(body, save)
+			}
+		}
 	}
-	if res.Status < 200 || res.Status >= 300 {
-		return res, restFallback(fmt.Sprintf("HTTP %d", res.Status))
+	err = decodeDocument(src, decode)
+	// Whatever the decoder left still belongs in the cache.
+	_, _ = io.Copy(io.Discard, src)
+	if body.err != nil {
+		save.discard()
+		return nil, restFallback("transport error: " + body.err.Error())
 	}
-	if tag := res.Headers.Get("etag"); g.ETags != nil && tag != "" {
-		g.ETags.Put(url, tag, res.Body)
+	if save != nil {
+		g.ETags.commit(save)
 	}
-	return res, nil
+	if err != nil {
+		return nil, restFallback("malformed " + what + " response: " + errInvalidJSON.Error())
+	}
+	return res.Headers, nil
 }
 
 var restModes = map[string]StagedEntryMode{"120000": Symlink, "160000": Gitlink, "100755": Executable}
-
-func decodeJSON(body []byte) (any, error) {
-	if !utf8.Valid(body) || !json.Valid(body) {
-		return nil, errors.New("invalid JSON")
-	}
-	d := json.NewDecoder(strings.NewReader(string(body)))
-	d.UseNumber()
-	var v any
-	err := d.Decode(&v)
-	return v, err
-}
 
 func field(v any, keys ...string) any {
 	for _, k := range keys {
@@ -313,25 +387,34 @@ func (g *GithubRest) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot,
 	if auth != nil {
 		token = auth.Password
 	}
-	res, err := g.request(commitsURL(apiHost, owner, repo, ref), token, auth != nil, deadline)
+	// Only these two members are kept: a commit can list megabytes of patches.
+	var sha, detail any
+	_, err = g.getJSON(commitsURL(apiHost, owner, repo, ref), token, auth != nil, deadline, "commit", func(d *json.Decoder) error {
+		_, err := members(d, func(key string) error {
+			switch key {
+			case "sha":
+				return d.Decode(&sha)
+			case "commit":
+				return d.Decode(&detail)
+			}
+			return skipValue(d)
+		})
+		return err
+	})
 	if err != nil {
 		return none, err
 	}
-	value, err := decodeJSON(res.Body)
-	if err != nil {
-		return none, restFallback("malformed commit response: " + err.Error())
-	}
-	commit, ok := field(value, "sha").(string)
+	commit, ok := sha.(string)
 	if !ok {
 		return none, restFallback("malformed commit response: missing sha")
 	}
-	tree, ok := field(value, "commit", "tree", "sha").(string)
+	tree, ok := field(detail, "tree", "sha").(string)
 	if !ok {
 		return none, restFallback("malformed commit response: missing tree sha")
 	}
-	date, ok := field(value, "commit", "committer", "date").(string)
+	date, ok := field(detail, "committer", "date").(string)
 	if !ok {
-		date, _ = field(value, "commit", "author", "date").(string)
+		date, _ = field(detail, "author", "date").(string)
 	}
 
 	g.mu.Lock()
@@ -352,7 +435,20 @@ func (g *GithubRest) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot,
 			blobs: map[string][]byte{}, trees: map[string]RepoTree{},
 		}
 	}
+	g.cache[commit].refs++
 	return RepoSnapshot{CommitOID: commit, TreeOID: tree, CommitTime: date}, nil
+}
+
+// Release drops the snapshot's listing and blobs once every Resolve that
+// returned it has been released.
+func (g *GithubRest) Release(snapshot RepoSnapshot) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if c, ok := g.cache[snapshot.CommitOID]; ok {
+		if c.refs--; c.refs <= 0 {
+			delete(g.cache, snapshot.CommitOID)
+		}
+	}
 }
 
 func parseOwnerRepo(path string) (string, string, error) {
@@ -407,65 +503,89 @@ func (g *GithubRest) readTree(snapshot RepoSnapshot, deadline time.Time) (RepoTr
 		return tree, nil
 	}
 	url := "https://" + c.apiHost + "/repos/" + c.owner + "/" + c.repo + "/git/trees/" + oid + "?recursive=1"
-	res, err := g.request(url, c.token, c.hasToken, deadline)
-	if err != nil {
-		return none, err
-	}
-	value, err := decodeJSON(res.Body)
-	if err != nil {
-		return none, restFallback("malformed tree response: " + err.Error())
-	}
-	if field(value, "truncated") == true {
-		return none, restFallback("tree truncated")
-	}
-	list, ok := field(value, "tree").([]any)
-	if !ok {
-		return none, restFallback("malformed tree response: missing tree array")
-	}
-	for _, e := range list {
-		kind, _ := field(e, "type").(string)
-		if kind == "tree" {
-			continue
-		}
-		path, ok := field(e, "path").(string)
-		if !ok {
-			return none, restFallback("malformed tree entry: missing path")
-		}
-		sha, ok := field(e, "sha").(string)
-		if !ok {
-			return none, restFallback("malformed tree entry: missing sha")
-		}
-		mode, _ := field(e, "mode").(string)
-		entry := TreeEntry{Path: path, OID: sha, Mode: restModes[mode]}
-		// An unknown blob-like mode is a regular file.
-		if mode == "160000" || (kind == "commit" && mode != "100644" && mode != "100755" && mode != "120000") {
-			entry.Mode = Gitlink
-		} else if n, ok := field(e, "size").(json.Number); ok {
-			if size, err := strconv.ParseUint(n.String(), 10, 64); err == nil {
-				entry.Size = &size
+	var truncated, listed bool
+	var entryErr error
+	resHeaders, err := g.getJSON(url, c.token, c.hasToken, deadline, "tree", func(d *json.Decoder) error {
+		_, err := members(d, func(key string) error {
+			switch key {
+			case "truncated":
+				var v any
+				err := d.Decode(&v)
+				truncated = v == true
+				return err
+			case "tree":
+				// The last duplicate key wins.
+				tree.Entries, entryErr = nil, nil
+				var err error
+				listed, err = elements(d, '[', func() error {
+					var e any
+					if err := d.Decode(&e); err != nil || entryErr != nil {
+						return err
+					}
+					entry, ok, err := restEntry(e)
+					if ok {
+						tree.Entries = append(tree.Entries, entry)
+					}
+					entryErr = err
+					return nil
+				})
+				return err
 			}
-		}
-		tree.Entries = append(tree.Entries, entry)
+			return skipValue(d)
+		})
+		return err
+	})
+	switch {
+	case err != nil:
+		return none, err
+	case truncated:
+		return none, restFallback("tree truncated")
+	case !listed:
+		return none, restFallback("malformed tree response: missing tree array")
+	case entryErr != nil:
+		return none, entryErr
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if remaining, ok := rateRemaining(res.Headers); ok {
+	if remaining, ok := rateRemaining(resHeaders); ok {
 		var resetsAt time.Time
-		if secs, ok := rateLimitReset(res.Headers); ok {
+		if secs, ok := rateLimitReset(resHeaders); ok {
 			resetsAt = time.Unix(int64(secs), 0)
 		}
 		c.admission.observe(remaining, resetsAt)
 	}
-	c.admission.byteSizes = map[string]uint64{}
-	for _, e := range tree.Entries {
-		if _, seen := c.admission.byteSizes[e.OID]; !seen && e.Size != nil {
-			c.admission.byteSizes[e.OID] = *e.Size
-		}
-	}
+	c.admission.listing = tree.Entries
 	// Cached last: a failed read is never cached.
 	c.trees[oid] = tree
 	return tree, nil
+}
+
+// restEntry reads one element of a tree listing; ok is false for a sub-tree.
+func restEntry(e any) (entry TreeEntry, ok bool, err error) {
+	kind, _ := field(e, "type").(string)
+	if kind == "tree" {
+		return entry, false, nil
+	}
+	path, ok := field(e, "path").(string)
+	if !ok {
+		return entry, false, restFallback("malformed tree entry: missing path")
+	}
+	sha, ok := field(e, "sha").(string)
+	if !ok {
+		return entry, false, restFallback("malformed tree entry: missing sha")
+	}
+	mode, _ := field(e, "mode").(string)
+	entry = TreeEntry{Path: path, OID: sha, Mode: restModes[mode]}
+	// An unknown blob-like mode is a regular file.
+	if mode == "160000" || (kind == "commit" && mode != "100644" && mode != "100755" && mode != "120000") {
+		entry.Mode = Gitlink
+	} else if n, ok := field(e, "size").(json.Number); ok {
+		if size, err := strconv.ParseUint(n.String(), 10, 64); err == nil {
+			entry.Size = &size
+		}
+	}
+	return entry, true, nil
 }
 
 func (g *GithubRest) ReadBlobs(snapshot RepoSnapshot, oids []string) ([]Blob, error) {
@@ -478,10 +598,29 @@ func (g *GithubRest) ReadBlobs(snapshot RepoSnapshot, oids []string) ([]Blob, er
 	if err != nil {
 		return nil, err
 	}
-	return g.readBlobs(c, oids, deadline)
+	return blobsOf(g.readBlobs(c, oids, deadline, ""))
 }
 
-func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time) ([]Blob, error) {
+// loadedBlob is a blob in memory, or in file when it was spooled to disk.
+type loadedBlob struct {
+	Blob
+	file string
+}
+
+func blobsOf(loaded []loadedBlob, err error) ([]Blob, error) {
+	if err != nil {
+		return nil, err
+	}
+	blobs := make([]Blob, len(loaded))
+	for i, b := range loaded {
+		blobs[i] = b.Blob
+	}
+	return blobs, nil
+}
+
+// readBlobs returns each of oids once. With a spool directory, which needs a
+// BlobStore, contents go to files there and stay out of memory.
+func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time, spool string) ([]loadedBlob, error) {
 	c.phase.Lock()
 	defer c.phase.Unlock()
 	// The wait may have consumed the whole budget.
@@ -489,7 +628,7 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 		return nil, err
 	}
 
-	var out []Blob
+	var out []loadedBlob
 	var missing []string
 	seen := map[string]bool{}
 	c.mu.Lock()
@@ -498,14 +637,18 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 			continue
 		}
 		seen[oid] = true
-		data, ok := c.blobs[oid]
+		b := loadedBlob{Blob: Blob{OID: oid}}
+		var ok bool
+		b.Bytes, ok = c.blobs[oid]
 		if !ok && g.Blobs != nil {
-			if data, ok = g.Blobs.Get(oid); ok {
-				c.blobs[oid] = data
+			if spool != "" {
+				b.file, ok = g.Blobs.spool(oid, spool)
+			} else {
+				b.Bytes, ok = g.Blobs.Get(oid)
 			}
 		}
 		if ok {
-			out = append(out, Blob{oid, data})
+			out = append(out, b)
 		} else {
 			missing = append(missing, oid)
 		}
@@ -515,11 +658,12 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 		return out, nil
 	}
 	requests := uint64(len(missing))
+	sizes := c.admission.blobSizes(missing)
 	if remaining, ok := c.admission.remainingAt(time.Now()); ok {
 		if requests > remaining {
 			var size uint64
 			for _, oid := range missing {
-				size += c.admission.byteSizes[oid]
+				size += sizes[oid]
 			}
 			c.mu.Unlock()
 			return nil, restFallback(fmt.Sprintf(
@@ -540,7 +684,7 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 		next     atomic.Int64
 		aborted  atomic.Bool
 		mu       sync.Mutex // guards the three below
-		fetched  []Blob
+		fetched  []loadedBlob
 		observed *rateReading
 		failure  error
 	)
@@ -552,7 +696,7 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 				if i >= len(missing) {
 					return
 				}
-				blob, reading, err := g.fetchBlob(c, missing[i], deadline)
+				blob, reading, err := g.fetchBlob(c, missing[i], sizes[missing[i]], spool, deadline)
 				mu.Lock()
 				if reading != nil {
 					observed = mergeReading(observed, *reading)
@@ -571,20 +715,15 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 	}
 	wg.Wait()
 
-	// Committed before reporting any error: these blobs were paid for, and the
-	// tally must reflect what the server charged.
-	c.mu.Lock()
+	// Kept before reporting any error: these blobs were paid for.
 	for _, b := range fetched {
-		c.blobs[b.OID] = b.Bytes
+		g.keep(c, b)
 	}
+	// The tally must reflect what the server charged.
 	if observed != nil {
+		c.mu.Lock()
 		c.admission.observe(observed.remaining, time.Unix(int64(observed.reset), 0))
-	}
-	c.mu.Unlock()
-	if g.Blobs != nil {
-		for _, b := range fetched {
-			g.Blobs.Put(b.OID, b.Bytes)
-		}
+		c.mu.Unlock()
 	}
 	if failure != nil {
 		return nil, failure
@@ -592,21 +731,66 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 	return append(out, fetched...), nil
 }
 
-func (g *GithubRest) fetchBlob(c *repoContext, oid string, deadline time.Time) (Blob, *rateReading, error) {
+// keep puts a downloaded blob in the store, or in memory when there is none to
+// take it.
+func (g *GithubRest) keep(c *repoContext, b loadedBlob) {
+	data := b.Bytes
+	if g.Blobs != nil {
+		if b.file == "" && g.Blobs.put(b.OID, data) || b.file != "" && g.Blobs.putFile(b.OID, b.file) {
+			return
+		}
+	}
+	if b.file != "" {
+		var err error
+		if data, err = os.ReadFile(b.file); err != nil {
+			return
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.blobs[b.OID] = data
+}
+
+func (g *GithubRest) fetchBlob(c *repoContext, oid string, size uint64, spool string, deadline time.Time) (loadedBlob, *rateReading, error) {
+	var none loadedBlob
 	url := "https://" + c.apiHost + "/repos/" + c.owner + "/" + c.repo + "/git/blobs/" + oid
 	res, err := g.execute(url, buildHeaders(c.token, c.hasToken, acceptRaw), deadline)
 	if err != nil {
-		return Blob{}, nil, err
+		return none, nil, err
 	}
+	defer res.Body.Close()
 	var reading *rateReading
 	remaining, hasRemaining := rateRemaining(res.Headers)
 	if reset, ok := rateLimitReset(res.Headers); ok && hasRemaining {
 		reading = &rateReading{reset, remaining}
 	}
 	if res.Status < 200 || res.Status >= 300 {
-		return Blob{}, reading, restFallback(fmt.Sprintf("HTTP %d fetching blob %s", res.Status, oid))
+		return none, reading, restFallback(fmt.Sprintf("HTTP %d fetching blob %s", res.Status, oid))
 	}
-	return Blob{oid, res.Body}, reading, nil
+	body := &recordReader{r: res.Body}
+	blob := loadedBlob{Blob: Blob{OID: oid}}
+	if spool != "" {
+		blob.file, err = spoolFile(spool, body)
+	} else {
+		blob.Bytes, err = readSized(body, size)
+	}
+	switch {
+	case body.err != nil:
+		return none, nil, restFallback("transport error: " + body.err.Error())
+	case err != nil:
+		return none, reading, cloneFailed("Staging materialize failed: " + stageErr(StageIO, err.Error()).Error())
+	}
+	return blob, reading, nil
+}
+
+// readSized is io.ReadAll without the doubling when the length is listed.
+func readSized(r io.Reader, size uint64) ([]byte, error) {
+	if size == 0 || size > blobStoreMaxBytes {
+		return io.ReadAll(r)
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
+	_, err := buf.ReadFrom(r)
+	return buf.Bytes(), err
 }
 
 func (g *GithubRest) ReadTreeAndBlobs(snapshot RepoSnapshot, selectOIDs func(RepoTree) []string) (RepoTree, []Blob, error) {
@@ -623,7 +807,7 @@ func (g *GithubRest) ReadTreeAndBlobs(snapshot RepoSnapshot, selectOIDs func(Rep
 	if err != nil {
 		return none, nil, err
 	}
-	blobs, err := g.readBlobs(c, selectOIDs(tree), deadline)
+	blobs, err := blobsOf(g.readBlobs(c, selectOIDs(tree), deadline, ""))
 	if err != nil {
 		return none, nil, err
 	}
@@ -643,7 +827,14 @@ func (g *GithubRest) Materialize(snapshot RepoSnapshot, paths []string, dest str
 	if err != nil {
 		return err
 	}
-	return stageSelected(tree, paths, dest, func(oids []string) (map[string][]byte, error) {
+	var spool string
+	if g.Blobs != nil {
+		if spool, err = tempDir(); err != nil {
+			return err
+		}
+		defer os.RemoveAll(spool)
+	}
+	return stageSelected(tree, paths, dest, func(oids []string) (map[string]blobSource, error) {
 		// Checked here and not in ReadBlobs: listing reads blobs too, and a
 		// decline there is a clean error, not a re-fetch over git.
 		if g.Blobs != nil {
@@ -659,8 +850,12 @@ func (g *GithubRest) Materialize(snapshot RepoSnapshot, paths []string, dest str
 				return nil, restFallback(fmt.Sprintf("%s: %d blobs > %d", BulkHandoff, len(toDownload), MaxRestBlobs))
 			}
 		}
-		blobs, err := g.readBlobs(c, oids, deadline)
-		return blobMap(blobs), err
+		loaded, err := g.readBlobs(c, oids, deadline, spool)
+		sources := make(map[string]blobSource, len(loaded))
+		for _, b := range loaded {
+			sources[b.OID] = blobSource{data: b.Bytes, file: b.file}
+		}
+		return sources, err
 	})
 }
 
