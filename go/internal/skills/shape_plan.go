@@ -336,7 +336,7 @@ const (
 	gitUndecided
 )
 
-const gitProbeTimeout = 10 * time.Second
+var gitProbeTimeout = 10 * time.Second
 
 // gitTracked reads only git's exit code: 0 tracked, 1 not; anything else, a
 // missing git or a hang is undecided when a repository is right there.

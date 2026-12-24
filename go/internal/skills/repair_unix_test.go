@@ -1,18 +1,18 @@
 //go:build !windows
 
 // Ports of the unit tests of skills/repair.rs and of the planning half of
-// skills/shape.rs (ClassifyShape's are in skills_test.go).
+// skills/shape.rs (the rest of the latter: skills_test.go, shape_unix_test.go).
 
 package skills
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -439,6 +439,96 @@ func TestRepairBatchKeepsGoingAndFailedCopyLeavesNoMaster(t *testing.T) {
 	}
 }
 
+func TestRepairReportsADetachAloneAsTidied(t *testing.T) {
+	w := newRepairWorld(t)
+	w.skill(".aghub", "demo", "shared")
+	w.link(masterDemo, clineDemo)
+	w.link(masterDemo, compatDemo)
+	r := w.execute(w.plan("demo", true), false)
+	if r.Outcome.Kind != Tidied || !slices.Equal(r.Unlinked, []string{w.at(compatDemo)}) {
+		t.Errorf("%+v", r)
+	}
+	w.gone(compatDemo)
+	w.linksTo(clineDemo, masterDemo)
+	w.file(masterDemo + "/SKILL.md")
+}
+
+func TestRepairLeavesACategoryDirectoryAlone(t *testing.T) {
+	w := newRepairWorld(t)
+	w.skill(".aghub", "demo", "managed")
+	w.link(masterDemo, claudeDemo)
+	w.write(".grok/skills/demo/DESCRIPTION.md", "grouped skills\n")
+	w.skill(".grok/skills/demo", "arxiv", "d")
+	plan := w.plan("demo", true)
+	if got := w.row(plan, ".grok/skills/demo"); got != actLeaveForeign || !plan.noop() {
+		t.Errorf("action %d: %+v", got, plan.rows)
+	}
+	if r := w.execute(plan, false); r.Outcome.Kind != Conformant || r.Quarantined != nil {
+		t.Errorf("%+v", r)
+	}
+	w.file(".grok/skills/demo/DESCRIPTION.md")
+	w.file(".grok/skills/demo/arxiv/SKILL.md")
+}
+
+func TestRepairRefusesADivergedForkWithoutWriting(t *testing.T) {
+	w := newRepairWorld(t)
+	w.skill(".aghub", "demo", "master content")
+	w.skill(".agents/skills", "demo", "npx wrote something else")
+	before, err := os.ReadFile(w.at(sharedDemo + "/SKILL.md"))
+	w.check(err)
+	r := w.execute(w.plan("demo", true), false)
+	if r.Outcome.Kind != Refused || !strings.Contains(r.Outcome.Reason, "differs") ||
+		!strings.Contains(r.Outcome.Fix, "diff -r") || !strings.Contains(r.Outcome.Fix, "both copies are preserved") {
+		t.Errorf("%+v", r.Outcome)
+	}
+	if after, _ := os.ReadFile(w.at(sharedDemo + "/SKILL.md")); string(after) != string(before) || r.Quarantined != nil {
+		t.Errorf("a refused run wrote: %q, quarantined %v", after, r.Quarantined)
+	}
+	w.gone(".aghub/.quarantine")
+}
+
+func TestRepairReconcilesAnIdenticalForkAsPreviewed(t *testing.T) {
+	w := newRepairWorld(t)
+	w.skill(".aghub", "demo", "same")
+	w.skill(".agents/skills", "demo", "same")
+	preview := w.execute(w.plan("demo", true), true)
+	if preview.Outcome.Kind != Reconciled || !preview.DryRun || isLink(w.at(sharedDemo)) {
+		t.Fatalf("%+v", preview)
+	}
+	w.gone(".aghub/.quarantine")
+	r := w.execute(w.plan("demo", true), false)
+	if r.Outcome.Kind != Reconciled || r.Quarantined == nil || !paths.Exists(filepath.Join(*r.Quarantined, "SKILL.md")) {
+		t.Fatalf("%+v", r)
+	}
+	w.linksTo(sharedDemo, masterDemo)
+}
+
+// A skill only a project lock names is not aghub's to adopt globally.
+func TestRepairGlobalIgnoresTheProjectLock(t *testing.T) {
+	w := newRepairWorld(t)
+	w.lockNames("demo")
+	t.Chdir(w.root)
+	for _, key := range agents.PathOverrideVars {
+		t.Setenv(key, "")
+		os.Unsetenv(key)
+	}
+	home := repairWorld{t, os.Getenv("HOME")}
+	home.skill(".agents/skills", "demo", "legacy")
+	name := "demo"
+	for _, only := range []*string{nil, &name} {
+		reports, err := Mutation{}.Repair(only, false)
+		w.check(err)
+		if only == nil && len(reports) != 0 || slices.ContainsFunc(reports, func(r RepairReport) bool { return r.Outcome.Kind == Migrated }) {
+			t.Errorf("%+v", reports)
+		}
+		home.gone(masterDemo)
+		home.file(sharedDemo + "/SKILL.md")
+		if isLink(home.at(sharedDemo)) {
+			t.Error("the shared slot became a link")
+		}
+	}
+}
+
 // A crash between linking and swapping leaves a private Referrer pointing at the
 // slot; repair must repoint it at the Master, not leave a chain.
 func TestRepairStaleLinkIsRepointedAtTheMaster(t *testing.T) {
@@ -458,21 +548,14 @@ func TestRepairGitProbe(t *testing.T) {
 	if got := gitTracked(w.at(sharedDemo)); got != gitNo {
 		t.Errorf("no repository: %d", got)
 	}
-	git := func(dir string, args ...string) {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git(w.root, "init", "-q")
+	runGit(t, w.root, "init", "-q")
 	if got := gitTracked(w.at(sharedDemo)); got != gitNo {
 		t.Errorf("untracked: %d", got)
 	}
-	git(w.root, "add", "--", sharedDemo+"/SKILL.md")
+	runGit(t, w.root, "add", "--", sharedDemo+"/SKILL.md")
 	// A hook's environment must not make git answer for another repository.
 	other := t.TempDir()
-	git(other, "init", "-q")
+	runGit(t, other, "init", "-q")
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
 	t.Setenv("GIT_WORK_TREE", other)
 	if got := gitTracked(w.at(sharedDemo)); got != gitYes {
