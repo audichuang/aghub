@@ -74,6 +74,24 @@ func iconButton(o button) ui.Element {
 	return b
 }
 
+// twoLineSelect is a select whose options, and the choice it shows, have a
+// name over a muted line.
+func twoLineSelect(selected *ui.Signal[string], ids []string, option func(id string) (name, detail string)) ui.Element {
+	lines := func(id string) {
+		name, detail := option(id)
+		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0))).Children(func() {
+			kit.Line(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
+			kit.Line(detail, kit.TextXS, kit.LineXS, kit.Muted)
+		})
+	}
+	el := kit.SelectBox(selected, ids, kit.SelectOptions{
+		Secondary: true, NoMark: true, Content: lines, Value: lines,
+		Name: func(id string) string { name, _ := option(id); return name },
+	})
+	el.Style(s.Height(54), s.PaddingY(kit.Space2))
+	return el
+}
+
 // helpMark is the question mark beside a label, which tells help.
 func helpMark(help string) {
 	b := ui.ButtonBase().Style(

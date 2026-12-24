@@ -148,7 +148,7 @@ func (v *view) detail(latinName string) {
 		scroller(func() {
 			kit.Card().Children(func() {
 				ui.Row().Style(s.Justify(s.SpaceBetween), s.Gap(kit.Space3), s.Align(s.Start)).Children(func() {
-					ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Gap(kit.Space3), s.Align(s.Center), s.AlignSelf(s.Center)).Children(func() {
+					ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Gap(kit.Space3), s.Align(s.Center)).Children(func() {
 						v.providerIcon(p.Format, p.Preset)
 						kit.Line(p.DisplayName, kit.TextXl, kit.LineXl, kit.Foreground).
 							Style(s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
@@ -258,17 +258,16 @@ func section(title string, body func()) {
 	})
 }
 
-// monoValue is a value in a filled monospace box, which scrolls sideways.
+// monoValue is a value in a filled monospace box, which wraps.
 func monoValue(value func() string) ui.Element {
 	box := ui.Row().Style(
 		s.PaddingX(kit.Space3), s.PaddingY(kit.Space2), s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary),
-		s.MinWidth(s.Px(0)), s.Overflow(s.Scroll), s.NoShrink(true),
+		s.MinWidth(s.Px(0)), s.NoShrink(true),
 	).Tooltip(value)
-	box.Scrollbars(false)
 	box.Children(func() {
 		ui.Text(value).Style(
 			s.Font("monospace"), s.FontSize(kit.TextXS), s.FixedLineHeight(20), s.TextColor(kit.Foreground),
-			s.SingleLine(true), s.NoShrink(true),
+			s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)),
 		)
 	})
 	return box

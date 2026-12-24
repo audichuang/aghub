@@ -1,6 +1,10 @@
 package stub
 
 func init() {
+	// The built-in recordings leave out OpenCode, which has a panel here.
+	serve("GET agents", "inference/agents")
+	serve("GET agents/availability", "inference/availability")
+
 	serve("GET inference/providers", "inference/providers")
 	serve("GET inference/presets", "inference/presets")
 	serve("GET inference/providers/{name}/password", "inference/password")

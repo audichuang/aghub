@@ -204,14 +204,14 @@ func (a *agentView) draw(fetching func() bool, refetch func()) {
 	scroller(func() {
 		kit.Card().Children(func() {
 			ui.Row().Style(s.Justify(s.SpaceBetween), s.Gap(kit.Space3), s.Align(s.Start)).Children(func() {
-				ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Gap(kit.Space3), s.Align(s.Center), s.AlignSelf(s.Center)).Children(func() {
+				ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Gap(kit.Space3), s.Align(s.Center)).Children(func() {
 					page.AgentIcon(k.id, k.title, page.IconXS, false)
 					kit.Line(k.title, kit.TextXl, kit.LineXl, kit.Foreground).Style(s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
 				})
 				ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					iconButton(button{icon: "FolderOpen", label: t.T("showConfigFolder"), tip: t.T("showConfigFolder"), click: a.revealConfig})
-					iconButton(button{icon: "ArrowPath", label: t.T(k.refresh), tip: t.T("refresh"), turn: fetching, click: refetch})
-					kit.Button(kit.Primary, kit.ButtonSm, "Plus", t.T("add"), func() { a.adding.Set(true) }).Label(t.T(k.add))
+					iconButton(button{icon: "ArrowPath", label: t.T(k.refresh), tip: t.T("refresh"), turn: fetching, click: refetch}) //keys: refreshClaudeProviders refreshCodexProviders refreshOpenCodeProviders
+					kit.Button(kit.Primary, kit.ButtonSm, "Plus", t.T("add"), func() { a.adding.Set(true) }).Label(t.T(k.add))        //keys: createClaudeProvider createCodexProvider createOpenCodeProvider
 				})
 			})
 			a.content(refetch)
@@ -316,7 +316,7 @@ func (a *agentView) syncButton(p api.AgentProviderResponse, label, tip string) {
 			a.act(a.syncing, p.ID, func(ctx context.Context) error {
 				_, err := a.v.e.API.SyncAgentProvider(ctx, a.kind.id, p.ID)
 				return err
-			}, a.changed, t.T(a.kind.synced))
+			}, a.changed, t.T(a.kind.synced)) //keys: claudeProviderSynced codexProviderSynced openCodeProviderSynced
 		},
 	})
 }
@@ -521,7 +521,7 @@ func (a *agentView) deleteDialog() {
 				}
 				a.deleting.Set(id)
 				a.run(func(ctx context.Context) error { return v.e.API.DeleteAgentProvider(ctx, a.kind.id, id) }, a.changed,
-					t.T(a.kind.deleted), func(err error) {
+					t.T(a.kind.deleted), func(err error) { //keys: claudeProviderDeleted codexProviderDeleted openCodeProviderDeleted
 						a.deleting.Set("")
 						if err != nil {
 							v.danger(err.Error())
@@ -587,7 +587,7 @@ func (a *agentView) addDialog() {
 		a.run(func(ctx context.Context) error {
 			_, err := v.e.API.CreateAgentProvider(ctx, a.kind.id, api.CreateAgentProviderRequest{InferenceProviderID: id})
 			return err
-		}, a.changed, t.T(a.kind.added), func(err error) {
+		}, a.changed, t.T(a.kind.added), func(err error) { //keys: claudeProviderUpdated codexProviderUpdated openCodeProviderCreated
 			pending.Set(false)
 			switch {
 			case err == nil:
@@ -599,40 +599,51 @@ func (a *agentView) addDialog() {
 			}
 		})
 	}
-	kit.Modal(a.adding, kit.ModalOptions{Title: t.T(a.kind.add), Width: 440, Close: t.T("menu.close")}, func() {
+	kit.Modal(a.adding, kit.ModalOptions{Title: t.T(a.kind.add), Width: 440, Close: t.T("menu.close")}, func() { //keys: createClaudeProvider createCodexProvider createOpenCodeProvider
 		kit.Form(func() {
-			ui.DynamicOn(failure.Get, func(message string) {
-				if message != "" {
-					kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: message}).Label(message)
+			dialogContent(func() {
+				dangerNotice(failure)
+				type state struct {
+					unread, loading bool
+					options         string
 				}
-			})
-			type state struct {
-				unread, loading bool
-				options         string
-			}
-			ui.DynamicOn(func() state {
-				st := v.providers.State()
-				var b strings.Builder
-				for _, p := range a.sources() {
-					b.WriteString(p.ID + "\x00" + p.DisplayName + "\x00" + p.APIBaseURL + "\x00")
-				}
-				return state{unread: !st.HasData, loading: !st.HasData && st.Fetching, options: b.String()}
-			}, func(st state) {
-				switch {
-				case st.loading:
-					ui.Row().Style(s.Justify(s.Center), s.PaddingY(kit.Space6)).Children(func() { kit.Spinner(32) })
-				case st.unread:
-					// Not "no providers": the list could not be read.
-					v.failed(func() error { return v.providers.State().Err }, v.providers.Refetch)
-				case st.options == "":
-					kit.Notice(kit.NoticeOptions{Status: kit.StatusWarning, Description: t.T(a.kind.none)}).Label(t.T(a.kind.none))
-				default:
-					a.sourceSelect(selected, effective, pending.Get)
-				}
+				ui.DynamicOn(func() state {
+					st := v.providers.State()
+					var b strings.Builder
+					for _, p := range a.sources() {
+						b.WriteString(p.ID + "\x00" + p.DisplayName + "\x00" + p.APIBaseURL + "\x00")
+					}
+					return state{unread: !st.HasData, loading: !st.HasData && st.Fetching, options: b.String()}
+				}, func(st state) {
+					switch {
+					case st.loading:
+						ui.Row().Style(s.Justify(s.Center), s.PaddingY(kit.Space6)).Children(func() { kit.Spinner(32) })
+					case st.unread:
+						// Not "no providers": the list could not be read.
+						v.failed(func() error { return v.providers.State().Err }, v.providers.Refetch)
+					case st.options == "":
+						kit.Notice(kit.NoticeOptions{Status: kit.StatusWarning, Description: t.T(a.kind.none)}).Label(t.T(a.kind.none)) //keys: noInferenceProvidersForClaude noInferenceProvidersForCodex noInferenceProvidersForOpenCode
+					default:
+						a.sourceSelect(selected, effective, pending.Get)
+					}
+				})
 			})
 			a.dialogFooter(a.adding, t.T("add"), pending.Get, func() bool { return effective() == "" }, submit)
 		}, submit)
 	}, nil)
+}
+
+// dialogContent is the body of a dialog's form, inset as Modal.Body is.
+func dialogContent(body func()) {
+	ui.Column().Style(s.Padding(13), s.Gap(kit.Space4), s.Align(s.Stretch)).Children(body)
+}
+
+func dangerNotice(message *ui.Signal[string]) {
+	ui.DynamicOn(message.Get, func(text string) {
+		if text != "" {
+			kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: text}).Label(text)
+		}
+	})
 }
 
 func (a *agentView) sourceSelect(selected *ui.Signal[string], effective func() string, disabled func() bool) {
@@ -650,17 +661,10 @@ func (a *agentView) sourceSelect(selected *ui.Signal[string], effective func() s
 	}
 	// The select shows the first provider until another is chosen.
 	selected.Set(effective())
-	option := func(id string) {
-		p := find(id)
-		ui.Column().Style(s.Gap(kit.Space0_5), s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0))).Children(func() {
-			kit.Line(p.DisplayName, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
-			kit.Line(p.APIBaseURL, kit.TextXS, kit.LineXS, kit.Muted)
-		})
-	}
 	kit.Field(t.T("selectInferenceProvider"), kit.FieldOptions{Disabled: disabled}, func() ui.Element {
-		return kit.SelectBox(selected, ids, kit.SelectOptions{
-			Secondary: true, NoMark: true, Name: func(id string) string { return find(id).DisplayName },
-			Content: option,
+		return twoLineSelect(selected, ids, func(id string) (string, string) {
+			p := find(id)
+			return p.DisplayName, p.APIBaseURL
 		})
 	})
 }
@@ -714,22 +718,20 @@ func (a *agentView) editDialog() {
 	}
 	kit.Modal(a.editing, kit.ModalOptions{Title: t.T("editOpenCodeProvider"), Width: 440, Close: t.T("menu.close")}, func() {
 		kit.Form(func() {
-			ui.DynamicOn(failure.Get, func(message string) {
-				if message != "" {
-					kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: message}).Label(message)
-				}
-			})
-			kit.Field(t.T("providerName"), kit.FieldOptions{Required: true, Error: nameError.Get}, func() ui.Element {
-				in := kit.Input(name, true)
-				in.Placeholder(t.T("providerNamePlaceholder"))
-				in.OnChange(func() { nameError.Set("") })
-				return in.Element
-			})
-			kit.Field(t.T("providerApiKey"), kit.FieldOptions{}, func() ui.Element {
-				in := kit.Input(key, true)
-				in.Password(true)
-				in.Placeholder(t.T("providerApiKeyEditPlaceholder"))
-				return in.Element
+			dialogContent(func() {
+				dangerNotice(failure)
+				kit.Field(t.T("providerName"), kit.FieldOptions{Required: true, Error: nameError.Get}, func() ui.Element {
+					in := kit.Input(name, true)
+					in.Placeholder(t.T("providerNamePlaceholder"))
+					in.OnChange(func() { nameError.Set("") })
+					return in.Element
+				})
+				kit.Field(t.T("providerApiKey"), kit.FieldOptions{}, func() ui.Element {
+					in := kit.Input(key, true)
+					in.Password(true)
+					in.Placeholder(t.T("providerApiKeyEditPlaceholder"))
+					return in.Element
+				})
 			})
 			a.dialogFooter(a.editing, t.T("save"), pending.Get, nil, submit)
 		}, submit)

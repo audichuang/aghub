@@ -555,7 +555,7 @@ func (f *form) fields() {
 				f.modelsError)
 		})
 		ui.Row().Style(
-			s.Position(s.Sticky), s.Bottom(0), s.Gap(kit.Space2), s.Justify(s.End), s.PaddingY(kit.Space3), s.Background(kit.Surface),
+			s.Position(s.Sticky), s.Bottom(kit.Space6), s.Gap(kit.Space2), s.Justify(s.End), s.PaddingY(kit.Space3), s.Background(kit.Surface),
 		).Children(func() {
 			kit.Button(kit.Tertiary, kit.ButtonMd, "", t.T("cancel"), f.cancel).Disabled(f.saving.Get)
 			label := t.T("save")
@@ -595,17 +595,7 @@ func (f *form) formatField() {
 		}
 	})
 	field(fieldOptions{label: t.T("providerFormat")}, func() ui.Element {
-		return kit.SelectBox(f.format, ids, kit.SelectOptions{
-			Secondary: true, NoMark: true,
-			Name: func(id string) string { label, _ := option(id); return label },
-			Content: func(id string) {
-				label, description := option(id)
-				ui.Column().Style(s.Gap(kit.Space0_5), s.Grow(1)).Children(func() {
-					kit.Line(label, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
-					kit.Line(description, kit.TextXS, kit.LineXS, kit.Muted)
-				})
-			},
-		})
+		return twoLineSelect(f.format, ids, option)
 	})
 }
 
@@ -630,7 +620,8 @@ func (f *form) keyField(c *ui.Context) {
 			})
 		})
 	}
-	field(fieldOptions{label: t.T("providerApiKey"), required: f.create(), trailing: trailing, problem: f.keyError}, func() ui.Element {
+	// Required when new, and without the asterisk, as in the app.
+	field(fieldOptions{label: t.T("providerApiKey"), trailing: trailing, problem: f.keyError}, func() ui.Element {
 		group, in := kit.InputGroup(f.key, func() {
 			ui.DynamicOn(f.showKey.Get, func(shown bool) {
 				label, icon := t.T("revealProviderApiKey"), "Eye"

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/inference"
 	"github.com/audichuang/aghub/go-desktop/internal/page/pagetest"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
@@ -35,17 +36,11 @@ type screen struct {
 func open(t *testing.T, o stub.Options, rules ...stub.SubagentsRule) screen {
 	t.Helper()
 	p := pagetest.Open(t, "/inference-providers", inference.View, o, nil)
-	net := stub.NewSubagentsNet(stub.InferenceAgents(nil), rules...)
+	net := stub.NewSubagentsNet(nil, rules...)
 	p.Env.API.HTTP = &http.Client{Transport: net}
 	// Lets the held ones go, so that the server can close.
 	t.Cleanup(net.Release)
-	p.Env.RetryAgents()
-	s := screen{p, t, net}
-	if o.Delay == 0 {
-		s.Settle(t)
-		s.shows("OpenCode")
-	}
-	return s
+	return screen{p, t, net}
 }
 
 // wait advances the window until ok.
@@ -218,9 +213,19 @@ func TestSearch(t *testing.T) {
 }
 
 func TestLoading(t *testing.T) {
-	s := open(t, stub.Options{Delay: 3 * time.Second})
-	if s.HasText(tr("noInferenceProviders")) {
-		t.Errorf("empty while loading: %q", s.Texts())
+	// The stub holds the agents back too, so the page is put up once they are in.
+	shown := ui.NewSignal(false)
+	p := pagetest.Open(t, "/inference-providers", func(e *page.Env, r *ui.Route) {
+		ui.Show(shown.Get, func() { inference.View(e, r) })
+	}, stub.Options{Delay: 2 * time.Second, Page: "inference"}, nil)
+	s := screen{Page: p, t: t}
+	s.wait("agents", func() bool { return p.Env.Agents().Loaded })
+	shown.Set(true)
+	s.Advance(200 * time.Millisecond)
+	for _, key := range []string{"noInferenceProviders", "createInferenceProvider", "errorBoundaryTitle"} {
+		if s.HasText(tr(key)) {
+			t.Errorf("%s while loading: %q", key, s.Texts())
+		}
 	}
 	s.shows("sk-pro**************************Qx9f")
 }
