@@ -1,44 +1,46 @@
 # Windows 實跑結果
 
 來源：`.github/workflows/go-desktop.yml`，windows-latest（Server 2025 10.0.26100、en-US、Hyper-V 顯示卡、1920x1080）。
-資料是 `cmd/stubapi` 的錄製 JSON，**沒有接真的 aghub-api**。圖與 log 在該 run 的 artifact `go-desktop-windows`。
+資料是 `cmd/stubapi` 的錄製 JSON，**沒有接真的 aghub-api**。同一個 workflow 的 macos-latest 跑格式、vet、測試、
+編譯，並檢查打包出的 `Info.plist` 有 `aghub`。
+artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL）、`probe.txt`（字型）、各次啟動的 stderr、螢幕截圖、
+`headless-100`／`headless-150`（頁面無頭渲染）、`kit/`（元件庫淺深色無頭渲染）。
 
-## 實際看到的
+## 真的 exe 上驗過（`windows-smoke.ps1`）
 
-- 原生版在 Windows 跑得起來：視窗約 0.2 秒出現，8 秒後仍存活且有回應，工作集 67-84 MB。
-- 100%（96 DPI）頁面 1200x800；150%（144 DPI）真視窗被收進工作區（1802x996 px），文字清晰、版面沒破。
-- 淺色／深色跟隨系統的 `AppsUseLightTheme`。無頭渲染（100%、150%，淺深色，繁中）與真視窗一致。
-- 鍵盤輸入 `doc`、`技能` 進搜尋框：清單有過濾，UI Automation 讀回的值相同。
-- 視窗按鈕：最大化、還原、關閉都能按；按關閉鈕與 `WM_CLOSE` 的結束碼都是 0。
+| 項目       | 看到的                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| 關閉       | 自繪關閉鈕與 `WM_CLOSE`：視窗隱藏、程序仍在                                                        |
+| 最小化     | 自繪鈕與 `SC_MINIMIZE`：視窗隱藏；UI Automation 讀工作列，`aghub - 1 running window` 消失          |
+| 第二個實例 | 結束碼 0，原視窗回來且在最前面                                                                     |
+| `aghub://` | 寫在 `HKCU\Software\Classes`；開連結送到執行中的 app；沒在跑時由 shell 啟動，連結寫進記錄檔        |
+| 無效連結   | 開回視窗並跳 toast                                                                                 |
+| 開機啟動   | `-autostart on/off` 改 Run 值；Tauri 版的 `aghub` 項目移除（別處安裝的保留、工作管理員關掉的不開） |
+| 啟動參數   | `--mygo-opened-at-login` 與 `--minimized` 啟動時只在系統匣                                         |
+| 視窗還原   | 最小化進系統匣後退出，下次回到同一位置大小；最大化經系統匣與重啟都保持                             |
+| 系統匣退出 | 程序結束、結束碼 0                                                                                 |
+| 主題與語言 | 沿用 Tauri 版 `store.json` 的深色與繁中                                                            |
+| 畫面       | 100% 頁面 1200x800；150% 收進工作區、版面沒破；搜尋框打 `doc`、`技能` 有過濾                       |
 
-## 字型與標題列
+視窗約 0.2 秒出現，工作集 64-88 MB。
 
-- 繁中（`zh-Hant`）是 Microsoft JhengHei，簡中是 Microsoft YaHei（`ci/probe` 逐字比對，0 像素差）。
-- 沒指定語言的文字（en-US 系統、英文介面裡的中文）是 **Yu Gothic UI**（日文字型）。修正：`internal/platform` 給這種文字標繁中（或使用者清單裡的中文），Windows 上待跑。
-- 拉丁字是 MyGo 的 `system-ui`（Segoe UI），路徑用 `monospace`（Cascadia Mono／Consolas，沒確認是哪個）。
-- 標題列是自繪的 32 DIP，左邊 `aghub`；右上最小化／最大化／關閉由 MyGo 畫成 Windows 11 樣式（寬 46 DIP）。
-- 深色圖的關閉鈕呈紅色，是上一輪點擊後滑鼠停在上面（hover），不是缺陷。
+## 字型
 
-## 缺陷
+- 沒指定語言的中文，不處理時是日文字型（`ja-JP`，Yu Gothic UI）；經 `platform.TagChinese` 後畫得和 `zh-Hant` 一樣。
+- `zh-Hant` 是 Microsoft JhengHei、`zh-Hans` 是 Microsoft YaHei（逐字比對 0 像素差）。`ci/probe` 不符會讓 CI 失敗。
 
-| 缺陷                                        | 原因                                                              | 狀態                     |
-| ------------------------------------------- | ----------------------------------------------------------------- | ------------------------ |
-| 沒帶 `-lang` 時介面一律英文（macOS 也是）   | 沒呼叫 `SetLanguages`，MyGo 的 `Locale()` 固定回 `en`             | 已修（`main.go`）        |
-| Windows 頁面只有 1184x791                   | 視窗尺寸含邊框，Tauri 指的是內容區                                | 已修（`UseContentSize`） |
-| 關閉就結束、最小化進工作列，也沒有系統匣    | Tauri 版 Windows 是關閉隱藏、最小化進系統匣（`src-tauri/lib.rs`） | 已移植，Windows 上待跑   |
-| 打字時 log 警告整個右側面板重建             | `internal/app/panel.go` 的 `Dynamic` 同時讀搜尋字串               | 已修                     |
-| 標題列按鈕寬度、圖示與 React 版不同（48px） | 用 MyGo 內建按鈕，React 版是自己的 `window-controls.tsx`          | 未做                     |
-| 空清單按鈕顯示 `discoverSkills`             | React 版語系鍵寫錯，照抄                                          | 見 `FINDINGS.md`         |
+## 這次在 runner 上發現的
 
-## 系統匣、深層連結、開機啟動
+- 產品行為沒有發現缺陷。紅的兩項都在測試：全選寫死 `Super+A`（Windows 要 `Ctrl+A`）、`TestURLScheme` 沒關記錄檔就刪暫存
+  目錄。兩項已修。
+- 仍有的差異：標題列按鈕是 MyGo 內建樣子（寬 46 DIP，React 版 48px）；toast 是 MyGo 樣子，會蓋到下方按鈕。
 
-`windows-smoke.ps1` 會驗：最小化／關閉收進系統匣、第二個實例、雙擊與選單開回、`aghub://` 登錄與開啟（執行中與冷啟動）、視窗位置
-還原、Run 登錄值（含接手 Tauri 版的舊項目）與兩種開機參數、記錄檔、無效連結的 toast，以及存下的深色主題與語言。**寫好了，還沒在 runner 上跑過。** 系統匣圖示沒有可靠的方式用滑鼠點，腳本是把
-通知區域會送的訊息直接貼給 MyGo 的視窗，所以「圖示看得到、滑鼠點得到」仍要人在實機確認。
+## runner 看不到的
 
-## CI 看不到的
-
-- 真的中文輸入法（注音／倉頡組字、候選窗位置）：`SendKeys` 送的是組好的字。
-- 繁中系統：runner 沒有語言包，只驗過 `-lang zh-Hant`；跟隨系統語言只在 macOS 用 `ci/probe` 驗過。
-- 真 GPU 的繪製與幀率；HiDPI 實機、多螢幕不同縮放（150% 是用未公開的系統參數切虛擬螢幕）。
-- Windows 11 客戶端外觀（圓角、貼齊版面配置）、拖曳標題列、接真 aghub-api 的行為。
+- 系統匣圖示能不能看到、滑鼠點不點得到：腳本是把通知區域會送的訊息直接貼給 MyGo 的視窗。
+- 真的中文輸入法（組字、候選窗位置）：`SendKeys` 送的是組好的字。
+- 繁中系統（沒有語言包）：系統匣選單只看過英文，介面語言只用 `-lang` 與存下的語言驗過。
+- 真 GPU 的繪製與幀率、HiDPI 實機、多螢幕不同縮放（150% 是用未公開的系統參數切虛擬螢幕）。
+- Windows 11 客戶端外觀（圓角、貼齊版面配置）、拖曳標題列、Win+D、登出與關機、螢幕閱讀器。
+- 從真的 Tauri 安裝版原地升級（開機啟動項目是腳本自己寫的），以及以系統管理員身分寫進 HKLM 的項目（沒處理）。
+- 接真 aghub-api 的行為。
