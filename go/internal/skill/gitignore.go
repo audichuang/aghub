@@ -44,7 +44,7 @@ func (p patterns) match(path string, dir bool) (bool, bool) {
 
 type level struct {
 	ignore, git, exclude patterns
-	repository           bool // holds .git
+	repository           bool // holds .git or .jj
 }
 
 type ignoreRules struct {
@@ -86,8 +86,10 @@ func (r *ignoreRules) enter(dir string) *ignoreRules {
 	l := level{
 		ignore:     loadPatterns(abs, filepath.Join(abs, ".ignore")),
 		git:        loadPatterns(abs, filepath.Join(abs, ".gitignore")),
-		exclude:    loadPatterns(abs, filepath.Join(abs, ".git", "info", "exclude")),
-		repository: exists(filepath.Join(abs, ".git")),
+		repository: exists(filepath.Join(abs, ".git")) || exists(filepath.Join(abs, ".jj")),
+	}
+	if git, ok := gitDir(abs); ok {
+		l.exclude = loadPatterns(abs, git+"/info/exclude")
 	}
 	return &ignoreRules{append(slices.Clip(r.levels), l), r.global, r.inRepo || l.repository}
 }
@@ -152,16 +154,55 @@ func globalExcludes() string {
 
 func loadPatterns(dir, file string) patterns {
 	out := patterns{dir: dir}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return out
-	}
-	for line := range strings.Lines(string(data)) {
-		if p, ok := compilePattern(strings.TrimRight(line, "\r\n")); ok {
+	for i, line := range textLines(file) {
+		if i == 0 {
+			line = strings.TrimLeft(line, "\ufeff")
+		}
+		if p, ok := compilePattern(line); ok {
 			out.list = append(out.list, p)
 		}
 	}
 	return out
+}
+
+// textLines reads lines as Rust's BufRead::lines does, up to the first one that
+// is not UTF-8; the crate ignores the rest of the file.
+func textLines(file string) []string {
+	data, _ := os.ReadFile(file)
+	var out []string
+	for line := range strings.Lines(string(data)) {
+		if !utf8.ValidString(line) {
+			break
+		}
+		if text, ok := strings.CutSuffix(line, "\n"); ok {
+			line = strings.TrimSuffix(text, "\r")
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// gitDir is dir's .git, or the shared one a linked worktree's .git file leads to.
+func gitDir(dir string) (string, bool) {
+	git := filepath.Join(dir, ".git")
+	if info, err := os.Stat(git); err != nil || !info.Mode().IsRegular() {
+		return git, true
+	}
+	first := func(file string) string {
+		if lines := textLines(file); len(lines) > 0 {
+			return lines[0]
+		}
+		return ""
+	}
+	private, ok := strings.CutPrefix(first(git), "gitdir: ")
+	common := first(filepath.Join(private, "commondir"))
+	if !ok || common == "" {
+		return "", false
+	}
+	if strings.HasPrefix(common, ".") {
+		common = private + "/" + common
+	}
+	return common, true
 }
 
 // compilePattern translates one line as the ignore crate and its globset do. A
