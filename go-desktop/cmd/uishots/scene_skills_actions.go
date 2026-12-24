@@ -152,7 +152,13 @@ func init() {
 	add("credential", nil, with(needsCredential, bindings, answer("GET", "/credentials", "credentials")), first(t.T("skillNeedsCredential")))
 	add("credential-invalid", nil, with(needsCredential, bindings), first(t.T("skillNeedsCredential")), press(t.T("createCredentialAndBind")), press(t.T("create")))
 	add("sync", nil, nil, press(t.T("syncFromSource")))
-	add("sync-scanned", nil, nil, press(t.T("syncFromSource")), press(t.T("scanRepo")))
+	// The pointer stays where the button was, which is now over the result.
+	away := func(_ *app.Model, tt *ui.Tester) error {
+		tt.MoveTo(ui.Point{})
+		settled(tt)
+		return nil
+	}
+	add("sync-scanned", nil, nil, press(t.T("syncFromSource")), press(t.T("scanRepo")), away)
 	add("sync-error", nil, with(refused("POST", "skills/git/scan", "repository not found")), press(t.T("syncFromSource")), press(t.T("scanRepo")), shows("repository not found"))
 	add("migrate-row", nil, with(preview))
 	add("migrate", nil, with(preview), press(t.T("skillLayoutPreviewMigration")))
