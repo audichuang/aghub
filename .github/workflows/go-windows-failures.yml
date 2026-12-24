@@ -1,0 +1,127 @@
+name: Go Windows failures
+
+# The Go CLI on Windows while things go wrong under its writes: files held
+# open, ACLs, a full disk, kills, concurrent runs, links, metadata, the
+# Credential Manager. Every scenario compares with the released Rust build.
+# The tests are go/ci/winfail; they rewrite the real user profile.
+
+on:
+    push:
+        branches: ["main", "go-win-fail"]
+        paths: ["go/**", ".github/workflows/go-windows-failures.yml"]
+    pull_request:
+        branches: ["main"]
+        paths: ["go/**", ".github/workflows/go-windows-failures.yml"]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+env:
+    CGO_ENABLED: "0"
+    GO_VERSION: 1.27.5
+    # The oracle, pinned as in go.yml.
+    ORACLE_VERSION: v2.44.3
+    ORACLE_SHA256_WINDOWS: cb735ff4f9ec8146e75504053f67220dfcd3741c90f97403f9716f9401f8a78b
+
+jobs:
+    winfail:
+        name: ${{ matrix.group.name }} (${{ matrix.os }})
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-2022, windows-2025, windows-11-arm]
+                group:
+                    - { name: held, run: "TestHeld|TestLockTimeout" }
+                    - { name: denied, run: "TestDenied" }
+                    - {
+                          name: disk-credentials,
+                          run: "TestDiskFull|TestCredentials",
+                      }
+                    - {
+                          name: links-metadata,
+                          run: "TestLinks|TestNoLinksVolume|TestMetadata",
+                      }
+                    - { name: concurrent, run: "TestConcurrent" }
+                    - {
+                          name: kill-mcp-subagent,
+                          run: "TestKillMCP|TestKillSubAgent",
+                      }
+                    - { name: kill-skill, run: "TestKillSkill" }
+                    - {
+                          name: kill-others,
+                          run: "TestKillAgents|TestKillInference|TestKillPlugin",
+                      }
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            - name: Build the Go CLI
+              shell: bash
+              working-directory: go
+              run: |
+                  go vet -tags winfail ./ci/winfail
+                  go build -trimpath -ldflags "-X github.com/audichuang/aghub/go/internal/cli.Version=${ORACLE_VERSION#v}" \
+                      -o "$RUNNER_TEMP/gobin/aghub-cli.exe" ./cmd/aghub-cli
+            - name: ${{ matrix.group.name }}
+              shell: bash
+              working-directory: go
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}\oracle\aghub-cli.exe
+                  AGHUB_GO: ${{ runner.temp }}\gobin\aghub-cli.exe
+                  AGHUB_PARITY_REAL_HOME: "1"
+              run: |
+                  set -o pipefail
+                  go test -tags winfail -count=1 -timeout 55m -v -run '^(${{ matrix.group.run }})$' ./ci/winfail 2>&1 | tee "$RUNNER_TEMP/winfail.log"
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: winfail-${{ matrix.group.name }}-${{ matrix.os }}
+                  path: ${{ runner.temp }}/winfail.log
+                  if-no-files-found: ignore
+
+    # Temporary, while this branch has no pull request: the parity suite of go.yml.
+    parity:
+        name: Parity (${{ matrix.os }})
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 40
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-2025, ubuntu-latest, macos-latest]
+        env:
+            LANG: C.UTF-8
+            LC_ALL: C.UTF-8
+            TZ: UTC
+            ORACLE_SHA256_LINUX: 775dbf297010b5b2d8742b74060f810449cd1cb3066474a8cc58492d05f401e1
+            ORACLE_SHA256_MACOS: 7cfb5968a76cb0dad6c42c12327228a7dada504aa8702aa4e775a9a153257033
+        steps:
+            - run: |
+                  git config --global core.autocrlf false
+                  git config --global core.eol lf
+                  git config --global core.longpaths true
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            - name: Tests, including parity
+              working-directory: go
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli${{ runner.os == 'Windows' && '.exe' || '' }}
+                  AGHUB_PARITY_REAL_HOME: ${{ runner.os == 'Windows' && '1' || '' }}
+              run: go run ./ci/paritygate
