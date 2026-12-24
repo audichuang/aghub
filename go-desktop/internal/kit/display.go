@@ -199,14 +199,18 @@ func ErrorState(labels ErrorLabels, message string, retry func()) ui.Element {
 	wrap.Children(func() {
 		Empty("", labels.Title, labels.Description, func() {
 			Button(Outline, ButtonSm, "", labels.Retry, retry)
-			ui.Column().Style(s.MarginTop(Space2), s.MaxWidth(448), s.AlignSelf(s.Stretch), s.Align(s.Start)).Children(func() {
-				fold := ui.CollapsibleBase(open)
-				// The browser stands this small line at the foot of a 24px one.
-				fold.Trigger.Style(s.Cursor(s.CursorPointer), s.Margin(Space1_5, 0, Space0_5, 0)).Label(labels.Details)
-				fold.Trigger.Children(func() { Line(labels.Details, TextXS, LineXS, Muted) })
-				fold.Panel(func(panel ui.Element) {
-					panel.Style(s.PaddingTop(Space1))
-					Text(message, TextXS, LineXS, Muted).Style(s.Font("monospace"))
+			// React's "w-full max-w-md" box, which the card centers: a stretched
+			// column with a maximum width would stay at its start here.
+			ui.Row().Style(s.MarginTop(Space2), s.AlignSelf(s.Stretch), s.Justify(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.MaxWidth(448), s.Align(s.Start)).Children(func() {
+					fold := ui.CollapsibleBase(open)
+					// The browser stands this small line at the foot of a 24px one.
+					fold.Trigger.Style(s.Cursor(s.CursorPointer), s.Margin(Space1_5, 0, Space0_5, 0)).Label(labels.Details)
+					fold.Trigger.Children(func() { Line(labels.Details, TextXS, LineXS, Muted) })
+					fold.Panel(func(panel ui.Element) {
+						panel.Style(s.PaddingTop(Space1))
+						Text(message, TextXS, LineXS, Muted).Style(s.Font("monospace"))
+					})
 				})
 			})
 		})

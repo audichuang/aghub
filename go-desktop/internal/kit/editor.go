@@ -124,8 +124,11 @@ func KeyValueEditor(m *KeyValues, o KeyValueOptions) ui.Element {
 // FloatingBar is the bar of actions on a multiple selection, over the bottom
 // of its parent: a count and what body adds.
 func FloatingBar(count func() string, body func()) {
-	// The row spans the parent only to center the bar, and takes no pointer.
-	ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(Space6), s.Justify(s.Center)).PassThrough(true).Children(func() {
+	// The row only centers the bar and takes no pointer. It reaches well past
+	// its parent on both sides, so that a column too narrow for the bar neither
+	// squeezes it nor moves it off center, as React's does.
+	const past = 512
+	ui.Row().Style(s.Position(s.Absolute), s.Left(-past), s.Right(-past), s.Bottom(Space6), s.Justify(s.Center)).PassThrough(true).Children(func() {
 		bar := ui.Row().Style(
 			s.Padding(Space3, Space10), s.Gap(Space4), s.Align(s.Center), s.Radius(100), s.Background(Background.Alpha(.95)),
 			s.BorderWidth(1), s.BorderColor(Separator), s.Shadow(floatingShadow),
