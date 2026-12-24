@@ -27,6 +27,16 @@ type Installed struct {
 // and records it in the scope's lock as a local source, rolling its own writes
 // back on failure. installName, when set, renames it.
 func (m Mutation) InstallLocal(from string, targets []model.AgentType, installName *string) (Installed, error) {
+	return m.installLocal(from, targets, installName, false)
+}
+
+// CopyLocal grants target the skill at from within one scope: the recorded
+// owner stays as it is, so the lock is neither compared nor written.
+func (m Mutation) CopyLocal(from string, target model.AgentType) (Installed, error) {
+	return m.installLocal(from, []model.AgentType{target}, nil, true)
+}
+
+func (m Mutation) installLocal(from string, targets []model.AgentType, installName *string, keepLock bool) (Installed, error) {
 	var none Installed
 	// A target whose config exists but does not parse refuses the install.
 	for _, agent := range targets {
@@ -78,7 +88,7 @@ func (m Mutation) InstallLocal(from string, targets []model.AgentType, installNa
 	}
 
 	adopts, err := Adoption{Name: name, SourceRoot: sourceRoot, Scope: m.Scope, Source: source,
-		AlreadyInstalled: allLinked(targets)}.Guard()
+		AlreadyInstalled: allLinked(targets), KeepOwner: keepLock}.Guard()
 	if err != nil {
 		return none, err
 	}
@@ -89,7 +99,7 @@ func (m Mutation) InstallLocal(from string, targets []model.AgentType, installNa
 	if exists && installName != nil && name != parsed.Name {
 		return none, model.ResourceExists("skill", name)
 	}
-	if !exists || adopts {
+	if !keepLock && (!exists || adopts) {
 		// Before any write: an unreadable lock must not leave an untracked skill.
 		if err := lock.EnsureWritable(m.Scope.ProjectRoot == "", m.Scope.ProjectRoot); err != nil {
 			return none, ioFailure(err)
@@ -122,7 +132,7 @@ func (m Mutation) InstallLocal(from string, targets []model.AgentType, installNa
 	}
 
 	covered := slices.ContainsFunc(done.Results, func(r AgentResult) bool { return r.Error == "" })
-	wroteLock := done.CreatedMaster || adopts && covered
+	wroteLock := !keepLock && (done.CreatedMaster || adopts && covered)
 	if wroteLock {
 		if err := ensureLinkFree(name, master); err != nil {
 			return none, err

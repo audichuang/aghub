@@ -21,14 +21,17 @@ type Mutation struct {
 	Log   output.Log
 }
 
+func lockScope(scope model.WriteScope) lock.Scope {
+	if scope.ProjectRoot == "" {
+		return lock.Global
+	}
+	return lock.Project(scope.ProjectRoot)
+}
+
 // guard takes the interprocess mutation lock of the scope, to be held from the
 // first read that decides the write until any rollback is done.
 func (m Mutation) guard(op string) (*lock.Guard, error) {
-	scope := lock.Global
-	if m.Scope.ProjectRoot != "" {
-		scope = lock.Project(m.Scope.ProjectRoot)
-	}
-	held, err := lock.Acquire(op, scope)
+	held, err := lock.Acquire(op, lockScope(m.Scope))
 	if err != nil {
 		return nil, ioFailure(err)
 	}
@@ -49,25 +52,30 @@ func ioFailure(err error) error {
 	return &model.Error{Code: code, Message: "IO error: " + own.Msg}
 }
 
-// allowedRoots are the directories a skill removal may delete inside, resolved.
-func allowedRoots(dirs []string, root string) []string {
-	var candidates []string
+// storeRoots are the places skill content lives whatever the agents configure.
+func storeRoots(root string) []string {
+	var out []string
 	if config := paths.ConfigDir(); config != "" {
-		candidates = append(candidates, paths.Join(config, "agents/skills"))
+		out = append(out, paths.Join(config, "agents/skills"))
 	}
 	if home := paths.Home(); home != "" {
 		for _, dir := range []string{".config/agents/skills", ".agents/skills", ".aghub"} {
-			candidates = append(candidates, paths.Join(home, dir))
+			out = append(out, paths.Join(home, dir))
 		}
 	}
 	if root != "" {
-		candidates = append(candidates, paths.Join(root, ".agents/skills"))
+		out = append(out, paths.Join(root, ".agents/skills"))
 		if store := paths.Join(root, ".aghub"); !isLink(store) {
-			candidates = append(candidates, store)
+			out = append(out, store)
 		}
 	}
+	return out
+}
+
+// allowedRoots are the directories a skill removal may delete inside, resolved.
+func allowedRoots(dirs []string, root string) []string {
 	var out []string
-	for _, dir := range append(candidates, dirs...) {
+	for _, dir := range append(storeRoots(root), dirs...) {
 		if real, err := canonical(dir); err == nil && !slices.Contains(out, real) {
 			out = append(out, real)
 		}
