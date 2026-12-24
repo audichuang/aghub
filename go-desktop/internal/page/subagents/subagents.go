@@ -102,20 +102,43 @@ type view struct {
 	panel  *ui.Signal[panel]
 	// As the React page's mutations, one flag for whichever group they are of.
 	updating, deleting *ui.Signal[bool]
+	// instruction keeps the accordion open while another sub-agent is chosen,
+	// as React keeps the state of the detail it does not remake.
+	instruction *ui.Signal[bool]
+	// "global" and "", or "project" and its root.
+	scope, root string
+	// empty, when set, is shown where this page offers to create a sub-agent.
+	empty func()
 }
 
-func listQuery(a *api.Client) query.Options[[]api.SubAgentResponse] {
-	return query.SubAgentList(a, "global", "")
+func newView(e *page.Env, scope, root string) *view {
+	v := &view{
+		e: e, data: ui.NewSignalFunc[snapshot](snapshot{}, nil), search: ui.NewSignal(""), panel: ui.NewSignal(panel{}),
+		updating: ui.NewSignal(false), deleting: ui.NewSignal(false), instruction: ui.NewSignal(false),
+		scope: scope, root: root,
+	}
+	v.list = page.Use(e, v.listQuery())
+	ui.Watch(v.signature, func(string, string) { v.data.Set(v.read()) })
+	// Anything but the detail takes the accordion away.
+	ui.Watch(func() bool { return v.panel.Get().kind == detailPanel }, func(on, _ bool) {
+		if !on {
+			v.instruction.Set(false)
+		}
+	})
+	return v
+}
+
+// A project's page reads every scope and keeps its own, as React does.
+func (v *view) listQuery() query.Options[[]api.SubAgentResponse] {
+	if v.root == "" {
+		return query.SubAgentList(v.e.API, "global", "")
+	}
+	return query.SubAgentList(v.e.API, "all", v.root)
 }
 
 // View makes the page.
 func View(e *page.Env, _ *ui.Route) {
-	v := &view{
-		e: e, list: page.Use(e, listQuery(e.API)),
-		data: ui.NewSignalFunc[snapshot](snapshot{}, nil), search: ui.NewSignal(""), panel: ui.NewSignal(panel{}),
-		updating: ui.NewSignal(false), deleting: ui.NewSignal(false),
-	}
-	ui.Watch(v.signature, func(string, string) { v.data.Set(v.read()) })
+	v := newView(e, "global", "")
 	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 		ui.DynamicOn(func() stage { return v.data.Get().stage }, func(st stage) {
 			switch st {
@@ -145,6 +168,9 @@ func (v *view) read() snapshot {
 	}
 	at := map[string]int{}
 	for _, item := range st.Data {
+		if v.root != "" && (item.Source == nil || *item.Source != api.ConfigSourceProject) {
+			continue
+		}
 		key := logic.SubAgentMergeKey(item)
 		i, ok := at[key]
 		if !ok {
@@ -346,6 +372,10 @@ func (v *view) panelColumn() {
 }
 
 func (v *view) nothingChosen() {
+	if v.empty != nil {
+		v.empty()
+		return
+	}
 	t := v.e.T
 	ui.Column().Style(s.Grow(1), s.Gap(kit.Space4), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		kit.Text(t.T("noSubAgentsDescription"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginBottom(kit.Space2))
@@ -379,7 +409,7 @@ func each[T, R any](items []T, do func(T) (R, error)) ([]R, []error) {
 func (v *view) reread() {
 	v.e.Queries.Invalidate(query.Key{"sub-agents"}, false)
 	// A failure shows above the list, by the query itself.
-	_, _ = query.FetchFresh(context.Background(), v.e.Queries, listQuery(v.e.API))
+	_, _ = query.FetchFresh(context.Background(), v.e.Queries, v.listQuery())
 }
 
 func (v *view) success(title string) {

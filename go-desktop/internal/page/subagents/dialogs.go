@@ -40,6 +40,35 @@ func (v *view) batch(res api.OperationBatchResponse, applied string, close func(
 	v.danger(t.T("agentChangesFailed", "success", res.SuccessCount, "failed", res.FailedCount), "")
 }
 
+// locator names the item a reconcile or a transfer starts from.
+func (v *view) locator(item api.SubAgentResponse) api.ResourceLocatorDto {
+	l := api.ResourceLocatorDto{Agent: *item.Agent, Scope: api.InstallScopeDto(scopeOf(item)), Name: item.Name}
+	if v.root != "" {
+		l.ProjectRoot = &v.root
+	}
+	return l
+}
+
+// globalDestination stands for the global scope among the projects to copy to;
+// no project has that path, which is absolute.
+const globalDestination = "global"
+
+// destinations are where a copy of source can go: the projects, and from a
+// project the global scope in place of that project.
+func (v *view) destinations(source api.SubAgentResponse) []logic.Project {
+	projects := v.data.Peek().projects
+	if scopeOf(source) != "project" {
+		return projects
+	}
+	out := []logic.Project{{Name: v.e.T.T("globalScope"), Path: globalDestination}}
+	for _, p := range projects {
+		if p.Path != v.root {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func installed(g group) []string {
 	var ids []string
 	for _, id := range g.agentIDs() {
@@ -88,7 +117,7 @@ func (v *view) manageDialog(key string) dialog {
 		st.states.Set(all(touched, agentState{status: pending}))
 		confirm := true // the user picked what to uninstall from in this dialog
 		req := api.ReconcileRequest{
-			Source:  api.ResourceLocatorDto{Agent: *first.Agent, Scope: api.InstallScopeDto(scopeOf(first)), Name: first.Name},
+			Source:  v.locator(first),
 			Confirm: &confirm,
 		}
 		if len(add) > 0 {
@@ -124,7 +153,7 @@ func (v *view) manageDialog(key string) dialog {
 	build := func() {
 		kit.Modal(open, kit.ModalOptions{Title: t.T("manageAgents"), Width: dialogWidth, Close: t.T("menu.close")}, func() {
 			st := st
-			usable := v.data.Peek().capable("global")
+			usable := v.data.Peek().capable(v.scope)
 			ui.Column().Style(bodyInset, s.Align(s.Stretch), s.NoShrink(true), s.When(st.applying.Get, s.Opacity(.5))).Children(func() {
 				v.agentList(agentList{
 					agents: usable, selected: st.selected, states: st.states, disabled: st.applying.Get,
@@ -221,11 +250,13 @@ func (v *view) transferDialog(key string) dialog {
 			return
 		}
 		path, agents := st.scope.Peek(), slices.Clone(st.selected.Peek())
-		req := api.TransferRequest{
-			Source: api.ResourceLocatorDto{Agent: *source.Agent, Scope: api.InstallScopeDto(scopeOf(source)), Name: source.Name},
-		}
+		req := api.TransferRequest{Source: v.locator(source)}
 		for _, agent := range agents {
-			req.Destinations = append(req.Destinations, api.TargetDto{Agent: agent, Scope: api.InstallScopeDtoProject, ProjectRoot: &path})
+			to := api.TargetDto{Agent: agent, Scope: api.InstallScopeDtoGlobal}
+			if path != globalDestination {
+				to.Scope, to.ProjectRoot = api.InstallScopeDtoProject, &path
+			}
+			req.Destinations = append(req.Destinations, to)
 		}
 		st.applying.Set(true)
 		st.states.Set(all(agents, agentState{status: pending}))
@@ -257,7 +288,7 @@ func (v *view) transferDialog(key string) dialog {
 		source = g.primary()
 		st = &transferState{
 			scope: ui.NewSignal(""), selected: ui.NewSignalFunc[[]string](nil, slices.Equal[[]string]),
-			states: newStates(), applying: ui.NewSignal(false), projects: v.data.Peek().projects,
+			states: newStates(), applying: ui.NewSignal(false), projects: v.destinations(source),
 			lists: map[string]*page.Query[[]api.SubAgentResponse]{},
 		}
 		open.Set(true)
@@ -266,7 +297,11 @@ func (v *view) transferDialog(key string) dialog {
 		kit.Modal(open, kit.ModalOptions{Title: t.T("transfer"), Width: dialogWidth, Close: t.T("menu.close")}, func() {
 			st := st
 			for _, p := range st.projects {
-				st.lists[p.Path] = page.Use(v.e, query.SubAgentList(v.e.API, "project", p.Path))
+				scope, root := "project", p.Path
+				if p.Path == globalDestination {
+					scope, root = "global", ""
+				}
+				st.lists[p.Path] = page.Use(v.e, query.SubAgentList(v.e.API, scope, root))
 			}
 			// While copying, React's line stands outside the body and the footer
 			// loses its margin: 8 lies under the line, not the body's 16 and the
@@ -339,7 +374,11 @@ func (v *view) destination(st *transferState, of string) {
 		if path == "" {
 			return
 		}
-		agents := v.data.Peek().capable("project")
+		scope := "project"
+		if path == globalDestination {
+			scope = "global"
+		}
+		agents := v.data.Peek().capable(scope)
 		ui.Column().Style(s.Align(s.Stretch)).Children(func() {
 			heading := t.T("selectAgentsForCopy", "destination", name(path))
 			kit.Label(heading)

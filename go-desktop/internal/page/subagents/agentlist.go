@@ -97,6 +97,9 @@ func (v *view) agentList(l agentList) {
 			locked := func() bool { return l.locked != nil && l.locked(a.ID) }
 			// HeroUI fades a disabled row's text once more.
 			faded := s.When(locked, s.Opacity(.5))
+			// A check box hides what it holds from assistive technology, so the
+			// state under the name is told as its description.
+			var state ui.Element
 			row := kit.CheckboxRow(checked, a.DisplayName, kit.SurfaceSecondary, func() {
 				page.AgentIcon(a.ID, a.DisplayName, page.IconSM, false).Style(s.AlignSelf(s.Start))
 				ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Gap(kit.Space0_5), s.Align(s.Start)).Children(func() {
@@ -107,32 +110,36 @@ func (v *view) agentList(l agentList) {
 					}
 					// React names these marks with keys no language has ("processing",
 					// "success", "failed"); these say the same with ones there are.
-					ui.DynamicOn(func() under { return under{l.states.Get()[a.ID], l.diff(a.ID)} }, func(u under) {
-						ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Start)).Children(func() {
-							switch u.state.status {
-							case pending:
-								kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("applying")).Style(s.AlignSelf(s.Start))
-							case succeeded:
-								mark("CheckCircle", kit.Success, t.T("done"))
-							case refused:
-								mark("XCircle", kit.Danger, t.T("unknownError"))
-								if u.state.err != "" {
-									kit.Text(u.state.err, kit.TextXS, kit.LineXS, kit.Danger).Role(ui.RoleAlert).Label(u.state.err)
+					state = ui.Column().Style(s.Align(s.Start))
+					state.Children(func() {
+						ui.DynamicOn(func() under { return under{l.states.Get()[a.ID], l.diff(a.ID)} }, func(u under) {
+							ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Start)).Children(func() {
+								switch u.state.status {
+								case pending:
+									kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("applying")).Style(s.AlignSelf(s.Start))
+								case succeeded:
+									mark("CheckCircle", kit.Success, t.T("done"))
+								case refused:
+									mark("XCircle", kit.Danger, t.T("unknownError"))
+									if u.state.err != "" {
+										kit.Text(u.state.err, kit.TextXS, kit.LineXS, kit.Danger).Role(ui.RoleAlert).Label(u.state.err)
+									}
+								default:
+									text, color := t.T(u.diff), kit.Muted //keys: adding removing alreadyAdded unconfigured
+									switch u.diff {
+									case "adding":
+										text, color = "+ "+text, kit.Success
+									case "removing":
+										text, color = "− "+text, kit.Danger
+									}
+									kit.Text(text, kit.TextXS, kit.LineXS, color).Style(faded)
 								}
-							default:
-								text, color := t.T(u.diff), kit.Muted //keys: adding removing alreadyAdded unconfigured
-								switch u.diff {
-								case "adding":
-									text, color = "+ "+text, kit.Success
-								case "removing":
-									text, color = "− "+text, kit.Danger
-								}
-								kit.Text(text, kit.TextXS, kit.LineXS, color).Style(faded)
-							}
+							})
 						})
 					})
 				})
 			})
+			row.DescribedBy(state)
 			row.Disabled(func() bool { return l.disabled() || locked() })
 			row.OnChange(func() {
 				ids := slices.DeleteFunc(slices.Clone(l.selected.Peek()), func(id string) bool { return id == a.ID })

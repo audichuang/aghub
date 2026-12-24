@@ -105,7 +105,7 @@ func gone() *bool {
 
 func (v *view) createForm() {
 	t := v.e.T
-	capable := v.data.Peek().capable("global")
+	capable := v.data.Peek().capable(v.scope)
 	var first []string
 	if len(capable) > 0 {
 		first = []string{capable[0].ID}
@@ -134,7 +134,7 @@ func (v *view) createForm() {
 		info := v.data.Peek().agents.Info
 		go func() {
 			results, errs := each(agents, func(agent string) (api.SubAgentResponse, error) {
-				return v.e.API.CreateSubAgent(context.Background(), agent, "global", body, "")
+				return v.e.API.CreateSubAgent(context.Background(), agent, v.scope, body, v.root)
 			})
 			var made []api.SubAgentResponse
 			var created, refused, reasons []string
@@ -154,7 +154,9 @@ func (v *view) createForm() {
 			v.e.Post(func() {
 				pending.Set(false)
 				if len(refused) == 0 {
-					v.success(t.T("subAgentCreated"))
+					if v.root == "" {
+						v.success(t.T("subAgentCreated"))
+					}
 					if !*left {
 						v.panel.Set(panel{detailPanel, logic.SubAgentMergeKey(made[0])})
 					}
@@ -269,7 +271,7 @@ func (v *view) editForm(key string) {
 		v.updating.Set(true)
 		go func() {
 			results, errs := each(targets, func(item api.SubAgentResponse) (api.SubAgentResponse, error) {
-				return v.e.API.UpdateSubAgent(context.Background(), item.Name, *item.Agent, scopeOf(item), body, "")
+				return v.e.API.UpdateSubAgent(context.Background(), item.Name, *item.Agent, scopeOf(item), body, v.root)
 			})
 			var reasons []string
 			for i, item := range targets {
@@ -285,7 +287,9 @@ func (v *view) editForm(key string) {
 					v.danger(t.T("updateSubAgentError"), strings.Join(reasons, "\n"))
 					return
 				}
-				v.success(t.T("subAgentUpdated"))
+				if v.root == "" {
+					v.success(t.T("subAgentUpdated"))
+				}
 				switch {
 				case *left:
 				case len(results) > 0:

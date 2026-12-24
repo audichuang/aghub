@@ -17,7 +17,6 @@ import (
 
 func (v *view) detail(key string) {
 	t := v.e.T
-	instruction := ui.NewSignal(false)
 	confirm := ui.NewSignal(false)
 	manage := v.manageDialog(key)
 	transfer := v.transferDialog(key)
@@ -92,9 +91,11 @@ func (v *view) detail(key string) {
 							kit.Button(kit.Primary, kit.ButtonMd, "Plus", t.T("addToAgent"), manage.show)
 						})
 					})
-					if first.Instruction != nil && *first.Instruction != "" {
+					if first.Instruction == nil || *first.Instruction == "" {
+						v.instruction.Set(false)
+					} else {
 						label := t.T("subAgentInstruction")
-						kit.AccordionGroup([]kit.FoldItem{{Title: label, Open: instruction, Body: func() {
+						kit.AccordionGroup([]kit.FoldItem{{Title: label, Open: v.instruction, Body: func() {
 							ui.Box().Style(
 								s.Padding(kit.Space3), s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary), s.Align(s.Stretch),
 							).Children(func() {
@@ -155,7 +156,7 @@ func (v *view) delete(key string, done func()) {
 	v.deleting.Set(true)
 	go func() {
 		_, errs := each(items, func(item api.SubAgentResponse) (struct{}, error) {
-			return struct{}{}, v.e.API.DeleteSubAgent(context.Background(), item.Name, *item.Agent, scopeOf(item), "")
+			return struct{}{}, v.e.API.DeleteSubAgent(context.Background(), item.Name, *item.Agent, scopeOf(item), v.root)
 		})
 		var failures []logic.BulkFailedItem
 		for i, item := range items {
@@ -173,7 +174,10 @@ func (v *view) delete(key string, done func()) {
 				v.danger(t.T("bulkDeleteFailedItems", "count", count, "items", names), "")
 				return
 			}
-			v.success(t.T("subAgentDeleted"))
+			// The project's page says nothing, as React.
+			if v.root == "" {
+				v.success(t.T("subAgentDeleted"))
+			}
 			if p := v.panel.Peek(); p.key == key {
 				v.panel.Set(panel{})
 			}
