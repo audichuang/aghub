@@ -158,7 +158,7 @@ func TestGitImportNewToken(t *testing.T) {
 	done := 0
 	p, rec := open(t, stub.Options{}, gitPanel(&done), func(c call) (int, string, bool) {
 		if c.method == "POST" && c.path == "credentials" && refuse {
-			return 400, `{"error":"token ghp_topsecret123 was rejected","code":"INVALID_INPUT"}`, true
+			return 400, `{"error":"token ghp_topsecret0123456789abcdefghijklmnopqr was rejected","code":"INVALID_INPUT"}`, true
 		}
 		return 0, "", false
 	})
@@ -168,11 +168,12 @@ func TestGitImportNewToken(t *testing.T) {
 	click(t, p, "新增 Token…", "建立")
 	shows(t, p, "請輸入憑證名稱。", "請輸入 GitHub 權杖。")
 	fill(t, p, "名稱", "gitlab.example.com")
-	fill(t, p, "權杖", "ghp_topsecret123")
+	fill(t, p, "權杖", "ghp_topsecret0123456789abcdefghijklmnopqr")
 	click(t, p, "建立")
 	wait(t, p, "the refusal", func() bool { return p.HasText("was rejected") })
 	for _, text := range p.Texts() {
-		if strings.Contains(text, "ghp_topsecret123") {
+		// What is too long for a line has places for it to end.
+		if strings.Contains(strings.ReplaceAll(text, "\u200b", ""), "ghp_topsecret0123456789abcdefghijklmnopqr") {
 			t.Errorf("the token is on screen: %q", text)
 		}
 	}
@@ -180,7 +181,7 @@ func TestGitImportNewToken(t *testing.T) {
 	refuse = false
 	click(t, p, "建立")
 	wait(t, p, "the credential", func() bool { return len(rec.sent("POST", "credentials")) == 2 && !p.HasText("新增憑證") })
-	same(t, body(rec.sent("POST", "credentials")[1]), `{"name":"gitlab.example.com","token":"ghp_topsecret123"}`)
+	same(t, body(rec.sent("POST", "credentials")[1]), `{"name":"gitlab.example.com","token":"ghp_topsecret0123456789abcdefghijklmnopqr"}`)
 
 	fill(t, p, "倉庫網址", "https://gitlab.example.com/team/skills")
 	click(t, p, "掃描")

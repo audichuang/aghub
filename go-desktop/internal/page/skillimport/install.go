@@ -2,6 +2,7 @@ package skillimport
 
 import (
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -60,23 +61,27 @@ func InstallModal(e *page.Env, open *ui.Signal[bool], o InstallModalOptions) {
 	installing := func() bool { return o.Installing != nil && o.Installing() }
 	done := func() bool { return o.Results != nil && len(o.Results.Get()) > 0 }
 	kit.Modal(open, kit.ModalOptions{Title: heading, Width: 512, Close: t.T("menu.close")}, func() {
-		ui.Column().Style(s.Padding(kit.Space4, kit.Space1), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true), s.TextColor(kit.Foreground)).Children(func() {
+		ui.Column().Style(s.Padding(kit.Space4, bodyInset(kit.Space4)), s.Align(s.Stretch), s.NoShrink(true), s.TextColor(kit.Foreground)).Children(func() {
 			if o.Source != "" {
+				// Nothing is between the card and what follows it: its "mb-0"
+				// undoes the React body's spacing below it.
 				skillInfoCard(o.Name, o.Source)
 			}
-			ui.DynamicOn(done, func(results bool) {
-				if results {
-					resultItems(e, o.Results)
-					return
-				}
-				for _, slot := range []func(){o.Description, o.Picker, o.Extra} {
-					if slot != nil {
-						slot()
+			ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
+				ui.DynamicOn(done, func(results bool) {
+					if results {
+						resultItems(e, o.Results)
+						return
 					}
-				}
-				if o.ToProject != nil {
-					InstallTargetSelector(e, o.ToProject, o.Project)
-				}
+					for _, slot := range []func(){o.Description, o.Picker, o.Extra} {
+						if slot != nil {
+							slot()
+						}
+					}
+					if o.ToProject != nil {
+						InstallTargetSelector(e, o.ToProject, o.Project)
+					}
+				})
 			})
 		})
 	}, func() {
@@ -107,7 +112,7 @@ func InstallModal(e *page.Env, open *ui.Signal[bool], o InstallModalOptions) {
 func skillInfoCard(name, source string) {
 	ui.Column().Style(s.Gap(kit.Space2), s.Radius(kit.Radius), s.Background(kit.SurfaceSecondary), s.Padding(10, kit.Space3), s.Align(s.Stretch)).Children(func() {
 		if name != "" {
-			kit.Line(name, kit.TextBase, kit.LineBase, kit.Foreground).Style(s.FontWeight(s.Medium))
+			kit.Line(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
 		}
 		ui.Row().Style(s.Gap(kit.Space1_5), s.Align(s.Center)).Children(func() {
 			icon := "GlobeAlt"
@@ -137,8 +142,35 @@ func resultItems(e *page.Env, results *ui.Signal[[]logic.InstallResult]) {
 				case "success":
 					status = e.T.T("installSuccess")
 				}
-				page.ResultStatus(r.DisplayName, r.Status, status, redact(r.Error))
+				resultItem(r.DisplayName, r.Status, status, said(r.Error))
 			}
+		})
+	})
+}
+
+// resultItem is ResultStatusItem. page.ResultStatus draws the name in the
+// foreground color and the icon halfway down the row; in a dialog the name
+// inherits the muted text.
+func resultItem(name, status, statusText, reason string) {
+	ui.Row().Style(s.Padding(kit.Space3), s.Gap(kit.Space2), s.Align(s.Start), s.Radius(kit.Radius), s.Background(kit.SurfaceSecondary)).Children(func() {
+		icon := func(name string, color s.Color) ui.Element {
+			return kit.Icon(name, 16, color).Style(s.AlignSelf(s.Start), s.MarginTop(kit.Space0_5))
+		}
+		switch status {
+		case "pending":
+			kit.Spin(icon("ArrowPath", kit.Muted), time.Second)
+		case "success":
+			icon("CheckCircle", kit.Success)
+		case "error":
+			icon("XCircle", kit.Danger)
+		}
+		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0))).Children(func() {
+			kit.Text(name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium))
+			if reason != "" {
+				kit.Text(reason, kit.TextXS, kit.LineXS, kit.Muted).Role(ui.RoleAlert).Label(reason)
+				return
+			}
+			kit.Text(statusText, kit.TextXS, kit.LineXS, kit.Muted)
 		})
 	})
 }

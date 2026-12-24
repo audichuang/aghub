@@ -44,7 +44,7 @@ func withCoverage(e *page.Env, q *page.Query[[]api.AgentSkillCoverageDto], body 
 		case key == "loading":
 			ui.Row().Style(s.Justify(s.Center), s.Padding(kit.Space2)).Children(func() { kit.Spinner(16) })
 		default:
-			page.LoadError(e, strings.TrimPrefix(key, "failed "), q.Refetch)
+			loadError(e, strings.TrimPrefix(key, "failed "), q.Refetch)
 		}
 	})
 }

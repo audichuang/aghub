@@ -45,26 +45,18 @@ type syncDialog struct {
 
 // SyncDialog is SyncGithubSkillDialog, shown while open is true.
 func SyncDialog(e *page.Env, open *ui.Signal[bool], o SyncOptions) {
-	ui.DynamicOn(open.Get, func(shown bool) {
-		if !shown {
-			return
-		}
+	syncing := ui.NewSignal(false)
+	busyDialog(open, syncing, func() {
 		d := &syncDialog{
 			e: e, o: o, open: open, private: ui.NewSignal(false), credential: ui.NewSignal(""),
 			scan: ui.NewSignal[*api.GitScanResponse](nil), scanning: ui.NewSignal(false), switching: ui.NewSignal(false),
-			syncing: ui.NewSignal(false), previewing: ui.NewSignal(false), scanError: ui.NewSignal(""), syncError: ui.NewSignal(""),
+			syncing: syncing, previewing: ui.NewSignal(false), scanError: ui.NewSignal(""), syncError: ui.NewSignal(""),
 		}
 		d.token = newCredentialDialog(e, d.credential.Set)
 		ui.OnCleanup(func() { d.closed = true })
 		ui.Watch(d.private.Get, func(private, _ bool) {
 			if !private {
 				d.credential.Set("")
-			}
-		})
-		// A sync in flight keeps the dialog.
-		ui.Watch(open.Get, func(shown, _ bool) {
-			if !shown && d.syncing.Peek() {
-				open.Set(true)
 			}
 		})
 		d.view()
@@ -160,7 +152,7 @@ func (d *syncDialog) sync() {
 		case !res.Success:
 			problem = e.T.T("skillUpdateApplyError")
 			if res.Error != nil {
-				problem = redact(*res.Error)
+				problem = said(*res.Error)
 			}
 		}
 		d.syncing.Set(false)
@@ -190,13 +182,17 @@ func (d *syncDialog) view() {
 	// idle is before a scan has answered: the source and its credential can
 	// still change.
 	idle := func() bool { return d.scan.Get() == nil && !d.scanning.Get() }
-	kit.Modal(d.open, kit.ModalOptions{Title: t.T("syncSkill"), Width: 512, Close: t.T("menu.close")}, func() {
-		ui.Column().Style(s.Padding(kit.Space4, kit.Space1), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true), s.TextColor(kit.Foreground)).Children(func() {
+	kit.ModalBusy(d.open, kit.ModalOptions{Title: t.T("syncSkill"), Width: 512, Close: t.T("menu.close")}, d.syncing.Get, func() {
+		ui.Column().Style(s.Padding(kit.Space4, bodyInset(kit.Space4)), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true), s.TextColor(kit.Foreground)).Children(func() {
 			kit.Field(t.T("githubRepoUrl"), kit.FieldOptions{}, func() ui.Element {
 				address := ui.NewSignal(redact(d.o.SourceURL))
 				return kit.Input(address, true).ReadOnly(true).Element.Style(s.Font("monospace"))
 			})
-			kit.Checkbox(d.private, t.T("privateRepo"), kit.CheckOptions{Secondary: true}).Disabled(func() bool { return !idle() })
+			private := kit.Checkbox(d.private, "", kit.CheckOptions{Secondary: true}).Label(t.T("privateRepo")).Disabled(func() bool { return !idle() })
+			private.Children(func() {
+				// HeroUI fades a disabled label twice, on its own and with the whole.
+				kit.Line(t.T("privateRepo"), kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Disabled(s.Opacity(.5)))
+			})
 			ui.Show(d.private.Get, func() {
 				withCredentials(d.e, func(c credentialChoices) {
 					kit.Field(t.T("selectCredential"), kit.FieldOptions{Disabled: func() bool { return !idle() }}, func() ui.Element {
