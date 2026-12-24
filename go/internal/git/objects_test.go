@@ -106,7 +106,7 @@ func TestEmptyRemoteStillNamesItsBranch(t *testing.T) {
 	if got := branchesFromRemoteRefs(refs); !slices.Equal(got, []string{"trunk"}) {
 		t.Error(got, refs)
 	}
-	if oid, ok := SelectRefOID(refs, ""); ok {
+	if oid, ok := SelectRefOID(refs, nil); ok {
 		t.Error("an unborn HEAD has no tip", oid)
 	}
 	if got := DefaultBranchFromRefs(refs); got != "" {

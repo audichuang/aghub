@@ -58,9 +58,38 @@ func TestMaterializeTree(t *testing.T) {
 	writeT(t, dir+"/"+deepPath(maxTreeDepth+1)+"f", "x")
 	gitT(t, dir, "add", "-A")
 	gitT(t, dir, "commit", "-q", "-m", "d")
-	err := MaterializeTree(filepath.Join(dir, ".git"), gitT(t, dir, "rev-parse", "HEAD^{tree}"), t.TempDir())
+	deep := t.TempDir()
+	err := MaterializeTree(filepath.Join(dir, ".git"), gitT(t, dir, "rev-parse", "HEAD^{tree}"), deep)
 	if err == nil || err.Error() != "max git tree depth 64 exceeded" {
 		t.Error(err)
+	}
+	// It writes as it walks, as the Rust version does.
+	if _, err := os.Stat(deep + "/a/b/c.txt"); err != nil {
+		t.Error(err)
+	}
+}
+
+// Two entries whose names are not UTF-8 get one U+FFFD per invalid sequence.
+func TestNonUTF8EntryNames(t *testing.T) {
+	origin := t.TempDir()
+	gitT(t, origin, "init", "-q", "-b", "main")
+	writeT(t, origin+"/x", "x")
+	blob := gitT(t, origin, "hash-object", "-w", "x")
+	writeT(t, origin+"/in", "100644 blob "+blob+"\t\xff\xfe.txt\x00")
+	tree := gitShell(t, origin, "in", "mktree", "-z")
+	gitT(t, origin, "update-ref", "refs/heads/main", gitT(t, origin, "commit-tree", tree, "-m", "bin"))
+
+	g, snap := resolveT(t, origin)
+	if got := must(g.ReadTree(snap)).Entries; len(got) != 1 || got[0].Path != "\uFFFD\uFFFD.txt" {
+		t.Error(got)
+	}
+	staged, direct := t.TempDir(), t.TempDir()
+	check(t, g.Materialize(snap, []string{""}, staged))
+	check(t, MaterializeTree(filepath.Join(origin, ".git"), tree, direct))
+	for _, dir := range []string{staged, direct} {
+		if got := string(must(os.ReadFile(dir + "/\uFFFD\uFFFD.txt"))); got != "x" {
+			t.Error(got)
+		}
 	}
 }
 

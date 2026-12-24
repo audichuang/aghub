@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -253,8 +254,10 @@ func (g *GithubRest) request(url, token string, hasToken bool, deadline time.Tim
 	return res, nil
 }
 
+var restModes = map[string]StagedEntryMode{"120000": Symlink, "160000": Gitlink, "100755": Executable}
+
 func decodeJSON(body []byte) (any, error) {
-	if !json.Valid(body) {
+	if !utf8.Valid(body) || !json.Valid(body) {
 		return nil, errors.New("invalid JSON")
 	}
 	d := json.NewDecoder(strings.NewReader(string(body)))
@@ -293,9 +296,9 @@ func (g *GithubRest) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot,
 	if err != nil {
 		return none, err
 	}
-	ref := source.Ref
-	if ref == "" {
-		ref = "HEAD"
+	ref := "HEAD"
+	if source.Ref != nil {
+		ref = *source.Ref
 	}
 	var token string
 	if auth != nil {
@@ -424,7 +427,7 @@ func (g *GithubRest) readTree(snapshot RepoSnapshot, deadline time.Time) (RepoTr
 			return none, restFallback("malformed tree entry: missing sha")
 		}
 		mode, _ := field(e, "mode").(string)
-		entry := TreeEntry{Path: path, OID: sha, Mode: treeModes[mode]}
+		entry := TreeEntry{Path: path, OID: sha, Mode: restModes[mode]}
 		// An unknown blob-like mode is a regular file.
 		if mode == "160000" || (kind == "commit" && mode != "100644" && mode != "100755" && mode != "120000") {
 			entry.Mode = Gitlink

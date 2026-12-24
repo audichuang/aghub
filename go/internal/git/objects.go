@@ -127,9 +127,20 @@ func catFile(gitDir string, oids []string, contents bool) (map[string]object, er
 	return out, nil
 }
 
+const (
+	modeMask   = 0o170000
+	modeTree   = 0o040000
+	modeBlob   = 0o100000
+	modeLink   = 0o120000
+	modeCommit = 0o160000
+)
+
 type rawEntry struct {
-	mode, name, oid string
+	mode      uint64
+	name, oid string
 }
+
+func (e rawEntry) isTree() bool { return e.mode&modeMask == modeTree }
 
 func parseTree(o object) ([]rawEntry, error) {
 	var out []rawEntry
@@ -139,8 +150,12 @@ func parseTree(o object) ([]rawEntry, error) {
 		if space < 0 || nul < space || len(data) < nul+21 {
 			return nil, errMalformedTree
 		}
+		mode, err := strconv.ParseUint(string(data[:space]), 8, 16)
+		if err != nil {
+			return nil, errMalformedTree
+		}
 		out = append(out, rawEntry{
-			mode: string(data[:space]),
+			mode: mode,
 			name: string(data[space+1 : nul]),
 			oid:  hex.EncodeToString(data[nul+1 : nul+21]),
 		})
@@ -151,13 +166,10 @@ func parseTree(o object) ([]rawEntry, error) {
 
 // readTrees loads root and every sub-tree, one git process per depth level. A
 // sub-tree that is missing or not a tree has no entry in the result.
-func readTrees(gitDir, root string, maxDepth int) (map[string][]rawEntry, error) {
+func readTrees(gitDir, root string) (map[string][]rawEntry, error) {
 	trees := map[string][]rawEntry{}
 	level := []string{root}
-	for depth := 0; len(level) > 0; depth++ {
-		if maxDepth >= 0 && depth > maxDepth {
-			return nil, fmt.Errorf("max git tree depth %d exceeded", maxDepth)
-		}
+	for len(level) > 0 {
 		objects, err := catFile(gitDir, level, true)
 		if err != nil {
 			return nil, err
@@ -174,7 +186,7 @@ func readTrees(gitDir, root string, maxDepth int) (map[string][]rawEntry, error)
 			}
 			trees[oid] = entries
 			for _, e := range entries {
-				if _, done := trees[e.oid]; e.mode == "40000" && !done && !queued[e.oid] {
+				if _, done := trees[e.oid]; e.isTree() && !done && !queued[e.oid] {
 					queued[e.oid] = true
 					next = append(next, e.oid)
 				}
@@ -185,48 +197,58 @@ func readTrees(gitDir, root string, maxDepth int) (map[string][]rawEntry, error)
 	return trees, nil
 }
 
-// MaterializeTree writes the regular files of a tree in gitDir under dest.
-// shortcut: one git process per file (nothing calls it yet); batch the reads if
-// something does.
+// MaterializeTree writes the regular files of a tree in gitDir under dest. Like
+// the Rust version it writes as it walks, so an error leaves what came before.
+// shortcut: one git process per object (nothing calls it yet); batch the reads
+// if something does.
 func MaterializeTree(gitDir, treeOID, dest string) error {
-	trees, err := readTrees(gitDir, treeOID, maxTreeDepth)
+	return materializeTree(gitDir, treeOID, dest, 0)
+}
+
+func materializeTree(gitDir, treeOID, dest string, depth int) error {
+	if depth > maxTreeDepth {
+		return fmt.Errorf("max git tree depth %d exceeded", maxTreeDepth)
+	}
+	if err := os.MkdirAll(dest, 0o777); err != nil {
+		return err
+	}
+	read := func(oid string) (object, error) {
+		objects, err := catFile(gitDir, []string{oid}, true)
+		if _, ok := objects[oid]; !ok && err == nil {
+			err = objectNotFound(oid)
+		}
+		return objects[oid], err
+	}
+	tree, err := read(treeOID)
 	if err != nil {
 		return err
 	}
-	var write func(oid, dir string) error
-	write = func(oid, dir string) error {
-		if err := os.MkdirAll(dir, 0o777); err != nil {
-			return err
-		}
-		entries, ok := trees[oid]
-		if !ok {
-			return objectNotFound(oid)
-		}
-		for _, e := range entries {
-			if !IsSafeTreeEntryName([]byte(e.name)) {
-				return fmt.Errorf("unsafe git tree entry name: %s", e.name)
-			}
-			target := filepath.Join(dir, e.name)
-			switch {
-			case e.mode == "40000":
-				if err := write(e.oid, target); err != nil {
-					return err
-				}
-			case strings.HasPrefix(e.mode, "100"):
-				objects, err := catFile(gitDir, []string{e.oid}, true)
-				if err != nil {
-					return err
-				}
-				blob, ok := objects[e.oid]
-				if !ok {
-					return objectNotFound(e.oid)
-				}
-				if err := os.WriteFile(target, blob.data, 0o666); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+	if tree.kind != "tree" {
+		return objectNotFound(treeOID)
 	}
-	return write(treeOID, dest)
+	entries, err := parseTree(tree)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !IsSafeTreeEntryName([]byte(e.name)) {
+			return errors.New("unsafe git tree entry name: " + lossy(e.name))
+		}
+		target := filepath.Join(dest, lossy(e.name))
+		switch {
+		case e.isTree():
+			if err := materializeTree(gitDir, e.oid, target, depth+1); err != nil {
+				return err
+			}
+		case e.mode&modeMask == modeBlob:
+			blob, err := read(e.oid)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(target, blob.data, 0o666); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

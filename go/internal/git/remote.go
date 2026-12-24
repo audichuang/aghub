@@ -41,20 +41,20 @@ func discoverRemoteRefs(url string, creds *Credentials) ([]Ref, error) {
 	return advertisedRefs(remoteFor(full))
 }
 
+func lsRemote(ctx context.Context, r remote, env ...string) ([]Ref, error) {
+	cmd := plumbing(ctx, r, "ls-remote", "--symref", "--", r.url)
+	// Keeps a surrounding project's .git/config out of the lookup.
+	cmd.Dir = os.TempDir()
+	cmd.Env = append(cmd.Env, env...)
+	out, err := runPlumbing(ctx, cmd)
+	return parseRefAdvertisement(string(out)), err
+}
+
 func advertisedRefs(r remote) ([]Ref, error) {
-	ctx := context.Background()
-	lsRemote := func(env ...string) ([]byte, error) {
-		cmd := plumbing(ctx, r, "ls-remote", "--symref", "--", r.url)
-		// Keeps a surrounding project's .git/config out of the lookup.
-		cmd.Dir = os.TempDir()
-		cmd.Env = append(cmd.Env, env...)
-		return runPlumbing(ctx, cmd)
-	}
-	out, err := lsRemote()
+	refs, err := lsRemote(context.Background(), r)
 	if err != nil {
 		return nil, cloneFailed(err.Error())
 	}
-	refs := parseRefAdvertisement(string(out))
 	if slices.ContainsFunc(refs, func(r Ref) bool { return r.Name == "HEAD" }) {
 		return refs, nil
 	}
@@ -67,7 +67,7 @@ func advertisedRefs(r remote) ([]Ref, error) {
 	}
 	defer os.RemoveAll(dir)
 	trace := filepath.Join(dir, "packets")
-	if _, err := lsRemote("GIT_TRACE_PACKET=" + trace); err != nil {
+	if _, err := lsRemote(context.Background(), r, "GIT_TRACE_PACKET="+trace); err != nil {
 		return nil, cloneFailed(err.Error())
 	}
 	packets, err := os.ReadFile(trace)
@@ -117,20 +117,20 @@ func ListRemoteBranches(url string, creds *Credentials) ([]string, error) {
 	return branchesFromRemoteRefs(refs), nil
 }
 
-// SelectRefOID picks the commit for wanted: a branch, else a tag; "" follows
+// SelectRefOID picks the commit for wanted: a branch, else a tag; nil follows
 // HEAD.
-func SelectRefOID(refs []Ref, wanted string) (string, bool) {
+func SelectRefOID(refs []Ref, wanted *string) (string, bool) {
 	find := func(match func(Ref) bool) (string, bool) {
 		if i := slices.IndexFunc(refs, match); i >= 0 {
 			return refs[i].Object, true
 		}
 		return "", false
 	}
-	if wanted == "" {
+	if wanted == nil {
 		return find(func(r Ref) bool { return r.Name == "HEAD" && r.Object != "" })
 	}
-	for _, full := range []string{"refs/heads/" + wanted, "refs/tags/" + wanted} {
-		if oid, ok := find(func(r Ref) bool { return r.Name == full && r.Target == "" && r.Object != "" }); ok {
+	for _, full := range []string{"refs/heads/" + *wanted, "refs/tags/" + *wanted} {
+		if oid, ok := find(func(r Ref) bool { return lossy(r.Name) == full && r.Target == "" && r.Object != "" }); ok {
 			return oid, true
 		}
 	}
@@ -138,7 +138,7 @@ func SelectRefOID(refs []Ref, wanted string) (string, bool) {
 }
 
 // ResolveRefOID resolves a tip from a ref advertisement; "" when not advertised.
-func ResolveRefOID(url string, creds *Credentials, wanted string) (string, error) {
+func ResolveRefOID(url string, creds *Credentials, wanted *string) (string, error) {
 	refs, err := discoverRemoteRefs(url, creds)
 	if err != nil {
 		return "", err
@@ -152,7 +152,7 @@ func DefaultBranchFromRefs(refs []Ref) string {
 	for _, r := range refs {
 		if r.Name == "HEAD" && r.Object != "" {
 			if name, ok := strings.CutPrefix(r.Target, "refs/heads/"); ok {
-				return name
+				return lossy(name)
 			}
 		}
 	}
@@ -176,7 +176,7 @@ func branchesFromRemoteRefs(refs []Ref) []string {
 			full = r.Target
 		}
 		if name, ok := strings.CutPrefix(full, "refs/heads/"); ok {
-			branches = append(branches, name)
+			branches = append(branches, lossy(name))
 		}
 	}
 	slices.Sort(branches)

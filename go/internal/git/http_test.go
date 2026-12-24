@@ -77,33 +77,47 @@ func TestAuthenticatedRemoteNeverPutsTheTokenInArgvOrConfig(t *testing.T) {
 	if got := must(ListRemoteBranches(url, creds)); !slices.Equal(got, []string{"dev", "main"}) {
 		t.Error(got)
 	}
-	for wanted, want := range map[string]string{"": tip, "dev": tip, "v1": tip, "nope": ""} {
-		if got := must(ResolveRefOID(url, creds, wanted)); got != want {
+	if got := must(ResolveRefOID(url, creds, nil)); got != tip {
+		t.Error(got)
+	}
+	for wanted, want := range map[string]string{"": "", "dev": tip, "v1": tip, "nope": ""} {
+		if got := must(ResolveRefOID(url, creds, &wanted)); got != want {
 			t.Errorf("%q = %q", wanted, got)
 		}
 	}
 	if got := must(ResolveDefaultBranch(url, creds)); got != "main" {
 		t.Error(got)
 	}
-	for _, o := range []CloneOptions{{URL: url, Creds: creds}, {URL: url, Creds: creds, Branch: "dev"}} {
+	for _, o := range []CloneOptions{{URL: url, Creds: creds}, {URL: url, Creds: creds, Branch: new("dev")}} {
 		dir := must(CloneToTemp(o))
 		defer os.RemoveAll(dir)
 		if config := string(must(os.ReadFile(dir + "/.git/config"))); strings.Contains(config, "s3cr3t") || !strings.Contains(config, url) {
 			t.Error(config)
 		}
 		want := "main"
-		if o.Branch != "" {
-			want = o.Branch
+		if o.Branch != nil {
+			want = *o.Branch
 		}
 		if got, _ := CurrentBranchAtPath(dir); got != want {
 			t.Error(got)
 		}
 	}
-	dir, oid, err := FetchRefToTemp(url, "", creds, 0)
+	dir, oid, err := FetchRefToTemp(url, nil, creds, 0)
 	check(t, err)
 	defer os.RemoveAll(dir)
 	if config := string(must(os.ReadFile(dir + "/config"))); oid != tip || strings.Contains(config, "s3cr3t") {
 		t.Error(oid, config)
+	}
+	// A ref that is not a branch takes its own fetch.
+	tag, oid, err := FetchRefToTemp(url, new("refs/tags/v1"), creds, 0)
+	check(t, err)
+	defer os.RemoveAll(tag)
+	clone := must(CloneToTemp(CloneOptions{URL: url, Creds: creds, Branch: new("refs/tags/v1")}))
+	defer os.RemoveAll(clone)
+	for _, f := range []string{tag + "/config", tag + "/FETCH_HEAD", clone + "/.git/config", clone + "/.git/FETCH_HEAD"} {
+		if data := string(must(os.ReadFile(f))); oid != tip || strings.Contains(data, "s3cr3t") {
+			t.Error(f, oid, data)
+		}
 	}
 	// Environment credentials reach clone.
 	t.Setenv(UsernameEnv, "u")
@@ -124,7 +138,7 @@ func TestMissingAndWrongCredentials(t *testing.T) {
 	url, _, _ := gitServer(t, testToken)
 	// A configured helper must be ignored on the gix-equivalent path.
 	helperConfig(t, "echo username=u; echo 'password="+testToken+"'")
-	_, _, err := FetchRefToTemp(url, "", nil, 0)
+	_, _, err := FetchRefToTemp(url, nil, nil, 0)
 	if err == nil || !strings.Contains(err.Error(), "Fetch failed: could not obtain credentials") {
 		t.Error(err)
 	}
@@ -180,7 +194,7 @@ func TestSystemGitURLUserinfoStaysOutOfArgv(t *testing.T) {
 	if !slices.Equal(got, []string{"dev", "main"}) {
 		t.Error(got)
 	}
-	dir := must(CloneToTempSystemGit(full, "dev"))
+	dir := must(CloneToTempSystemGit(full, new("dev")))
 	defer os.RemoveAll(dir)
 	// A username-only URL still picks up the helper's password.
 	helperConfig(t, "echo 'password="+testToken+"'")
@@ -212,7 +226,7 @@ func TestCloneDestinationErrors(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "Clone destination error at "+dest+": Git clone failed: ") {
 		t.Error(err)
 	}
-	err = CloneToPath(t.TempDir(), CloneOptions{URL: "https://127.0.0.1:1/r", Branch: "a..b"})
+	err = CloneToPath(t.TempDir(), CloneOptions{URL: "https://127.0.0.1:1/r", Branch: new("a..b")})
 	if err == nil || !strings.Contains(err.Error(), "Invalid branch name 'a..b'") {
 		t.Error(err)
 	}

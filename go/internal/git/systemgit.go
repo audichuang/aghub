@@ -58,7 +58,7 @@ func CredentialFillPassword(url string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(lossy(string(out)), "\n") {
 		if v, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "password="); ok {
 			return v, v != ""
 		}
@@ -72,16 +72,16 @@ func SystemGitAvailable() bool {
 	return err == nil
 }
 
-// CloneToTempSystemGit makes a depth-1 clone with the system helpers. The caller
-// removes the directory.
-func CloneToTempSystemGit(url, branch string) (string, error) {
+// CloneToTempSystemGit makes a depth-1 clone with the system helpers (branch nil =
+// default). The caller removes the directory.
+func CloneToTempSystemGit(url string, branch *string) (string, error) {
 	dir, err := tempDir()
 	if err != nil {
 		return "", err
 	}
 	args := []string{"clone", "--depth", "1"}
-	if branch != "" {
-		args = append(args, "--branch", branch)
+	if branch != nil {
+		args = append(args, "--branch", *branch)
 	}
 	r := remoteFor(url)
 	if _, err := run(systemRemote(r, append(args, "--", r.url, dir)...), nil); err != nil {
@@ -110,7 +110,7 @@ func ListRemoteBranchesSystemGit(url string) ([]string, error) {
 
 func parseLsRemoteHeads(stdout string) []string {
 	var branches []string
-	for _, line := range strings.Split(stdout, "\n") {
+	for _, line := range strings.Split(lossy(stdout), "\n") {
 		if fields := strings.Fields(line); len(fields) > 1 {
 			if name, ok := strings.CutPrefix(fields[1], "refs/heads/"); ok {
 				branches = append(branches, name)

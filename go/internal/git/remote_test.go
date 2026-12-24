@@ -16,18 +16,20 @@ func TestSelectRefOID(t *testing.T) {
 	head := Ref{Name: "HEAD", Object: oidA, Target: "refs/heads/main"}
 	for _, c := range []struct {
 		refs   []Ref
-		wanted string
+		wanted *string
 		want   string
 	}{
-		{[]Ref{{Name: "refs/heads/main", Object: oidA}}, "main", oidA},
+		{[]Ref{{Name: "refs/heads/main", Object: oidA}}, new("main"), oidA},
 		// The peeled commit, not the tag object.
-		{[]Ref{{Name: "refs/tags/v1.0", Tag: oidT, Object: oidB}}, "v1.0", oidB},
-		{[]Ref{head, {Name: "refs/heads/main", Object: oidA}}, "", oidA},
-		{[]Ref{{Name: "HEAD", Object: oidA}}, "", oidA},
-		{[]Ref{{Name: "refs/heads/main", Object: oidA}}, "nope", ""},
+		{[]Ref{{Name: "refs/tags/v1.0", Tag: oidT, Object: oidB}}, new("v1.0"), oidB},
+		{[]Ref{head, {Name: "refs/heads/main", Object: oidA}}, nil, oidA},
+		{[]Ref{{Name: "HEAD", Object: oidA}}, nil, oidA},
+		// An empty name is not the default branch.
+		{[]Ref{head}, new(""), ""},
+		{[]Ref{{Name: "refs/heads/main", Object: oidA}}, new("nope"), ""},
 	} {
 		if got, ok := SelectRefOID(c.refs, c.wanted); got != c.want || ok != (c.want != "") {
-			t.Errorf("%v %q = %q", c.refs, c.wanted, got)
+			t.Errorf("%v = %q, want %q", c.refs, got, c.want)
 		}
 	}
 }
@@ -98,9 +100,31 @@ func TestClassifyRef(t *testing.T) {
 		"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": false,
 		"": false,
 	} {
-		if got := ClassifyRef(in); got != (RefKind{pinned, in}) {
+		if got := ClassifyRef(&in); got != (RefKind{pinned, &in}) {
 			t.Errorf("%q = %v", in, got)
 		}
+	}
+	if got := ClassifyRef(nil); got != (RefKind{}) {
+		t.Error(got)
+	}
+}
+
+// One U+FFFD per invalid sequence, as from_utf8_lossy; a truncated character is
+// one sequence.
+func TestLossy(t *testing.T) {
+	for in, want := range map[string]string{
+		"ok é": "ok é", "\xff\xfe.txt": "��.txt", "\xe2\x82x": "�x", "\xf0\x9f\x98": "�",
+		"\xe0\x80\xaf": "���", "\xed\xa0\x80": "���", "\xf0\x80": "��",
+	} {
+		if got := lossy(in); got != want {
+			t.Errorf("%q = %q", in, got)
+		}
+	}
+	if got := branchesFromRemoteRefs(parseRefAdvertisement("aaaa\trefs/heads/\xff\xfe\n")); !slices.Equal(got, []string{"��"}) {
+		t.Errorf("%q", got)
+	}
+	if got := parseLsRemoteHeads("aaaa\trefs/heads/\xff\xfe\n"); !slices.Equal(got, []string{"��"}) {
+		t.Errorf("%q", got)
 	}
 }
 

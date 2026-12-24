@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Prints the credential from the environment, so argv never carries it.
@@ -112,6 +113,26 @@ func plumbing(ctx context.Context, r remote, args ...string) *exec.Cmd {
 	return command(ctx, config, env, args)
 }
 
+// lossy is Rust's from_utf8_lossy: one U+FFFD per maximal invalid sequence.
+// strings.ToValidUTF8 collapses a run of them, ranging gives one per byte.
+func lossy(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var b strings.Builder
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && n == 1 {
+			for n < len(s) && !utf8.FullRuneInString(s[:n+1]) {
+				n++
+			}
+		}
+		b.WriteRune(r)
+		s = s[n:]
+	}
+	return b.String()
+}
+
 // run returns stdout; on failure the error text is git's stderr.
 func run(cmd *exec.Cmd, stdin io.Reader) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
@@ -122,7 +143,7 @@ func run(cmd *exec.Cmd, stdin io.Reader) ([]byte, error) {
 	case err == nil, errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success():
 		return stdout.Bytes(), nil
 	case errors.As(err, &exit):
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(lossy(stderr.String()))
 		if msg == "" {
 			msg = "git exited with status " + strconv.Itoa(exit.ExitCode())
 		}

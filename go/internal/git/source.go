@@ -191,7 +191,7 @@ func NormalizeRepoSourceFromURL(sourceURL string) (string, bool) {
 	if err != nil || u.isFile() {
 		return "", false
 	}
-	return normalizeRepoPath(strings.ToValidUTF8(u.path, "\uFFFD"))
+	return normalizeRepoPath(lossy(u.path))
 }
 
 // NormalizeTFSCloneURL strips a trailing .git from Azure DevOps Server / TFS

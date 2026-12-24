@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -17,9 +16,11 @@ type RepoSnapshot struct {
 	CommitTime         string // RFC 3339, "" when unknown
 }
 
-// SourceRef is a clone URL plus a branch or tag ("" = default branch).
+// SourceRef is a clone URL plus a branch or tag. A nil Ref is the default branch;
+// an empty one is an invalid name, not the default.
 type SourceRef struct {
-	URL, Ref string
+	URL string
+	Ref *string
 }
 
 // TreeEntry is one non-tree entry of a snapshot.
@@ -221,10 +222,20 @@ func (g *GitShallow) ReadTree(snapshot RepoSnapshot) (RepoTree, error) {
 	return tree, nil
 }
 
-var treeModes = map[string]StagedEntryMode{"120000": Symlink, "160000": Gitlink, "100755": Executable}
+func stagedMode(mode uint64) StagedEntryMode {
+	switch {
+	case mode&modeMask == modeLink:
+		return Symlink
+	case mode&modeMask == modeCommit:
+		return Gitlink
+	case mode == 0o100755:
+		return Executable
+	}
+	return Regular
+}
 
 func walkTree(gitDir, root string) (RepoTree, error) {
-	trees, err := readTrees(gitDir, root, -1)
+	trees, err := readTrees(gitDir, root)
 	if _, ok := trees[root]; !ok && err == nil {
 		err = objectNotFound(root)
 	}
@@ -239,13 +250,13 @@ func walkTree(gitDir, root string) (RepoTree, error) {
 	walk = func(oid, prefix string) error {
 		for _, e := range trees[oid] {
 			if !IsSafeTreeEntryName([]byte(e.name)) {
-				return cloneFailed("unsafe git tree entry name: " + e.name)
+				return cloneFailed("unsafe git tree entry name: " + lossy(e.name))
 			}
-			path := strings.ToValidUTF8(e.name, "\uFFFD")
+			path := lossy(e.name)
 			if prefix != "" {
 				path = prefix + "/" + path
 			}
-			if e.mode == "40000" {
+			if e.isTree() {
 				if _, ok := trees[e.oid]; !ok {
 					return cloneFailed("Looking up sub-tree for '" + path + "' failed: " + objectNotFound(e.oid).Error())
 				}
@@ -254,7 +265,7 @@ func walkTree(gitDir, root string) (RepoTree, error) {
 				}
 				continue
 			}
-			entries = append(entries, TreeEntry{Path: path, Mode: treeModes[e.mode], OID: e.oid})
+			entries = append(entries, TreeEntry{Path: path, Mode: stagedMode(e.mode), OID: e.oid})
 		}
 		return nil
 	}

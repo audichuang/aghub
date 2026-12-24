@@ -11,13 +11,15 @@ import (
 // RefKind classifies a requested ref.
 type RefKind struct {
 	Pinned bool
-	// Name is the branch, or the SHA when Pinned; "" is the default branch.
-	Name string
+	// Name is the branch, or the SHA when Pinned; nil is the default branch.
+	Name *string
 }
 
 // ClassifyRef treats a 40-hex string as a pinned commit, anything else as a
 // branch name.
-func ClassifyRef(ref string) RefKind { return RefKind{Pinned: isSHA(ref), Name: ref} }
+func ClassifyRef(ref *string) RefKind {
+	return RefKind{Pinned: ref != nil && isSHA(*ref), Name: ref}
+}
 
 func isSHA(s string) bool {
 	return len(s) == 40 && strings.Trim(s, "0123456789abcdefABCDEF") == ""
@@ -31,18 +33,10 @@ func tempDir() (string, error) {
 	return dir, nil
 }
 
-// checkRefName returns the name `git clone --branch` accepts, or an error for a
-// name that is not a valid ref.
-func checkRefName(ref string) (string, error) {
-	name := strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/tags/")
-	_, err := run(plumbing(context.Background(), remote{}, "check-ref-format", "--allow-onelevel", name), nil)
-	return name, err
-}
-
-// FetchRefToTemp makes a bare depth-1 clone of ref ("" = default branch) and
+// FetchRefToTemp makes a bare depth-1 clone of ref (nil = default branch) and
 // returns its directory, which the caller removes, and the tip commit. A zero
 // timeout means none.
-func FetchRefToTemp(url, ref string, creds *Credentials, timeout time.Duration) (dir, oid string, err error) {
+func FetchRefToTemp(url string, ref *string, creds *Credentials, timeout time.Duration) (dir, oid string, err error) {
 	if dir, err = tempDir(); err != nil {
 		return "", "", err
 	}
@@ -57,14 +51,11 @@ func FetchRefToTemp(url, ref string, creds *Credentials, timeout time.Duration) 
 			return
 		}
 	}
-	args := []string{"clone", "--bare", "--depth", "1", "--single-branch", "--no-tags"}
-	if ref != "" {
-		name, e := checkRefName(ref)
-		if e != nil {
-			err = cloneFailed("Invalid ref name '" + ref + "': " + e.Error())
+	if ref != nil {
+		if e := checkRefName(*ref); e != nil {
+			err = cloneFailed("Invalid ref name '" + *ref + "': " + e.Error())
 			return
 		}
-		args = append(args, "--branch="+name)
 	}
 	ctx := context.Background()
 	if timeout > 0 {
@@ -72,8 +63,7 @@ func FetchRefToTemp(url, ref string, creds *Credentials, timeout time.Duration) 
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	r := remoteFor(url)
-	if _, e := runPlumbing(ctx, plumbing(ctx, r, append(args, "--", r.url, dir)...)); e != nil {
+	if e := fetchBare(ctx, remoteFor(url), ref, dir); e != nil {
 		err = cloneFailed("Fetch failed: " + e.Error())
 		return
 	}
@@ -82,6 +72,40 @@ func FetchRefToTemp(url, ref string, creds *Credentials, timeout time.Duration) 
 		err = cloneFailed("Resolving fetched HEAD failed: " + e.Error())
 	}
 	return
+}
+
+func fetchBare(ctx context.Context, r remote, ref *string, dir string) error {
+	args := []string{"clone", "--bare", "--depth", "1", "--single-branch", "--no-tags"}
+	if ref != nil {
+		full, err := findRemoteRef(ctx, r, *ref, true)
+		if err != nil {
+			return err
+		}
+		branch, ok := strings.CutPrefix(full, "refs/heads/")
+		if !ok {
+			return fetchDetached(ctx, r, full, dir)
+		}
+		args = append(args, "--branch="+branch)
+	}
+	_, err := runPlumbing(ctx, plumbing(ctx, r, append(args, "--", r.url, dir)...))
+	return err
+}
+
+// fetchDetached is the bare fetch of a ref that is not a branch: HEAD ends up on
+// the commit itself.
+func fetchDetached(ctx context.Context, r remote, full, dir string) error {
+	if _, err := run(plumbing(ctx, remote{}, "init", "--quiet", "--bare", dir), nil); err != nil {
+		return err
+	}
+	if _, err := runPlumbing(ctx, plumbing(ctx, r, "--git-dir="+dir, "fetch", "--depth=1", "--no-tags", "--", r.url, full)); err != nil {
+		return err
+	}
+	oid, err := fetchedCommit(dir)
+	if err != nil {
+		return err
+	}
+	_, err = run(plumbing(ctx, remote{}, "--git-dir="+dir, "update-ref", "--no-deref", "HEAD", oid), nil)
+	return err
 }
 
 func revParse(gitDir, rev string) (string, error) {

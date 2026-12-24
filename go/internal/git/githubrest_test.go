@@ -124,7 +124,7 @@ func happy(r HTTPRequest) (HTTPResponse, error) {
 	return reply(404, "")
 }
 
-var githubRef = SourceRef{URL: "https://github.com/acme/skills.git", Ref: "main"}
+var githubRef = SourceRef{URL: "https://github.com/acme/skills.git", Ref: new("main")}
 
 func wantFallback(t *testing.T, err error) {
 	t.Helper()
@@ -192,7 +192,7 @@ func TestRestTokenFirst(t *testing.T) {
 func TestRestSecondIdentityOnOneCommitIsDeclined(t *testing.T) {
 	g, f := backendWith(happy)
 	snap := must(g.Resolve(githubRef, nil))
-	fork := SourceRef{URL: "https://github.com/forkco/skills.git", Ref: "main"}
+	fork := SourceRef{URL: "https://github.com/forkco/skills.git", Ref: new("main")}
 	_, err := g.Resolve(fork, &Credentials{"x-access-token", "ghp_FORKTOKEN"})
 	wantFallback(t, err)
 	must(g.ReadTree(snap))
@@ -241,7 +241,7 @@ func TestRestHostGate(t *testing.T) {
 		}
 	}
 	g, f := backendWith(happy)
-	_, err := g.Resolve(SourceRef{URL: "https://gitlab.com/acme/skills.git", Ref: "main"}, nil)
+	_, err := g.Resolve(SourceRef{URL: "https://gitlab.com/acme/skills.git", Ref: new("main")}, nil)
 	wantFallback(t, err)
 	if len(f.requests()) != 0 {
 		t.Error("rejected before any request")
