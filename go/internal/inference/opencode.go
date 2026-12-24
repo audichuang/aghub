@@ -95,8 +95,9 @@ var (
 	authType = &jsonc.Type{Kind: jsonc.Map, Optional: true}
 )
 
-// jsonTokens are what may hold "-0", and the literal itself.
-var jsonTokens = regexp.MustCompile(`"(?:\\.|[^"\\])*"|//[^\r\n]*|(?s:/\*.*?\*/)|-0[0-9.eE+-]*`)
+// jsonTokens are what may hold "-0" (strings and comments), and whole numbers,
+// so that the "-0" of an exponent such as 1e-0 is not taken for one.
+var jsonTokens = regexp.MustCompile(`"(?:\\.|[^"\\])*"|//[^\r\n]*|(?s:/\*.*?\*/)|-?[0-9][0-9.eE+-]*`)
 
 // readAsWritten reads a config LoadProviders accepted, with -0 as jsonc.Patch
 // reads it, so that patching it back leaves the arrays holding one alone.

@@ -80,7 +80,11 @@ func writeEnabled(on []string) error {
 	}
 	path := paths.Join(dir, "agents.json")
 	if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-		return atomicfile.WriteFile(path, text, 0o666)
+		err := atomicfile.WriteFile(path, text, 0o666)
+		if _, gone := os.Stat(path); err == nil || !errors.Is(gone, fs.ErrNotExist) {
+			return err
+		}
+		// The link leads where nothing can be written: replace it, as Rust does.
 	}
 	// Rust's own temp name and failures, which atomicfile would not reproduce.
 	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
