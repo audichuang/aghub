@@ -135,6 +135,7 @@ func errorChain(err error) []string {
 	}
 	chain := []string{err.Error()}
 	if coded, ok := err.(*model.Error); ok {
+		// A busy mutation lock is an I/O error with its own code.
 		for code, prefix := range map[string]string{model.CodeIO: "IO error: ", model.CodeMutationLockBusy: "IO error: ", model.CodeJSONParse: "JSON parsing error: "} {
 			if cause, ok := strings.CutPrefix(coded.Message, prefix); ok && coded.Code == code {
 				chain = append(chain, cause)

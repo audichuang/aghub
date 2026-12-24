@@ -14,6 +14,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // A write case runs several commands in one sandbox and compares, after each
@@ -550,6 +551,47 @@ func TestPluginOwnedSkills(t *testing.T) {
 		}},
 		{name: "update beside a plugin", fixture: all(plugin, put("home/.claude/skills/free/SKILL.md", manifest("free"))), steps: []step{
 			run("update skills free -d x --json"),
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })
+	}
+}
+
+// hold takes the mutation lock of the sandbox's global or project scope, which
+// the binaries of the following steps then fail to get, until release.
+func hold(project bool, held **lock.Guard) step {
+	return change(func(s *sandbox) {
+		scope := lock.Global
+		if project {
+			scope = lock.Project(s.Project)
+		} else {
+			s.t.Setenv("XDG_STATE_HOME", s.Vars["XDG_STATE_HOME"])
+		}
+		g, err := lock.Acquire("parity", scope)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		*held = g
+		s.t.Cleanup(g.Release)
+	})
+}
+
+// Each command here waits out the full lock timeout in both binaries.
+func TestSkillWritesLockHeld(t *testing.T) {
+	var held *lock.Guard
+	release := change(func(*sandbox) { held.Release() })
+	cases := []writeCase{
+		{name: "global", fixture: all(source, put("home/.claude/skills/up/SKILL.md", manifest("up"))), steps: []step{
+			hold(false, &held),
+			run("add skills --from <ROOT>/src/pk --json"),
+			run("update skills up -d z"),
+			release,
+		}},
+		{name: "project", fixture: inProjectDir, steps: []step{
+			hold(true, &held),
+			run("-p add skills --name q --json"),
+			release,
 		}},
 	}
 	for _, c := range cases {
