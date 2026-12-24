@@ -41,7 +41,6 @@ namespace Env {
   }
 
   public static class Win {
-    [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern bool Shell_NotifyIcon(uint message, ref NOTIFYICONDATA data);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, IntPtr ptr, uint flags);
@@ -471,17 +470,20 @@ function StartSuite([string]$name) {
     Say $script:Image
     # Lets SetForegroundWindow work from a script.
     [void][Env.Win]::SystemParametersInfo(0x2001, 0, [IntPtr]::Zero, 0)
-    # The ARM image starts in the privacy page of Windows Setup, which covers the
-    # desktop and keeps the keyboard.
-    New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' | New-ItemProperty -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
-    foreach ($w in (UiaRoot ([Env.Win]::GetDesktopWindow())).FindAll([Windows.Automation.TreeScope]::Children,
-            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Windows Setup'))) {
-        $p = Get-Process -Id $w.Current.ProcessId
-        Say "     closing Windows Setup: $($p.Name)"
-        Stop-Process -Id $p.Id -Force
-        Start-Sleep -Seconds 3
-    }
     (New-Object -ComObject Shell.Application).MinimizeAll()
+    # The ARM image starts in the privacy page of Windows Setup, which covers the
+    # desktop, does not minimize and keeps the keyboard: what is left in the
+    # middle of the screen but the desktop goes.
+    New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' | New-ItemProperty -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
+    foreach ($try in 1..3) {
+        Start-Sleep -Seconds 2
+        $screen = ScreenRect
+        $there = [Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($screen.Right / 2, $screen.Bottom / 2))
+        $p = Get-Process -Id $there.Current.ProcessId
+        Say "     in the middle of the screen: $($p.Name) '$($there.Current.Name)'"
+        if ($p.Name -in 'explorer', 'WindowsTerminal', 'conhost', 'OpenConsole', 'cmd', 'pwsh') { break }
+        Stop-Process -Id $p.Id -Force
+    }
     if (-not (SetResolution 1920 1080)) { Say "     no 1920x1080 mode" }
     Say "     screen $(Describe (ScreenRect)), work area $(Describe (WorkArea)), UI culture $((Get-UICulture).Name)"
 }

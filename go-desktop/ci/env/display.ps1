@@ -102,7 +102,10 @@ Scenario 'saved position off screen' {
         $app = StartApp 'restore-far'
         Say "     $(Placed $app.hwnd)"
         Shot 'restore-off-screen'
-        Check (OnScreen $app.hwnd) "a saved position outside the screen is brought inside it: $(Describe (FrameRect $app.hwnd))"
+        # As tauri-plugin-window-state: back on the screen, not wholly inside it.
+        $f = FrameRect $app.hwnd; $w = WorkArea
+        if ($f.Bottom -gt $w.Bottom + 1) { Observe "a window saved off a larger screen comes back $($f.Bottom - $w.Bottom) px past the bottom edge of the smaller one" }
+        Check (Reachable $app.hwnd) "a saved position outside the screen is brought back to where its title bar can be reached: $(Describe $f)"
     }
     finally { [void](SetResolution 1920 1080) }
 }
