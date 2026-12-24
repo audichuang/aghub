@@ -73,7 +73,7 @@ func cloneInto(url, dest string, branch *string) error {
 			args = append(args, "--no-checkout")
 		}
 	}
-	if _, err := runPlumbing(ctx, plumbing(ctx, r, append(args, "--", r.url, dest)...)); err != nil {
+	if _, err := runPlumbing(ctx, worktreePlumbing(ctx, r, append(args, "--", r.url, dest)...)); err != nil {
 		return fetchFailed(err)
 	}
 	if detached == "" {
@@ -89,7 +89,7 @@ func cloneInto(url, dest string, branch *string) error {
 		os.RemoveAll(cleanup)
 		return fetchFailed(err)
 	}
-	if _, err := run(plumbing(ctx, remote{}, "-C", dest, "checkout", "--quiet", "--detach", oid), nil); err != nil {
+	if _, err := run(worktreePlumbing(ctx, remote{}, "-C", dest, "checkout", "--quiet", "--detach", oid), nil); err != nil {
 		os.RemoveAll(cleanup)
 		return cloneFailed("Checkout failed: " + err.Error())
 	}

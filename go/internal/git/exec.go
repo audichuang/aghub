@@ -104,10 +104,17 @@ func command(ctx context.Context, config, env, args []string) *exec.Cmd {
 // plumbing builds a command standing in for gix: no prompts, no OS credential
 // helpers, no hooks, no eol conversion, only the protocols gix speaks.
 func plumbing(ctx context.Context, r remote, args ...string) *exec.Cmd {
+	cmd := worktreePlumbing(ctx, r, args...)
+	cmd.Args = slices.Insert(cmd.Args, 1, "-c", "core.autocrlf=false")
+	return cmd
+}
+
+// worktreePlumbing is plumbing for the commands that write a user's worktree:
+// gix checkout honours core.autocrlf there.
+func worktreePlumbing(ctx context.Context, r remote, args ...string) *exec.Cmd {
 	config := append([]string{
 		"credential.helper=",
 		"core.hooksPath=" + os.DevNull,
-		"core.autocrlf=false",
 	}, r.config...)
 	env := append([]string{
 		"GIT_TERMINAL_PROMPT=0",
