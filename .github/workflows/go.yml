@@ -1,0 +1,162 @@
+name: Go
+
+# The Go port of aghub-cli. Parity is measured against a released Rust binary.
+
+on:
+    push:
+        branches: ["main"]
+        paths: ["go/**", ".github/workflows/go.yml"]
+    pull_request:
+        branches: ["main"]
+        paths: ["go/**", ".github/workflows/go.yml"]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+    contents: read
+
+env:
+    LANG: C.UTF-8
+    LC_ALL: C.UTF-8
+    TZ: UTC
+    CGO_ENABLED: "0"
+    # Pinned tool versions (change here, propagates to every job)
+    GO_VERSION: 1.27.5
+    GOVULNCHECK_VERSION: v1.11.0
+    # The parity oracle. Digests: gh release view <tag> -R audichuang/aghub --json assets
+    ORACLE_VERSION: v2.44.3
+    ORACLE_SHA256_LINUX: 775dbf297010b5b2d8742b74060f810449cd1cb3066474a8cc58492d05f401e1
+    ORACLE_SHA256_MACOS: 7cfb5968a76cb0dad6c42c12327228a7dada504aa8702aa4e775a9a153257033
+    ORACLE_SHA256_WINDOWS: cb735ff4f9ec8146e75504053f67220dfcd3741c90f97403f9716f9401f8a78b
+
+# No setup-go cache anywhere: the repo's 10GB cache quota is already contended
+# (docs/history/tooling.md#ci-cache-bloat) and this module builds quickly cold.
+
+jobs:
+    lint:
+        name: Lint
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: gofmt, vet (3 OS), mod tidy, govulncheck
+              run: bash go/ci/lint.sh
+
+    test:
+        name: Test (${{ matrix.os }})
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 30
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, macos-latest, windows-latest]
+        steps:
+            - uses: actions/checkout@v6
+            - name: Normalize git config
+              run: |
+                  git config --global core.autocrlf false
+                  git config --global core.eol lf
+                  git config --global core.longpaths true
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            # docs/history/tooling.md#windows-test-speed
+            - name: Exclude test and build dirs from Windows Defender
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'SilentlyContinue'
+                  Add-MpPreference -ExclusionPath $env:TEMP
+                  Add-MpPreference -ExclusionPath "${{ github.workspace }}"
+                  Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\go-build"
+                  exit 0
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            # Every OS runs the same set. On Windows parity needs the real
+            # profile, which this throwaway runner can give it.
+            - name: Tests, including parity
+              working-directory: go
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli${{ runner.os == 'Windows' && '.exe' || '' }}
+                  AGHUB_PARITY_REAL_HOME: ${{ runner.os == 'Windows' && '1' || '' }}
+              run: go run ./ci/paritygate
+
+    windows-shell:
+        name: Windows shells
+        runs-on: windows-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            - name: PowerShell and cmd.exe parity
+              shell: pwsh
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli.exe
+                  AGHUB_PARITY_REAL_HOME: "1"
+              run: ./go/ci/windows-shell.ps1
+
+    build:
+        name: Cross-compile
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Build all targets
+              run: bash go/ci/build.sh
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: aghub-cli-go
+                  path: go/dist/
+                  if-no-files-found: error
+
+    smoke:
+        name: Smoke (${{ matrix.binary }})
+        needs: build
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 10
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { os: ubuntu-latest, binary: aghub-cli-linux-amd64 }
+                    - { os: ubuntu-24.04-arm, binary: aghub-cli-linux-arm64 }
+                    - { os: macos-latest, binary: aghub-cli-darwin-arm64 }
+                    - {
+                          os: windows-latest,
+                          binary: aghub-cli-windows-amd64.exe,
+                      }
+                    - {
+                          os: windows-11-arm,
+                          binary: aghub-cli-windows-arm64.exe,
+                      }
+        steps:
+            - uses: actions/download-artifact@v8
+              with:
+                  name: aghub-cli-go
+            - name: Run it
+              shell: bash
+              env:
+                  BINARY: ${{ matrix.binary }}
+              run: |
+                  chmod +x "./$BINARY"
+                  "./$BINARY" --version
+                  "./$BINARY" --help > /dev/null
