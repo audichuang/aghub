@@ -1,6 +1,11 @@
 package model
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+
+	"go.yaml.in/yaml/v3"
+)
 
 // ResourceScope selects which config layers a command reads.
 type ResourceScope int
@@ -68,7 +73,7 @@ func (t McpTransport) MarshalJSON() ([]byte, error) {
 		if args == nil {
 			args = []string{}
 		}
-		return json.Marshal(struct {
+		return marshalPlain(struct {
 			Type    TransportType     `json:"type"`
 			Command string            `json:"command"`
 			Args    []string          `json:"args"`
@@ -76,12 +81,22 @@ func (t McpTransport) MarshalJSON() ([]byte, error) {
 			Timeout *uint64           `json:"timeout,omitempty"`
 		}{t.Type, t.Command, args, t.Env, t.Timeout})
 	}
-	return json.Marshal(struct {
+	return marshalPlain(struct {
 		Type    TransportType     `json:"type"`
 		URL     string            `json:"url"`
 		Headers map[string]string `json:"headers"`
 		Timeout *uint64           `json:"timeout,omitempty"`
 	}{t.Type, t.URL, t.Headers, t.Timeout})
+}
+
+// marshalPlain is json.Marshal without HTML escaping, which an outer encoder's
+// SetEscapeHTML(false) cannot undo. Every MarshalJSON must use it.
+func marshalPlain(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(v)
+	return buf.Bytes(), err
 }
 
 // McpServer is one configured MCP server.
@@ -114,4 +129,8 @@ type SubAgent struct {
 	Instruction *string       `json:"-"`
 	SourcePath  *string       `json:"source_path,omitempty"`
 	Source      *ConfigSource `json:"-"`
+	// ExtraFrontmatter is the mapping of frontmatter keys aghub does not model,
+	// nil when there are none. Writers must carry it over: a rename, a transfer
+	// or a save that rewrites sibling files would otherwise drop those keys.
+	ExtraFrontmatter *yaml.Node `json:"-"`
 }

@@ -1,6 +1,10 @@
 package output
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/audichuang/aghub/go/internal/model"
+)
 
 func TestMarshalMatchesSerde(t *testing.T) {
 	// Written with serde_json's escaping rules: no HTML escapes, raw U+2028,
@@ -15,6 +19,21 @@ func TestMarshalMatchesSerde(t *testing.T) {
 	want := "{\n  \"b\": \"<&>\u2028\\b\\u0001\x7f \\\\u2028\",\n  \"a\": []\n}"
 	if string(got) != want {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// A MarshalJSON result is embedded as it is, so it must follow the same rules.
+func TestMarshalMcpServer(t *testing.T) {
+	got, err := Marshal(model.McpServer{Name: "a&b<c>", Enabled: true, Transport: model.McpTransport{
+		Type: model.Stdio, Command: "sh", Args: []string{"-c", "a && b > <x>\u2028"}, Env: map[string]string{"K&": "<v>"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"name\": \"a&b<c>\",\n  \"enabled\": true,\n  \"transport\": {\n    \"type\": \"stdio\",\n    \"command\": \"sh\",\n" +
+		"    \"args\": [\n      \"-c\",\n      \"a && b > <x>\u2028\"\n    ],\n    \"env\": {\n      \"K&\": \"<v>\"\n    }\n  }\n}"
+	if string(got) != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 
