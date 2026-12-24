@@ -597,3 +597,49 @@ func TestInFlightWaitEndsAtTheDeadline(t *testing.T) {
 		t.Error(f.used)
 	}
 }
+
+// Rust stages without a temp dir, so a missing or failing one must not change
+// the result.
+func TestMaterializeWithoutUsableTempDir(t *testing.T) {
+	stage := func(t *testing.T, g *GithubRest, dest string) {
+		t.Helper()
+		check(t, g.Materialize(must(g.Resolve(githubRef, nil)), []string{"skills/other"}, dest))
+		if got := must(os.ReadFile(dest + "/skills/other/SKILL.md")); string(got) != "other skill" {
+			t.Error(string(got))
+		}
+	}
+	t.Run("missing", func(t *testing.T) {
+		privateTemp(t)
+		g, _ := backendWith(happy)
+		g.Blobs = NewBlobStore(t.TempDir())
+		dir := t.TempDir()
+		missing := filepath.Join(dir, "gone")
+		for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+			t.Setenv(k, missing)
+		}
+		stage(t, g, filepath.Join(dir, "d"))
+	})
+	// The spool vanishing under a download stands in for a full disk.
+	t.Run("failing", func(t *testing.T) {
+		dir := t.TempDir()
+		clean := privateTemp(t)
+		tmp := os.TempDir()
+		var once sync.Once
+		g, f := backendWith(func(r HTTPRequest) (HTTPResponse, error) {
+			if _, ok := requestedBlob(r.URL); ok {
+				once.Do(func() {
+					for _, e := range must(os.ReadDir(tmp)) {
+						os.RemoveAll(filepath.Join(tmp, e.Name()))
+					}
+				})
+			}
+			return happy(r)
+		})
+		g.Blobs = NewBlobStore(filepath.Join(dir, "blobs"))
+		stage(t, g, filepath.Join(dir, "d"))
+		if n := f.count("/git/blobs/"); n < 3 {
+			t.Error("the spool never failed:", n, "blob requests")
+		}
+		clean()
+	})
+}

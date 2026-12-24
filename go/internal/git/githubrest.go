@@ -148,6 +148,9 @@ func (r *recordReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// errSpool marks a blob that arrived but could not be written to the spool.
+var errSpool = errors.New("spool")
+
 // inFlight is a byte budget for concurrent downloads. A blob over the whole
 // budget is downloaded alone.
 type inFlight struct {
@@ -706,7 +709,8 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 		if !ok && g.Blobs != nil {
 			if spool != "" {
 				b.file, ok = g.Blobs.spool(oid, spool)
-			} else {
+			}
+			if !ok {
 				b.Bytes, ok = g.Blobs.Get(oid)
 			}
 		}
@@ -855,8 +859,8 @@ func (g *GithubRest) fetchBlob(c *repoContext, oid string, size uint64, spool st
 	switch {
 	case body.err != nil:
 		return none, nil, restFallback("transport error: " + body.err.Error())
-	case err != nil:
-		return none, reading, cloneFailed("Staging materialize failed: " + stageErr(StageIO, err.Error()).Error())
+	case err != nil: // only the spool file can fail here
+		return none, reading, errSpool
 	}
 	return blob, reading, nil
 }
@@ -907,10 +911,11 @@ func (g *GithubRest) Materialize(snapshot RepoSnapshot, paths []string, dest str
 	}
 	var spool string
 	if g.Blobs != nil {
-		if spool, err = tempDir(); err != nil {
-			return err
+		// Rust needs no temp dir here, so without one blobs stay in memory.
+		if dir, err := tempDir(); err == nil {
+			spool = dir
+			defer os.RemoveAll(dir)
 		}
-		defer os.RemoveAll(spool)
 	}
 	return stageSelected(tree, paths, dest, func(oids []string) (map[string]blobSource, error) {
 		// Checked here and not in ReadBlobs: listing reads blobs too, and a
@@ -929,6 +934,10 @@ func (g *GithubRest) Materialize(snapshot RepoSnapshot, paths []string, dest str
 			}
 		}
 		loaded, err := g.readBlobs(c, oids, deadline, spool)
+		if err == errSpool { // the temp dir's disk is full, say
+			os.RemoveAll(spool)
+			loaded, err = g.readBlobs(c, oids, deadline, "")
+		}
 		sources := make(map[string]blobSource, len(loaded))
 		for _, b := range loaded {
 			sources[b.OID] = blobSource{data: b.Bytes, file: b.file}
