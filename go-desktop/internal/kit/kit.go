@@ -86,11 +86,17 @@ func (v Variant) colors() (bg, hover, fg s.Color) {
 // nil click leaves it showing and doing nothing. Disabled on the result fades
 // it.
 func Button(v Variant, height float32, icon, label string, click func()) ui.Element {
+	return SpacedButton(v, height, -Space0_5, icon, label, click)
+}
+
+// SpacedButton is a Button whose icon has a right margin of its own, as the
+// app's mr-1.5 and mr-2 on an icon give it.
+func SpacedButton(v Variant, height, after float32, icon, label string, click func()) ui.Element {
 	b := buttonShell(v, height).Label(label)
 	if click != nil {
 		b.OnClick(click)
 	}
-	b.Children(func() { buttonContent(v, height, icon, label) })
+	b.Children(func() { buttonContent(v, height, after, icon, label) })
 	return b
 }
 
@@ -109,7 +115,7 @@ func PendingButton(v Variant, height float32, icon, label string, pending func()
 		ui.Show(pending, func() {
 			_, _, fg := v.colors()
 			SpinnerColor(16, fg)
-		}, func() { buttonContent(v, height, icon, label) })
+		}, func() { buttonContent(v, height, -Space0_5, icon, label) })
 	})
 	return b
 }
@@ -151,7 +157,7 @@ func buttonShell(v Variant, height float32) ui.Element {
 	return b
 }
 
-func buttonContent(v Variant, height float32, icon, label string) {
+func buttonContent(v Variant, height, after float32, icon, label string) {
 	_, _, fg := v.colors()
 	size, line, mark := float32(TextSm), float32(LineSm), float32(16)
 	switch height {
@@ -162,7 +168,7 @@ func buttonContent(v Variant, height float32, icon, label string) {
 	}
 	if icon != "" {
 		// HeroUI pulls a button's icons 2px into the padding and gap.
-		Icon(icon, mark, fg).Style(s.Margin(0, -Space0_5))
+		Icon(icon, mark, fg).Style(s.Margin(0, after, 0, -Space0_5))
 	}
 	Line(label, size, line, fg).Style(s.FontWeight(s.Medium))
 }
@@ -208,13 +214,6 @@ func TextChip(bg s.Color, label string) ui.Element {
 		Line(label, TextXS, LineSm, DefaultForeground).Style(s.FontWeight(s.Medium), s.PaddingX(Space0_5))
 	})
 	return c
-}
-
-// Card is a surface with the theme's shadow.
-func Card() ui.Element {
-	return ui.Column().Style(
-		s.Background(Surface), s.Radius(RadiusCard), s.Shadow(SurfaceShadow), s.NoShrink(true),
-	)
 }
 
 // Spinner is HeroUI's turning arc, 16 (sm), 24 (md) or 32 (lg) DIPs.

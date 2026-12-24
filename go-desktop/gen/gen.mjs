@@ -73,6 +73,7 @@ for (const name of [
 	"Document",
 	"EllipsisVertical",
 	"ExclamationTriangle",
+	"Eye",
 	"Folder",
 	"GlobeAlt",
 	"Hashtag",
@@ -101,6 +102,8 @@ for (const name of [
 icons.StarOutline = svg(outline.StarIcon);
 icons.SelectChevron = svg(heroui.IconChevronDown);
 icons.SelectChevronUp = svg(heroui.IconChevronUp);
+icons.StepMinus = svg(heroui.IconMinus);
+icons.StepPlus = svg(heroui.IconPlus);
 icons.Search = svg(heroui.IconSearch);
 icons.Close = svg(heroui.CloseIcon);
 icons.Info = svg(heroui.InfoIcon);

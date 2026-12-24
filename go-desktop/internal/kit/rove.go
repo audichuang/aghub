@@ -2,6 +2,8 @@ package kit
 
 import (
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -38,6 +40,47 @@ func rove(items []ui.Element, entry int, prev, next []ui.Key) {
 				return false
 			}
 			items[max(0, min(to, len(items)-1))].Focus()
+			return true
+		})
+	}
+}
+
+// typeSelect moves the focus to the item whose label starts with what was
+// typed within a second of the last letter, looking from the focused one and
+// round, as React Aria's list box does (its grid of tags does not).
+func typeSelect(items []ui.Element, labels []string) {
+	c := ui.Current()
+	typed, last := "", time.Time{}
+	for i, el := range items {
+		el.OnKey(func(k ui.KeyEvent) bool {
+			var r rune
+			switch {
+			case k.Mods&^ui.Shift != 0:
+				return false
+			case k.Key >= ui.KeyA && k.Key <= ui.KeyZ:
+				r = 'a' + rune(k.Key-ui.KeyA)
+			case k.Key >= ui.Key0 && k.Key <= ui.Key9:
+				r = '0' + rune(k.Key-ui.Key0)
+			case k.Key == ui.KeySpace:
+				r = ' '
+			default:
+				return false
+			}
+			if c.Now().Sub(last) > time.Second {
+				typed = ""
+			}
+			// A space goes on what was typed; on its own it selects.
+			if r == ' ' && typed == "" {
+				return false
+			}
+			typed, last = typed+string(r), c.Now()
+			for d := range items {
+				j := (i + d) % len(items)
+				if strings.HasPrefix(strings.ToLower(labels[j]), typed) {
+					items[j].Focus()
+					break
+				}
+			}
 			return true
 		})
 	}
