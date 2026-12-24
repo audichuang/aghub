@@ -15,7 +15,7 @@ on:
     workflow_dispatch:
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}-probe
+    group: ${{ github.workflow }}-${{ github.ref }}-probe2
     cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:

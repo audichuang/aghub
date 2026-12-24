@@ -9,6 +9,8 @@ foreach ($item in Get-ChildItem env:) {
     if ($kept) { Set-Item "env:$($item.Name)" $kept } else { Remove-Item "env:$($item.Name)" }
 }
 $env:USERPROFILE = $ownProfile
+# The AppData folders are stored as %USERPROFILE%\..., expanded with this
+# process's variables: set it before asking for them.
 $env:HOMEDRIVE = Split-Path -Qualifier $ownProfile
 $env:HOMEPATH = Split-Path -NoQualifier $ownProfile
 # A new profile may not have these folders yet, and GetFolderPath answers ""
