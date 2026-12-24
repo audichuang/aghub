@@ -37,6 +37,23 @@ func fetchBinding(db *conn, agentID, id string) (Binding, error) {
 	return decodeBinding(row)
 }
 
+// BindingFromRow is the provider of a binding, as the agent sees it.
+func (s Store) BindingFromRow(b Binding) (AgentBinding, error) {
+	p, err := s.Get(b.ProviderID)
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	_, stored, err := s.Credentials.APIKey(p.ID)
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	credential := Credential{Type: NoCredential}
+	if stored {
+		credential = Credential{Type: EnvVarCredential, Name: "AGHUB_INFERENCE_API_KEY"}
+	}
+	return BindingFromInventory(b.ID, p, credential, SourceCustom)
+}
+
 // Bindings lists an agent's bindings, oldest first.
 func (s Store) Bindings(agentID string) ([]Binding, error) {
 	db, err := s.open()

@@ -1,0 +1,112 @@
+package inference
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
+)
+
+func ioError(err error) error { return fmt.Errorf("IO error: %s", model.IOMessage(err)) }
+
+// readText is fs::read_to_string; a missing file is not an error.
+func readText(path string) (content string, found bool, err error) {
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", false, nil
+	case err != nil:
+		return "", false, ioError(err)
+	case !utf8.Valid(data):
+		return "", false, errors.New("IO error: stream did not contain valid UTF-8")
+	}
+	return string(data), true, nil
+}
+
+// makeParent is create_dir_all(path.parent()). The parent is cut off as
+// written: cleaning it could name another directory behind a symlink.
+func makeParent(path string) error {
+	parent, _ := filepath.Split(path)
+	if trimmed := strings.TrimRight(parent, string(os.PathSeparator)); trimmed != "" {
+		parent = trimmed
+	}
+	if err := lock.MkdirAll(parent); err != nil {
+		return ioError(err)
+	}
+	return nil
+}
+
+// writeText is fs::write, as the Rust adapters use it: in place, so a symlinked
+// config stays a link and the file keeps its mode.
+func writeText(path, content string) error {
+	if err := os.WriteFile(path, []byte(content), 0o666); err != nil {
+		return ioError(err)
+	}
+	return nil
+}
+
+// join is PathBuf::join.
+var join = paths.Join
+
+// underHome is dirs::home_dir().join(elem).
+func underHome(elem ...string) (string, error) {
+	dir := paths.Home()
+	if dir == "" {
+		return "", errors.New("IO error: home directory not found")
+	}
+	for _, e := range elem {
+		dir = paths.Join(dir, e)
+	}
+	return dir, nil
+}
+
+// baseDir is $env, set or empty, else fallback under the home directory.
+func baseDir(env, fallback string) (string, error) {
+	if dir, ok := os.LookupEnv(env); ok {
+		return dir, nil
+	}
+	return underHome(fallback)
+}
+
+func invalidConfig(agentID, path, message string) error {
+	return fmt.Errorf("invalid %s provider config at %s: %s", agentID, path, message)
+}
+
+func invalidCredentialStore(agentID, path, message string) error {
+	return fmt.Errorf("invalid %s credential store at %s: %s", agentID, path, message)
+}
+
+func notFound(what string) error { return fmt.Errorf("provider not found: %s", what) }
+
+var errEmptyAgentProviderID = errors.New("agent provider id cannot be empty")
+
+// cleanAgentID trims an agent-local provider id.
+func cleanAgentID(id string) (string, error) {
+	if id = strings.TrimSpace(id); id == "" {
+		return "", errEmptyAgentProviderID
+	}
+	return id, nil
+}
+
+// cleanRouteID also drops trailing slashes, as Codex and OpenCode ids do.
+func cleanRouteID(id string) (string, error) {
+	if id = strings.TrimRight(strings.TrimSpace(id), "/"); id == "" {
+		return "", errEmptyAgentProviderID
+	}
+	return id, nil
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// envRef is $name when it is set to UTF-8 text.
+func envRef(name string) (string, bool) {
+	value, ok := os.LookupEnv(name)
+	return value, ok && utf8.ValidString(value)
+}
