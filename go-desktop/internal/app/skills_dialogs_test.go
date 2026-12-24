@@ -136,6 +136,8 @@ func TestDeleteSkillPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.sees(zh.T("deleting"))
+	// Released before it is sent, the request would be held for good.
+	a.wrote("DELETE /skills/by-name")
 	_ = a.Click(zh.T("deleteAll"))
 	a.Advance(time.Second)
 	a.net.Release()
