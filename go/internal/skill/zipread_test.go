@@ -1,9 +1,9 @@
 package skill
 
 import (
+	"archive/zip"
 	"bytes"
-	"compress/bzip2"
-	"io"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -57,15 +57,70 @@ func TestZipErrors(t *testing.T) {
 	}
 }
 
-func TestBzip2Errors(t *testing.T) {
-	for data, want := range map[string]string{
-		"XXXXXXXXXX":     "bzip2: bz2 header missing",
-		"BZh9":           "decompression not finished but EOF reached",
-		"BZh9XXXXXXXXXX": "bzip2: invalid data",
-	} {
-		_, err := io.ReadAll(bzip2Reader{bzip2.NewReader(strings.NewReader(data))})
-		if err == nil || err.Error() != want {
-			t.Errorf("%q: %v, want %q", data, err, want)
+// methodErrors holds broken contents per compression method, with what the
+// released Rust binary says about them.
+var methodErrors = []struct {
+	method     uint16
+	data, want string
+}{
+	{9, "\xff", "invalid deflate64"},
+	{9, "", "Invalid checksum"},
+	{12, "XXXXXXXXXX", "bzip2: bz2 header missing"},
+	{12, "BZh9", "decompression not finished but EOF reached"},
+	{12, "BZh9XXXXXXXXXX", "bzip2: invalid data"},
+	{14, "\x09", "i/o error: failed to fill whole buffer"},
+	{14, "\x09\x14\x06\x00", "invalid Zip archive: unexpected LZMA properties size of {properties_size}"},
+	{14, "\x09\x14\x05\x00\xff\x00\x00\x00\x00", "i/o error: invalid props byte"},
+	{14, "\x09\x14\x05\x00\x5d\xff\xff\xff\xff", "i/o error: dict size too large"},
+	{14, "\x09\x14\x05\x00\x5d\x00\x00\x00\x00\x01", "i/o error: range decoder first byte is not zero"},
+	{14, "\x09\x14\x05\x00\x5d\x00\x00\x00\x00\x00", "i/o error: unexpected end of LZMA input"},
+	{14, "\x09\x14\x05\x00\x5d\x00\x00\x00\x00\x00\x00\x00\x00\x00", "unexpected end of LZMA input"},
+	{93, "abcdefgh", "Unknown frame descriptor"},
+	{93, "", "incomplete frame"},
+	{93, "\x28\xb5\x2f\xfd\x20", "incomplete frame"},
+	{93, "\x28\xb5\x2f\xfd\x08\x00\x00\x00\x00", "Unsupported frame parameter"},
+	{95, "abcdefgh", "invalid XZ magic bytes"},
+	{95, "\xfd7zX", "failed to fill whole buffer"},
+	{95, "\xfd7zXZ\x00\x00\x04\x00\x00\x00\x00", "XZ stream header CRC32 mismatch"},
+	{98, "\x00", "i/o error: failed to fill whole buffer"},
+	{98, "\x00\x00\x00\x00\x00\x00", "invalid Zip archive: Invalid PPMd parameter"},
+	{98, "\x01\x00\xff\xff\xff\xff", "invalid Zip archive: PPMd range coder initialization failed"},
+	{97, "", "compression method not supported: 97"},
+}
+
+func writeRaw(t *testing.T, method uint16, data string) string {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	f, err := w.CreateRaw(&zip.FileHeader{Name: "SKILL.md", Method: method,
+		CRC32: 1, CompressedSize64: uint64(len(data)), UncompressedSize64: 100})
+	must(t, err)
+	_, err = f.Write([]byte(data))
+	must(t, err)
+	must(t, w.Close())
+	path := filepath.Join(t.TempDir(), "p.skill")
+	must(t, os.WriteFile(path, b.Bytes(), 0o644))
+	return path
+}
+
+func TestMethodErrors(t *testing.T) {
+	for _, c := range methodErrors {
+		_, err := ParseSkillFile(writeRaw(t, c.method, c.data))
+		if want := "IO error: " + c.want; err == nil || err.Error() != want {
+			t.Errorf("%d %q: %v, want %q", c.method, c.data, err, want)
+		}
+	}
+}
+
+// testdata/zip has one package per method; its checksum vouches for the text.
+func TestCompressionMethods(t *testing.T) {
+	files, _ := filepath.Glob("testdata/zip/*.zip")
+	if len(files) == 0 {
+		t.Fatal("no fixtures")
+	}
+	for _, path := range files {
+		if s, err := ParseSkillFile(path); err != nil || s.Name != "ab" {
+			t.Errorf("%s: %v %v", path, s, err)
 		}
 	}
 }
@@ -73,28 +128,55 @@ func TestBzip2Errors(t *testing.T) {
 // Damaged packages get the same verdict and message from both builds.
 func TestOracleZip(t *testing.T) {
 	run := oracle(t)
+	path := filepath.Join(t.TempDir(), "p.skill")
+	compare := func(label, path string) {
+		t.Helper()
+		out, _ := run("add", "skill", "--from", path)
+		_, err := ParseSkillFile(path)
+		if err == nil {
+			// A package that parses then fails hashing, which proves the parse.
+			if !strings.Contains(string(out), "Failed to hash skill") {
+				t.Errorf("%s: go accepts, rust: %s", label, out)
+			}
+		} else if !strings.Contains(string(out), err.Error()) {
+			t.Errorf("%s: go %v, rust: %s", label, err, out)
+		}
+	}
+	for _, c := range methodErrors {
+		compare(fmt.Sprintf("%d %q", c.method, c.data), writeRaw(t, c.method, c.data))
+	}
+
+	r := rand.New(rand.NewPCG(3, 4))
 	base, err := os.ReadFile(writeZip(t, "ab/SKILL.md", md("ab"), "ab/scripts/a.sh", "echo"))
 	must(t, err)
-	r := rand.New(rand.NewPCG(3, 4))
-	path := filepath.Join(t.TempDir(), "p.skill")
 	for i := range 600 {
 		data := bytes.Clone(base)
 		for range 1 + r.IntN(2) {
 			data[r.IntN(len(data))] ^= 1 << r.IntN(8)
 		}
 		must(t, os.WriteFile(path, data, 0o644))
-		out, _ := run("add", "skill", "--from", path)
-		_, err := ParseSkillFile(path)
-		switch {
-		case err == nil:
-			// A package that parses then fails hashing, which proves the parse.
-			if !strings.Contains(string(out), "Failed to hash skill") {
-				t.Errorf("%d: go accepts, rust: %s", i, out)
+		compare(fmt.Sprint(i), path)
+	}
+
+	files, _ := filepath.Glob("testdata/zip/*.zip")
+	for _, file := range files {
+		base, err := os.ReadFile(file)
+		must(t, err)
+		n := 40
+		if strings.Contains(file, "zstd") {
+			// Damage inside a zstd block can surface under another of its messages.
+			n = 1
+		}
+		for i := range n {
+			data := bytes.Clone(base)
+			if i > 0 {
+				const start = 41 // of the only entry's data
+				size := int(le.Uint32(data[18:]))
+				data[start+r.IntN(size)] = byte(r.Uint32())
+				data[start+r.IntN(min(size, 60))] ^= 1 << r.IntN(8)
 			}
-		// deflate64, lzma and friends are not in the Go standard library.
-		case strings.Contains(err.Error(), "not supported") && strings.Contains(string(out), "Failed to hash skill"):
-		case !strings.Contains(string(out), err.Error()):
-			t.Errorf("%d: go %v, rust: %s", i, err, out)
+			must(t, os.WriteFile(path, data, 0o644))
+			compare(fmt.Sprintf("%s %d", file, i), path)
 		}
 	}
 }

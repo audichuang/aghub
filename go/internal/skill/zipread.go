@@ -6,7 +6,6 @@ package skill
 
 import (
 	"bytes"
-	"compress/bzip2"
 	"compress/flate"
 	"encoding/binary"
 	"errors"
@@ -16,8 +15,9 @@ import (
 	"io"
 	"math"
 	"math/bits"
-	"slices"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/skill/codec"
 )
 
 const (
@@ -465,23 +465,48 @@ func (f *zipFile) open() (io.Reader, *Error) {
 		return nil, failf(ErrZip, "provided password is incorrect")
 	}
 	size := uint64(len(f.data))
-	raw := bytes.NewReader(f.data[min(start, size):min(end, size)])
+	raw := f.data[min(start, size):min(end, size)]
+	limit := int(f.limit())
+	var decode func() ([]byte, error)
 	switch f.method {
 	case 0:
-		return raw, nil
+		return bytes.NewReader(raw), nil
 	case 8:
-		return deflateReader{flate.NewReader(raw)}, nil
+		return deflateReader{flate.NewReader(bytes.NewReader(raw))}, nil
+	case 9:
+		decode = func() ([]byte, error) { return codec.Deflate64(raw, limit) }
 	case 12:
-		return bzip2Reader{bzip2.NewReader(raw)}, nil
+		decode = func() ([]byte, error) { return codec.Bzip2(raw, limit) }
+	case 14:
+		decode = func() ([]byte, error) { return codec.LZMA(raw, f.usize) }
+	case 93:
+		decode = func() ([]byte, error) { return codec.Zstd(raw, limit) }
+	case 95:
+		decode = func() ([]byte, error) { return codec.XZ(raw, limit) }
+	case 98:
+		decode = func() ([]byte, error) { return codec.PPMd8(raw, limit) }
+	default:
+		decode = func() ([]byte, error) { return nil, fmt.Errorf("compression method not supported: %d", f.method) }
 	}
-	// shortcut: deflate64, lzma, zstd, xz and ppmd are not in the standard
-	// library; add them if such a package turns up.
-	return errReader{fmt.Errorf("compression method not supported: %d", f.method)}, nil
+	return &decoded{decode: decode}, nil
 }
 
-type errReader struct{ err error }
+// decoded runs a whole-entry decoder at the first read.
+type decoded struct {
+	decode func() ([]byte, error)
+	out    *bytes.Reader
+}
 
-func (r errReader) Read([]byte) (int, error) { return 0, r.err }
+func (d *decoded) Read(p []byte) (int, error) {
+	if d.out == nil {
+		out, err := d.decode()
+		if err != nil {
+			return 0, err
+		}
+		d.out = bytes.NewReader(out)
+	}
+	return d.out.Read(p)
+}
 
 // deflateReader reports errors in flate2's words.
 type deflateReader struct{ r io.Reader }
@@ -497,27 +522,6 @@ func (d deflateReader) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
-
-// bzip2Reader reports errors in the words of the Rust bzip2 crate. Damaged
-// streams agree on rejection, not always on which of the two checks fails first.
-type bzip2Reader struct{ r io.Reader }
-
-func (b bzip2Reader) Read(p []byte) (int, error) {
-	n, err := b.r.Read(p)
-	var invalid bzip2.StructuralError
-	switch {
-	case err == nil || err == io.EOF:
-	case errors.Is(err, io.ErrUnexpectedEOF):
-		err = errors.New("decompression not finished but EOF reached")
-	case errors.As(err, &invalid) && slices.Contains(bzip2Header, string(invalid)):
-		err = errors.New("bzip2: bz2 header missing")
-	default:
-		err = errors.New("bzip2: invalid data")
-	}
-	return n, err
-}
-
-var bzip2Header = []string{"bad magic value", "non-Huffman entropy encoding", "invalid compression level"}
 
 var (
 	errTooLarge = errors.New("File is larger than its declared uncompressed size")
