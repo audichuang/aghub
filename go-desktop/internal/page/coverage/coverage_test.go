@@ -3,6 +3,8 @@ package coverage_test
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -262,6 +264,33 @@ func TestLoadingAndEmpty(t *testing.T) {
 	}
 	p, _ = open(t, stub.Options{Empty: true}, nil)
 	shows(t, p, "目前沒有技能或 MCP 伺服器可顯示。")
+}
+
+// The table waits for the servers too; React draws it without their section.
+func TestWaitsForServers(t *testing.T) {
+	recorded := stub.New(stub.Options{Page: "coverage"})
+	held := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/agents/all/mcps" {
+			<-r.Context().Done()
+			return
+		}
+		recorded.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() {
+		held.CloseClientConnections()
+		held.Close()
+	})
+	upstream, err := url.Parse(held.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The delay only keeps Open from waiting for what never answers.
+	p, _ := open(t, stub.Options{Upstream: upstream, Delay: time.Nanosecond}, nil)
+	shows(t, p, "Loading")
+	p.Advance(time.Second)
+	if p.HasText("skill-creator") {
+		t.Errorf("a table without the servers: %q", p.Texts())
+	}
 }
 
 func TestReadFailureAndRetry(t *testing.T) {

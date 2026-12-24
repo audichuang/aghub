@@ -526,6 +526,16 @@ func TestPluginLinks(t *testing.T) {
 	}
 }
 
+// Without the editors there is nothing to edit with, and React only hides the
+// button.
+func TestEditorsThatCannotBeReadSayWhy(t *testing.T) {
+	f := open(t, stub.Options{Broken: "integrations/code-editors"})
+	f.see("status code 500")
+	if _, ok := f.AccessNamed(f.tr("editInEditor") + " frontend-design"); ok {
+		t.Error("an edit button with no editor")
+	}
+}
+
 func TestCopyServer(t *testing.T) {
 	f := open(t, stub.Options{})
 	f.Resize(1200, 2400) // the server cards are below the fold
