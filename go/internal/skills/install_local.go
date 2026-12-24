@@ -1,0 +1,219 @@
+package skills
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/serdeyaml"
+	"github.com/audichuang/aghub/go/internal/skill"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/skill/sanitize"
+)
+
+// Installed is the outcome of an add. Skill is the skill as it is on disk
+// afterwards, not what was requested: a re-add writes nothing.
+type Installed struct {
+	Skill            model.Skill
+	AlreadyInstalled bool
+	Materialized
+	WroteLock bool
+}
+
+// InstallLocal installs the skill at from (a folder or a SKILL.md) for targets
+// and records it in the scope's lock as a local source, rolling its own writes
+// back on failure. installName, when set, renames it.
+func (m Mutation) InstallLocal(from string, targets []model.AgentType, installName *string) (Installed, error) {
+	var none Installed
+	// A target whose config exists but does not parse refuses the install.
+	for _, agent := range targets {
+		if _, err := m.Load(agent); err != nil {
+			return none, err
+		}
+	}
+	expanded := expandTilde(from)
+	parsed, err := skill.Parse(expanded)
+	if err != nil {
+		return none, model.InvalidConfig("Failed to parse skill: " + err.Error())
+	}
+	name := parsed.Name
+	if installName != nil {
+		name = *installName
+	}
+	safe := sanitize.Name(name)
+	sourceRoot := skillSourceRoot(expanded)
+
+	held, err := m.guard("install local skill")
+	if err != nil {
+		return none, err
+	}
+	defer held.Release()
+
+	shown := strings.ToValidUTF8(expanded, "\uFFFD")
+	source := skill.LockSource{Source: shown, SourceType: "local", SourceURL: shown}
+	store := MasterStoreDir(m.Scope)
+	master := ""
+	if store != "" {
+		master = paths.Join(store, safe)
+	}
+	allLinked := func(agents []model.AgentType) bool {
+		return master != "" && len(agents) > 0 && !slices.ContainsFunc(agents, func(a model.AgentType) bool {
+			return !linkedTo(a, m.Scope, safe, master)
+		})
+	}
+	// A name the agent already sees, in any folder, is taken. Only a slot that
+	// already links to this Master makes a re-add a no-op.
+	for _, agent := range targets {
+		current, err := m.Load(agent)
+		if err != nil {
+			return none, err
+		}
+		if slices.ContainsFunc(current, func(s model.Skill) bool { return s.Name == name }) &&
+			(installName != nil || !allLinked([]model.AgentType{agent})) {
+			return none, model.ResourceExists("skill", name)
+		}
+	}
+
+	adopts, err := Adoption{Name: name, SourceRoot: sourceRoot, Scope: m.Scope, Source: source,
+		AlreadyInstalled: allLinked(targets)}.Guard()
+	if err != nil {
+		return none, err
+	}
+	if master == "" {
+		return none, model.ValidationFailed("Master for skill '" + name + "' could not be resolved")
+	}
+	exists := paths.Exists(master)
+	if exists && installName != nil && name != parsed.Name {
+		return none, model.ResourceExists("skill", name)
+	}
+	if !exists || adopts {
+		// Before any write: an unreadable lock must not leave an untracked skill.
+		if err := lock.EnsureWritable(m.Scope.ProjectRoot == "", m.Scope.ProjectRoot); err != nil {
+			return none, ioFailure(err)
+		}
+	}
+
+	done, err := m.Materialize(sourceRoot, safe, targets)
+	if err != nil {
+		return none, err
+	}
+	undo := func(removeMaster bool) { Rollback(name, m.Scope, done.CreatedDirs, removeMaster) }
+	for _, result := range done.Results {
+		if err := singleAgentInstalled([]AgentResult{result}, name); err != nil {
+			undo(done.CreatedMaster)
+			return none, err
+		}
+	}
+	renamed := name != parsed.Name
+	if done.CreatedMaster && renamed {
+		if err := rewriteMasterName(master, name); err != nil {
+			undo(true)
+			return none, ioFailure(err)
+		}
+	}
+	// Parsed before the lock write, so a bad Master leaves no ghost entry.
+	installed, ok := masterOnDisk(master, name)
+	if !ok {
+		undo(done.CreatedMaster)
+		return none, model.InvalidConfig("the master at '" + master + "' does not parse")
+	}
+
+	covered := slices.ContainsFunc(done.Results, func(r AgentResult) bool { return r.Error == "" })
+	wroteLock := done.CreatedMaster || adopts && covered
+	if wroteLock {
+		if err := ensureLinkFree(name, master); err != nil {
+			return none, err
+		}
+		hashed := sourceRoot
+		if renamed {
+			hashed = master
+		}
+		if m.Scope.ProjectRoot == "" {
+			_, err = skill.WriteGlobalInstallLock(name, source, nil, hashed, nil)
+		} else {
+			_, err = skill.WriteProjectInstallLock(name, source, nil, hashed, m.Scope.ProjectRoot, nil)
+		}
+		if err != nil {
+			undo(done.CreatedMaster)
+			return none, &model.Error{Code: model.CodeSkillLock, Message: "Failed to update skill lock: " + model.IOMessage(lockCause(err))}
+		}
+	}
+
+	allInstalled := len(targets) > 0 && !slices.ContainsFunc(done.Results, func(r AgentResult) bool {
+		return !r.Installed || r.Error != ""
+	})
+	return Installed{
+		Skill:            installed,
+		AlreadyInstalled: !done.CreatedMaster && len(done.CreatedDirs) == 0 && allInstalled,
+		Materialized:     done,
+		WroteLock:        wroteLock,
+	}, nil
+}
+
+// lockCause keeps a lock error's own words, which IOMessage would replace with
+// the errno under it.
+func lockCause(err error) error {
+	var own *lock.Error
+	if errors.As(err, &own) {
+		return errors.New(own.Msg)
+	}
+	return err
+}
+
+// expandTilde replaces a leading "~" name with the home.
+func expandTilde(path string) string {
+	if path != "~" && !(len(path) > 1 && path[0] == '~' && os.IsPathSeparator(path[1])) {
+		return path
+	}
+	home := paths.Home()
+	if home == "" {
+		return path
+	}
+	rest, _ := stripPrefix(path, "~")
+	return paths.Join(home, rest)
+}
+
+// skillSourceRoot is the folder to copy for a skill given as folder or marker.
+func skillSourceRoot(path string) string {
+	parent, leaf := splitLeaf(path)
+	if (leaf == "SKILL.md" || leaf == "skill.md") && !isDir(path) {
+		return parent
+	}
+	return path
+}
+
+// masterOnDisk is the skill as its Master holds it, under the requested name.
+func masterOnDisk(master, name string) (model.Skill, bool) {
+	parsed, err := skill.Parse(master)
+	if err != nil {
+		return model.Skill{}, false
+	}
+	found := convert(parsed, master)
+	found.Name = name
+	md := strings.ToValidUTF8(paths.Join(master, "SKILL.md"), "\uFFFD")
+	found.SourcePath, found.CanonicalPath = &md, &md
+	return found, true
+}
+
+// rewriteMasterName points a freshly copied Master's "name" at the name it was
+// installed under, keeping every other key and the body.
+func rewriteMasterName(master, name string) error {
+	md := paths.Join(master, "SKILL.md")
+	text, err := os.ReadFile(md)
+	if err != nil {
+		return err
+	}
+	front, body, err := skill.ParseFrontmatter(string(text))
+	if err != nil {
+		return errors.New("cannot rename '" + md + "': unreadable frontmatter (" + err.Error() + ")")
+	}
+	front.Values["name"] = serdeyaml.String(name)
+	yaml, err := marshalSorted(front.Values)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(md, []byte("---\n"+yaml+"---\n\n"+body+"\n"), 0o666)
+}

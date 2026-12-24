@@ -1,5 +1,6 @@
-// Package skills reads the skills agents hold and diagnoses them: discovery,
-// the wire view, link shapes and the health report. Nothing here writes.
+// Package skills reads the skills agents hold, diagnoses them and writes them:
+// discovery, the wire view, link shapes, the health report, and the install
+// and update of the Master plus Referrer layout.
 package skills
 
 import (

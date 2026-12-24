@@ -1,0 +1,178 @@
+package skills
+
+import (
+	"errors"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/serdeyaml"
+	"github.com/audichuang/aghub/go/internal/skill"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
+)
+
+// Patch is what `update skills` changes; nil keeps the current value. Tools
+// that are empty or blank clear the list.
+type Patch struct {
+	Description, Author, Version *string
+	Tools                        *[]string
+}
+
+func (p Patch) apply(s model.Skill) model.Skill {
+	if p.Description != nil {
+		s.Description = p.Description
+	}
+	if p.Author != nil {
+		s.Author = p.Author
+	}
+	if p.Version != nil {
+		s.Version = p.Version
+	}
+	if p.Tools != nil {
+		s.Tools = []string{}
+		for _, tool := range *p.Tools {
+			if tool = strings.TrimSpace(tool); tool != "" {
+				s.Tools = append(s.Tools, tool)
+			}
+		}
+	}
+	return s
+}
+
+// Update rewrites the SKILL.md of current, a skill agent loaded, and returns it
+// patched. Renaming is not ported: only the HTTP API renames.
+func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch, roots PluginRoots) (model.Skill, error) {
+	var none model.Skill
+	next := patch.apply(current)
+	recorded := current.CanonicalPath
+	if recorded == nil {
+		recorded = current.SourcePath
+	}
+	if recorded == nil {
+		return none, model.InvalidConfig("Agent does not support persistent skill updates or source missing")
+	}
+	path := *recorded
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		if home := paths.Home(); home != "" {
+			path = paths.Join(home, rest)
+		}
+	}
+	// Read before the guard: listing plugins may run `claude`.
+	if err := RefuseOwned(roots(), skillSourceRoot(path), current.Name, "update"); err != nil {
+		return none, err
+	}
+	held, err := m.guard("update skill")
+	if err != nil {
+		return none, err
+	}
+	defer held.Release()
+	if current.CanonicalPath != nil && m.Scope.ProjectRoot != "" && isLink(paths.Join(m.Scope.ProjectRoot, ".aghub")) {
+		return none, model.IOError(errLinkedStore)
+	}
+	m.Log.Debugf("updating skill '%s' -> '%s' for agent '%s'", current.Name, next.Name, agent)
+
+	var body *string
+	parsed, err := skill.Parse(path)
+	var failure *skill.Error
+	switch {
+	case err == nil:
+		body = &parsed.Content
+	case !errors.As(err, &failure) || failure.Kind != skill.ErrNotFound:
+		return none, model.InvalidConfig("Failed to parse existing skill '" + path + "': " + err.Error())
+	}
+	content := formatSkill(next, body, preservedFrontmatter(path))
+	if parent, _ := splitLeaf(path); parent != "" {
+		if err := os.MkdirAll(parent, 0o777); err != nil {
+			return none, ioFailure(err)
+		}
+	}
+	if err := replaceFile(path, []byte(content)); err != nil {
+		return none, ioFailure(err)
+	}
+	return next, nil
+}
+
+// replaceFile is std::fs::write without its window of a truncated file: the new
+// text is renamed over the old, keeping its mode, and a link stays a link.
+func replaceFile(path string, content []byte) error {
+	target, err := canonical(path)
+	if err != nil {
+		return os.WriteFile(path, content, 0o666)
+	}
+	// Refuse what an in-place write would refuse, a read-only file for one.
+	file, err := os.OpenFile(target, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	file.Close()
+	err = lock.AtomicWrite(target, content)
+	var failed *lock.Error
+	if errors.As(err, &failed) && failed.Kind == lock.KindPermissionDenied {
+		// A folder that takes no new file still lets Rust write the file.
+		return os.WriteFile(target, content, 0o666)
+	}
+	return err
+}
+
+// The frontmatter keys model.Skill owns; every other key is the author's and is
+// carried through a rewrite.
+var modeled = []string{"name", "description", "author", "version", "allowed-tools"}
+
+func preservedFrontmatter(path string) map[string]*serdeyaml.Node {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	front, _, err := skill.ParseFrontmatter(string(text))
+	if err != nil {
+		return nil
+	}
+	for _, key := range modeled {
+		delete(front.Values, key)
+	}
+	return front.Values
+}
+
+// marshalSorted writes a frontmatter map as serde_yaml writes a BTreeMap.
+func marshalSorted(values map[string]*serdeyaml.Node) (string, error) {
+	mapping := serdeyaml.NewMapping()
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		serdeyaml.Set(mapping, key, values[key])
+	}
+	return serdeyaml.Marshal(mapping)
+}
+
+// formatSkill is the SKILL.md of s: its frontmatter over preserved, then its own
+// body, else the existing one, else a heading.
+func formatSkill(s model.Skill, existing *string, preserved map[string]*serdeyaml.Node) string {
+	values := map[string]*serdeyaml.Node{}
+	maps.Copy(values, preserved)
+	description := ""
+	if s.Description != nil {
+		description = strings.ReplaceAll(*s.Description, "\n", " ")
+	}
+	values["name"] = serdeyaml.String(s.Name)
+	values["description"] = serdeyaml.String(description)
+	if s.Author != nil {
+		values["author"] = serdeyaml.String(*s.Author)
+	}
+	if s.Version != nil {
+		values["version"] = serdeyaml.String(*s.Version)
+	}
+	if len(s.Tools) > 0 {
+		values["allowed-tools"] = serdeyaml.String(strings.Join(s.Tools, ","))
+	}
+	// serde_yaml's unwrap_or_default: a value it cannot write (a nested tag)
+	// empties the whole frontmatter. Matched, though it loses the author's keys.
+	yaml, _ := marshalSorted(values)
+	body := "\n# " + s.Name + "\n\n"
+	if s.Content != nil {
+		body = *s.Content
+	} else if existing != nil {
+		body = *existing
+	}
+	return "---\n" + yaml + "---\n" + body
+}
