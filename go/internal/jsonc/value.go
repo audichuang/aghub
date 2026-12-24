@@ -11,7 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
+
+	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
 
 // Number is a JSON number in the spelling serde_json would write.
@@ -150,8 +151,6 @@ func FormatFloat(f float64) string {
 }
 
 // Quote is Rust's {:?} of a string.
-// shortcut: Rust's own table of printable characters is approximated; only an
-// error message quoting an unusual one would differ.
 func Quote(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
@@ -169,10 +168,10 @@ func Quote(s string) string {
 		case 0:
 			b.WriteString(`\0`)
 		default:
-			if unicode.IsPrint(c) && !unicode.Is(unicode.Mn, c) {
-				b.WriteRune(c)
-			} else {
+			if unidata.NeedsEscape(c) {
 				fmt.Fprintf(&b, `\u{%x}`, c)
+			} else {
+				b.WriteRune(c)
 			}
 		}
 	}

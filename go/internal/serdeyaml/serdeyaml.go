@@ -4,6 +4,7 @@
 package serdeyaml
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -103,7 +104,7 @@ func Parse(content string) (*Node, error) {
 	if len(d.events) == 0 && d.err == nil {
 		return nil, nil
 	}
-	n, err := d.Value(".", 0)
+	n, err := d.Value("", 0)
 	if err == nil {
 		err = d.Close()
 	}
@@ -274,8 +275,9 @@ func customTag(tag *string) string {
 	return "!" + name
 }
 
-// Value reads the next value; path is serde_yaml's name for it and depth the
-// number of collections already around it.
+// Value reads the next value; path is serde_yaml's name for it ("" for the root,
+// "." for an alias at the root) and depth the number of collections already
+// around it.
 func (d *Decoder) Value(path string, depth int) (*Node, error) {
 	e, err := d.peek()
 	if err != nil {
@@ -284,7 +286,7 @@ func (d *Decoder) Value(path string, depth int) (*Node, error) {
 	d.pos++
 	fail := func(format string, args ...any) error {
 		message := fmt.Sprintf(format, args...)
-		if path != "." {
+		if path != "" && path != "." {
 			message = path + ": " + message
 		}
 		return errors.New(message + e.mark.at())
@@ -292,7 +294,7 @@ func (d *Decoder) Value(path string, depth int) (*Node, error) {
 	if e.kind == aliasEvent {
 		var n *Node
 		err := d.jump(e, func() (err error) {
-			n, err = d.Value(path, depth)
+			n, err = d.Value(cmp.Or(path, "."), depth)
 			return err
 		})
 		return n, err
@@ -349,7 +351,7 @@ func (d *Decoder) Value(path string, depth int) (*Node, error) {
 				d.pos++
 				return out, nil
 			}
-			item, err := d.Value(fmt.Sprintf("%s[%d]", path, i), depth+1)
+			item, err := d.Value(fmt.Sprintf("%s[%d]", cmp.Or(path, "."), i), depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -357,7 +359,7 @@ func (d *Decoder) Value(path string, depth int) (*Node, error) {
 		}
 	}
 	out.Kind = Mapping
-	seen := map[string]bool{}
+	seen := map[string]*Node{}
 	for {
 		next, err := d.peek()
 		if err != nil {
@@ -372,15 +374,15 @@ func (d *Decoder) Value(path string, depth int) (*Node, error) {
 			return nil, err
 		}
 		id := key.identity()
-		if seen[id] {
-			return nil, fail("duplicate entry %s", key.describeKey())
+		if first := seen[id]; first != nil { // 0.0 and -0.0 are equal but not alike
+			return nil, fail("duplicate entry %s", first.describeKey())
 		}
-		seen[id] = true
+		seen[id] = key
 		step := "?"
 		if next.kind == scalarEvent {
 			step = next.value
 		}
-		if path != "." {
+		if path != "" {
 			step = path + "." + step
 		}
 		value, err := d.Value(step, depth+1)
@@ -405,10 +407,14 @@ func (n *Node) identity() string {
 		slices.Sort(pairs)
 		parts = pairs
 	}
+	value := n.Value
+	if n.Tag == Float && value == "-0.0" {
+		value = "0.0"
+	}
 	// Lengths, not quoting, keep the parts apart: quotes in quotes grow
 	// exponentially with the nesting.
 	return fmt.Sprintf("%d %d:%s %s %d:%s %d%s", n.Kind, len(n.Custom), n.Custom, n.Tag,
-		len(n.Value), n.Value, len(parts), strings.Join(parts, ""))
+		len(value), value, len(parts), strings.Join(parts, ""))
 }
 
 func (n *Node) describeKey() string {
@@ -599,7 +605,7 @@ func unwritable(n *Node) bool {
 // writtenTag is libyaml's spelling of a local tag.
 func writtenTag(tag string) string {
 	if tag == "!" {
-		return "!<!>"
+		return "!<%21>" // libyaml escapes a tag without a handle in full
 	}
 	var b strings.Builder
 	b.WriteByte('!')

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
@@ -44,7 +45,7 @@ func DiscoverRepoSkills(root string, requested []string, installAll bool) ([]Rep
 			if scan.Denied {
 				variant = "PermissionDenied"
 			}
-			return nil, errors.New("Failed to scan repository for skills: " + variant + "(" + rustQuote(scan.Path) + ")")
+			return nil, errors.New("Failed to scan repository for skills: " + variant + "(" + jsonc.Quote(scan.Path) + ")")
 		}
 		return nil, err
 	}

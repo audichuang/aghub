@@ -278,6 +278,8 @@ func TestOracleYAML(t *testing.T) {
 		"x: |2-\n   t\n\n    u\n\n# c\ny: >\n  a\n  b\n\n   c\n  d\n", "x: [a: b, ? c : d, {e, f: }, ]\n", "- a\n-\n  - b\n- ? c\n",
 		"x: a\u0085y: b\u2028z: c\r\nw: d\re: 中文\n", "x: plain\n  more\n\n  text # c\ny:\n- a\n- b\n", "x: &a {k: [*a]}\n",
 		"...\n", "x: 1.5\ny: 0x1F\nz: ~\n", "x: !!int 5\ny: !!float 1\nz: !!bool true\n",
+		"- &x 1\n- &x 2\n- &y {k: *x}\n- *x\n- *y\n", "? &x a\n: &x b\n? *x\n: &y {k: {l: 1, l: 2}}\n", "{0.0: 1, -0.0: 2}\n", "{.nan: 1, 1: 2, 1.0: 3, .NaN: 4}\n",
+		"? !a b\n: 1\n? {a: 1, b: 2}\n: 2\n? {b: 2, a: 1}\n: 3\n", "[! a, !<!!b> c, !<!!> d, ! [e], !f {? !g h : i}]\n",
 	}
 	const alphabet = "[]{}:,-?!&*#|>'\"%@`\t\n \\ab1.~"
 	r := rand.New(rand.NewPCG(5, 6))

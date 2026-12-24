@@ -35,6 +35,10 @@ func TestParse(t *testing.T) {
 		// The reader works in 16 KiB pieces, so not when it is far behind them.
 		{"]" + strings.Repeat(" ", 20000) + "\x01", "did not find expected node content, while parsing a block node"},
 		{strings.Repeat("[", 200), "recursion limit exceeded at line 1 column 129"},
+		{strings.Repeat("[", 5_000_000), "recursion limit exceeded at line 1 column 129"}, // must not exhaust the stack
+		{"{0.0: 1, -0.0: 2}", "duplicate entry with key 0.0"},
+		{"! a", "!<%21> a\n"},
+		{"&a [*a]", "recursion limit exceeded"},
 	} {
 		n, err := Parse(c.in)
 		got := "<empty>"

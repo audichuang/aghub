@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // A port of libyaml's reader, scanner and parser as unsafe-libyaml 0.2.11 (MIT)
@@ -84,8 +85,10 @@ type parser struct {
 	in   string
 	mark mark
 	// loaded is how much of in libyaml would have decoded: a control character
-	// is an error only once its buffer is read.
-	loaded int
+	// is an error only once its buffer is read. unread counts the characters of
+	// it not consumed yet.
+	loaded, unread int
+	depth          int // open collections
 
 	flowLevel        int
 	indent           int
@@ -105,7 +108,7 @@ type parser struct {
 }
 
 func (p *parser) cache(n int) {
-	for p.mark.index+n > p.loaded && p.loaded < len(p.in) {
+	for p.unread < n && p.loaded < len(p.in) {
 		end := min(p.loaded+rawBuffer, len(p.in))
 		for end < len(p.in) && p.in[end]&0xc0 == 0x80 {
 			end--
@@ -119,14 +122,18 @@ func (p *parser) cache(n int) {
 				panic(syntaxError(problem))
 			}
 		}
+		p.unread += utf8.RuneCountInString(p.in[p.loaded:end])
 		p.loaded = end
 	}
 }
 
 // at is the byte i ahead, 0 past the end.
 func (p *parser) at(i int) byte {
-	p.cache(i + 1)
-	if i += p.mark.index; i < len(p.in) {
+	i += p.mark.index
+	if i >= p.loaded {
+		p.cache(p.unread + 1)
+	}
+	if i < len(p.in) {
 		return p.in[i]
 	}
 	return 0
@@ -180,6 +187,7 @@ func (p *parser) read() string {
 	}
 	p.mark.index += width
 	p.mark.column++
+	p.unread--
 	return p.in[start:p.mark.index]
 }
 
@@ -206,6 +214,7 @@ func (p *parser) readLine() string {
 		width = 3
 		out = p.in[p.mark.index : p.mark.index+3]
 	}
+	p.unread -= utf8.RuneCountInString(p.in[p.mark.index : p.mark.index+width])
 	p.mark = mark{p.mark.index + width, p.mark.line + 1, 0}
 	return out
 }
@@ -848,6 +857,7 @@ func (p *parser) escape(start mark) string {
 	if length == 0 {
 		return text
 	}
+	p.cache(length)
 	var value uint32
 	for i := range length {
 		digit, ok := hex(p.at(i))
@@ -1094,7 +1104,13 @@ func (p *parser) node(block, indentless bool) {
 	}
 	p.events = append(p.events, e)
 	if content != nil {
+		// serde_yaml stops at 128, whatever comes after. libyaml keeps its states
+		// on the heap, but here a hostile document would exhaust the stack.
+		if p.depth++; p.depth > 2*maxDepth {
+			panic(syntaxError("recursion limit exceeded"))
+		}
 		content()
+		p.depth--
 	}
 }
 
