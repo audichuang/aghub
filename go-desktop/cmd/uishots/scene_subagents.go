@@ -168,8 +168,19 @@ func init() {
 	add("edit-invalid", false, nil, append(edit, fill("subAgentName", ""), fill("subAgentDescription", ""), press("save"))...)
 	add("edit-pending", false, rules(hold("PUT", "sub-agents")), append(edit, press("save"), shows(tr.T("saving")))...)
 
+	const denied = "Permission denied (os error 13)"
+	failed := tr.T("updateSubAgentError")
+	add("edit-error", false, rules(refuse("PUT", "sub-agents", denied)),
+		append(edit, press("save"), shows(failed))...)
+	// Claude Code is written, Codex is not.
+	add("edit-partial", false, rules(refuse("PUT", "/agents/codex/", denied)),
+		click("code-reviewer"), press("editSubAgent"), press("save"), shows(failed))
+
 	remove := []step{click("code-reviewer"), press("deleteSubAgent")}
 	add("delete", false, nil, remove...)
+	gone := append(remove, press("deleteSubAgent"), shows("項刪除失敗"))
+	add("delete-error", false, rules(refuse("DELETE", "sub-agents", denied)), gone...)
+	add("delete-partial", false, rules(refuse("DELETE", "/agents/codex/", denied)), gone...)
 	add("delete-pending", false, rules(hold("DELETE", "sub-agents")), append(remove, press("deleteSubAgent"))...)
 	// The list cannot be read again after a delete.
 	add("refetch-error", false, nil, append(remove, func(*ui.Tester) error {
