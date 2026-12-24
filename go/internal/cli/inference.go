@@ -61,8 +61,9 @@ func (a *app) inferenceCmd() *cobra.Command {
 		"model":        "Replace the model list (repeatable). Omit to leave models unchanged",
 	})
 
-	del := byID("delete <ID>", "Delete a provider and its API key. Destructive: needs `--yes`", inferenceDelete)
-	del.Flags().BoolP("yes", "y", false, "Actually delete. Without it the command refuses")
+	var yes bool
+	del := byID("delete <ID>", "Delete a provider and its API key. Destructive: needs `--yes`", deleteProvider(&yes))
+	del.Flags().BoolVarP(&yes, "yes", "y", false, "Actually delete. Without it the command refuses")
 
 	return a.group(&cobra.Command{Use: "inference", Short: "Manage the inference provider inventory (LLM endpoints + keys)"},
 		leaf("list", "List all inference providers", cobra.NoArgs, inferenceList),
@@ -233,9 +234,21 @@ func (p *providerFlags) update(c *Context, args []string) error {
 	return printProvider(c, provider)
 }
 
-func inferenceDelete(c *Context, _ []string) error {
-	return fmt.Errorf("`aghub-cli %s` is not implemented in the Go build yet: deleting a provider also removes it "+
-		"from the Claude, Codex and OpenCode configs, which the Go build cannot write yet; use the Rust aghub-cli", c.Path)
+func deleteProvider(yes *bool) handler {
+	return func(c *Context, args []string) error {
+		if !*yes {
+			return fmt.Errorf("refusing to delete inference provider '%s' without --yes (this also removes its stored API key)", args[0])
+		}
+		store := inferenceStore(c)
+		p, err := store.Get(args[0])
+		if err != nil {
+			return err
+		}
+		if _, err := inference.DeleteProviderCascade(store, p); err != nil {
+			return err
+		}
+		return printProvider(c, p)
+	}
 }
 
 func inferenceKey(c *Context, args []string) error {

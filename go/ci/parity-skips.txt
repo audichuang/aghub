@@ -19,6 +19,10 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
 windows internal/parity TestUnreadable # the fixtures take away unix file modes
 windows internal/parity TestUpdateSidecarReadOnly # the fixture takes away unix write permission
+windows internal/parity TestInferenceDelete/missing_key_file # the golden holds the unix text of os error 2
+windows internal/parity TestInferenceDelete/claude_read_only # the golden holds the unix text of a mode-bit refusal
+windows internal/parity TestInferenceDelete/codex_unwritable # the golden holds the unix text of a mode-bit refusal
+windows internal/parity TestInferenceDelete/symlinked_configs # making a symlink needs a privilege
 #
 # Reading is denied with mode bits, which Windows does not have.
 windows internal/parity TestSkillCases/unreadable_group_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
@@ -81,31 +85,9 @@ windows internal/keyring TestNativeRoundTrip # runs in the native keyring step
 windows internal/keyring TestNativeSharedWithRust # runs in the native keyring step
 darwin internal/keyring TestNativeSharedWithRustMacOS # runs in the native keyring step
 #
-windows internal/parity TestCases/not_UTF-8_0 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_1 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_2 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_3 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_4 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_5 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_6 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_7 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_8 # arguments are UTF-16
-windows internal/parity TestCases/not_UTF-8_9 # arguments are UTF-16
 #
 # Skill writes: a failure is provoked with mode bits, which Windows does not
 # have, or the case needs "~" or a file symlink.
-<<<<<<< HEAD
-windows internal/parity TestSkillWrites/from_a_home_path # the oracle ignores HOME
-windows internal/parity TestSkillWrites/from_rolls_back_when_the_lock_cannot_be_written # mode bits cannot deny writing
-windows internal/parity TestSkillWrites/from_a_source_with_an_unreadable_file # mode bits cannot deny reading
-windows internal/parity TestSkillWrites/unwritable_skills_dir # mode bits cannot deny writing
-windows internal/parity TestSkillWrites/unwritable_store # mode bits cannot deny writing
-windows internal/parity TestSkillUpdates/linked_manifest_stays_a_link # file symlinks need a privilege
-windows internal/parity TestSkillUpdates/read-only_manifest_is_left_whole # file modes do not exist
-windows internal/parity TestSkillUpdates/read-only_folder,_writable_manifest # mode bits cannot deny writing
-windows internal/parity TestSkillUpdates/mode_is_kept # file modes do not exist
-windows internal/parity TestAgentToggles/unwritable_data_dir # mode bits cannot deny writing
-=======
 windows internal/parity TestSkillWrites/from_a_home_path # the oracle ignores HOME
 windows internal/parity TestSkillWrites/from_rolls_back_when_the_lock_cannot_be_written # mode bits cannot deny writing
 windows internal/parity TestSkillWrites/from_a_source_with_an_unreadable_file # mode bits cannot deny reading
@@ -123,4 +105,3 @@ windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no f
 windows internal/parity TestSkillWritesDiskFull/agents # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/update # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit to fake a full disk with
->>>>>>> aaf72472 (fix(go): 複製技能檔案時照 Rust 用系統的複製，保留 xattr 與時間，寫入失敗的訊息帶上暫存檔路徑)
