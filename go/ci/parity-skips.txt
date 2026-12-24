@@ -96,6 +96,12 @@ windows internal/parity TestSkillWrites/unwritable_store # the read-only attribu
 windows internal/parity TestSkillUpdates/read-only_folder,_writable_manifest # the read-only attribute does not stop writes into a folder
 windows internal/parity TestSkillUpdates/mode_is_kept # Windows keeps only the read-only attribute, which the read-only case covers
 windows internal/parity TestAgentToggles/unwritable_data_dir # the read-only attribute does not stop writes into a folder
+# Skill writes: a failure is provoked with mode bits, which Windows does not
+# have, or the case needs "~" or a file symlink.
+windows internal/parity TestSkillWrites/from_a_home_path # the oracle ignores HOME
+windows internal/parity TestSkillWrites/from_rolls_back_when_the_lock_cannot_be_written # mode bits cannot deny writing
+windows internal/parity TestSkillUpdates/linked_manifest_stays_a_link # file symlinks need a privilege
+windows internal/parity TestSkillUpdates/read-only_manifest_is_left_whole # file modes do not exist
 windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/nothing_fits # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no file size limit to fake a full disk with
@@ -116,3 +122,7 @@ windows internal/parity TestRepairModes/unwritable_compat_dir # mode bits cannot
 windows internal/parity TestRepairModes/unreadable_compat_dir # mode bits cannot deny access
 windows internal/parity TestRepairModes/relative_chain # relative links need a privilege
 windows internal/parity TestRepairModes/git_tracked_source # the sandbox PATH has no git on Windows
+#
+windows internal/parity TestSourceSync/unwritable_lock # mode bits cannot deny writing
+windows internal/parity TestSourceSync/unwritable_lock_rename # mode bits cannot deny writing
+windows internal/parity TestSourceSync/unwritable_master # mode bits cannot deny writing
