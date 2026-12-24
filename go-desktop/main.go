@@ -67,6 +67,7 @@ func main() {
 			TitleBarHeight: 32,
 			StateKey:       "main",
 			Content: ui.View(func() {
+				platform.TagChinese(ui.Current())
 				if *lang == "" {
 					*lang = ui.Current().Locale()
 				}
