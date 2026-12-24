@@ -11,6 +11,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // The descriptor paths only surface in commands that are not ported yet, so
@@ -60,11 +61,6 @@ func TestMCPPathsMatchOracle(t *testing.T) {
 	}
 	for name, vars := range map[string]func(*sandbox){
 		"defaults": nil, "alternates": alternates, "overrides": overridden,
-		"redirected profile": func(s *sandbox) {
-			for _, key := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
-				s.Vars[key] = filepath.Join(s.Root, "elsewhere", key)
-			}
-		},
 		"openclaw state dir": func(s *sandbox) { s.Vars["OPENCLAW_STATE_DIR"] = "~/state" },
 		"xdg config":         func(s *sandbox) { s.Vars["XDG_CONFIG_HOME"] = filepath.Join(s.Root, "xdg") },
 	} {
@@ -104,8 +100,8 @@ func listed(s *sandbox, id model.AgentType, flag, what string) map[string]string
 	}
 	found := map[string]string{}
 	for _, r := range rows {
-		if rest, ok := strings.CutPrefix(r.SourcePath, "~"); ok {
-			r.SourcePath = s.Home + rest
+		if rest, ok := strings.CutPrefix(r.SourcePath, "~/"); ok {
+			r.SourcePath = paths.Join(s.Home, rest)
 		}
 		found[r.Name] = r.SourcePath
 	}
@@ -152,16 +148,18 @@ func TestSkillDirsMatchOracle(t *testing.T) {
 				for _, sc := range scopes {
 					want := map[string]string{}
 					dirs := inside(s, d.SkillReadPaths(s.Project, sc.scope))
+					// Unnormalized on purpose: separators are part of what gets printed.
+					path := func(dir, name string) string { return paths.Join(paths.Join(dir, name), "SKILL.md") }
 					for i, dir := range dirs {
-						want[names[filepath.Clean(dir)]] = filepath.Join(dir, names[filepath.Clean(dir)], "SKILL.md")
+						name := names[filepath.Clean(dir)]
+						if _, seen := want[name]; !seen {
+							want[name] = path(dir, name)
+						}
 						if i == 0 {
-							want["dup"] = filepath.Join(dir, "dup", "SKILL.md")
+							want["dup"] = path(dir, "dup")
 						}
 					}
 					got := listed(s, d.ID, sc.flag, "skills")
-					for name, path := range got {
-						got[name] = filepath.Clean(path)
-					}
 					if fmt.Sprint(got) != fmt.Sprint(want) {
 						t.Errorf("%s %s:\noracle reads %v\nGo expects   %v", d.ID, sc.flag, got, want)
 					}

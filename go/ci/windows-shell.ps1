@@ -27,6 +27,7 @@ function New-Skill([string]$root, [string]$name, [string]$slot, [string]$linkTyp
     Write-Crlf (Get-Full $master 'SKILL.md') "---`nname: $name`ndescription: 繁體中文說明 $name`n---`n`n內容`n"
     $link = Get-Full $root "$slot/$name"
     New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
+    Write-Host "$linkType $($link.Length): $link -> $master"
     New-Item -ItemType $linkType -Path $link -Target $master | Out-Null
 }
 
