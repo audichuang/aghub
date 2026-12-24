@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -22,15 +24,39 @@ import (
 type settingsHost struct {
 	logDir  string
 	windows bool
+
+	// The update check: nothing is offered when noUpdater. offered and fail are
+	// what it answers.
+	noUpdater bool
+	offered   string
+	fail      error
+	schedule  settings.Schedule
+	// hang, once true, leaves the log folder unanswered: a clear that never ends.
+	hang *atomic.Bool
 }
 
-func (settingsHost) Name() string                    { return "aghub" }
-func (settingsHost) Version() string                 { return "2.44.3" }
-func (settingsHost) ApplyTheme(string)               {}
-func (settingsHost) ApplyLanguage(string)            {}
-func (h settingsHost) Autostart() (bool, bool)       { return false, h.windows }
-func (settingsHost) SetAutostart(bool) error         { return nil }
-func (h settingsHost) LogDir() (string, error)       { return h.logDir, nil }
+func (h settingsHost) CanUpdate() bool                      { return !h.noUpdater }
+func (h settingsHost) CheckUpdate() (string, error)         { return h.offered, h.fail }
+func (settingsHost) InstallUpdate(func(int)) error          { return nil }
+func (settingsHost) Restart()                               {}
+func (h settingsHost) Schedule() (settings.Schedule, error) { return h.schedule, nil }
+func (settingsHost) ResolveCLI(path string) (string, error) { return path, nil }
+func (h settingsHost) SetSchedule(bool, string) (settings.Schedule, error) {
+	return h.schedule, nil
+}
+
+func (settingsHost) Name() string              { return "aghub" }
+func (settingsHost) Version() string           { return "2.44.3" }
+func (settingsHost) ApplyTheme(string)         {}
+func (settingsHost) ApplyLanguage(string)      {}
+func (h settingsHost) Autostart() (bool, bool) { return false, h.windows }
+func (settingsHost) SetAutostart(bool) error   { return nil }
+func (h settingsHost) LogDir() (string, error) {
+	if h.hang != nil && h.hang.Load() {
+		select {}
+	}
+	return h.logDir, nil
+}
 func (settingsHost) SavePath(string) (string, error) { return "", nil }
 func (settingsHost) Reveal(string)                   {}
 func (settingsHost) OpenURL(string) error            { return nil }
@@ -75,6 +101,8 @@ func settingsClicks(names ...string) func(*app.Model, *ui.Tester) error {
 			// What the click asked of the API answers off the UI thread.
 			time.Sleep(100 * time.Millisecond)
 		}
+		// Where the React run parks the pointer, so that nothing is hovered.
+		tt.MoveTo(ui.Point{X: 600, Y: 20})
 		return nil
 	}
 }
@@ -100,6 +128,7 @@ func settingsSteps(steps ...func(*app.Model, *ui.Tester) error) func(*app.Model,
 			tt.Advance(200 * time.Millisecond)
 		}
 		time.Sleep(100 * time.Millisecond)
+		tt.MoveTo(ui.Point{X: 600, Y: 20})
 		tt.Advance(time.Second)
 		return nil
 	}
@@ -124,7 +153,7 @@ func init() {
 	if err := os.WriteFile(filepath.Join(full, "aghub.log"), []byte(settingsLog), 0o644); err != nil {
 		log.Fatal(err)
 	}
-	host := settingsHost{logDir: full}
+	host := settingsHost{logDir: full, schedule: settings.Schedule{CLIPath: "/usr/local/bin/aghub-cli"}}
 	settings.Default = host
 	on := func(h settingsHost, seed ...func(*store.Store) error) func(*store.Store) error {
 		return func(s *store.Store) error {
@@ -205,6 +234,16 @@ func init() {
 	add("logs-config", "logs", scene{act: settingsSteps(settingsClicks("日誌輪轉"))})
 	add("logs-clear", "logs", scene{act: settingsSteps(settingsClicks("清除日誌"))})
 
+	hanging := host
+	hanging.hang = new(atomic.Bool)
+	add("logs-clear-pending", "logs", scene{
+		prefs: on(hanging, func(*store.Store) error { hanging.hang.Store(false); return nil }),
+		act: settingsSteps(settingsClicks("清除日誌"), func(*app.Model, *ui.Tester) error {
+			hanging.hang.Store(true)
+			return nil
+		}, settingsClicks("清除日誌")),
+	})
+
 	// A second file in a folder that lets none be removed: clearing empties the
 	// first and fails at this one.
 	partly := func(*store.Store) error {
@@ -224,5 +263,22 @@ func init() {
 	})
 
 	add("application", "application", scene{})
-	add("application-windows", "application", scene{prefs: on(settingsHost{logDir: full, windows: true})})
+	windows := host
+	windows.windows = true
+	add("application-windows", "application", scene{prefs: on(windows)})
+
+	noCLI := host
+	noCLI.schedule = settings.Schedule{}
+	add("application-no-cli", "application", scene{prefs: on(noCLI)})
+	offered, current, failed := host, host, host
+	offered.offered = "3.0.0"
+	failed.fail = errors.New("no network")
+	check := settingsSteps(settingsClicks("檢查更新"))
+	add("application-update-available", "application", scene{prefs: on(offered), act: check})
+	add("application-update-current", "application", scene{prefs: on(current), act: check})
+	add("application-update-error", "application", scene{prefs: on(failed), act: check})
+	// What a build with neither an updater nor a scheduler shows.
+	unavailable := host
+	unavailable.noUpdater, unavailable.schedule.Unavailable = true, true
+	add("application-unavailable", "application", scene{prefs: on(unavailable)})
 }

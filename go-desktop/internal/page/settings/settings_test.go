@@ -3,6 +3,7 @@ package settings_test
 import (
 	"archive/zip"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -30,6 +31,84 @@ type fake struct {
 	autostart, windows bool
 	autostartError     error
 	logDir, save       string
+
+	// The update check and the scheduled check. mu guards what the calls made
+	// off the UI thread touch.
+	mu                            sync.Mutex
+	canUpdate                     bool
+	offered                       string // the version CheckUpdate answers
+	updateErr, installErr         error
+	hold                          chan struct{} // when set, the update calls wait for it
+	schedule                      settings.Schedule
+	scheduleErr, setErr, checkErr error // checkErr is ResolveCLI's
+	calls                         []string
+}
+
+func (f *fake) record(call string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+}
+
+func (f *fake) made() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+// set changes the fake while the window may be calling it.
+func (f *fake) set(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change()
+}
+
+func (f *fake) CanUpdate() bool { return f.canUpdate }
+func (f *fake) Restart()        { f.record("restart") }
+
+func (f *fake) CheckUpdate() (string, error) {
+	f.record("check")
+	if f.hold != nil {
+		<-f.hold
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.offered, f.updateErr
+}
+
+func (f *fake) InstallUpdate(progress func(int)) error {
+	f.record("install")
+	progress(40)
+	if f.hold != nil {
+		<-f.hold
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.installErr
+}
+
+func (f *fake) Schedule() (settings.Schedule, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.schedule, f.scheduleErr
+}
+
+func (f *fake) ResolveCLI(path string) (string, error) {
+	f.record("resolve " + path)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return path, f.checkErr
+}
+
+func (f *fake) SetSchedule(on bool, cli string) (settings.Schedule, error) {
+	f.record(fmt.Sprintf("schedule %t %s", on, cli))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.setErr != nil {
+		return settings.Schedule{}, f.setErr
+	}
+	f.schedule.Enabled = on
+	return f.schedule, nil
 }
 
 func (f *fake) Name() string                    { return "aghub" }
@@ -134,6 +213,14 @@ func (s session) named(role ui.AccessRole, name string) {
 		}
 	}
 	s.t.Fatalf("no %v named %q in %+v", role, name, all)
+}
+
+// switched reports the switch of this name, which a heading of the same words
+// hides from Checked.
+func (s session) switched(name string) bool {
+	return slices.ContainsFunc(s.AccessAll(), func(a ui.AccessInfo) bool {
+		return a.Role == ui.RoleSwitch && a.Name == name && a.Checked
+	})
 }
 
 func (s session) fill(field, text string) {
@@ -387,6 +474,157 @@ func TestCodeEditorIsSaved(t *testing.T) {
 		p, err := s.Env.Store.IntegrationPreferences()
 		return err == nil && p.CodeEditor == "cursor"
 	})
+}
+
+func TestNoEditorsShowsAPlaceholder(t *testing.T) {
+	s := open(t, "integrations", stub.Options{Empty: true}, nil, nil)
+	s.shows("不可用")
+}
+
+func TestDeleteCanBeDismissedWhilePending(t *testing.T) {
+	s := open(t, "integrations", stub.Options{}, nil, nil)
+	const route = "DELETE credentials/8f2f6f6e-0c1b-4c55-9d5e-2a6f0f5b1a01"
+	s.wire.hold = route
+	s.click("刪除憑證 personal")
+	s.click("刪除")
+	s.sent(route)
+	s.shows("刪除中...")
+	_ = s.Click("刪除中...")
+	s.click("取消")
+	s.until("closed", func() bool { return !s.HasText("確定要刪除此憑證嗎") })
+	close(s.wire.ready)
+	s.shows("憑證已刪除")
+	if n := len(slices.DeleteFunc(s.wire.requests(), func(r string) bool { return r != route })); n != 1 {
+		t.Errorf("%d deletes: %q", n, s.wire.requests())
+	}
+}
+
+func TestUpdateIsCheckedDownloadedAndRestarted(t *testing.T) {
+	host := &fake{canUpdate: true, offered: "3.0.0", hold: make(chan struct{})}
+	s := open(t, "application", stub.Options{}, host, nil)
+	s.shows("點擊檢查更新")
+	s.click("檢查更新")
+	s.shows("正在檢查更新...")
+	host.hold <- struct{}{}
+	s.shows("有新版本 3.0.0 可用")
+	s.click("下載並安裝")
+	s.shows("正在下載更新... 40%")
+
+	// Leaving the page neither loses the download nor allows a second.
+	s.click("外觀")
+	s.shows("佈景主題")
+	s.click("關於")
+	s.shows("正在下載更新... 40%")
+	_ = s.Click("重新檢查")
+	s.Advance(100 * time.Millisecond)
+
+	host.hold <- struct{}{}
+	s.shows("更新已安裝 —— 重新啟動即完成", "更新已安裝成功")
+	s.named(ui.RoleButton, "立即重新啟動")
+	if want := []string{"check", "install", "restart"}; !slices.Equal(host.made(), want) {
+		t.Errorf("made %q", host.made())
+	}
+}
+
+func TestUpdateFailuresSayWhyAndCanBeRetried(t *testing.T) {
+	host := &fake{canUpdate: true, updateErr: errors.New("no network")}
+	s := open(t, "application", stub.Options{}, host, nil)
+	s.click("檢查更新")
+	s.shows("更新錯誤: no network")
+	host.set(func() { host.updateErr, host.offered, host.installErr = nil, "3.0.0", errors.New("bad signature") })
+	s.click("重新檢查")
+	s.click("下載並安裝")
+	s.shows("更新錯誤: bad signature")
+	host.set(func() { host.offered = "" })
+	s.click("重新檢查")
+	s.shows("目前沒有更新")
+}
+
+func TestScheduleIsSwitched(t *testing.T) {
+	host := &fake{schedule: settings.Schedule{
+		CLIPath: "/bin/aghub-cli",
+		Last:    logic.LastSkillCheck{UpdateAvailable: 2, Failed: 1, NeedsAuth: 3, FinishedAt: "2026-12-20T09:00:00Z"},
+	}}
+	s := open(t, "application", stub.Options{}, host, nil)
+	s.shows("上次檢查：2 個可更新，1 個失敗（2026-12-20T09:00:00Z）", "3 個私有來源被略過")
+	s.named(ui.RoleSwitch, "定期檢查 skill 更新")
+	s.shows("已啟用定期 skill 檢查")
+	s.until("on", func() bool { return s.switched("定期檢查 skill 更新") })
+	s.named(ui.RoleSwitch, "定期檢查 skill 更新")
+	s.shows("已關閉定期 skill 檢查")
+
+	host.set(func() { host.setErr = errors.New("systemctl failed") })
+	s.named(ui.RoleSwitch, "定期檢查 skill 更新")
+	s.shows("systemctl failed")
+	s.until("back off", func() bool { return !s.switched("定期檢查 skill 更新") })
+	want := []string{"schedule true /bin/aghub-cli", "schedule false /bin/aghub-cli", "schedule true /bin/aghub-cli"}
+	if !slices.Equal(host.made(), want) {
+		t.Errorf("made %q", host.made())
+	}
+}
+
+func TestScheduleTakesACLIPath(t *testing.T) {
+	host := &fake{checkErr: errors.New("aghub-cli not found at /x")}
+	s := open(t, "application", stub.Options{}, host, nil)
+	s.shows("需要安裝 aghub-cli（或把它加進 PATH）才能啟用定期檢查。", "尚未跑過背景檢查。")
+	s.named(ui.RoleSwitch, "定期檢查 skill 更新")
+	s.fill("aghub-cli 路徑", "/x")
+	s.click("使用這個路徑")
+	s.shows("aghub-cli not found at /x")
+	if kept, _ := s.Env.Store.AghubCLIPath(); kept != "" {
+		t.Errorf("kept %q", kept)
+	}
+	// What was typed stays, so it is sent again.
+	host.set(func() { host.checkErr = nil })
+	s.click("使用這個路徑")
+	s.shows("已存下 aghub-cli 路徑", "每天 09:00")
+	if kept, _ := s.Env.Store.AghubCLIPath(); kept != "/x" {
+		t.Errorf("kept %q", kept)
+	}
+	if want := []string{"resolve /x", "resolve /x"}; !slices.Equal(host.made(), want) {
+		t.Errorf("made %q", host.made())
+	}
+}
+
+func TestSchedulePathIsRegisteredBeforeItIsKept(t *testing.T) {
+	host := &fake{schedule: settings.Schedule{Enabled: true}, setErr: errors.New("launchctl failed")}
+	s := open(t, "application", stub.Options{}, host, nil)
+	s.fill("aghub-cli 路徑", "/x")
+	s.click("使用這個路徑")
+	s.shows("launchctl failed")
+	if kept, _ := s.Env.Store.AghubCLIPath(); kept != "" {
+		t.Errorf("kept %q", kept)
+	}
+	if want := []string{"resolve /x", "schedule true /x"}; !slices.Equal(host.made(), want) {
+		t.Errorf("made %q", host.made())
+	}
+}
+
+func TestScheduleThatCannotBeReadSaysWhy(t *testing.T) {
+	host := &fake{scheduleErr: errors.New("schtasks is stuck"), schedule: settings.Schedule{CLIPath: "/bin/aghub-cli"}}
+	s := open(t, "application", stub.Options{}, host, nil)
+	s.shows("schtasks is stuck")
+	s.named(ui.RoleSwitch, "定期檢查 skill 更新")
+	if len(host.made()) != 0 {
+		t.Errorf("an unread schedule was switched: %q", host.made())
+	}
+	host.set(func() { host.scheduleErr = nil })
+	s.click("重試")
+	s.until("read", func() bool { return !s.HasText("schtasks is stuck") })
+}
+
+func TestUnavailableControlsAskNothing(t *testing.T) {
+	host := &fake{schedule: settings.Schedule{Unavailable: true}}
+	s := open(t, "application", stub.Options{}, host, nil)
+	s.shows("不可用", "使用這個路徑")
+	s.named(ui.RoleSwitch, "定期檢查 skill 更新")
+	for _, name := range []string{"檢查更新", "使用這個路徑"} {
+		_ = s.Click(name)
+		s.Advance(100 * time.Millisecond)
+	}
+	if len(host.made()) != 0 {
+		t.Errorf("made %q", host.made())
+	}
 }
 
 func TestEditorsThatCannotBeReadSayWhy(t *testing.T) {
