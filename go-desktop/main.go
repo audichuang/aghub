@@ -37,6 +37,9 @@ func main() {
 			Title: "aghub",
 			Width: 1200, Height: 800,
 			MinWidth: 1024, MinHeight: 600,
+			// As Tauri sizes it: without this Windows' borders come out of
+			// the page's 1200x800.
+			UseContentSize: true,
 			TitleBarHeight: 32,
 			StateKey:       "main",
 			Content: ui.View(func() {
