@@ -12,6 +12,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/connections"
 	"github.com/audichuang/aghub/go-desktop/internal/page/deeplink"
 	"github.com/audichuang/aghub/go-desktop/internal/page/onboarding"
@@ -26,6 +27,9 @@ const (
 	offlineScreen
 	storeScreen
 )
+
+// Env is what the window's pages share, for what is mounted beside it.
+func (m *Model) Env() *page.Env { return m.env }
 
 // View is the window's content.
 func (m *Model) View() {

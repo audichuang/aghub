@@ -196,8 +196,21 @@ func (m *Manager) askVersions() {
 	}()
 }
 
+// The React app has these only in English, outside the locale files.
+const (
+	incompatibleTitle   = "Remote aghub-api is incompatible"
+	incompatibleUnknown = "unknown"
+	noSourceText        = "Auto-deploy isn't available in this build — install aghub-api on the VM manually."
+	crossPlatformText   = "The remote platform differs from this desktop, so its bundled binary cannot run there. Install aghub-api on the VM manually."
+	redeployText        = "Force redeploy"
+	redeployTitle       = "Force redeploy?"
+	redeployBody        = "This overwrites the remote aghub-api (including your own fork) with the desktop's bundled build, then restarts and reconnects. Continue?"
+	redeployCancel      = "Cancel"
+	redeployConfirm     = "Redeploy"
+	redeployRunning     = "Redeploying…"
+)
+
 func (m *Manager) incompatibleScreen() {
-	t := m.e.T
 	ui.Untrack(func() bool { m.askVersions(); return true })
 	screen(func() {
 		ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Center), s.MaxWidth(448)).Children(func() {
@@ -207,31 +220,42 @@ func (m *Manager) incompatibleScreen() {
 				if p == nil {
 					return
 				}
-				remote := t.T("unknown")
+				remote := incompatibleUnknown
 				if p.RemoteVersion != nil {
 					remote = *p.RemoteVersion
 				}
-				expected := m.version
-				if expected == "" {
-					expected = "…"
+				bundled := m.version
+				if bundled == "" {
+					bundled = "…"
 				}
-				kit.Text(t.T("connErrorTitle", "label", m.label(m.Active())), kit.TextLg, kit.LineLg, kit.Foreground).
+				kit.Text(incompatibleTitle, kit.TextLg, kit.LineLg, kit.Foreground).
 					Style(s.FontWeight(s.Semibold), s.TextAlign(s.Center))
-				kit.Text(t.T("connTestStepApiIncompatibleVersion", "version", remote, "expected", expected), kit.TextSm, kit.LineSm, kit.Muted).
-					Style(s.TextAlign(s.Center), s.MarginTop(-kit.Space2))
+				ui.RichText(func() {
+					ui.Text(m.label(m.Active()) + " is running aghub-api ")
+					ui.Text(remote).Style(s.Font("monospace"))
+					ui.Text(", but this desktop bundles ")
+					ui.Text(bundled).Style(s.Font("monospace"))
+					ui.Text(".")
+				}).Style(
+					s.FontSize(kit.TextSm), s.FixedLineHeight(kit.LineSm), s.TextColor(kit.Muted), s.TextAlign(s.Center),
+					s.MarginTop(-kit.Space2),
+				)
 			})
 			ui.Dynamic(func() {
 				m.e.Version()
 				switch refused := payload(m.redeployErr); {
 				case refused != nil && refused.Kind == "crossPlatformRedeploy":
-					kit.Text(m.message(m.redeployErr), kit.TextXS, kit.LineXS, kit.Danger).Style(s.TextAlign(s.Center))
+					hint := crossPlatformText
+					if refused.Hint != nil {
+						hint = *refused.Hint
+					}
+					kit.Text(hint, kit.TextXS, kit.LineXS, kit.Danger).Style(s.TextAlign(s.Center))
 				case m.noSource:
-					kit.Notice(kit.NoticeOptions{
-						Status: kit.StatusWarning, Title: t.T("connTestStepInstall"), Description: t.T("connTestStepInstallNotRun"),
-					})
+					kit.Notice(kit.NoticeOptions{Status: kit.StatusWarning, Description: noSourceText}).Label(noSourceText).
+						Style(s.TextAlign(s.Center))
 				default:
 					busy := func() bool { m.e.Version(); return m.redeploying }
-					kit.Button(kit.Primary, kit.ButtonMd, "", t.T("connForceReinstall"), func() { m.confirm.Set(true) }).Disabled(busy)
+					kit.Button(kit.Primary, kit.ButtonMd, "", redeployText, func() { m.confirm.Set(true) }).Disabled(busy)
 				}
 			})
 			// The React screen has no way back but the switcher either.
@@ -240,12 +264,16 @@ func (m *Manager) incompatibleScreen() {
 }
 
 func (m *Manager) confirmRedeploy() {
-	t := m.e.T
-	kit.AlertDialog(m.confirm, kit.AlertOptions{
-		Title: t.T("connForceReinstallConfirmTitle"), Body: t.T("connForceReinstallConfirmBody"), Width: 420, Danger: true,
-		Cancel: t.T("cancel"), Confirm: t.T("connForceReinstallAction"), Close: t.T("menu.close"),
-		Pending:   func() bool { m.e.Version(); return m.redeploying },
-		OnConfirm: m.redeploy,
+	pending := func() bool { m.e.Version(); return m.redeploying }
+	label := func() string {
+		if pending() {
+			return redeployRunning
+		}
+		return redeployConfirm
+	}
+	kit.IconAlertDialog(m.confirm, "", label, kit.AlertOptions{
+		Title: redeployTitle, Body: redeployBody, Width: 420, Cancel: redeployCancel, Close: m.e.T.T("menu.close"),
+		Pending: pending, OnConfirm: m.redeploy,
 	})
 }
 

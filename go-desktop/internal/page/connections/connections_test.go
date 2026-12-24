@@ -190,20 +190,28 @@ func TestIncompatibleRedeploy(t *testing.T) {
 	}}
 	h := open(t, fake, nil)
 	h.pick(t, vmName)
-	h.see(t, "已安裝 2.30.0，但此桌面需要 2.44.3")
+	h.see(t, incompatibleTitle, vmName+" is running aghub-api 2.30.0, but this desktop bundles 2.44.3.")
 
 	hint := "遠端是 linux/x86_64，這個版本無法部署。"
 	fake.Set(func(f *Fake) {
 		f.Err["force_redeploy_remote"] = &Error{Payload: logic.RemotePayload{Kind: "crossPlatformRedeploy", Hint: &hint}}
 	})
-	h.click(t, "強制重新安裝")
-	h.see(t, "強制重新安裝 aghub-api？")
+	h.click(t, redeployText)
+	h.see(t, redeployTitle, redeployBody)
 	if count(fake.Calls(), "force_redeploy_remote") != 0 {
 		t.Fatal("redeployed before the confirmation")
 	}
-	h.click(t, "重新安裝")
+	hold := make(chan struct{})
+	fake.Set(func(f *Fake) { f.Hold = map[string]chan struct{}{"force_redeploy_remote": hold} })
+	h.click(t, redeployConfirm)
 	h.called(t, "force_redeploy_remote "+h.vm.ID)
+	h.see(t, redeployRunning)
+	close(hold)
+	h.settle()
 	h.see(t, hint)
+	if h.HasText(redeployTitle) || h.HasText(redeployText) {
+		t.Errorf("still offers what was refused: %q", h.Texts())
+	}
 }
 
 func TestIncompatibleWithoutInstallSource(t *testing.T) {
@@ -213,8 +221,8 @@ func TestIncompatibleWithoutInstallSource(t *testing.T) {
 	}}
 	h := open(t, fake, nil)
 	h.pick(t, vmName)
-	h.see(t, "自動安裝", "未執行")
-	if h.HasText("強制重新安裝") {
+	h.see(t, noSourceText)
+	if h.HasText(redeployText) {
 		t.Error("offers a redeploy without anything to deploy")
 	}
 }
@@ -242,6 +250,23 @@ func (h *harness) fill(t *testing.T, field, value string) {
 		}
 	}
 	t.Fatalf("no field %q: %q", field, h.Texts())
+}
+
+func TestDisconnectFromTheDialogGoesBackToLocal(t *testing.T) {
+	fake := &Fake{Err: map[string]error{"disconnect_remote": errors.New("tunnel busy")}}
+	h := open(t, fake, nil)
+	h.pick(t, vmName)
+	h.manage(t)
+	h.click(t, "中斷連線")
+	h.see(t, "tunnel busy", "READY "+h.vm.ID)
+
+	fake.Set(func(f *Fake) { f.Err = nil })
+	h.click(t, "中斷連線")
+	h.called(t, "disconnect_remote "+h.vm.ID)
+	h.see(t, "READY local")
+	if len(h.stored(t)) != 1 {
+		t.Error("disconnecting forgot the connection")
+	}
 }
 
 func (h *harness) stored(t *testing.T) []logic.Connection {
@@ -440,6 +465,15 @@ func TestDirectoryPicker(t *testing.T) {
 	h.click(t, "BROWSE")
 	h.called(t, "list_remote_directories "+h.vm.ID+" ~")
 	h.see(t, "選擇遠端資料夾", "上一層", "專案資料夾")
+	sized := false
+	for _, a := range h.AccessAll() {
+		if a.Name == "選擇遠端資料夾" && a.Role == ui.RoleDialog {
+			sized = a.Bounds.H == 512
+		}
+	}
+	if !sized {
+		t.Error("the dialog is not as high as the React app's 512")
+	}
 
 	h.click(t, "專案資料夾")
 	h.called(t, "list_remote_directories "+h.vm.ID+" /home/deploy/專案資料夾")
