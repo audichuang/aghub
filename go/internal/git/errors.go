@@ -1,6 +1,12 @@
 // Package git ports crates/git: source parsing, credential handling and the
 // fetch backends (shallow git / GitHub REST). Where the Rust crate used gix this
 // package runs the system git executable.
+//
+// KNOWN DIFFERENCES from Rust, accepted because no real source looks like this:
+//   - an empty authority such as git://@
+//   - tab, CR or LF inside a shorthand
+//   - invalid punycode such as xn--a
+//   - the lowercase of U+0130
 package git
 
 import "errors"
