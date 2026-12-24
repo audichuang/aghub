@@ -1,0 +1,126 @@
+[
+  {
+    "name": "github",
+    "enabled": true,
+    "transport": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-github"
+      ],
+      "env": {
+        "GITHUB_HOST": "github.example.com",
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "example-token-not-real",
+        "LOG_LEVEL": "info"
+      },
+      "timeout": null
+    },
+    "timeout": null,
+    "source": "global",
+    "agent": "claude"
+  },
+  {
+    "name": "github-mcp",
+    "enabled": true,
+    "transport": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-github"
+      ],
+      "env": {
+        "GITHUB_HOST": "github.example.com",
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "example-token-not-real",
+        "LOG_LEVEL": "info"
+      },
+      "timeout": null
+    },
+    "timeout": null,
+    "source": "global",
+    "agent": "codex"
+  },
+  {
+    "name": "filesystem",
+    "enabled": true,
+    "transport": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/srv/shared/documents"
+      ],
+      "env": null,
+      "timeout": 30
+    },
+    "timeout": 30,
+    "source": "global",
+    "agent": "claude"
+  },
+  {
+    "name": "context7",
+    "enabled": false,
+    "transport": {
+      "type": "streamable_http",
+      "url": "https://mcp.context7.com/mcp",
+      "headers": {
+        "Authorization": "Bearer example-token-not-real",
+        "X-Client": "aghub",
+        "X-Region": "ap-northeast-1"
+      },
+      "timeout": null
+    },
+    "timeout": null,
+    "source": "global",
+    "agent": "codex"
+  },
+  {
+    "name": "公司內部知識庫搜尋（正式環境・含簡體與繁體索引，僅供查詢不可寫入）",
+    "enabled": true,
+    "transport": {
+      "type": "sse",
+      "url": "https://kb.example.internal/sse",
+      "headers": null,
+      "timeout": null
+    },
+    "timeout": null,
+    "source": "global",
+    "agent": "claude"
+  },
+  {
+    "name": "a-very-long-server-name-that-never-breaks-because-it-has-no-spaces-at-all-production-read-only-replica",
+    "enabled": true,
+    "transport": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-postgres",
+        "--connection-string",
+        "postgresql://readonly@db.example.internal:5432/analytics?sslmode=require&application_name=aghub"
+      ],
+      "env": null,
+      "timeout": null
+    },
+    "timeout": null,
+    "source": "global",
+    "agent": "claude"
+  },
+  {
+    "name": "cursor-only",
+    "enabled": true,
+    "transport": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "server.js"
+      ],
+      "env": null,
+      "timeout": null
+    },
+    "timeout": null,
+    "source": "global",
+    "agent": "cursor"
+  }
+]

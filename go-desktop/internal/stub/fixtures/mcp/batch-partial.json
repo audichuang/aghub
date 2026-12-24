@@ -1,0 +1,15 @@
+{
+  "success_count": 1,
+  "failed_count": 1,
+  "results": [
+    {
+      "agent": "claude",
+      "ok": true
+    },
+    {
+      "agent": "codex",
+      "ok": false,
+      "error": "MCP server 'filesystem-copy' already exists"
+    }
+  ]
+}
