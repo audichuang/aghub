@@ -18,6 +18,7 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 # TestInference's "no keyring" cases are not skips: they are only generated on
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
 windows internal/parity TestUnreadable # the fixtures take away unix file modes
+windows internal/parity TestUpdateSidecarReadOnly # the fixture takes away unix write permission
 #
 # Reading is denied with mode bits, which Windows does not have.
 windows internal/parity TestSkillCases/unreadable_group_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading

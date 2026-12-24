@@ -53,7 +53,8 @@ func TestHelp(t *testing.T) {
 		"coverage -a -h", "coverage -a", "transfer skill --to codex -h", "transfer skill --to -h",
 		"transfer skill --from-agent nope -h", "transfer skill --from-agent nope", "source install --help",
 		"help source install", "help migrate", "migrate -h", "plugin marketplace add x --sparse a -h",
-		"plugin validate -h", "apply-update skills --outdated a b -h", "check skills --write-result -h",
+		"plugin validate -h", "apply-update skills --outdated a b -h",
+		// Not "check skills --write-result -h": the bare flag is valid here, so -h shows help (#116).
 		"coverage --help -h", "-a bogus coverage -h", "-- -h", "coverage -- -h",
 		"add skills --command a --url b -h", "add skills --timeout x -h", "help help help",
 		"help help coverage", "help skill-usage x", "help -g", "update skills -h", "update bogus x -h",

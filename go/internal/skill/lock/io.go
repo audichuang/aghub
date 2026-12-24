@@ -24,9 +24,14 @@ func join(base, name string) string {
 	return base + string(os.PathSeparator) + name
 }
 
-// parent is the directory part of path, uncleaned; "." if it has none.
+// parent is the directory part of path, uncleaned; "." if it has none. Like
+// Rust's Path::parent it ignores a trailing separator or "." component, or
+// writing "out.json/" would create that directory before failing.
 func parent(path string) string {
 	i := len(path) - 1
+	for i > 0 && (os.IsPathSeparator(path[i]) || path[i] == '.' && os.IsPathSeparator(path[i-1])) {
+		i--
+	}
 	for i >= 0 && !os.IsPathSeparator(path[i]) {
 		i--
 	}

@@ -1,7 +1,17 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
 	"github.com/spf13/cobra"
+
+	"github.com/audichuang/aghub/go/internal/git"
+	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/update"
 )
 
 func (a *app) sourceCmd() *cobra.Command {
@@ -15,6 +25,14 @@ func (a *app) sourceCmd() *cobra.Command {
 	}
 
 	diff := leaf("diff <SOURCE>", "Show how a source's current content differs from your installed skills", 1)
+	diff.RunE = a.run(func(c *Context, args []string) error {
+		var gitRef *string
+		if f := diff.Flags().Lookup("ref"); f.Changed {
+			value := f.Value.String()
+			gitRef = &value
+		}
+		return diffSource(c, args[0], gitRef)
+	})
 	diff.Long = "ALWAYS fetches over the network — there is no offline mode, unlike `check`, which is offline by default. Private repos read GIT_PASSWORD (any host) or GITHUB_TOKEN (github.com https-only) from the environment, else your git credential helper (e.g. `gh auth login`). In a sandbox with no egress this fails; that is expected."
 	argHelp(diff, "<SOURCE>", "Repo the skills came from: `owner/repo`, an https git URL, or a source id from `source list`")
 	ref(diff, "Branch/tag/commit to compare against (defaults to each skill's locked ref)")
@@ -45,6 +63,160 @@ func (a *app) sourceCmd() *cobra.Command {
 	ref(rename, "Branch/tag/commit to read the new name from (defaults to the locked ref)")
 	rename.Flags().Bool("yes", false, "Actually commit the rename. Without it accept-rename only previews")
 
+	list := leaf("list", "List the git sources the installed skills came from", 0)
+	list.RunE = a.run(func(c *Context, _ []string) error { return listSources(c) })
+
 	return a.group(&cobra.Command{Use: "source", Short: "Install skills from a git repo, and manage the repos already installed from. `source sync` (alias `install`) is the install entry point"},
-		leaf("list", "List the git sources the installed skills came from", 0), diff, sync, rename)
+		list, diff, sync, rename)
+}
+
+// sourceToken is the credential for source: GIT_PASSWORD on any host, then
+// GITHUB_TOKEN on github.com only, then the git credential helpers, which key
+// their answer on the clone URL's host.
+func sourceToken(source string) string {
+	if token := os.Getenv("GIT_PASSWORD"); strings.TrimSpace(token) != "" {
+		return token
+	}
+	if git.IsGithubComHost(update.CredentialHost(source)) {
+		if token := os.Getenv("GITHUB_TOKEN"); strings.TrimSpace(token) != "" {
+			return token
+		}
+	}
+	resolved, err := git.ResolveRemoteSource(source)
+	if err != nil {
+		return ""
+	}
+	authority, ok := strings.CutPrefix(resolved.CloneURL, "https://")
+	// Userinfo in the source is already the caller's credential.
+	if authority, _, _ = strings.Cut(authority, "/"); !ok || strings.Contains(authority, "@") {
+		return ""
+	}
+	token, _ := git.CredentialFillPassword(resolved.CloneURL)
+	return token
+}
+
+type sourceView struct {
+	Source     string `json:"source"`
+	Scope      string `json:"scope"`
+	SkillCount int    `json:"skillCount"`
+	SourceURL  string `json:"sourceUrl"`
+	SourceType string `json:"sourceType"`
+}
+
+func listSources(c *Context) error {
+	if _, err := readLocksChecked(c.Scope); err != nil {
+		return err
+	}
+	summaries := update.ListSources(readScopes(c.Scope))
+	// Unlike Rust: a token recorded in a lock is never printed back.
+	for i := range summaries {
+		summaries[i].Source = git.RedactSourceCredentials(summaries[i].Source)
+		summaries[i].SourceURL = git.RedactSourceCredentials(summaries[i].SourceURL)
+	}
+	if c.JSON {
+		views := []sourceView{}
+		for _, s := range summaries {
+			views = append(views, sourceView(s))
+		}
+		return output.JSON(c.Stdout, views)
+	}
+	if len(summaries) == 0 {
+		fmt.Fprintln(c.Stdout, "No installed sources.")
+		return nil
+	}
+	rows := [][]string{{"SOURCE", "SCOPE", "SKILLS", "URL"}}
+	for _, s := range summaries {
+		rows = append(rows, []string{s.Source, s.Scope, strconv.Itoa(s.SkillCount), s.SourceURL})
+	}
+	fmt.Fprintln(c.Stdout, output.Table(rows))
+	return nil
+}
+
+type diffSkillView struct {
+	Name               string  `json:"name"`
+	State              string  `json:"state"`
+	SkillPath          string  `json:"skillPath"`
+	Reason             string  `json:"reason,omitempty"`
+	PreviousName       *string `json:"previousName,omitempty"`
+	UpstreamCommitTime string  `json:"upstreamCommitTime,omitempty"` // installedOutdated only
+}
+
+type diffScopeView struct {
+	Scope  string          `json:"scope"`
+	Origin string          `json:"origin"` // the repository this scope was judged against
+	Skills []diffSkillView `json:"skills"`
+}
+
+func diffSource(c *Context, source string, ref *string) error {
+	if _, err := readLocksChecked(c.Scope); err != nil {
+		return err
+	}
+	source = strings.TrimSpace(source)
+	differ := &update.Differ{Deps: updateDeps(c)}
+	defer differ.Close()
+
+	views := []diffScopeView{}
+	for _, scope := range readScopes(c.Scope) {
+		origin, rows, err := differ.Source(source, ref, scope)
+		if err != nil {
+			return refusalError(source, err)
+		}
+		view := diffScopeView{Scope: scope.Kind().Label(), Origin: origin, Skills: []diffSkillView{}}
+		for _, r := range rows {
+			var previous *string
+			if r.State == update.StateRenamed { // a lock can hold an entry named ""
+				previous = &r.PreviousName
+			}
+			view.Skills = append(view.Skills, diffSkillView{r.Name, r.State, r.SkillPath, r.Reason, previous, r.UpstreamCommitTime})
+		}
+		views = append(views, view)
+	}
+	if c.JSON {
+		return output.JSON(c.Stdout, views)
+	}
+
+	rows := [][]string{{"STATE", "NAME", "SKILL_PATH", "SCOPE"}}
+	origins := map[string]bool{}
+	for _, v := range views {
+		origins[v.Origin] = true
+		for _, s := range v.Skills {
+			rows = append(rows, []string{s.State, s.Name, s.SkillPath, v.Scope})
+		}
+	}
+	fmt.Fprintln(c.Stdout, output.Table(rows))
+	if len(origins) > 1 {
+		fmt.Fprintf(c.Stderr, "note: '%s' resolves to a different repository per scope; each scope was diffed against its own:\n",
+			git.RedactSourceCredentials(source))
+		for _, v := range views {
+			fmt.Fprintf(c.Stderr, "  %s: %s\n", v.Scope, v.Origin)
+		}
+	}
+	return nil
+}
+
+// The reasons that can refuse a source, as the Rust message spells them.
+var reasonNames = map[string]string{
+	update.ReasonLocal: "Local", update.ReasonSSH: "Ssh", update.ReasonUnsupportedScheme: "UnsupportedScheme",
+}
+
+// refusalError words a refusal with this surface's flags and variables.
+func refusalError(source string, err error) error {
+	var refusal *update.Refusal
+	if !errors.As(err, &refusal) {
+		return err
+	}
+	source = git.RedactSourceCredentials(source)
+	switch {
+	case refusal.Kind == update.Ambiguous:
+		return fmt.Errorf("source '%s' matches %d repositories:\n  %s\nRun it again with the SOURCE_URL of the one you mean.",
+			source, len(refusal.Origins), strings.Join(refusal.Origins, "\n  "))
+	case refusal.Kind == update.NeedsCredential:
+		return errors.New("Could not read this source. Either it needs a credential (log in with git — e.g. `gh auth login` — or set GIT_PASSWORD for any host, or GITHUB_TOKEN for github.com, in the environment) or the repo/ref does not exist or is not visible to the credential already in use.")
+	case refusal.Kind == update.FetchFailed:
+		return fmt.Errorf("Failed to fetch source repository '%s': %s", source, git.RedactSourceCredentials(refusal.Detail))
+	case refusal.Reason == update.ReasonAmbiguousHost:
+		return fmt.Errorf("source '%s' has a skill recorded without its host (a self-hosted GitLab?); reinstall that skill from the real URL", source)
+	}
+	return fmt.Errorf("source '%s' cannot be fetched (%s); only HTTPS / owner/repo git sources are supported",
+		source, reasonNames[refusal.Reason])
 }

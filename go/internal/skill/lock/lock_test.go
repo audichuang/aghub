@@ -350,6 +350,19 @@ func TestAtomicWrite(t *testing.T) {
 	}
 }
 
+// The write fails, and must not leave the target behind as a directory.
+func TestAtomicWriteTrailingSeparator(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"out.json/", "out.json//", "out.json/.", "out.json/./"} {
+		if AtomicWrite(dir+"/"+name, []byte("x")) == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
+			t.Fatalf("%s left %v (%v)", name, left, err)
+		}
+	}
+}
+
 func TestConcurrentModifyLosesNothing(t *testing.T) {
 	isolate(t)
 	done := make(chan error)

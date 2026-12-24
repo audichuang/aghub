@@ -174,6 +174,23 @@ func tilde(path string) *string {
 	return &out
 }
 
+// Root is the folder a discovered skill lives in, its link followed: the inverse
+// of convert. "" without a home.
+func Root(s model.Skill) string {
+	marker := s.CanonicalPath
+	if marker == nil {
+		marker = s.SourcePath
+	}
+	if marker == nil {
+		return ""
+	}
+	path := *marker
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		path = paths.Join(paths.Home(), rest)
+	}
+	return strings.TrimSuffix(path, string(os.PathSeparator)+"SKILL.md")
+}
+
 func stripPrefix(path, base string) (string, bool) {
 	p, b := components(path), components(base)
 	if len(b) > len(p) {

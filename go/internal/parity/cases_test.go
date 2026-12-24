@@ -155,8 +155,9 @@ func TestCases(t *testing.T) {
 		transfer + " --to=codex cursor", transfer + " --to codex bogus", transfer + " extra --to codex",
 		transfer + " --to codex -a claude cursor", transfer + " --to codex -- cursor",
 		"plugin marketplace add x y", "plugin marketplace add --sparse a x", "plugin marketplace add x --sparse=a b",
-		"plugin marketplace add x --sparse a -a claude b", "check skills --write-result",
-		"check skills --write-result --online", "check skills --write-result=",
+		"plugin marketplace add x --sparse a -a claude b",
+		// The bare --write-result differs on purpose (#116): TestWriteResultDefaultPath.
+		"check skills --write-result=",
 		"add mcps --name x --command c --from=",
 	} {
 		cases = append(cases, parityCase{name: "args " + args, args: line(args)})

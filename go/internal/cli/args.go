@@ -270,8 +270,8 @@ func (l *level) resolve() error {
 	} else if list := l.cmd.Annotations[p.name+possible]; list != "" {
 		choices = strings.Split(list, ", ")
 	}
-	if len(p.values) == 0 && strings.HasSuffix(shown, "]") { // an optional value
-		p.values = []string{""}
+	if len(p.values) == 0 && p.flag.NoOptDefVal != "" { // an optional value
+		return l.give(p.name)
 	}
 	if len(p.values) == 0 {
 		return invalidValue("", shown, choices)

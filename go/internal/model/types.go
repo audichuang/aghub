@@ -41,6 +41,14 @@ type WriteScope struct {
 	ProjectRoot string
 }
 
+// Kind is the config layer the scope writes.
+func (s WriteScope) Kind() ResourceScope {
+	if s.ProjectRoot == "" {
+		return GlobalOnly
+	}
+	return ProjectOnly
+}
+
 // TransportType is the serialized tag of an McpTransport.
 type TransportType string
 
