@@ -85,7 +85,11 @@ func CheckboxGroup(label string, body func()) ui.Element {
 // result with Label.
 func Switch(on *ui.Signal[bool], label string) ui.Element {
 	b := ui.SwitchBase(on)
-	b.Style(s.Gap(Space3), s.Align(s.Center), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.NoShrink(true)).FocusRing(false)
+	b.Style(
+		s.Gap(Space3), s.Align(s.Center), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		// An opacity of its own fades it as one group, as CSS does.
+		s.Disabled(s.Opacity(.5)),
+	).FocusRing(false)
 	if label != "" {
 		b.Label(label)
 	}
@@ -95,18 +99,16 @@ func Switch(on *ui.Signal[bool], label string) ui.Element {
 		slide := ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 250 * time.Millisecond}, Colors: true, Pose: true})
 		track := ui.Row().Style(
 			s.Width(Space10), s.Height(Space5), s.Radius(RadiusField), s.Align(s.Center), s.PaddingLeft(Space0_5),
-			s.NoShrink(true), s.Background(func() s.Color {
-				if on.Get() {
-					return Accent
-				}
-				return Default
-			}), s.GroupHover(s.Opacity(.8)), slide,
+			s.NoShrink(true), s.Background(Default), s.GroupHover(s.Background(Default.Alpha(.8))),
+			s.When(on.Get, s.Background(Accent), s.GroupHover(s.Background(AccentHover))), slide,
 		)
 		b.Group()
 		track.Children(func() {
 			// 22 of the 40px track, 2px inside either end.
 			ui.Box().Style(
 				s.Width(22), s.Height(Space4), s.Radius(Radius), s.Background(s.RGB(255, 255, 255)), s.Shadow(SurfaceShadow),
+				s.Disabled(s.Background(DefaultForeground.Alpha(.2))),
+				s.When(on.Get, s.Background(AccentForeground), s.Shadow(thumbOnShadow), s.Disabled(s.Background(AccentForeground), s.Opacity(.4))),
 				s.X(func() float32 {
 					if on.Get() {
 						return 14
@@ -120,6 +122,13 @@ func Switch(on *ui.Signal[bool], label string) ui.Element {
 		}
 	})
 	return b
+}
+
+// thumbOnShadow is the chosen thumb's, the same in dark.
+var thumbOnShadow = []s.BoxShadow{
+	{Blur: 5, Color: s.RGBA(0, 0, 0, .02)},
+	{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, .06)},
+	{Blur: 1, Color: s.RGBA(0, 0, 0, .3)},
 }
 
 // ToggleItem is one button of a ToggleGroup.
