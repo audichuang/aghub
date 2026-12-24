@@ -15,6 +15,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/load"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/settings"
 	"github.com/audichuang/aghub/go/internal/skills"
 	"github.com/audichuang/aghub/go/internal/update"
@@ -127,7 +128,7 @@ func syncTargets(c *Context, scope model.WriteScope) []model.AgentType {
 	}
 	disabled, _, err := settings.ReadDisabled()
 	if err != nil {
-		c.Log().Warnf("ignoring unreadable agent settings: %v", err)
+		c.Log().Warnf("ignoring unreadable agent settings in %q: %v", paths.AppDataDir(), err)
 	}
 	var out []model.AgentType
 	for _, d := range agents.All {

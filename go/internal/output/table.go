@@ -54,6 +54,11 @@ func Table(rows [][]string) string {
 		}
 	}
 	b.WriteByte('\n')
-	rule("└", "┴", "┘")
+	// tabled draws the header rule in the bottom's place when there are no rows.
+	if len(rows) == 1 {
+		rule("├", "┼", "┤")
+	} else {
+		rule("└", "┴", "┘")
+	}
 	return b.String()
 }

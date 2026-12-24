@@ -28,7 +28,7 @@ func ReadDirs(dirs []string) ([]model.Skill, error) {
 		w := walker{}
 		w.dir(dir)
 		if w.failure != nil {
-			return nil, w.failure
+			return nil, &model.Error{Code: model.CodeIO, Message: "IO error: " + w.failure.Error()}
 		}
 		sortByName(w.skills)
 		for _, s := range w.skills {
@@ -53,7 +53,7 @@ type walker struct {
 
 func (w *walker) fail(path, message string) {
 	if w.failure == nil {
-		w.failure = &model.Error{Code: model.CodeIO, Message: "IO error: " + path + ": " + message}
+		w.failure = errors.New(path + ": " + message)
 	}
 }
 

@@ -53,10 +53,10 @@ func (f Fetched) name() (string, error) {
 	return parsed.Name, nil
 }
 
-func (f Fetched) guard(name string, scope model.WriteScope) error {
-	_, err := Adoption{Name: name, SourceRoot: skillSourceRoot(f.SkillFile), Scope: scope, Source: f.Source,
-		Fetched: f.Source.SourceType != "local"}.Guard()
-	return err
+func (f Fetched) guard(name string, scope model.WriteScope) (Owner, bool, error) {
+	owner, tracked, _, err := Adoption{Name: name, SourceRoot: skillSourceRoot(f.SkillFile), Scope: scope, Source: f.Source,
+		Fetched: f.Source.SourceType != "local"}.check()
+	return owner, tracked, err
 }
 
 // PreflightFetched is the refusal InstallFetched would give, without the lock
@@ -66,19 +66,8 @@ func PreflightFetched(f Fetched, scope model.WriteScope) error {
 	if err != nil {
 		return err
 	}
-	return f.guard(name, scope)
-}
-
-// recorded is the entry an install would replace.
-type recorded struct{ ref, path, commit *string }
-
-func recordedEntry(name string, scope model.WriteScope) (recorded, bool) {
-	if scope.ProjectRoot == "" {
-		e, ok := lock.ReadGlobal().Skills[name]
-		return recorded{e.Ref, e.SkillPath, e.RefCommit}, ok
-	}
-	e, ok := lock.ReadLocal(scope.ProjectRoot).Skills[name]
-	return recorded{e.Ref, e.SkillPath, e.RefCommit}, ok
+	_, _, err = f.guard(name, scope)
+	return err
 }
 
 func same(a, b *string) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
@@ -103,10 +92,10 @@ func (m Mutation) InstallFetched(f Fetched, targets []model.AgentType) (FetchedR
 	if err != nil {
 		return none, model.InvalidConfig("Failed to hash skill: " + err.Error())
 	}
-	if err := f.guard(name, m.Scope); err != nil {
+	owner, tracked, err := f.guard(name, m.Scope)
+	if err != nil {
 		return none, err
 	}
-	owner, tracked := recordedEntry(name, m.Scope)
 	// Before the first write: an unreadable lock must not leave an untracked skill.
 	if err := lock.EnsureWritable(m.Scope.ProjectRoot == "", m.Scope.ProjectRoot); err != nil {
 		return none, ioFailure(err)
@@ -124,8 +113,8 @@ func (m Mutation) InstallFetched(f Fetched, targets []model.AgentType) (FetchedR
 	// The lock follows what was created, or a changed coordinate: a re-run that
 	// changed nothing must not rewrite it.
 	differs := func(want, have *string) bool { return want != nil && !same(want, have) }
-	heal := tracked && (differs(f.Source.Ref, owner.ref) || differs(f.RefCommit, owner.commit) ||
-		owner.path == nil || *owner.path != f.SkillPath)
+	heal := tracked && (differs(f.Source.Ref, owner.Ref) || differs(f.RefCommit, owner.Commit) ||
+		owner.Path == nil || *owner.Path != f.SkillPath)
 	if !done.CreatedMaster && len(done.CreatedDirs) == 0 && !(!tracked && covered) && !heal {
 		return report, nil
 	}
@@ -144,10 +133,10 @@ func (m Mutation) InstallFetched(f Fetched, targets []model.AgentType) (FetchedR
 	}
 	if tracked {
 		if source.Ref == nil {
-			source.Ref = owner.ref
+			source.Ref = owner.Ref
 		}
-		if commit == nil && owner.path != nil && *owner.path == f.SkillPath && same(owner.ref, source.Ref) {
-			commit = owner.commit
+		if commit == nil && owner.Path != nil && *owner.Path == f.SkillPath && same(owner.Ref, source.Ref) {
+			commit = owner.Commit
 		}
 	}
 	path := f.SkillPath

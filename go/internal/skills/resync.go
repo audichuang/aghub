@@ -2,10 +2,12 @@ package skills
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
@@ -394,7 +396,7 @@ func (m Mutation) prepareSwap(source, target string) (*dirSwap, error) {
 	if err := os.MkdirAll(parent, 0o777); err != nil {
 		return nil, err
 	}
-	stageRoot, err := os.MkdirTemp(parent, ".aghub-stage-*")
+	stageRoot, err := uniqueTempDir(parent, ".aghub-stage")
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +406,7 @@ func (m Mutation) prepareSwap(source, target string) (*dirSwap, error) {
 		err = RegularMarker(paths.Join(s.staged, "SKILL.md"))
 	}
 	if err == nil {
-		s.backupRoot, err = os.MkdirTemp(parent, ".aghub-backup-*")
+		s.backupRoot, err = uniqueTempDir(parent, ".aghub-backup")
 	}
 	if err != nil {
 		m.cleanup(stageRoot)
@@ -472,6 +474,20 @@ func (m Mutation) rollbackSwaps(swaps []*dirSwap) string {
 
 func (m Mutation) cleanup(dir string) {
 	if err := os.RemoveAll(dir); err != nil {
-		m.Log.Warnf("skill swap succeeded but failed to remove temp dir '%s': %s", dir, model.IOMessage(err))
+		m.Log.Warnf("failed to remove skill-swap temp %s: %s", dir, model.IOMessage(err))
 	}
+}
+
+var tempCounter atomic.Uint64
+
+// uniqueTempDir names a swap temp as the Rust build does and keeps the default
+// directory mode, so one left behind reads the same from either build.
+func uniqueTempDir(parent, prefix string) (string, error) {
+	for range 100 {
+		dir := paths.Join(parent, fmt.Sprintf("%s-%d-%d", prefix, os.Getpid(), tempCounter.Add(1)-1))
+		if err := os.Mkdir(dir, 0o777); !errors.Is(err, fs.ErrExist) {
+			return dir, err
+		}
+	}
+	return "", errors.New("could not create unique staging directory")
 }

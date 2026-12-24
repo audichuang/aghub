@@ -42,7 +42,7 @@ func TargetExists(name string) error {
 
 // NameExists reports a lock entry or an on-disk directory under name.
 func NameExists(name string, scope model.WriteScope) bool {
-	if _, ok := recordedEntry(name, scope); ok {
+	if _, ok := LockOwner(name, scope); ok {
 		return true
 	}
 	safe := sanitize.Name(name)

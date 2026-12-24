@@ -212,7 +212,7 @@ func (m Mutation) removeOld(name string, dirs []string) error {
 			}
 		}
 	}
-	if err := m.removePaths(name, plan, roots); err != nil {
+	if err := m.removePaths("partial removal failure for old skill", name, plan, roots); err != nil {
 		return err
 	}
 
@@ -272,12 +272,12 @@ func (m Mutation) removeOld(name string, dirs []string) error {
 	if !kept && real != "" && underAny(real, roots) {
 		plan = append(plan, master)
 	}
-	return m.removePaths(name, plan, roots)
+	return m.removePaths("old Master removal failed for", name, plan, roots)
 }
 
 // removePaths removes links before what they point at, and keeps whichever half
 // of a pair would be left dangling or unreadable by a failure.
-func (m Mutation) removePaths(name string, plan []string, roots []string) error {
+func (m Mutation) removePaths(warning, name string, plan []string, roots []string) error {
 	var failures, failedDirs, stuckTargets []string
 	under := func(path string, dirs []string) bool {
 		return slices.ContainsFunc(dirs, func(d string) bool { return within(path, d) })
@@ -317,6 +317,6 @@ func (m Mutation) removePaths(name string, plan []string, roots []string) error 
 	if len(failures) == 0 {
 		return nil
 	}
-	m.Log.Warnf("rename: partial removal failure for old skill '%s': %s", name, strings.Join(failures, "; "))
+	m.Log.Warnf("rename: %s '%s': %s", warning, name, strings.Join(failures, "; "))
 	return errors.New("Partial removal failure removing old skill '" + name + "'")
 }
