@@ -145,6 +145,8 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
         $client = [Win.Api+RECT]::new()
         [void][Win.Api]::GetClientRect($hwnd, [ref]$client)
         Say "     $run client $($client.Right)x$($client.Bottom) px, working set $([int]($p.WorkingSet64 / 1MB)) MB"
+        # At 150% the window does not fit a 1080-row screen.
+        if ($dpi -eq 96) { Check ($client.Right -eq 1200 -and $client.Bottom -eq 800) "$run page is 1200x800" }
         WindowShot "$run-window" $hwnd
         $named = SearchField $hwnd
         if ($named) { Say "     $run search field is named '$($named.Current.Name)'" }
