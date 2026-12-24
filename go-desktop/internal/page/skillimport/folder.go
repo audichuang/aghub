@@ -24,8 +24,9 @@ type FolderOptions struct {
 	Pick func(directory bool) (string, error)
 }
 
-func systemPick(directory bool) (string, error) {
-	o := mygo.OpenDialogOptions{Directory: directory}
+// parent owns the dialog, as in Tauri: without one it can hide behind the app.
+func systemPick(parent *mygo.Window, directory bool) (string, error) {
+	o := mygo.OpenDialogOptions{Parent: parent, Directory: directory}
 	if !directory {
 		o.Filters = []mygo.FileFilter{
 			{Name: "Skill Files", Extensions: []string{"zip", "skill", "json", "toml", "yaml", "yml"}},
@@ -42,14 +43,17 @@ func systemPick(directory bool) (string, error) {
 // ImportFolderPanel is ImportSkillPanel.
 func ImportFolderPanel(e *page.Env, o FolderOptions) {
 	t := e.T
-	if o.Pick == nil {
-		o.Pick = systemPick
-	}
 	f := newAgentForm(e)
 	path := ui.NewSignal("")
 
 	choose := func(directory bool) {
-		async(e, func(context.Context) (string, error) { return o.Pick(directory) }, func(chosen string, err error) {
+		pick := o.Pick
+		if pick == nil {
+			// Only the UI goroutine knows its window.
+			parent := mygo.CurrentWindow()
+			pick = func(directory bool) (string, error) { return systemPick(parent, directory) }
+		}
+		async(e, func(context.Context) (string, error) { return pick(directory) }, func(chosen string, err error) {
 			switch {
 			case err != nil:
 				f.failure.Set(t.T("importError", "error", reason(err)))

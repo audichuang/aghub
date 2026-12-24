@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"net/url"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -280,10 +279,10 @@ func (m *Model) locationRow(skill string, l logic.LocationGroup) {
 	kit.Well().Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Start)).Children(func() {
 			ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
-				kit.Text(path.Dir(l.SourcePath), kit.TextXS, kit.LineXS, kit.Foreground).
+				kit.Text(logic.Dir(l.SourcePath), kit.TextXS, kit.LineXS, kit.Foreground).
 					Style(s.Font("monospace"), s.Shrink(1)).Tooltip(l.SourcePath)
 				if canonical != "" {
-					kit.IconButton("Link", 12, 24, kit.Muted, m.t.T("symlink"), nil).Tooltip(m.t.T("symlink") + "\n" + path.Dir(canonical))
+					kit.IconButton("Link", 12, 24, kit.Muted, m.t.T("symlink"), nil).Tooltip(m.t.T("symlink") + "\n" + logic.Dir(canonical))
 				}
 			})
 			kit.Text(strings.Join(names, ", "), 11, 16.5, kit.Muted).Style(s.MarginTop(kit.Space0_5))
