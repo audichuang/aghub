@@ -19,7 +19,8 @@ func WarningModal(open *ui.Signal[bool], o ModalOptions, body, footer func()) {
 				Icon("ExclamationTriangle", Space5, Warning)
 				heading(o.Title)
 			})
-			dialogBody(body)
+			// The 3px the body keeps for focus rings, as in AlertDialog.
+			dialogBody(body).Style(s.Padding(Space2+3, 0, 3, 0))
 			dialogFooter(footer)
 		})
 	})
