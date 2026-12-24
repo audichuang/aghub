@@ -1,0 +1,2 @@
+# Byte-exact fixtures: the folder hash goldens break under CRLF conversion.
+* -text

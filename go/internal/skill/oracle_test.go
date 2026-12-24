@@ -1,0 +1,189 @@
+package skill
+
+import (
+	"encoding/json"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/audichuang/aghub/go/internal/skill/lock"
+)
+
+// These compare against the released Rust binary; set AGHUB_ORACLE to run them.
+func oracle(t *testing.T) func(args ...string) ([]byte, error) {
+	bin := os.Getenv("AGHUB_ORACLE")
+	if bin == "" || runtime.GOOS == "windows" {
+		t.Skip("set AGHUB_ORACLE to the released aghub-cli")
+	}
+	home := t.TempDir()
+	env := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "XDG_CONFIG_HOME=" + home + "/config",
+		"XDG_DATA_HOME=" + home + "/data", "XDG_STATE_HOME=" + home + "/state", "AGHUB_DATA_DIR=" + home + "/aghub"}
+	t.Setenv("XDG_STATE_HOME", home+"/state")
+	return func(args ...string) ([]byte, error) {
+		cmd := exec.Command(bin, append([]string{"-g", "-a", "claude"}, args...)...)
+		cmd.Env, cmd.Dir = env, home
+		return cmd.CombinedOutput()
+	}
+}
+
+// The folder hash depends on the collation order of every name at once, so a
+// single divergence from the Rust collator anywhere changes the digest.
+func TestOracleHash(t *testing.T) {
+	run := oracle(t)
+	ranges := [][2]rune{
+		{' ', '~'}, {'a', 'z'}, {'A', 'Z'}, {0xA0, 0x24F}, {0x300, 0x36F}, {0x370, 0x3FF}, {0x400, 0x4FF},
+		{0x591, 0x6FF}, {0x900, 0x9FF}, {0xE00, 0xEFF}, {0xF00, 0xFBC}, {0x1000, 0x109F}, {0x1100, 0x11FF},
+		{0x1E00, 0x1FFF}, {0x2000, 0x2BFF}, {0x3000, 0x30FF}, {0x3400, 0x3500}, {0x4E00, 0x4F00}, {0xAC00, 0xAD00},
+		{0xF900, 0xFAFF}, {0xFB00, 0xFFEE}, {0x1F300, 0x1F9FF}, {0x20000, 0x20100},
+	}
+	for round := range 6 {
+		r := rand.New(rand.NewPCG(uint64(round), 7))
+		name := "h" + string(rune('a'+round))
+		source := filepath.Join(t.TempDir(), name)
+		put(t, filepath.Join(source, "SKILL.md"), md(name))
+		for made := 0; made < 2500; {
+			var b strings.Builder
+			// Few ranges per name, so names share prefixes and differ late.
+			pick := ranges[r.IntN(len(ranges))]
+			for range 1 + r.IntN(6) {
+				if r.IntN(3) == 0 {
+					pick = ranges[r.IntN(len(ranges))]
+				}
+				c := pick[0] + r.Int32N(pick[1]-pick[0]+1)
+				if c != '/' {
+					b.WriteRune(c)
+				}
+			}
+			if s := b.String(); s != "" && s != "." && s != ".." && len(s) < 200 {
+				// The filesystem refuses some names; O_EXCL skips its aliases.
+				if f, err := os.OpenFile(filepath.Join(source, s), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
+					f.Write([]byte{byte(made)})
+					f.Close()
+				}
+				made++
+			}
+		}
+		if out, err := run("add", "skill", "--from", source); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		var lockFile struct {
+			Skills map[string]struct{ ContentHash string }
+		}
+		data, err := os.ReadFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "skills", ".skill-lock.json"))
+		must(t, err)
+		must(t, json.Unmarshal(data, &lockFile))
+		files, err := CollectFiles(source)
+		must(t, err)
+		rust, got := lockFile.Skills[name].ContentHash, folderHash(t, source)
+		t.Logf("round %d: %d files, rust %s go %s", round, len(files), rust, got)
+		if rust != got {
+			t.Errorf("round %d: hashes differ", round)
+		}
+	}
+}
+
+// Go must rewrite a lock the Rust binary wrote without changing a byte.
+func TestOracleLockBytes(t *testing.T) {
+	run := oracle(t)
+	global := filepath.Join(os.Getenv("XDG_STATE_HOME"), "skills", ".skill-lock.json")
+	put(t, global, `{"version":3,"zeta":{"b":1,"a":[]},"alpha":[1.50,1e2,-0,18446744073709551615,18446744073709551616,1e30,1e-7,1.0e300,{},null,true,
+1e15,1e16,1e17,1.5e16,123456789012345680.0,9007199254740993.0,1e-4,1e-5,1e-6,1.234e-5,0.00001234,100e-2,-1e16,-9223372036854775808,-9223372036854775809,5e-324,1.7976931348623157e308,3.14,1E5,12345678.9012345],
+"text":"<&> \u0001\u007f\u2028é\t\/","skills":{"old":{"source":"s","sourceType":"git","sourceUrl":"u","skillFolderHash":"","installedAt":"i","updatedAt":"u","z":1,"a":{"y":1,"b":2}}},
+"dismissed":{"findSkillsPrompt":true,"other":1},"lastSelectedAgents":["claude"]}`)
+	source := filepath.Join(t.TempDir(), "bytes")
+	put(t, filepath.Join(source, "SKILL.md"), md("bytes"))
+	if out, err := run("add", "skill", "--from", source); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	rust, err := os.ReadFile(global)
+	must(t, err)
+	if !strings.Contains(string(rust), `"bytes"`) || !strings.Contains(string(rust), `"zeta"`) {
+		t.Fatalf("the oracle did not rewrite the seeded lock:\n%s", rust)
+	}
+	parsed, err := lock.ReadGlobalChecked()
+	must(t, err)
+	must(t, lock.WriteGlobal(parsed))
+	got, err := os.ReadFile(global)
+	must(t, err)
+	if string(got) != string(rust) {
+		t.Errorf("rust:\n%s\ngo:\n%s", rust, got)
+	}
+}
+
+// The Rust binary must read a package Go wrote. Its `add --from <file>` then
+// always fails hashing the file as a folder, so reaching that step is the proof;
+// a package it cannot parse stops earlier with another message.
+func TestOraclePackage(t *testing.T) {
+	run := oracle(t)
+	out := filepath.Join(t.TempDir(), "packed.skill")
+	must(t, Pack(testSkillDir(t, "packed"), out))
+	o, err := run("add", "skill", "--from", out)
+	if err == nil || !strings.Contains(string(o), "Failed to hash skill") {
+		t.Errorf("%v\n%s", err, o)
+	}
+}
+
+func TestOracleFrontmatter(t *testing.T) {
+	run := oracle(t)
+	values := []string{
+		"plain", "1.50", "7", "-0", "+12", "0x1F", "0o17", "0b11", "007", "1e3", "1.", ".5", "1_000", ".inf", "-.Inf", ".NaN",
+		"inf", "nan", "true", "False", "yes", "off", "null", "~", "", "2026-01-02", "'quoted'", "\"dq \\u00e9\"", "[a, b]", "{k: v, n: 1}",
+		"[]", "!!str 5", "!!int 5", "!custom x", "|\n  block\n  text", ">\n  folded\n  text", "a # comment", "&x anchored", "中文",
+		"18446744073709551616", "123456789012345678", "1e400", "0.1000000000000000055", "1e21",
+	}
+	for i, value := range values {
+		for _, field := range []string{"name", "description", "version", "author"} {
+			name := "f" + field[:1] + string(rune('a'+i/26)) + string(rune('a'+i%26))
+			front := map[string]string{"name": name, "description": "a description", "version": "v", "author": "a"}
+			front[field] = value
+			content := "---\n"
+			for _, key := range []string{"name", "description", "version", "author"} {
+				content += key + ": " + front[key] + "\n"
+			}
+			content += "---\nbody\n"
+			source := filepath.Join(t.TempDir(), name)
+			put(t, filepath.Join(source, "SKILL.md"), content)
+			out, err := run("--json", "add", "skill", "--from", source)
+			parsed, goErr := ParseSkillMD(content)
+			if (err != nil) != (goErr != nil) {
+				// The CLI may refuse a parsed name for its own reasons.
+				if goErr != nil || field != "name" {
+					t.Errorf("%s: %q: rust %v %s; go %v", field, value, err, out, goErr)
+				}
+				continue
+			}
+			if goErr != nil {
+				if !strings.Contains(string(out), goErr.Error()) && !strings.Contains(goErr.Error(), "Invalid YAML") {
+					t.Errorf("%s: %q: rust %s; go %v", field, value, out, goErr)
+				}
+				continue
+			}
+			out, err = run("--json", "describe", "skills", parsed.Name)
+			if err != nil {
+				t.Logf("%s: %q: describe: %s", field, value, out)
+				continue
+			}
+			var view struct {
+				Name, Description string
+				Version, Author   *string
+			}
+			must(t, json.Unmarshal(out, &view))
+			text := func(s *string) string {
+				if s == nil {
+					return "<none>"
+				}
+				return *s
+			}
+			if view.Name != parsed.Name || view.Description != parsed.Description ||
+				text(view.Version) != text(parsed.Version) || text(view.Author) != text(parsed.Author) {
+				t.Errorf("%s: %q:\nrust %q %q %q %q\ngo   %q %q %q %q", field, value,
+					view.Name, view.Description, text(view.Version), text(view.Author),
+					parsed.Name, parsed.Description, text(parsed.Version), text(parsed.Author))
+			}
+		}
+	}
+}

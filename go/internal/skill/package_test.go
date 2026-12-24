@@ -1,0 +1,136 @@
+package skill
+
+import (
+	"archive/zip"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func writeZip(t *testing.T, entries ...string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "a.skill")
+	f, err := os.Create(path)
+	must(t, err)
+	defer f.Close()
+	z := zip.NewWriter(f)
+	for i := 0; i < len(entries); i += 2 {
+		w, err := z.Create(entries[i])
+		must(t, err)
+		_, err = w.Write([]byte(entries[i+1]))
+		must(t, err)
+	}
+	must(t, z.Close())
+	return path
+}
+
+func entryNames(t *testing.T, path string) []string {
+	t.Helper()
+	entries, closer, err := openArchive(path)
+	must(t, err)
+	defer closer.Close()
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func TestPackAndUnpack(t *testing.T) {
+	dir := testSkillDir(t, "test-skill")
+	out := filepath.Join(t.TempDir(), "nested", "test-skill.skill")
+	must(t, Pack(dir, out))
+	unpacked := filepath.Join(t.TempDir(), "unpacked")
+	must(t, Unpack(out, unpacked))
+	for _, f := range []string{"SKILL.md", "scripts/test.sh"} {
+		if !exists(filepath.Join(unpacked, "test-skill", f)) {
+			t.Error("missing", f)
+		}
+	}
+	content, err := ReadSkillMD(out)
+	must(t, err)
+	if !strings.Contains(content, "name: test-skill") {
+		t.Error(content)
+	}
+}
+
+// The expected list is what the released Rust binary's walk produces: an
+// excluded directory loses its own entry, not its contents.
+func TestPackExclusions(t *testing.T) {
+	root := filepath.Join(tree(t, map[string]string{
+		"s/SKILL.md": md("s"), "s/.DS_Store": "", "s/a.pyc": "", "s/Thumbs.db": "", "s/script.sh": "",
+		"s/node_modules/m.js": "", "s/tests/t.sh": "", "s/sub/tests/u.sh": "", "s/__pycache__/x.pyc": "",
+	}), "s")
+	out := filepath.Join(t.TempDir(), "s.skill")
+	must(t, Pack(root, out))
+	want := []string{"s/SKILL.md", "s/node_modules/m.js", "s/script.sh", "s/sub/", "s/sub/tests/", "s/sub/tests/u.sh", "s/tests/t.sh"}
+	if got := entryNames(t, out); !slices.Equal(got, want) {
+		t.Error(got)
+	}
+}
+
+func TestPackErrors(t *testing.T) {
+	empty := t.TempDir()
+	out := filepath.Join(t.TempDir(), "o.skill")
+	var own *Error
+	if err := Pack(filepath.Join(empty, "no"), out); !errors.As(err, &own) || own.Kind != ErrNotFound {
+		t.Error(err)
+	}
+	if err := Pack(empty, out); !errors.As(err, &own) || own.Kind != ErrMissingSkillMD {
+		t.Error(err)
+	}
+	if _, err := ReadSkillMD(writeZip(t, "a.txt", "")); !errors.As(err, &own) || own.Kind != ErrMissingSkillMD {
+		t.Error(err)
+	}
+}
+
+func TestUnpackRefusesCollisions(t *testing.T) {
+	archive := writeZip(t, "s/SKILL.md", md("s"), "s/assets/x.txt", "first", `s\assets\x.txt`, "second")
+	out := filepath.Join(t.TempDir(), "out")
+	err := Unpack(archive, out)
+	var own *Error
+	if !errors.As(err, &own) || own.Kind != ErrInvalidFormat || !strings.Contains(err.Error(), "two archive entries extract to the same path") {
+		t.Error(err)
+	}
+	if exists(filepath.Join(out, "s", "assets", "x.txt")) {
+		t.Error("something was written")
+	}
+}
+
+func TestUnpackCannotEscape(t *testing.T) {
+	archive := writeZip(t, "../../evil.txt", "1", "/abs/evil.txt", "2", `C:\win\evil.txt`, "3", "a/../../b.txt", "4")
+	base := t.TempDir()
+	out := filepath.Join(base, "one", "two")
+	must(t, Unpack(archive, out))
+	for _, f := range []string{"evil.txt", "abs/evil.txt", "win/evil.txt", "a/b.txt"} {
+		if !exists(filepath.Join(out, filepath.FromSlash(f))) {
+			t.Error("missing", f)
+		}
+	}
+	if exists(filepath.Join(base, "evil.txt")) || exists(filepath.Join(base, "one", "evil.txt")) {
+		t.Error("escaped")
+	}
+}
+
+func TestMangledName(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"a/b":              {"a/b", "a/b"},
+		"a\x00/b":          {"a", "a"},
+		`\\server\share\f`: {"f", "f"},
+		"c:d:x/./y":        {"x/y", "x/y"},
+		"CON.txt/a<b. ":    {"CON.txt/a<b. ", "_CON.txt/a-b"},
+		"...":              {"...", "_"},
+		"com¹/lpt0":        {"com¹/lpt0", "_com¹/lpt0"},
+	} {
+		if unix, win := mangledName(in, false), mangledName(in, true); unix != want[0] || win != want[1] {
+			t.Errorf("%q: %q %q", in, unix, win)
+		}
+	}
+	if got := decodeName("caf\x82"); got != "café" {
+		t.Error(got)
+	}
+}
