@@ -94,6 +94,8 @@ type TreeNode struct {
 type Client struct {
 	Base string // as http://127.0.0.1:8899/api/v1
 	HTTP *http.Client
+
+	retryDelay time.Duration // tests shorten it
 }
 
 func New(base string) *Client {
