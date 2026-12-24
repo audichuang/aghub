@@ -56,6 +56,23 @@ func (s *Server) Set(o Options) {
 	s.opts = o
 }
 
+// pageRoutes holds the routes page_<page>.go files add, so that a page needs
+// no edit here: its recordings are fixtures/<page>/<name>.json, and
+// <name>.empty.json is what Options.Empty answers, where there is one.
+var pageRoutes = http.NewServeMux()
+
+// recording is a fixture name, kept in pageRoutes as if it were a handler.
+type recording string
+
+func (recording) ServeHTTP(http.ResponseWriter, *http.Request) {}
+
+// serve answers pattern, as "GET agents/{agent}/sub-agents", with the fixture
+// of that name.
+func serve(pattern, fixture string) {
+	method, route, _ := strings.Cut(pattern, " ")
+	pageRoutes.Handle(method+" /api/v1/"+route, recording(fixture))
+}
+
 var routes = map[string]string{
 	"agents":                    "agents",
 	"agents/availability":       "availability",
@@ -96,6 +113,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 	name, ok := routes[path]
+	if !ok {
+		h, _ := pageRoutes.Handler(r)
+		var page recording
+		page, ok = h.(recording)
+		name = string(page)
+	}
 	if path == "skills/open" && r.Method == http.MethodPost && o.Upstream == nil {
 		io.WriteString(w, o.OpenError)
 		return
@@ -136,6 +159,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	b, err := fixtures.ReadFile("fixtures/" + name + ".json")
+	if o.Empty {
+		if empty, e := fixtures.ReadFile("fixtures/" + name + ".empty.json"); e == nil {
+			b, err = empty, nil
+		}
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
