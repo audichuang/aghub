@@ -187,7 +187,7 @@ func (r *Resources) body() {
 	t := r.Env.T
 	d, a, mcps, skills, subAgents := r.parts()
 	if d.Loading {
-		ui.Column().Style(s.Padding(kit.Space6), s.Align(s.Center)).Children(func() { kit.Spinner(32) })
+		kit.Centered().Children(func() { kit.Spinner(32) })
 		return
 	}
 	query := r.Query.Get()
@@ -205,7 +205,7 @@ func (r *Resources) body() {
 	}
 	if len(subAgents) > 0 {
 		SectionHeader("CpuChip", t.T("subAgents"), len(subAgents))
-		ui.Column().Style(s.Padding(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		ui.Column().Style(s.Padding(kit.Space2), s.Gap(kit.Space1), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			for _, g := range subAgents {
 				name := g.items[0].Name
 				if !strings.Contains(strings.ToLower(name), strings.ToLower(query)) {
