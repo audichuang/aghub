@@ -338,7 +338,7 @@ function StoredPreferences {
         Start-Sleep -Seconds 5
         WindowShot 'stored-theme' $hwnd
         $name = (SearchField $hwnd)?.Current.Name
-        Check ($name -eq '搜尋技能...') "a stored language wins over an English system: '$name'"
+        Check ($name -in '搜尋技能...', '搜尋伺服器...') # whichever page it starts on "a stored language wins over an English system: '$name'"
         $image = [Drawing.Bitmap]::new((Join-Path $Out 'stored-theme.png'))
         $brightness = $image.GetPixel([int]($image.Width / 2), 16).GetBrightness() # the empty title bar
         $image.Dispose()
