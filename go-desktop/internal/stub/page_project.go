@@ -4,18 +4,18 @@ package stub
 // another answer puts SubagentsNet in front.
 
 func init() {
-	serve("GET agents/all/mcps", "project/mcps")
-	serve("GET agents/all/skills", "project/skills")
-	serve("GET agents/all/sub-agents", "project/sub-agents")
-	serve("GET skills/lock/project", "project/lock")
-	serve("GET skills/{name}/holders", "project/holders")
-	serve("POST skills/repair", "project/repair")
+	override("GET agents/all/mcps", "project/mcps")
+	override("GET agents/all/skills", "project/skills")
+	override("GET agents/all/sub-agents", "project/sub-agents")
+	override("GET skills/lock/project", "project/lock")
+	override("GET skills/{name}/holders", "project/holders")
+	override("POST skills/repair", "project/repair")
 	serve("DELETE agents/{agent}/mcps/{name}", "project/ok")
 	serve("PUT agents/{agent}/mcps/{name}", "project/mcp")
-	serve("POST agents/{agent}/mcps", "project/mcp")
-	serve("DELETE skills/by-name", "project/removed")
-	serve("POST mcps/batch", "project/batch")
-	serve("POST mcps/reconcile", "project/operation")
+	override("POST agents/{agent}/mcps", "project/mcp")
+	override("DELETE skills/by-name", "project/removed")
+	override("POST mcps/batch", "project/batch")
+	override("POST mcps/reconcile", "project/operation")
 	serve("POST mcps/transfer", "project/operation")
 }
 

@@ -23,6 +23,13 @@ func TestSidebarAddsAProject(t *testing.T) {
 	server := httptest.NewServer(stub.New(stub.Options{}))
 	t.Cleanup(server.Close)
 	prefs := store.Open(filepath.Join(t.TempDir(), "store.json"))
+	// Past the first-run welcome, which covers the whole window.
+	if err := prefs.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := prefs.SaveOnboardingProgress(logic.OnboardingProgress{HasSeenWelcome: true}); err != nil {
+		t.Fatal(err)
+	}
 	table := i18n.Load("zh-Hant")
 	m := app.New(api.New(server.URL+"/api/v1"), table, "", prefs)
 	m.Navigate("/skills")

@@ -30,12 +30,27 @@ func TestPageRoute(t *testing.T) {
 	}
 }
 
-// Two pages may record one route, a built-in one too, and each gets its own,
-// which Fail and Delay reach. The fixtures stand for pages "disabled" and "usage".
+// A page may record a route its own way, a built-in one too, which Fail and
+// Delay then reach; every other page gets the owner's. The fixtures stand for
+// pages "disabled" and "usage".
 func TestPagesShareARoute(t *testing.T) {
 	serve("GET test/shared", "disabled")
-	serve("GET test/shared", "usage")
-	serve("GET agents", "usage")
+	override("GET test/shared", "usage")
+	override("GET agents", "usage")
+	for name, twice := range map[string]func(){
+		"a second owner":      func() { serve("GET test/shared", "usage") },
+		"a built-in's second": func() { serve("GET agents", "usage") },
+		"a second override":   func() { override("GET agents", "usage") },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s was recorded without a word", name)
+				}
+			}()
+			twice()
+		}()
+	}
 	s := New(Options{})
 	get := func(o Options, path string) (int, string) {
 		s.Set(o)

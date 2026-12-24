@@ -4,16 +4,12 @@ package stub
 // routes/credentials.rs and routes/integrations.rs. The answers to the writes
 // do not change what a later read returns.
 func init() {
-	for route, fixture := range map[string]string{
-		"GET agents":                    "settings/agents",
-		"GET agents/availability":       "settings/availability",
-		"GET agents/disabled":           "settings/disabled",
-		"PUT agents/disabled":           "settings/disabled",
-		"GET credentials":               "settings/credentials",
-		"POST credentials":              "settings/credential-created",
-		"DELETE credentials/{id}":       "settings/credential-created",
-		"GET integrations/code-editors": "settings/code-editors",
-	} {
-		serve(route, fixture)
-	}
+	override("GET agents", "settings/agents")
+	override("GET agents/availability", "settings/availability")
+	override("GET agents/disabled", "settings/disabled")
+	serve("PUT agents/disabled", "settings/disabled")
+	override("GET credentials", "settings/credentials")
+	override("POST credentials", "settings/credential-created")
+	serve("DELETE credentials/{id}", "settings/credential-created")
+	override("GET integrations/code-editors", "settings/code-editors")
 }

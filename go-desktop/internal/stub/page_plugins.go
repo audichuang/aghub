@@ -7,7 +7,6 @@ func init() {
 		"GET plugins/detail":                      "detail",
 		"GET plugins-market":                      "market",
 		"GET plugins/marketplaces":                "marketplaces",
-		"GET integrations/code-editors":           "editors",
 		"POST plugins/enable":                     "enabled",
 		"POST plugins/disable":                    "disabled",
 		"POST plugins/install":                    "install",
@@ -21,4 +20,5 @@ func init() {
 	} {
 		serve(pattern, "plugins/"+name)
 	}
+	override("GET integrations/code-editors", "plugins/editors")
 }
