@@ -120,7 +120,14 @@ func (r *Resources) Show() {
 		s.Width(320), s.NoShrink(true), s.Align(s.Stretch), s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
 	).Children(func() {
 		SearchHeader(r.Query, t.T("searchResources"), r.actions)
-		ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() { ui.Dynamic(r.body) })
+		// Outside the scroll view, which is as high as what it holds.
+		ui.DynamicOn(func() bool { return r.Data().Loading }, func(loading bool) {
+			if loading {
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Spinner(32) })
+				return
+			}
+			ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() { ui.Dynamic(r.body) })
+		})
 		count := func() int {
 			if r.MultiSelect == nil || !r.MultiSelect.Get() {
 				return 0
@@ -186,10 +193,6 @@ func (r *Resources) actions() {
 func (r *Resources) body() {
 	t := r.Env.T
 	d, a, mcps, skills, subAgents := r.parts()
-	if d.Loading {
-		kit.Centered().Children(func() { kit.Spinner(32) })
-		return
-	}
 	query := r.Query.Get()
 	if len(mcps) > 0 {
 		SectionHeader("Server", t.T("mcpServers"), len(mcps))
