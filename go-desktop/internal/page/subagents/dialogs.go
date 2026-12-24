@@ -240,6 +240,7 @@ func (v *view) transferDialog(key string) dialog {
 				st.applying.Set(false)
 				if err != nil {
 					v.danger(err.Error(), "")
+					// React leaves the rows turning here, unlike in the manage dialog.
 					st.states.Set(all(agents, agentState{refused, err.Error()}))
 					return
 				}

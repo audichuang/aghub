@@ -543,6 +543,29 @@ func TestTransferPartlyAndRefused(t *testing.T) {
 	s.shows("server went away")
 }
 
+// A copy refused as a whole ends the row's spinner with the reason, and can be
+// tried again.
+func TestTransferRefused(t *testing.T) {
+	s := open(t, stub.Options{}, projects, answer("GET", "scope=project", "list.project"), refuse("POST", "transfer", "server went away"))
+	s.choose()
+	s.pick("Codex")
+	s.press(t9n.T("transfer"))
+	s.wait("the reason in the row and the toast", func() bool {
+		n := 0
+		for _, text := range s.Texts() {
+			if text == "server went away" {
+				n++
+			}
+		}
+		return n == 2
+	})
+	s.wait("the button back", func() bool { b, ok := s.button(t9n.T("transfer")); return ok && !b.Disabled })
+	s.net.Set(answer("GET", "scope=project", "list.project"))
+	s.press(t9n.T("transfer"))
+	s.shows(t9n.T("transferApplied", "count", 1))
+	s.same(s.wrote(2), "POST /sub-agents/transfer "+source+destination, "POST /sub-agents/transfer "+source+destination)
+}
+
 func TestTransferDestinationUnread(t *testing.T) {
 	s := open(t, stub.Options{}, projects, refuse("GET", "scope=project", "not a directory"))
 	s.choose()
