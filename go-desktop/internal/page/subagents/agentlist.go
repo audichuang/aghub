@@ -92,14 +92,16 @@ func (v *view) agentList(l agentList) {
 						state agentState
 						diff  string
 					}
+					// React names these marks with keys no language has ("processing",
+					// "success", "failed"); these say the same with ones there are.
 					ui.DynamicOn(func() under { return under{l.states.Get()[a.ID], l.diff(a.ID)} }, func(u under) {
 						switch u.state.status {
 						case pending:
-							kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("processing"))
+							kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("applying"))
 						case succeeded:
-							kit.Icon("CheckCircle", 14, kit.Success).Label(t.T("success"))
+							kit.Icon("CheckCircle", 14, kit.Success).Label(t.T("done"))
 						case refused:
-							kit.Icon("XCircle", 14, kit.Danger).Label(t.T("failed"))
+							kit.Icon("XCircle", 14, kit.Danger).Label(t.T("unknownError"))
 							if u.state.err != "" {
 								kit.Text(u.state.err, kit.TextXS, kit.LineXS, kit.Danger).Role(ui.RoleAlert).Label(u.state.err)
 							}
