@@ -3,12 +3,6 @@ package mcp
 // The server panels of a project's page (pages/project/detail.tsx). They are
 // this page's, which writes to the global scope alone, so their client puts
 // the project on what they send.
-//
-// shortcut: two things follow from reusing them as they are. Copying a
-// server offers the projects, the own one included, and not the global scope,
-// and managing agents also offers those that only take global servers (the
-// server refuses them). Giving the view a scope and root of its own ends both
-// and this rewriting.
 
 import (
 	"bytes"
@@ -116,6 +110,14 @@ func (p *Project) Create(imports bool, done func()) {
 		return
 	}
 	v.createPanel()
+}
+
+// projectRoot is the project whose page shows the view, "" on the MCP page.
+func (v *view) projectRoot() string {
+	if t, ok := v.e.API.HTTP.Transport.(projectWrites); ok {
+		return t.root
+	}
+	return ""
 }
 
 // projectWrites puts the project on every write of the server panels, as React

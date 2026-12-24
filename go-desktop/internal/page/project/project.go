@@ -241,10 +241,7 @@ func (d *detail) data() page.ResourceData {
 }
 
 func (d *detail) list() {
-	open := func(mode string) {
-		d.sub.Leave()
-		d.mode.Set(mode)
-	}
+	open := func(mode string) { d.mode.Set(mode) }
 	list := &page.Resources{
 		Env: d.e, Query: d.search, Data: d.data, Mcps: d.mcpSel, Skills: d.skillSel, MultiSelect: d.multi,
 		SelectionChanged: d.selected,
@@ -337,6 +334,10 @@ func (d *detail) panel() {
 
 func (d *detail) show(k panelKey) {
 	done := func() { d.mode.Set("") }
+	// React makes the sub-agent panels anew each time they show.
+	if k.mode != "create-sub-agent" && (k.mode != "" || k.kind != "sub-agent") {
+		d.sub.Leave()
+	}
 	switch {
 	case k.waiting:
 		d.nothing()

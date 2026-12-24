@@ -145,7 +145,11 @@ func (v *view) newManage(group func() page.McpGroup) dialog {
 	return dialog{
 		show: func() {
 			target = group()
-			agents = v.capableIn("global", logic.SupportsMcp)
+			scope := "global"
+			if v.projectRoot() != "" {
+				scope = "project"
+			}
+			agents = v.capableIn(scope, logic.SupportsMcp)
 			has := installed()
 			checks = map[string]*ui.Signal[bool]{}
 			for _, a := range agents {
@@ -216,6 +220,9 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 		return !q.HasData || q.Fetching || !slices.ContainsFunc(chosen.Get(), func(a string) bool { return !holds(a) })
 	}
 
+	// A project's page also offers the global scope, as the value "global",
+	// which no project's path is.
+	const global = "global"
 	transfer := func() {
 		path, agents := destination.Peek(), chosen.Peek()
 		if applying.Peek() || path == "" || len(agents) == 0 {
@@ -225,7 +232,11 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 			Agent: orDefault(source.Agent, "claude"), Scope: installScope(sourceScope(source.Source)), Name: source.Name,
 		}}
 		for _, a := range agents {
-			req.Destinations = append(req.Destinations, api.TargetDto{Agent: a, Scope: installScope("project"), ProjectRoot: &path})
+			to := api.TargetDto{Agent: a, Scope: installScope("global")}
+			if path != global {
+				to.Scope, to.ProjectRoot = installScope("project"), &path
+			}
+			req.Destinations = append(req.Destinations, to)
 		}
 		results.Set(pendingResults(agents))
 		applying.Set(true)
@@ -251,14 +262,24 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 		})
 	}
 
-	// agentsAt is the choice of agents for the project at path.
-	agentsAt := func(path string) {
-		projects := v.e.Projects()
-		name := path
-		if i := slices.IndexFunc(projects, func(p logic.Project) bool { return p.Path == path }); i >= 0 {
-			name = projects[i].Name
+	// nameOf is what a destination is called.
+	nameOf := func(path string) string {
+		if path == global {
+			return t.T("globalScope")
 		}
-		there = page.Use(v.e, query.McpList(v.e.API, "project", path))
+		projects := v.e.Projects()
+		if i := slices.IndexFunc(projects, func(p logic.Project) bool { return p.Path == path }); i >= 0 {
+			return projects[i].Name
+		}
+		return path
+	}
+	// agentsAt is the choice of agents for the destination at path.
+	agentsAt := func(path string) {
+		name, scope, root := nameOf(path), "project", path
+		if path == global {
+			scope, root = "global", ""
+		}
+		there = page.Use(v.e, query.McpList(v.e.API, scope, root))
 		label := t.T("selectAgentsForCopy", "destination", name)
 		kit.Label(label)
 		type state struct {
@@ -290,7 +311,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 				return
 			}
 			transport := source.Transport
-			agents := v.capableIn("project", func(a api.AgentInfo) bool { return logic.SupportsMcpTransport(a, &transport) })
+			agents := v.capableIn(scope, func(a api.AgentInfo) bool { return logic.SupportsMcpTransport(a, &transport) })
 			if len(agents) == 0 {
 				ui.Text(t.T("noTargetAgents"))
 				return
@@ -334,14 +355,20 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 			kit.Modal(open, kit.ModalOptions{Title: t.T("transfer"), Close: t.T("menu.close"), Width: dialogWidth}, func() {
 				padded(kit.Space4, func() {
 					ui.Text(t.T("transferDescription", "name", source.Name))
-					projects := v.e.Projects()
-					if len(projects) == 0 {
+					// From a project: the global scope and the other projects.
+					own := v.projectRoot()
+					var paths []string
+					if own != "" {
+						paths = []string{global}
+					}
+					for _, p := range v.e.Projects() {
+						if p.Path != own {
+							paths = append(paths, p.Path)
+						}
+					}
+					if len(paths) == 0 {
 						ui.Text(t.T("noTransferDestinations"))
 						return
-					}
-					paths := make([]string, len(projects))
-					for i, p := range projects {
-						paths[i] = p.Path
 					}
 					ui.Watch(destination.Get, func(now, before string) {
 						if now != before {
@@ -353,12 +380,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 						kit.Label(t.T("selectDestinationScope"))
 						kit.SelectBox(destination, paths, kit.SelectOptions{
 							Secondary: true, NoMark: true, Placeholder: t.T("selectScopePlaceholder"),
-							Name: func(path string) string {
-								if i := slices.IndexFunc(projects, func(p logic.Project) bool { return p.Path == path }); i >= 0 {
-									return projects[i].Name
-								}
-								return path
-							},
+							Name: nameOf,
 						}).Label(t.T("selectDestinationScope"))
 					})
 					ui.DynamicOn(destination.Get, func(path string) {
