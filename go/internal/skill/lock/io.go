@@ -21,12 +21,7 @@ const (
 
 // join appends name without cleaning base, as Rust's PathBuf::join does: a
 // lexical ".." removal would name another directory after a symlink.
-func join(base, name string) string {
-	if base == "" || os.IsPathSeparator(base[len(base)-1]) {
-		return base + name
-	}
-	return base + string(os.PathSeparator) + name
-}
+func join(base, name string) string { return paths.Join(base, name) }
 
 // parent is the directory part of path, uncleaned; "." if it has none. Like
 // Rust's Path::parent it ignores a trailing separator or "." component, or

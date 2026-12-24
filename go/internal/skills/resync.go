@@ -452,7 +452,7 @@ func (m Mutation) rollbackSwaps(swaps []*dirSwap) string {
 	for _, s := range slices.Backward(swaps) {
 		var err error
 		if s.moved || s.committed {
-			if err = os.RemoveAll(s.target); err == nil && s.had {
+			if err = paths.RemoveDirAll(s.target); err == nil && s.had {
 				err = os.Rename(s.backup, s.target)
 			}
 		}
@@ -473,7 +473,7 @@ func (m Mutation) rollbackSwaps(swaps []*dirSwap) string {
 }
 
 func (m Mutation) cleanup(dir string) {
-	if err := os.RemoveAll(dir); err != nil {
+	if err := paths.RemoveDirAll(dir); err != nil {
 		m.Log.Warnf("failed to remove skill-swap temp %s: %s", dir, model.IOMessage(err))
 	}
 }

@@ -153,7 +153,7 @@ func installUniversal(source, master string, dirs []string, relative bool) (inst
 		report.createdMaster = true
 		if err := copyTree(source, master); err != nil {
 			// A partial Master would be taken as complete by every retry.
-			os.RemoveAll(master)
+			_ = paths.RemoveDirAll(master)
 			return report, errors.New(model.IOMessage(err))
 		}
 	case !errors.Is(err, fs.ErrExist):

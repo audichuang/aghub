@@ -104,7 +104,7 @@ func Rollback(name string, scope model.WriteScope, dirs []string, removeMaster b
 			_ = Unlink(target)
 		} else if info, err := os.Lstat(target); err == nil {
 			if info.IsDir() && contained(target, roots) {
-				_ = os.RemoveAll(target)
+				_ = paths.RemoveDirAll(target)
 			} else if info.Mode().IsRegular() {
 				_ = os.Remove(target)
 			}
@@ -115,7 +115,7 @@ func Rollback(name string, scope model.WriteScope, dirs []string, removeMaster b
 		return
 	}
 	if master := paths.Join(store, safe); paths.Exists(master) && contained(master, roots) {
-		_ = os.RemoveAll(master)
+		_ = paths.RemoveDirAll(master)
 	}
 }
 

@@ -321,7 +321,7 @@ func (m Mutation) restore(s snapshot) {
 			_ = Unlink(live)
 		} else if info, err := os.Lstat(live); err == nil {
 			if info.IsDir() {
-				_ = os.RemoveAll(live)
+				_ = paths.RemoveDirAll(live)
 			} else {
 				_ = os.Remove(live)
 			}

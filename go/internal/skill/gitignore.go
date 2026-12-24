@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // The subset of the Rust `ignore` crate that discovery with RespectGitignore
@@ -89,7 +91,7 @@ func (r *ignoreRules) enter(dir string) *ignoreRules {
 		repository: exists(filepath.Join(abs, ".git")) || exists(filepath.Join(abs, ".jj")),
 	}
 	if git, ok := gitDir(abs); ok {
-		l.exclude = loadPatterns(abs, git+"/info/exclude")
+		l.exclude = loadPatterns(abs, paths.Join(git, "info/exclude"))
 	}
 	return &ignoreRules{append(slices.Clip(r.levels), l), r.global, r.inRepo || l.repository}
 }
@@ -200,7 +202,7 @@ func gitDir(dir string) (string, bool) {
 		return "", false
 	}
 	if strings.HasPrefix(common, ".") {
-		common = private + "/" + common
+		common = paths.Join(private, common)
 	}
 	return common, true
 }

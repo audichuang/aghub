@@ -269,7 +269,7 @@ func (m Mutation) removePaths(warning, name string, plan []string, roots []strin
 			if slices.ContainsFunc(stuckTargets, func(t string) bool { return within(t, resolved) }) || !strictlyContained(path, roots) {
 				continue
 			}
-			if err := os.RemoveAll(path); err != nil {
+			if err := paths.RemoveDirAll(path); err != nil {
 				failedDirs = append(failedDirs, paths.ResolveExisting(path))
 				fail(path, err)
 			}
