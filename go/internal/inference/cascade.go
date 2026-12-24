@@ -8,18 +8,12 @@ import (
 // Deleting a provider first detaches every agent from it, so no config keeps
 // pointing at a removed one: the port of cascade.rs.
 
-func boundIDs(store Store, agentID, providerID string) ([]string, error) {
+func bindingsOf(store Store, agentID, providerID string) ([]Binding, error) {
 	rows, err := store.Bindings(agentID)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	for _, row := range rows {
-		if row.ProviderID == providerID {
-			ids = append(ids, row.ID)
-		}
-	}
-	return ids, nil
+	return slices.DeleteFunc(rows, func(r Binding) bool { return r.ProviderID != providerID }), nil
 }
 
 // sameAddress reports whether an agent's address is p's: as Rust compares them
@@ -33,11 +27,7 @@ func sameAddress(p Provider, found string) bool {
 
 // removeOpenCodeReferences matches by base URL and key: OpenCode has no binding
 // rows.
-func removeOpenCodeReferences(store Store, provider Provider, adapter OpenCode) error {
-	key, stored, err := store.APIKey(provider.ID)
-	if err != nil || !stored {
-		return err
-	}
+func removeOpenCodeReferences(provider Provider, key string, adapter OpenCode) error {
 	state, err := adapter.LoadProviders()
 	if err != nil {
 		return err
@@ -61,27 +51,60 @@ func removeOpenCodeReferences(store Store, provider Provider, adapter OpenCode) 
 }
 
 // DeleteProviderReferences removes Claude's, then Codex's, then OpenCode's
-// references. The first error stops it and nothing is undone: each done step
-// detached an agent from a provider about to go, and a retry continues.
+// references. The first error stops it; a done step detached an agent from a
+// provider about to go, and a retry continues.
+//
+// Rust leaves the key in Claude's settings once another model was picked there,
+// and in Codex tables that have no binding; both are removed here as OpenCode's
+// entries are, by address and key.
 func DeleteProviderReferences(store Store, provider Provider, claude Claude, codex Codex, openCode OpenCode) error {
-	ids, err := boundIDs(store, claudeID, provider.ID)
+	bound, err := bindingsOf(store, claudeID, provider.ID)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if _, err := claude.RemoveBinding(store, id); err != nil {
+	for _, row := range bound {
+		if _, err := claude.RemoveBinding(store, row.ID); err != nil {
 			return err
 		}
 	}
-	if ids, err = boundIDs(store, codexID, provider.ID); err != nil {
+	key, stored, err := store.APIKey(provider.ID)
+	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if _, err := codex.RemoveProvider(store, id); err != nil {
+	if stored {
+		if err := claude.removeLeftover(store, provider, key, bound); err != nil {
+			for _, row := range bound { // for a retry to know the bound models
+				store.UpsertBinding(row)
+			}
 			return err
 		}
 	}
-	return removeOpenCodeReferences(store, provider, openCode)
+	codexBound, err := bindingsOf(store, codexID, provider.ID)
+	if err != nil {
+		return err
+	}
+	for _, row := range codexBound {
+		if _, err := codex.RemoveProvider(store, row.ID); err != nil {
+			return err
+		}
+	}
+	if !stored {
+		return nil
+	}
+	if err := codex.removeUnbound(store, provider, key); err != nil {
+		return err
+	}
+	return removeOpenCodeReferences(provider, key, openCode)
+}
+
+// unreadable is the outcome of a config that does not parse: it blocks the
+// deletion only when the key is in it, so a broken file of an agent that never
+// had this provider stays Rust's business.
+func unreadable(path, key string, err error) error {
+	if content, _, readErr := readText(path); readErr == nil && strings.Contains(content, key) {
+		return err
+	}
+	return nil
 }
 
 // DeleteProviderCascade removes the references, then the row and its key.
