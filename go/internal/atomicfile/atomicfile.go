@@ -137,6 +137,25 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 	return err
 }
 
+// WriteTarget is WriteFile for the files Rust renames over: as with a rename, a
+// read-only file is no obstacle. A link that cannot be written through is an
+// error; Rust replaces such a link.
+func WriteTarget(path string, content []byte, perm fs.FileMode) error {
+	err := WriteFile(path, content, perm)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	target, gone := lock.Canonicalize(path)
+	if gone != nil {
+		return err
+	}
+	info, gone := os.Stat(target)
+	if gone != nil || !info.Mode().IsRegular() {
+		return err
+	}
+	return Replace(target, content, info, perm, func(temp string) error { return giveOwner(info, temp) })
+}
+
 // inPlace overwrites target and, when that fails, writes the old content back.
 func inPlace(target string, content []byte) error {
 	old, readErr := os.ReadFile(target)

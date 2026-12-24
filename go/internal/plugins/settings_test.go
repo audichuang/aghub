@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -53,5 +54,36 @@ func TestUpdateSettingsReplacesDeadLink(t *testing.T) {
 	}
 	if text, err := os.ReadFile(link); err != nil || !strings.Contains(string(text), `"a@b": "v"`) {
 		t.Errorf("settings.json: %s %v", text, err)
+	}
+}
+
+// Rust's rename does not mind a read-only settings.json; the link stays where
+// its target can be replaced.
+func TestUpdateSettingsReadOnlyTarget(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("unix only: mode bits, which root ignores")
+	}
+	for name, dirMode := range map[string]os.FileMode{"file": 0o700, "file and folder": 0o500} {
+		t.Run(name, func(t *testing.T) {
+			dir, dotfiles := t.TempDir(), t.TempDir()
+			target, link := filepath.Join(dotfiles, "settings.json"), filepath.Join(dir, "settings.json")
+			if err := errors.Join(os.WriteFile(target, []byte("{}"), 0o400), os.Symlink(target, link), os.Chmod(dotfiles, dirMode)); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(dotfiles, 0o700) })
+			if err := UpdateSettings(link, output.Log{}, func(o *jsonc.Object) { o.Set("a@b", "v") }); err != nil {
+				t.Fatal(err)
+			}
+			if text, err := os.ReadFile(link); err != nil || !strings.Contains(string(text), `"a@b": "v"`) {
+				t.Errorf("settings.json: %s %v", text, err)
+			}
+			info, err := os.Lstat(link)
+			if kept := dirMode == 0o700; err != nil || kept != (info.Mode()&os.ModeSymlink != 0) {
+				t.Errorf("settings.json: %v %v", info.Mode(), err)
+			}
+			if info, err := os.Stat(link); err != nil || info.Mode().Perm() != 0o400 {
+				t.Errorf("settings.json: %v %v", info.Mode(), err)
+			}
+		})
 	}
 }
