@@ -277,15 +277,14 @@ Scenario 'install the Chinese input methods' {
     try { Get-WindowsCapability -Online -Name 'Language.Fonts.Han*' | Where-Object State -NE 'Installed' | ForEach-Object { Add-WindowsCapability -Online -Name $_.Name | Out-Null } }
     catch { Say "     fonts: $($_.Exception.Message)" }
     Say "     took $([int]$clock.Elapsed.TotalSeconds) s"
-    $list = New-WinUserLanguageList en-US
+    $code = '$l = New-WinUserLanguageList en-US'
+    $i = 1
     foreach ($pair in @(@('zh-Hant-TW', $imes[0].tip), @('zh-Hans-CN', $imes[1].tip))) {
-        $list.Add($pair[0])
-        $entry = $list[$list.Count - 1]
-        $entry.InputMethodTips.Clear()
-        $entry.InputMethodTips.Add($pair[1])
+        $code += "; `$l.Add('$($pair[0])'); `$l[$i].InputMethodTips.Clear(); `$l[$i].InputMethodTips.Add('$($pair[1])')"
+        $i++
     }
-    Set-WinUserLanguageList $list -Force
-    Get-WinUserLanguageList | ForEach-Object { Say "     $($_.LanguageTag): $($_.InputMethodTips -join ' ')" }
+    $code += '; Set-WinUserLanguageList $l -Force; Get-WinUserLanguageList | ForEach-Object { "$($_.LanguageTag): $($_.InputMethodTips -join [char]32)" }'
+    WinPS $code | ForEach-Object { Say "     $_" }
     if (-not (Get-Process ctfmon -ErrorAction SilentlyContinue)) { Start-Process ctfmon.exe; Say '     started ctfmon' }
     Start-Sleep -Seconds 3
     Check ($true) 'language list set'
@@ -294,7 +293,7 @@ Scenario 'install the Chinese input methods' {
 foreach ($ime in $imes) {
     $script:found = $null
     Scenario "$($ime.name): which approach composes" {
-        Set-WinDefaultInputMethodOverride -InputTip $ime.tip
+        WinPS "Set-WinDefaultInputMethodOverride -InputTip '$($ime.tip)'"
         foreach ($approach in $approaches.Keys) {
             Say "     approach: $approach"
             $app = ImeApp $ime "$($ime.name)-probe" $approach
@@ -321,5 +320,5 @@ foreach ($ime in $imes) {
     }
     [void](SetScale 100)
 }
-Set-WinDefaultInputMethodOverride
+WinPS 'Set-WinDefaultInputMethodOverride'
 FinishSuite

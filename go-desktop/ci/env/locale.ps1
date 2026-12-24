@@ -9,14 +9,10 @@ StartStub
 # The display language of a user takes effect at the next sign-in, which a
 # runner cannot do: processes started from now on read these.
 Scenario 'make the system Traditional Chinese' {
-    try { Set-WinUILanguageOverride -Language zh-TW } catch { Say "     Set-WinUILanguageOverride: $($_.Exception.Message)" }
-    Set-Culture zh-TW
+    WinPS 'Set-WinUILanguageOverride -Language zh-TW; Set-Culture zh-TW; $l = New-WinUserLanguageList zh-Hant-TW; $l.Add("en-US"); Set-WinUserLanguageList $l -Force'
     $desktop = 'HKCU:\Control Panel\Desktop'
     Set-ItemProperty $desktop PreferredUILanguages -Type MultiString -Value @('zh-TW')
     Set-ItemProperty $desktop PreferredUILanguagesPending -Type MultiString -Value @('zh-TW')
-    $list = New-WinUserLanguageList zh-Hant-TW
-    $list.Add('en-US')
-    Set-WinUserLanguageList $list -Force
     $probe = & (Join-Path $Bin 'probe.exe') 2>&1 | Out-String
     $probe.Trim().Split([char]10) | ForEach-Object { Say "     probe: $($_.Trim())" }
     Check ($probe -match 'preferred languages: \[zh') 'a new process gets Chinese as the preferred UI language'
@@ -37,7 +33,7 @@ function Han([string]$run, [string[]]$arguments) {
 
 Scenario 'interface language and font without -lang' {
     ResetProfile
-    $app = StartApp 'zh-default'
+    $app = StartApp 'zh-default' @()
     Check ($null -ne (TryFind $app.hwnd (T 'searchSkills') 'Edit')) 'the search field is named in Traditional Chinese'
     Check ($null -ne (TryFind $app.hwnd (T 'subAgents') 'Button')) 'the sidebar is in Traditional Chinese'
     WindowShot 'zh-skills' $app.hwnd
@@ -55,15 +51,12 @@ Scenario 'interface language and font without -lang' {
 
 Scenario 'tray menu' {
     ResetProfile
-    $app = StartApp 'zh-tray'
-    $app0 = [Env.Win]::Windows($app.p.Id) | Where-Object { [Env.Win]::ClassName($_) -eq 'MyGoApp' } | Select-Object -First 1
-    [void][Env.Win]::AllowSetForegroundWindow($app.p.Id)
-    # What the notification area posts for a right click on the first icon.
-    [void][Env.Win]::PostMessage($app0, 0x8003, [IntPtr]1, [IntPtr]0x205)
+    $app = StartApp 'zh-tray' @()
+    TrayMessage $app 0x205 # right button up
     Start-Sleep -Seconds 1
     Shot 'zh-tray-menu'
     $menu = [Env.Win]::FindWindow('#32768', [NullString]::Value)
-    $names = if ($menu -ne [IntPtr]::Zero) { @(UiaAll $menu | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) } else { @() }
+    $names = if ($menu -ne [IntPtr]::Zero) { @([Env.Win]::MenuItems($menu) | Where-Object { $_ }) } else { @() }
     Say "     tray menu: $($names -join ' | ')"
     Check ($names -contains '顯示 aghub' -and $names -contains '退出 aghub') 'the tray menu is in Traditional Chinese'
     KeyTap 0x1B 500
@@ -76,12 +69,12 @@ function DialogOf([int]$process) {
 function DialogNames($dialog) { @(UiaAll $dialog | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) }
 
 # A folder with Chinese and a space in its name, typed into the dialog's field.
-$folder = Join-Path $env:TEMP 'aghub 匯出 資料夾'
+$folder = 'C:\aghub-ci\aghub 匯出 資料夾'
 New-Item -ItemType Directory -Force $folder | Out-Null
 
 Scenario 'save dialog of the log export' {
     ResetProfile
-    $app = StartApp 'zh-save'
+    $app = StartApp 'zh-save' @()
     GoTo $app.hwnd 'settings'
     Click (Find $app.hwnd (T 'logs') 'TabItem')
     Settle $app.hwnd

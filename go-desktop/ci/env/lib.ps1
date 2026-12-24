@@ -42,6 +42,18 @@ namespace Env {
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuString(IntPtr menu, uint item, char[] text, int max, uint flags);
+    // The items of a popup menu window of any process (MN_GETHMENU).
+    public static string[] MenuItems(IntPtr window) {
+      IntPtr menu; SendMessageTimeout(window, 0x01E1, IntPtr.Zero, IntPtr.Zero, 2, 5000, out menu);
+      var list = new System.Collections.Generic.List<string>();
+      for (uint i = 0; menu != IntPtr.Zero && i < GetMenuItemCount(menu); i++) {
+        char[] n = new char[256]; list.Add(new string(n, 0, GetMenuString(menu, i, n, n.Length, 0x400)));
+      }
+      return list.ToArray();
+    }
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
@@ -331,7 +343,16 @@ function Settle($hwnd) {
     }
     Say "     the tree did not settle: $last elements"
 }
-function StartApp([string]$run, [string[]]$arguments = @(), [string]$path = $Exe) {
+# Windows PowerShell, for the International module: pwsh cannot marshal to it.
+function WinPS([string]$code) {
+    $all = '$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"; ' + $code
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($all))
+    $out = powershell.exe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand $encoded
+    if ($LASTEXITCODE -ne 0) { throw "powershell.exe failed: $code" }
+    $out
+}
+# In Traditional Chinese unless the arguments say otherwise, on the skills page.
+function StartApp([string]$run, [string[]]$arguments = @('-lang', 'zh-Hant'), [string]$path = $Exe) {
     $start = @{
         FilePath               = $path
         PassThru               = $true
@@ -347,17 +368,26 @@ function StartApp([string]$run, [string[]]$arguments = @(), [string]$path = $Exe
     if ($app.hwnd -eq [IntPtr]::Zero) { throw "$run showed no window in 30 s" }
     Front $app.hwnd
     Settle $app.hwnd
+    $skills = TryFind $app.hwnd (T 'skills') 'Button'
+    if ($skills) { Click $skills; Settle $app.hwnd }
+    Say "     $run client $(ClientSize $app.hwnd), window $(Describe (FrameRect $app.hwnd))"
     $app
 }
+function ClientSize($hwnd) { $r = [Env.RECT]::new(); [void][Env.Win]::GetClientRect($hwnd, [ref]$r); "$($r.Right)x$($r.Bottom)" }
 function StopApp($app) {
     if (-not $app.p.HasExited) { $app.p.Kill(); $null = $app.p.WaitForExit(5000) }
     $log = Join-Path $Out "$($app.run).stderr.log"
     if (Test-Path $log) { Get-Content $log | Where-Object { $_ -match 'WARN|ERROR|panic|fatal' } | ForEach-Object { Say "     $($app.run) stderr: $_" } }
     [void]$script:Apps.Remove($app)
 }
-# The preferences the app keeps: a run starts without those of the last one.
-function ResetProfile {
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $env:APPDATA 'com.akrc.aghub'), (Join-Path $env:APPDATA 'aghub-go-dev\window-state.json')
+# The preferences the app keeps: a run starts without those of the last one, as
+# a user who has closed the welcome, which -FirstRun leaves in.
+function ResetProfile([switch]$FirstRun) {
+    $prefs = Join-Path $env:APPDATA 'com.akrc.aghub'
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $prefs, (Join-Path $env:APPDATA 'aghub-go-dev\window-state.json')
+    if ($FirstRun) { return }
+    New-Item -ItemType Directory -Force $prefs | Out-Null
+    Set-Content (Join-Path $prefs 'store.json') '{"version":7,"onboardingProgress":{"hasSeenWelcome":true}}'
 }
 # Through the sidebar, as a user goes.
 function GoTo($hwnd, [string]$key) {
@@ -365,6 +395,26 @@ function GoTo($hwnd, [string]$key) {
     Settle $hwnd
 }
 function SearchField($hwnd) { Find $hwnd (T 'searchSkills') 'Edit' }
+
+# ---- the tray ----
+# MyGo's hidden window, which owns the tray icon and hears the system.
+function AppWindow($app) {
+    [Env.Win]::Windows($app.p.Id) | Where-Object { [Env.Win]::ClassName($_) -eq 'MyGoApp' } | Select-Object -First 1
+}
+# What the notification area posts for MyGo's first icon (WM_APP + 3).
+function TrayMessage($app, [int]$mouse) {
+    [void][Env.Win]::AllowSetForegroundWindow($app.p.Id)
+    [void][Env.Win]::PostMessage((AppWindow $app), 0x8003, [IntPtr]1, [IntPtr]$mouse)
+}
+# Through the tray menu's Quit, the third item: the app saves its state.
+function QuitApp($app) {
+    TrayMessage $app 0x205
+    Start-Sleep -Seconds 1
+    $w = AppWindow $app
+    foreach ($key in 0x28, 0x28, 0x0D) { [void][Env.Win]::PostMessage($w, 0x100, [IntPtr]$key, [IntPtr]::Zero); Start-Sleep -Milliseconds 200 }
+    if (-not $app.p.WaitForExit(15000)) { throw 'Quit did not end the app' }
+    StopApp $app
+}
 
 # ---- display ----
 $script:Scales = 100, 125, 150, 175, 200, 225, 250

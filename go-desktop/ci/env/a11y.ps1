@@ -167,6 +167,17 @@ foreach ($page in $pages) {
 }
 NotCovered 'project page' 'the stub profile has no project, and the page says "Not ported yet" in this build'
 
+Scenario 'welcome dialog of the first run' {
+    ResetProfile -FirstRun
+    $app = StartApp 'welcome'
+    Check ($null -ne (TryFind $app.hwnd (T 'onboardingWizardTitle') '')) 'welcome - it opens on a first run'
+    WindowShot 'dialog-welcome' $app.hwnd
+    ScanTree (UiaAll $app.hwnd) 'welcome dialog'
+    TabWalk $app 'welcome dialog'
+    KeyTap 0x1B 1000
+    Check ($null -eq (TryFind $app.hwnd (T 'onboardingWizardTitle') '')) 'welcome - Esc closes it'
+}
+
 foreach ($d in $dialogs) {
     Scenario "dialog $($d.id)" {
         ResetProfile

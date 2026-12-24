@@ -91,7 +91,7 @@ Scenario 'a standard user with a Chinese name, from a read-only folder' {
     $listing = (Get-ChildItem -Recurse $folder | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ';'
     $path = Join-Path $folder 'aghub.exe'
     # CreateProcessWithLogonW gives the new user access to this desktop.
-    $p = Start-Process $path -Credential ([pscredential]::new($user, $secure)) -WorkingDirectory $folder -LoadUserProfile -PassThru
+    $p = Start-Process $path -ArgumentList '-lang', 'zh-Hant' -Credential ([pscredential]::new($user, $secure)) -WorkingDirectory $folder -LoadUserProfile -PassThru
     try {
         $hwnd = MainWindow $p.Id 60
         if ($hwnd -eq [IntPtr]::Zero) { throw "no window for the standard user; exited: $($p.HasExited)" }
@@ -99,7 +99,7 @@ Scenario 'a standard user with a Chinese name, from a read-only folder' {
         Settle $hwnd
         $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $($p.Id)" | Invoke-CimMethod -MethodName GetOwner
         Check ($owner.User -eq $user) "the process runs as '$($owner.User)'"
-        Check ($null -ne (TryFind $hwnd (T 'searchSkills') 'Edit')) 'the window shows its page'
+        Check ($null -ne (TryFind $hwnd (T 'onboardingWizardTitle') '')) "the new user's first run shows the welcome"
         WindowShot 'standard-user' $hwnd
         $profileDir = (Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -match [regex]::Escape($user) }).LocalPath
         Say "     profile: $profileDir"
@@ -195,7 +195,7 @@ Scenario 'a crash leaves a log and the next start is clean' {
     ResetProfile
     Remove-Item -Recurse -Force (Join-Path $data 'logs') -ErrorAction SilentlyContinue
     # aghub-crash.exe is this build with a goroutine that panics after a while.
-    $p = Start-Process (Join-Path $Bin 'aghub-crash.exe') -PassThru
+    $p = Start-Process (Join-Path $Bin 'aghub-crash.exe') -ArgumentList '-lang', 'zh-Hant' -PassThru
     $null = $p.Handle
     Check ((MainWindow $p.Id) -ne [IntPtr]::Zero) 'the app is up before it crashes'
     if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'it did not crash' }
