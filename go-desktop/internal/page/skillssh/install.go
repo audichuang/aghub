@@ -168,7 +168,17 @@ func (in *installer) picker(x *install) {
 		case !a.Loaded:
 			ui.Row().Style(s.Justify(s.Center), s.PaddingY(kit.Space2)).Children(func() { kit.Spinner(kit.Space6) })
 		default:
-			page.AgentSelector(t, in.targets(x), x.agents, page.AgentSelectorOptions{Empty: t.T("noTargetAgents"), MarkSelected: true, Secondary: true})
+			targets := in.targets(x)
+			if len(targets) == 0 {
+				page.AgentSelector(t, nil, x.agents, page.AgentSelectorOptions{Empty: t.T("noTargetAgents")})
+				return
+			}
+			options := make([]kit.Option, len(targets))
+			for i, a := range targets {
+				options[i] = kit.Option{ID: a.ID, Label: a.DisplayName}
+			}
+			// page.AgentSelector tints what is chosen, which React does not on a card.
+			kit.CardTagGroup("", options, x.agents, true)
 		}
 	})
 	kit.CheckboxDescribed(x.all, t.T("installAllSkills"), t.T("installAllSkillsDescription"), kit.CheckOptions{Secondary: true})

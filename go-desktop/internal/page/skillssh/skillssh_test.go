@@ -362,6 +362,23 @@ func TestCancelInstall(t *testing.T) {
 	}
 }
 
+func TestDismissInstall(t *testing.T) {
+	for name, dismiss := range map[string]func(p pagetest.Page){
+		"close button": func(p pagetest.Page) { click(t, p, p.Env.T.T("menu.close")) },
+		"Escape":       func(p pagetest.Page) { p.KeyPress(0, ui.KeyEscape) },
+		"backdrop":     func(p pagetest.Page) { p.ClickAt(ui.Point{X: 20, Y: 780}) },
+	} {
+		p, s := open(t, "/skills-sh", stub.Options{}, nil)
+		show(t, p, "pptx")
+		dismiss(p)
+		t.Log(name)
+		until(t, p, func() bool { return !p.HasText("安裝技能") })
+		if got := installs(s); len(got) != 0 {
+			t.Errorf("%s sent %q", name, got)
+		}
+	}
+}
+
 func TestInstallAllIntoProject(t *testing.T) {
 	p, s := open(t, "/skills-sh", stub.Options{}, withProject)
 	show(t, p, "pptx")
