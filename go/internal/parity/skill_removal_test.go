@@ -182,6 +182,26 @@ func TestSkillRemovals(t *testing.T) {
 			run("prune-lock --json"), run("prune-lock --yes --json"), run("delete skills b --yes --json"),
 			change(skillReadOnly("home/.cursor/skills", 0o755)),
 		}},
+		// The lock read after the files are already gone must still word the refusal.
+		{name: "prune lock unreadable lock", unixOnly: true, fixture: all(onlyClaude, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
+			run("prune-lock --json"), run("prune-lock --yes --json"), run("-v prune-lock --yes"),
+			run("delete skills a --json"), run("delete skills a --yes --json"),
+		}},
+		{name: "unreadable lock in text", unixOnly: true, fixture: all(onlyClaude, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
+			run("delete skills a --all-agents --yes"),
+		}},
+		{name: "unreadable lock with a list", unixOnly: true, fixture: all(held, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
+			run("-a claude,cursor delete skills a --yes --json"),
+		}},
+		{name: "lock is a directory", fixture: all(put("home/.aghub/a/SKILL.md", manifest("a")), link("home/.aghub/a", "home/.claude/skills/a"),
+			func(s *sandbox) { s.mkdir(s.at("state/skills/.skill-lock.json")) }), steps: []skillStep{
+			run("prune-lock --yes --json"), run("prune-lock --yes"), run("delete skills a --yes --json"),
+		}},
+		{name: "unreadable project lock", unixOnly: true, fixture: all(inProjectDir, put("proj/.aghub/a/SKILL.md", manifest("a")),
+			link("proj/.aghub/a", "proj/.claude/skills/a"), put("proj/skills-lock.json", `{"version":1,"skills":{}}`),
+			skillReadOnly("proj/skills-lock.json", 0o000)), steps: []skillStep{
+			run("-p prune-lock --yes --json"), run("-p delete skills a --yes --json"),
+		}},
 		{name: "prune lock cannot write the project", unixOnly: true, fixture: all(held, inProjectDir,
 			put("proj/skills-lock.json", `{"version":1,"skills":{"gone":{"source":"o/r","sourceType":"github","computedHash":"y"}}}`),
 			skillReadOnly("proj", 0o555)), steps: []skillStep{

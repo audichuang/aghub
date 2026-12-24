@@ -130,6 +130,11 @@ windows internal/parity TestSourceSyncBrokenState/unreadable_sibling_folder # mo
 windows internal/parity TestSourceSyncBrokenState/unreadable_store # mode bits cannot deny reading
 windows internal/parity TestSourceSyncBrokenState/old_master_cannot_be_emptied # mode bits cannot deny writing
 windows internal/parity TestSourceSyncLeftovers # mode bits cannot deny writing
+windows internal/parity TestSkillRemovals/prune_lock_unreadable_lock # mode bits cannot deny reading
+windows internal/parity TestSkillRemovals/unreadable_lock_in_text # mode bits cannot deny reading
+windows internal/parity TestSkillRemovals/unreadable_lock_with_a_list # mode bits cannot deny reading
+windows internal/parity TestSkillRemovals/unreadable_project_lock # mode bits cannot deny reading
+windows internal/parity TestSkillWritesDiskFull/prune # no file size limit to fake a full disk with
 windows internal/parity TestSkillRemovals/unreadable_holder # the fixture takes away unix file modes
 windows internal/parity TestSkillRemovals/master_cannot_go # the fixture takes away unix file modes
 windows internal/parity TestSkillRemovals/master_cannot_go_from_a_list # the fixture takes away unix file modes
