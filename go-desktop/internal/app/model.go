@@ -1,50 +1,54 @@
-// Package app is the native window: the frame, the sidebar and the skills
-// page, over the data of an aghub-api.
+// Package app is the native window: the frame, the sidebar, the routes and the
+// skills page, over the data of an aghub-api. The other pages are under
+// internal/page.
 package app
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"io"
 	"net/url"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
+	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
 
 // Model is the state of a window. Its fields are read and written on the UI
 // thread; every change of one bumps the version the view follows.
 type Model struct {
+	env *page.Env
 	t   i18n.Table
 	api *api.Client
 
 	version  *ui.Signal[int]
+	offline  error // set while no aghub-api answers
+	storeErr error // the preferences file could not be brought up to date
+
+	// The rest is the skills page, made anew each time it shows.
 	query    *ui.Signal[string]
-	selected *ui.Signal[string]
+	selected *ui.Signal[string] // follows ?skill=
 	agent    *ui.Signal[string] // the agent filter; "" shows all
-	post     func(func())
+	list     *page.SkillList
+	q        *skillsQueries // nil while the page is not shown
+	scope    scopeKey
 
-	ready   bool // agents, availability and the disabled set arrived
-	offline error
-	agents  []api.Agent
-	usable  map[string]bool
-
-	skills        []api.Skill
+	// What the queries hold, copied by sync.
+	agents        page.Agents
+	skills        []api.SkillResponse
 	groups        []group
 	loadingSkills bool
-	lock          []api.LockEntry
+	lock          []lockEntry
 	loadingLock   bool
 	haveLock      bool // a lock answered at least once
-	updates       []api.Update
+	updates       []api.SkillUpdateResponse
 	checking      bool
-	usage         []api.Usage
+	usage         []api.SkillUsageResponse
+	starred       map[string]bool
 
 	// A failed read is kept until it is tried again, so it never passes for
 	// an empty answer.
-	loadErr   error // agents, availability or the disabled set
 	skillsErr error
 	lockErr   error
 	updateErr error
@@ -52,11 +56,9 @@ type Model struct {
 	detailPath   string
 	content      string
 	contentErr   error
-	tree         *api.TreeNode
+	tree         *api.SkillTreeNodeResponse
 	treeErr      error
 	actionErr    *failure // the last action of the detail that did not work
-	collapsed    map[string]bool
-	starred      map[string]bool // shortcut: lives as long as the window, persist with the store port
 	allLocations bool
 	showContent  *ui.Signal[bool]
 	showFiles    *ui.Signal[bool]
@@ -68,222 +70,97 @@ type failure struct {
 	retry         func()
 }
 
-// fatal is why the skills page has nothing to show, nil when it has.
-func (m *Model) fatal() error {
-	switch {
-	case m.loadErr != nil:
-		return m.loadErr
-	case m.skills == nil && m.skillsErr != nil:
-		return m.skillsErr
-	case !m.haveLock && m.lockErr != nil:
-		// Without the lock every skill would claim an unrecorded source.
-		return m.lockErr
-	}
-	return nil
+// lockEntry is a record of either lock, global or of a project.
+type lockEntry struct {
+	Name, Source, SourceType, SourceURL, Hash string
 }
 
 // New returns the state of a window reading from client, in the language of t.
-// selected, when not empty, is the skill it opens on.
-func New(client *api.Client, t i18n.Table, selected string) *Model {
-	return &Model{
-		t: t, api: client,
+// selected, when not empty, is the skill it opens on. prefs is the preferences
+// file; left out, it is the installed app's.
+func New(client *api.Client, t i18n.Table, selected string, prefs ...*store.Store) *Model {
+	var file *store.Store
+	var err error
+	if len(prefs) > 0 {
+		file = prefs[0]
+	} else if file, err = store.OpenDefault(); err != nil {
+		// The window shows err and nothing else, so this one is never written.
+		file = store.Open("")
+	}
+	if err == nil {
+		err = file.Migrate()
+	}
+	m := &Model{
+		env: page.NewEnv(t, client, file), t: t, api: client, storeErr: err,
 		version:     ui.NewSignal(0),
 		query:       ui.NewSignal(""),
 		selected:    ui.NewSignal(selected),
 		agent:       ui.NewSignal(""),
 		showContent: ui.NewSignal(false),
 		showFiles:   ui.NewSignal(false),
-		usable:      map[string]bool{},
-		collapsed:   map[string]bool{},
-		starred:     map[string]bool{},
 	}
+	if selected != "" {
+		m.env.Router.Replace("/skills?" + url.Values{"skill": {selected}}.Encode())
+	}
+	return m
 }
+
+// Navigate shows the page at path, as the platform's menu does. Call it on the
+// UI thread.
+func (m *Model) Navigate(path string) { m.env.Go(path) }
+
+// Location is the path and query of the page shown.
+func (m *Model) Location() string { return m.env.Router.Location() }
 
 // Loaded reports that nothing is being fetched.
 func (m *Model) Loaded() bool {
-	return m.offline != nil || m.ready && !m.loadingSkills && !m.loadingLock && !m.checking
+	if m.storeErr != nil || m.offline != nil {
+		return true
+	}
+	a := m.env.Agents()
+	return (a.Loaded || a.Err != nil) && !m.env.Busy()
+}
+
+// watchConnection tells an aghub-api that does not answer at all from one that
+// answers with a failure, which only the content shows.
+func (m *Model) watchConnection() {
+	a := m.env.Agents()
+	switch {
+	case a.Info == nil && api.Unreachable(a.Err):
+		m.offline = a.Err
+	// Retrying clears Err; the error stays until something answers.
+	case a.Info != nil || a.Err != nil:
+		m.offline = nil
+	}
 }
 
 func (m *Model) changed() { m.version.Set(m.version.Peek() + 1) }
 
 // update applies a change on the UI thread.
 func (m *Model) update(fn func()) {
-	m.post(func() {
+	m.env.Post(func() {
 		fn()
 		m.changed()
 	})
 }
 
-// load reads the agents first, as the React app mounts its pages only once it
-// knows them, then everything the skills page shows.
-func (m *Model) load() {
-	m.offline, m.ready = nil, false
-	m.loadErr, m.skillsErr, m.lockErr, m.updateErr = nil, nil, nil, nil
-	m.loadingSkills, m.loadingLock, m.checking = true, true, true
-	m.changed()
-	go func() {
-		ctx := context.Background()
-		var agents []api.Agent
-		var avail []api.Availability
-		var disabled api.Disabled
-		err := m.api.Get(ctx, "agents", nil, &agents)
-		if api.Unreachable(err) {
-			m.update(func() { m.offline = err })
-			return
-		}
-		if err == nil {
-			err = m.api.Get(ctx, "agents/availability", nil, &avail)
-		}
-		if err == nil {
-			err = m.api.Get(ctx, "agents/disabled", nil, &disabled)
-		}
-		if err != nil {
-			// Going on would show every skill as not installed.
-			m.update(func() {
-				m.ready, m.loadErr = true, err
-				m.loadingSkills, m.loadingLock, m.checking = false, false, false
-			})
-			return
-		}
-		m.update(func() {
-			m.ready, m.agents = true, agents
-			off := map[string]bool{}
-			for _, id := range disabled.Agents {
-				off[id] = true
-			}
-			m.usable = map[string]bool{}
-			for _, a := range avail {
-				if a.IsAvailable && !off[a.ID] {
-					m.usable[a.ID] = true
-				}
-			}
-		})
-		m.refresh()
-	}()
+func agentIDs(a page.Agents) []string {
+	ids := make([]string, len(a.Info))
+	for i, x := range a.Info {
+		ids[i] = x.ID
+	}
+	return ids
 }
 
-// refresh reads the skills, their lock, the update check and the usage, each
-// shown as it arrives. It may be called from any goroutine.
-func (m *Model) refresh() {
-	ctx := context.Background()
-	global := url.Values{"scope": {"global"}}
-	m.update(func() {
-		m.loadingSkills, m.checking = true, true
-		m.loadingLock = !m.haveLock
-		m.skillsErr, m.lockErr, m.updateErr = nil, nil, nil
-	})
-	go func() {
-		var skills []api.Skill
-		err := m.api.Get(ctx, "agents/all/skills", url.Values{"scope": {"global"}, "include_managed": {"false"}}, &skills)
-		m.update(func() {
-			m.loadingSkills, m.skillsErr = false, err
-			if err == nil {
-				m.skills = skills
-			}
-			m.groups = groupByName(m.skills, m.usable)
-		})
-	}()
-	go func() {
-		var lock api.Lock
-		err := m.api.Get(ctx, "skills/lock/global", nil, &lock)
-		m.update(func() {
-			m.loadingLock, m.lockErr = false, err
-			if err == nil {
-				m.lock, m.haveLock = lock.Skills, true
-			}
-		})
-	}()
-	go func() {
-		var updates api.Updates
-		err := m.api.Get(ctx, "skills/check-updates", global, &updates)
-		m.update(func() {
-			m.checking, m.updateErr = false, err
-			if err == nil {
-				m.updates = updates
-			}
-		})
-	}()
-	go func() {
-		var usage []api.Usage
-		if m.api.Get(ctx, "skills/usage", nil, &usage) == nil {
-			m.update(func() { m.usage = usage })
-		}
-	}()
-}
-
-// loadDetail reads the SKILL.md and the file tree of the skill at path.
-func (m *Model) loadDetail(path string) {
-	m.detailPath, m.content, m.tree = path, "", nil
-	m.contentErr, m.treeErr, m.actionErr = nil, nil, nil
-	m.allLocations = false
-	m.showContent.Set(false)
-	m.showFiles.Set(false)
-	m.changed()
-	if path == "" {
-		return
+func scopeOf(raw string, projects []logic.Project) scopeKey {
+	paths := make([]string, len(projects))
+	for i, p := range projects {
+		paths[i] = p.Path
 	}
-	q := url.Values{"path": {path}, "scope": {"global"}}
-	// An answer for a skill no longer shown is dropped.
-	apply := func(fn func()) {
-		m.update(func() {
-			if m.detailPath == path {
-				fn()
-			}
-		})
+	parsed := logic.ParseScopeParam(raw, paths)
+	k := scopeKey{scope: parsed.Scope}
+	if parsed.ProjectPath != nil {
+		k.path = *parsed.ProjectPath
 	}
-	go func() {
-		var content string
-		err := m.api.Get(context.Background(), "skills/content", q, &content)
-		apply(func() { m.content, m.contentErr = content, err })
-	}()
-	go func() {
-		var tree api.TreeNode
-		err := m.api.Get(context.Background(), "skills/tree", q, &tree)
-		apply(func() {
-			if m.treeErr = err; err == nil {
-				m.tree = &tree
-			}
-		})
-	}()
-}
-
-// openFolder shows the folder of the skill at skillPath in the file manager.
-func (m *Model) openFolder(skillPath string) {
-	m.actionErr = nil
-	m.changed()
-	shown := m.detailPath
-	go func() {
-		if why := m.postOpen(skillPath); why != "" {
-			m.update(func() {
-				if m.detailPath == shown {
-					m.actionErr = &failure{m.t.T("openFolder"), why, func() { m.openFolder(skillPath) }}
-				}
-			})
-		}
-	}()
-}
-
-// postOpen returns why skills/open did not work, "" when it did. It reads the
-// body itself: the route answers 200 with the reason as text when it fails
-// (Rocket's Result<(), String>), so the status says nothing.
-func (m *Model) postOpen(skillPath string) string {
-	body, err := json.Marshal(map[string]string{"skill_path": skillPath})
-	if err != nil {
-		return err.Error()
-	}
-	res, err := m.api.HTTP.Post(m.api.Base+"/skills/open", "application/json", bytes.NewReader(body))
-	if err != nil {
-		return reason(err)
-	}
-	defer res.Body.Close()
-	text, err := io.ReadAll(io.LimitReader(res.Body, 4<<10))
-	switch {
-	case err != nil:
-		return err.Error()
-	case len(text) > 0:
-		return string(text)
-	case res.StatusCode >= 300:
-		return res.Status
-	}
-	return ""
+	return k
 }

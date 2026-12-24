@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
 )
 
@@ -29,7 +32,7 @@ func TestAgainstReact(t *testing.T) {
 	var v struct {
 		Search [][]any
 		Cost   []struct {
-			Skills                 []api.Skill
+			Skills                 []logic.CostInput
 			Chars, Tokens, Demoted int
 		}
 		Names, Sorted []string
@@ -40,7 +43,7 @@ func TestAgainstReact(t *testing.T) {
 	wrong := 0
 	for _, c := range v.Search {
 		query, text, want := c[0].(string), c[1].(string), c[2].(bool)
-		if got := matches(query, text); got != want {
+		if got := logic.Matches(query, text); got != want {
 			if wrong++; wrong <= 5 {
 				t.Errorf("matches(%q, %q) = %v, Fuse says %v", query, text, got, want)
 			}
@@ -50,10 +53,10 @@ func TestAgainstReact(t *testing.T) {
 		t.Errorf("%d of %d searches differ", wrong, len(v.Search))
 	}
 	for i, c := range v.Cost {
-		got := estimate(c.Skills)
-		if got.chars != c.Chars || got.tokens != c.Tokens || got.demoted != c.Demoted {
+		got := logic.EstimateSkillContextCost(c.Skills, 0)
+		if got.TotalChars != c.Chars || got.TotalTokens != c.Tokens || got.MinDemotedSkills != c.Demoted {
 			t.Errorf("cost %d = %d chars %d tokens %d demoted, React %d %d %d",
-				i, got.chars, got.tokens, got.demoted, c.Chars, c.Tokens, c.Demoted)
+				i, got.TotalChars, got.TotalTokens, got.MinDemotedSkills, c.Chars, c.Tokens, c.Demoted)
 		}
 	}
 	got := slices.Clone(v.Names)
@@ -63,12 +66,38 @@ func TestAgainstReact(t *testing.T) {
 	}
 }
 
+// Every model of a test has a preferences file of its own, and the home
+// directory is a temporary one for a model that is given none.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "aghub-app-test-")
+	if err != nil {
+		panic(err)
+	}
+	for _, name := range []string{"HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA", "USERPROFILE"} {
+		os.Setenv(name, home)
+	}
+	code := m.Run()
+	os.RemoveAll(home)
+	os.Exit(code)
+}
+
+func tempStore(t *testing.T) *store.Store {
+	return store.Open(filepath.Join(t.TempDir(), "store.json"))
+}
+
+// newModel is a window's state on the skills page, over base.
+func newModel(t *testing.T, base string) *Model {
+	m := New(api.New(base), i18n.Load("zh-Hant"), "", tempStore(t))
+	m.Navigate("/skills")
+	return m
+}
+
 // open shows the window over handler and waits for it to settle.
 func open(t *testing.T, handler http.Handler) (*Model, *ui.Tester) {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	m := New(api.New(server.URL+"/api/v1"), i18n.Load("zh-Hant"), "")
+	m := newModel(t, server.URL+"/api/v1")
 	tt := ui.NewTester(m.View, 1200, 800)
 	t.Cleanup(tt.Close)
 	if err := m.Settle(tt, nil); err != nil {
@@ -334,7 +363,7 @@ func TestLoading(t *testing.T) {
 			}
 			base.ServeHTTP(w, r)
 		}))
-		m := New(api.New(server.URL+"/api/v1"), i18n.Load("zh-Hant"), "")
+		m := newModel(t, server.URL+"/api/v1")
 		tt := ui.NewTester(m.View, 1200, 800)
 		if err := m.Settle(tt, m.Ready); err != nil {
 			t.Fatal(err)
@@ -349,7 +378,7 @@ func TestLoading(t *testing.T) {
 }
 
 func TestConnectionErrorAndRetry(t *testing.T) {
-	m := New(api.New("http://127.0.0.1:1/api/v1"), i18n.Load("zh-Hant"), "")
+	m := newModel(t, "http://127.0.0.1:1/api/v1")
 	tt := ui.NewTester(m.View, 1200, 800)
 	defer tt.Close()
 	if err := m.Settle(tt, nil); err != nil {
@@ -374,12 +403,13 @@ func TestConnectionErrorAndRetry(t *testing.T) {
 
 // Only the rows in view are made, however many skills there are.
 func TestFiveHundredSkills(t *testing.T) {
-	var skills []api.Skill
+	var skills []api.SkillResponse
+	agent, scope, description := "claude", api.ConfigSourceGlobal, strings.Repeat("a description ", 8)
 	for i := range 500 {
 		name := fmt.Sprintf("skill-%03d", i)
-		skills = append(skills, api.Skill{
-			Name: name, Description: strings.Repeat("a description ", 8), Agent: "claude", Source: "global",
-			SourcePath: "/Users/demo/.claude/skills/" + name + "/SKILL.md",
+		path := "/Users/demo/.claude/skills/" + name + "/SKILL.md"
+		skills = append(skills, api.SkillResponse{
+			Name: name, Description: &description, Agent: &agent, Source: &scope, SourcePath: &path,
 		})
 	}
 	body, _ := json.Marshal(skills)

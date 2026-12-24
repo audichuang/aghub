@@ -22,14 +22,14 @@ func decode(t *testing.T, name string, out any) {
 // wire format the way a hand-written recording can.
 func TestRealAnswers(t *testing.T) {
 	var (
-		agents   []Agent
-		avail    []Availability
-		disabled Disabled
-		skills   []Skill
-		lock     Lock
-		updates  Updates
-		usage    []Usage
-		tree     TreeNode
+		agents   []AgentInfo
+		avail    []AgentAvailabilityDto
+		disabled DisabledAgentsDto
+		skills   []SkillResponse
+		lock     GlobalSkillLockResponse
+		updates  updateList
+		usage    []SkillUsageResponse
+		tree     SkillTreeNodeResponse
 	)
 	decode(t, "agents", &agents)
 	decode(t, "availability", &avail)
@@ -43,23 +43,15 @@ func TestRealAnswers(t *testing.T) {
 	switch {
 	case agents[0].DisplayName == "" || !avail[0].IsAvailable:
 		t.Errorf("agents %+v %+v", agents[0], avail[0])
-	case skills[0].SourcePath == "" || skills[0].CanonicalPath == "":
+	case skills[0].SourcePath == nil || skills[0].CanonicalPath == nil:
 		t.Errorf("skill %+v", skills[0])
-	case lock.Skills[0].SourceURL == "" || lock.Skills[0].ContentHash == "":
+	case lock.Skills[0].SourceURL == "" || lock.Skills[0].ContentHash == nil:
 		t.Errorf("lock %+v", lock.Skills[0])
 	case len(updates) != 4 || updates[0].Status != "uncheckable" || updates[0].Reason != "network":
 		t.Errorf("updates %+v", updates)
-	case usage[len(usage)-1].UsageCount != 12 || usage[len(usage)-1].LastUsedAt == 0:
+	case usage[len(usage)-1].UsageCount != 12 || usage[len(usage)-1].LastUsedAt == nil:
 		t.Errorf("usage %+v", usage)
-	case len(tree.Children) == 0 || tree.Kind != "directory":
+	case len(tree.Children) == 0 || tree.Kind != SkillTreeNodeKindDirectory:
 		t.Errorf("tree %+v", tree)
-	}
-}
-
-// An older aghub-api on a remote host answers the rows bare.
-func TestBareArrayOfUpdates(t *testing.T) {
-	var u Updates
-	if err := json.Unmarshal([]byte(`[{"name":"pdf","status":"updateAvailable"}]`), &u); err != nil || len(u) != 1 {
-		t.Errorf("%+v, %v", u, err)
 	}
 }

@@ -12,31 +12,60 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 )
 
+const isDarwin = runtime.GOOS == "darwin"
+
+type screen int
+
+const (
+	frameScreen screen = iota
+	offlineScreen
+	storeScreen
+)
+
 // View is the window's content.
 func (m *Model) View() {
 	c := ui.Current()
 	kit.Themes(c)
-	m.post = c.Post
-	// Not while the view is being made: loading writes the state it reads.
-	c.Post(m.load)
+	m.env.Mount()
+	kit.Toasts(m.t.T("menu.close"))
 
-	// The detail follows whatever skill the panel is showing.
-	ui.Watch(m.activePath, func(path, _ string) {
-		if path != m.detailPath {
-			m.loadDetail(path)
-		}
+	// The React app takes Cmd+, only, which no keyboard but a Mac's sends.
+	mod := ui.Ctrl
+	if isDarwin {
+		mod = ui.Super
+	}
+	ui.Shortcut(mod, ui.KeyComma, func() { m.env.Go("/settings") })
+
+	// Whatever the queries hold is copied before the view reads it.
+	ui.Watch(m.env.Version, func(int, int) {
+		m.watchConnection()
+		m.sync()
+		m.changed()
 	})
 
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch),
 		s.TextColor(kit.Foreground), s.FontSize(kit.TextSm),
 	).Children(func() {
-		ui.DynamicOn(func() bool { m.version.Get(); return m.offline != nil }, func(offline bool) {
-			if offline {
-				m.connectionError()
-				return
+		shown := func() screen {
+			m.version.Get()
+			switch {
+			case m.storeErr != nil:
+				return storeScreen
+			case m.offline != nil:
+				return offlineScreen
 			}
-			m.frame()
+			return frameScreen
+		}
+		ui.DynamicOn(shown, func(which screen) {
+			switch which {
+			case storeScreen:
+				m.storeError()
+			case offlineScreen:
+				m.connectionError()
+			default:
+				m.frame()
+			}
 		})
 	})
 }
@@ -50,98 +79,56 @@ func (m *Model) frame() {
 		).Children(func() {
 			// macOS draws its traffic lights here; elsewhere the system's
 			// window buttons sit at the right end.
-			if runtime.GOOS != "darwin" {
-				kit.Line("aghub", kit.TextXS, kit.LineXS, kit.Muted).Style(s.FontWeight(s.Medium))
+			if !isDarwin {
+				kit.Line("aghub", kit.TextXS, kit.LineXS, kit.Foreground.Alpha(.5)).Style(s.FontWeight(s.Medium), s.LetterSpacing(0.3))
 			}
 		})
 		ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
 			m.sidebar()
-			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
-				ui.DynamicOn(func() bool { m.version.Get(); return m.ready }, func(ready bool) {
-					if !ready {
-						kit.Centered().Children(func() { kit.Spinner(32) })
-						return
-					}
-					m.skillsPage()
-				})
-			})
+			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(m.gate)
 		})
 	})
 }
 
-var navItems = []struct{ key, icon string }{
-	{"mcpServers", "Server"},
-	{"inferenceProviders", "Key"},
-	{"skills", "BookOpen"},
-	{"coverage", "TableCells"},
-	{"skillsSh", "SquaresPlus"},
-	{"subAgents", "CpuChip"},
-	{"claudeCodePlugins", "PuzzlePiece"},
-}
+type gateState int
 
-func (m *Model) sidebar() {
-	open := ui.NewSignal(true)
-	ui.Column().Role(ui.RoleNavigation).Style(
-		s.Width(240), s.NoShrink(true), s.Padding(kit.Space3), s.Align(s.Stretch),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
-	).Children(func() {
-		m.connectionSwitcher()
-		ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Stretch), s.MarginTop(kit.Space2)).Children(func() {
-			for _, item := range navItems {
-				// Only the skills page is ported; the rest show as they will.
-				navItem(m.t.T(item.key), item.icon, item.key == "skills")
-			}
-		})
-		// The project list is the React app's own store, not the API's, so
-		// only its header is ported.
-		ui.Row().Style(s.MarginTop(kit.Space4), s.Padding(kit.Space2, kit.Space3), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-			head := ui.ButtonBase().Style(s.Gap(kit.Space2), s.Height(20), s.Align(s.Center))
-			head.OnClick(func() { open.Set(!open.Peek()) }).Label(m.t.T("projects")).Children(func() {
-				kit.Line(strings.ToUpper(m.t.T("projects")), kit.TextXS, kit.LineXS, kit.Muted).
-					Style(s.FontWeight(s.Medium), s.LetterSpacing(0.3))
-				ui.DynamicOn(open.Get, func(open bool) {
-					if open {
-						kit.Icon("ChevronUp", 12, kit.Muted)
-					} else {
-						kit.Icon("ChevronDown", 12, kit.Muted)
+const (
+	gatePending gateState = iota
+	gateFailed
+	gateReady
+)
+
+// gate mounts the pages once the agents are known: going on without them would
+// show every skill as not installed.
+func (m *Model) gate() {
+	state := func() gateState {
+		m.version.Get()
+		switch a := m.env.Agents(); {
+		case a.Loaded:
+			return gateReady
+		case a.Err != nil:
+			return gateFailed
+		}
+		return gatePending
+	}
+	ui.DynamicOn(state, func(state gateState) {
+		switch state {
+		case gateReady:
+			m.env.Router.View(m.route).Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch))
+		case gateFailed:
+			kit.Centered().Style(s.PaddingX(kit.Space6)).Children(func() {
+				ui.Dynamic(func() {
+					m.version.Get()
+					if err := m.env.Agents().Err; err != nil {
+						errorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), reason(err), func() {
+							kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("retry"), m.env.RetryAgents)
+						})
 					}
 				})
 			})
-			kit.IconButton("Plus", 12, 20, kit.Muted, m.t.T("addProject"), nil).Style(s.Radius(4))
-		})
-		ui.Spacer()
-		navItem(m.t.T("settings"), "Cog6Tooth", false)
-	})
-}
-
-func navItem(label, icon string, active bool) {
-	color, weight, bg := kit.Muted, s.Regular, s.Transparent
-	if active {
-		color, weight, bg = kit.Foreground, s.Medium, kit.Surface
-	}
-	el := ui.ButtonBase().Style(
-		s.Height(32), s.PaddingX(kit.Space2_5), s.Gap(kit.Space2_5), s.Radius(kit.RadiusSm), s.Background(bg),
-		s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer),
-		s.Checked(s.Background(kit.Surface), s.TextColor(kit.Foreground)),
-	)
-	if !active {
-		el.Style(s.Hover(s.Background(kit.Default)))
-	}
-	el.Label(label).Selected(active).Children(func() {
-		kit.Icon(icon, 16, color)
-		kit.Line(label, kit.TextSm, kit.LineSm, color).Style(s.FontWeight(weight))
-	})
-}
-
-func (m *Model) connectionSwitcher() {
-	label := m.t.T("connLocal")
-	ui.ButtonBase().Style(
-		s.Height(36), s.PaddingLeft(kit.Space4), s.PaddingRight(kit.Space3_5), s.Gap(kit.Space2), s.Radius(kit.RadiusCard),
-		s.Background(kit.Default), s.Align(s.Center), s.Justify(s.Start),
-	).Label(m.t.T("connSwitcherLabel")).Children(func() {
-		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(kit.Success))
-		kit.Line(label, kit.TextSm, kit.LineSm, kit.AccentSoftForeground).Style(s.FontWeight(s.Medium), s.Grow(1))
-		kit.Icon("ChevronUpDown", 16, kit.Muted)
+		default:
+			kit.Centered().Children(func() { kit.Spinner(32) })
+		}
 	})
 }
 
@@ -154,14 +141,39 @@ func reason(err error) string {
 	return err.Error()
 }
 
-// connectionError is what shows while no aghub-api answers.
-func (m *Model) connectionError() {
+// fullWindow holds a card where there is no frame to hold it.
+func fullWindow(body func()) {
 	ui.Column().DragWindow().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
 		s.PaddingX(kit.Space6), s.Background(kit.Background),
-	).Children(func() {
-		errorCard(m.t.T("connStatusError"), m.t.T("connErrorTitle", "label", m.t.T("connLocal")), reason(m.offline), func() {
-			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("connRetry"), m.load)
+	).Children(body)
+}
+
+// connectionError is what shows while no aghub-api answers.
+func (m *Model) connectionError() {
+	fullWindow(func() {
+		ui.Dynamic(func() {
+			m.version.Get()
+			if m.offline == nil {
+				return
+			}
+			errorCard(m.t.T("connStatusError"), m.t.T("connErrorTitle", "label", m.t.T("connLocal")), reason(m.offline), func() {
+				retrying := func() bool { m.version.Get(); return m.env.Busy() }
+				kit.PendingButton(kit.Primary, kit.ButtonMd, "", m.t.T("connRetry"), retrying, m.env.RetryAgents)
+			})
+		})
+	})
+}
+
+// storeError is what shows when the preferences cannot be read: going on would
+// write defaults over them.
+func (m *Model) storeError() {
+	fullWindow(func() {
+		errorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), m.storeErr.Error(), func() {
+			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("retry"), func() {
+				m.storeErr = m.env.Store.Migrate()
+				m.env.Changed()
+			})
 		})
 	})
 }

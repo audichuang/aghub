@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
 )
 
 var placeholder = regexp.MustCompile(`\{\{(\w+)\}\}`)
@@ -18,11 +19,14 @@ var placeholder = regexp.MustCompile(`\{\{(\w+)\}\}`)
 // Every key the app can ask for is in every locale, and every placeholder of
 // its strings is filled: either miss shows raw text on screen.
 func TestEveryKeyIsTranslated(t *testing.T) {
-	paths, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
+	var paths []string
+	for _, glob := range []string{"*.go", "../page/*.go", "../page/*/*.go", "../../cmd/uishots/*.go"} {
+		found, err := filepath.Glob(glob)
+		if err != nil || len(found) == 0 {
+			t.Fatal(glob, found, err)
+		}
+		paths = append(paths, found...)
 	}
-	paths = append(paths, "../../cmd/uishots/main.go")
 	var files []*ast.File
 	for _, p := range paths {
 		f, err := parser.ParseFile(token.NewFileSet(), p, nil, 0)
@@ -58,20 +62,10 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 						add(id.Name, n.Rhs[i])
 					}
 				}
-			case *ast.FuncDecl:
-				if n.Name.Name == "uncheckableKey" {
-					ast.Inspect(n, func(n ast.Node) bool {
-						if r, ok := n.(*ast.ReturnStmt); ok {
-							add("uncheckableKey", r.Results[0])
-						}
-						return true
-					})
-				}
-			case *ast.ValueSpec:
-				if n.Names[0].Name == "navItems" {
-					for _, item := range n.Values[0].(*ast.CompositeLit).Elts {
-						add("item.key", item.(*ast.CompositeLit).Elts[0])
-					}
+			case *ast.CallExpr:
+				// page.NotPorted(e, key) translates its title.
+				if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "NotPorted" {
+					add("titleKey", n.Args[1])
 				}
 			}
 			return true
@@ -81,6 +75,12 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 	tables := map[string]i18n.Table{}
 	for _, lang := range []string{"en", "zh-Hans", "zh-Hant"} {
 		tables[lang] = i18n.Load(lang)
+	}
+	for _, why := range []string{"auth", "network", "local", "ssh", "unsupportedScheme", "noPath", "notUpstream", "timeout", "ambiguousHost", "other"} {
+		dynamic["UncheckableTooltipKey"] = append(dynamic["UncheckableTooltipKey"], logic.UncheckableTooltipKey(why))
+	}
+	for _, entry := range logic.SidebarEntries {
+		dynamic["item.LabelKey"] = append(dynamic["item.LabelKey"], entry.LabelKey)
 	}
 	seen := map[string]bool{}
 	for _, f := range files {
@@ -100,8 +100,11 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 			case *ast.Ident:
 				keys = dynamic[arg.Name]
 			case *ast.CallExpr:
-				if id, ok := arg.Fun.(*ast.Ident); ok {
-					keys = dynamic[id.Name]
+				switch fun := arg.Fun.(type) {
+				case *ast.Ident:
+					keys = dynamic[fun.Name]
+				case *ast.SelectorExpr:
+					keys = dynamic[fun.Sel.Name]
 				}
 			case *ast.SelectorExpr:
 				if x, ok := arg.X.(*ast.Ident); ok {
