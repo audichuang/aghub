@@ -49,6 +49,12 @@ func sortByName(list []model.Skill) {
 type walker struct {
 	skills  []model.Skill
 	failure error // the first one; the walk goes on
+	// unlisted: some entry could not be enumerated, so skills may be short. A
+	// manifest that cannot be read is a failure but not this.
+	unlisted bool
+	// skipHidden drops the dot entries of the walked directory itself, the
+	// Master store's own bookkeeping.
+	skipHidden bool
 }
 
 func (w *walker) fail(path, message string) {
@@ -63,16 +69,23 @@ func absent(err error) bool {
 }
 
 func (w *walker) dir(dir string) {
+	hidden := w.skipHidden
+	w.skipHidden = false
 	entries, err := paths.ReadDir(dir)
 	if err != nil && !absent(err) {
+		w.unlisted = true
 		w.fail(dir, model.IOMessage(err))
 	}
 	for _, entry := range entries {
+		if hidden && strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
 		path := paths.Join(dir, entry.Name())
 		info, err := os.Stat(path)
 		if err != nil {
 			// A dangling link is doctor's to report.
 			if !errors.Is(err, fs.ErrNotExist) {
+				w.unlisted = true
 				w.fail(path, model.IOMessage(err))
 			}
 			continue
