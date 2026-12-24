@@ -115,20 +115,23 @@ export async function cases(desktop, record) {
 	});
 
 	const table = component("plugin-market/market-table.tsx");
-	for (let i = 0; i < 150; i++) {
-		const plugins = some(pick([0, 1, 3, 6]), plugin);
-		const query = pick([
-			"",
-			"",
-			" ",
-			"a",
-			" AB ",
-			"é",
-			"中",
-			"zed",
-			"nothing",
-		]);
-		const category = pick([null, null, "other", "lsp", "Testing"]);
+	// Where JavaScript's full case mapping differs from Go's per-rune one.
+	const special = [
+		["istanbul", "\u0130"],
+		["\u039f\u0394\u039f\u03a3", "\u03bf\u03b4\u03bf\u03c2"],
+	];
+
+	for (let i = 0; i < 150 + special.length; i++) {
+		const fixedCase = special[i - 150];
+		const plugins = fixedCase
+			? [{ ...plugin(0), name: fixedCase[0], category: "\u00dfa" }]
+			: some(pick([0, 1, 3, 6]), plugin);
+		const query =
+			fixedCase?.[1] ??
+			pick(["", "", " ", "a", " AB ", "é", "中", "zed", "nothing"]);
+		const category = fixedCase
+			? null
+			: pick([null, null, "other", "lsp", "Testing"]);
 		const transient = some(pick([0, 1, 2]), () =>
 			pick([...plugins, plugin(90), plugin(91)]),
 		);

@@ -8,15 +8,19 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 const (
 	otherCategory       = "other"
 	officialMarketplace = "claude-plugins-official"
 )
+
+// JavaScript's toLowerCase maps in full (İ, final sigma); strings.ToLower does not.
+func lower(s string) string { return cases.Lower(language.Und).String(s) }
 
 // PluginCategory is what the category filter matches a plugin on.
 func PluginCategory(p api.CCPluginMarketResponse) string {
@@ -44,17 +48,16 @@ func PluginCategories(plugins []api.CCPluginMarketResponse) []string {
 // PluginCategoryLabel is the translation key of a category and the text to show
 // when there is no translation.
 func PluginCategoryLabel(category string) (key, fallback string) {
-	_, n := utf8.DecodeRuneInString(category)
-	return "pluginCategories." + strings.ToLower(category), strings.ToUpper(category[:n]) + strings.ToLower(category[n:])
+	return "pluginCategories." + lower(category), Capitalize(category)
 }
 
 // FilterMarketPlugins keeps what matches query and category ("" for all),
 // most installed first. The transient ones, just installed, stay listed though
 // plugins may no longer hold them.
 func FilterMarketPlugins(plugins []api.CCPluginMarketResponse, query, category string, transient []api.CCPluginMarketResponse) []api.CCPluginMarketResponse {
-	query = strings.ToLower(trim(query))
+	query = lower(trim(query))
 	matches := func(p api.CCPluginMarketResponse) bool {
-		return (query == "" || strings.Contains(strings.ToLower(p.Name), query) || strings.Contains(strings.ToLower(p.Description), query)) &&
+		return (query == "" || strings.Contains(lower(p.Name), query) || strings.Contains(lower(p.Description), query)) &&
 			(category == "" || PluginCategory(p) == category)
 	}
 	out := filter(plugins, matches)
