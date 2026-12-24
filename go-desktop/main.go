@@ -16,11 +16,15 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/app"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/platform"
 )
 
 func main() {
 	base := flag.String("api", "http://127.0.0.1:8899/api/v1", "base URL of a running aghub-api")
 	lang := flag.String("lang", "", "interface language: en, zh-Hant or zh-Hans; default the system's")
+	minimized := flag.Bool("minimized", false, "start in the tray (Windows), as the Tauri build's login item asks")
+	autostart := flag.String("autostart", "", "turn start at login \"on\" or \"off\" and exit (Windows)")
 	flag.Parse()
 
 	// Without declared languages MyGo reports "en" on every system. The list
@@ -31,6 +35,25 @@ func main() {
 	}
 	mygo.App.SetLanguages(languages...)
 
+	if *autostart != "" {
+		if err := platform.SetAutostart(*autostart); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	// The import dialog is not ported: a link only brings the window back.
+	first := platform.Prepare(func(intent *logic.DeepLinkIntent, errKey string) {
+		if intent == nil {
+			log.Printf("deep link: %s", errKey)
+			return
+		}
+		// Not the URL: an MCP link can carry secrets.
+		log.Printf("deep link: %s %q", intent.Kind, intent.Name)
+	})
+	if !first {
+		return
+	}
+
 	mygo.App.WhenReady(func() {
 		var model *app.Model
 		opts := mygo.WindowOptions{
@@ -40,6 +63,7 @@ func main() {
 			// As Tauri sizes it: without this Windows' borders come out of
 			// the page's 1200x800.
 			UseContentSize: true,
+			Hidden:         platform.StartHidden(*minimized),
 			TitleBarHeight: 32,
 			StateKey:       "main",
 			Content: ui.View(func() {
@@ -61,7 +85,10 @@ func main() {
 			// button's top left corner here.
 			opts.TrafficLightPosition = &mygo.Point{X: 16, Y: 10}
 		}
-		mygo.NewWindow(opts)
+		w := mygo.NewWindow(opts)
+		platform.Attach(w, i18n.Load(mygo.App.Locale()), func(route string) {
+			log.Printf("menu: %s is not ported yet", route)
+		})
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
