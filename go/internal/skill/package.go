@@ -136,6 +136,10 @@ func parentDir(path string) string {
 	for i > 0 && !os.IsPathSeparator(path[i-1]) {
 		i--
 	}
+	// A trailing separator would make mkdir report ENOTDIR on a file.
+	for i > 1 && os.IsPathSeparator(path[i-1]) {
+		i--
+	}
 	return path[:i]
 }
 

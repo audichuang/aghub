@@ -5,6 +5,7 @@ package skill
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -23,19 +24,44 @@ type yamlEmitter struct {
 	out                   strings.Builder
 	indent, column        int
 	whitespace, indention bool
-	openEnded             bool // a "|+" block needs a "..." terminator
 }
 
-// encodeYAML is serde_yaml::to_string.
+// encodeYAML is serde_yaml::to_string, which never ends the stream: no "..."
+// after a "|+" block. It is "" where serde_yaml fails.
 func encodeYAML(v any) string {
+	if unserializable(v) {
+		return ""
+	}
 	e := &yamlEmitter{indent: -1, whitespace: true, indention: true}
 	e.node(v, false, false)
 	e.writeIndent()
-	if e.openEnded {
-		e.indicator("...", true, false, false)
-		e.writeIndent()
-	}
 	return e.out.String()
+}
+
+// unserializable reproduces serde_yaml's SerializeNestedEnum: an untagged
+// one-entry map whose key is itself tagged or a one-entry map loses its mapping
+// start.
+func unserializable(v any) bool {
+	switch v := v.(type) {
+	case yamlTag:
+		if m, ok := v.value.(*yamlMap); ok {
+			return slices.ContainsFunc(m.keys, unserializable) || slices.ContainsFunc(m.values, unserializable)
+		}
+		return unserializable(v.value)
+	case []any:
+		return slices.ContainsFunc(v, unserializable)
+	case *yamlMap:
+		if len(v.keys) == 1 {
+			if _, tagged := v.keys[0].(yamlTag); tagged {
+				return true
+			}
+			if m, ok := v.keys[0].(*yamlMap); ok && len(m.keys) == 1 {
+				return true
+			}
+		}
+		return slices.ContainsFunc(v.keys, unserializable) || slices.ContainsFunc(v.values, unserializable)
+	}
+	return false
 }
 
 func (e *yamlEmitter) put(s string) {
@@ -335,13 +361,11 @@ func (e *yamlEmitter) scalar(s string, style scalarStyle) {
 		if runes[0] == ' ' || isBreak(runes[0]) {
 			e.indicator("2", false, false, false)
 		}
-		e.openEnded = false
 		switch n := len(runes); {
 		case !isBreak(runes[n-1]):
 			e.indicator("-", false, false, false)
 		case n == 1 || isBreak(runes[n-2]):
 			e.indicator("+", false, false, false)
-			e.openEnded = true
 		}
 		e.lineBreak('\n')
 		e.indention, e.whitespace = true, true

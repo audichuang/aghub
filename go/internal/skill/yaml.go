@@ -118,7 +118,8 @@ func syntaxError(dec *yaml.Decoder, err error) error {
 		}
 		return invalidYAML(strings.TrimPrefix(err.Error(), "yaml: "))
 	}
-	message := p.FieldByName("problem").String()
+	// go-yaml's one typo against libyaml.
+	message := strings.Replace(p.FieldByName("problem").String(), "hexdecimal", "hexadecimal", 1)
 	line, column := mark(p.FieldByName("problem_mark"))
 	if at := markText(line, column); at != "" {
 		message += at
