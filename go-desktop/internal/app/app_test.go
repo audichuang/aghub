@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -187,29 +188,145 @@ func TestSearchThroughInputMethod(t *testing.T) {
 	}
 }
 
-func TestEmptyAndFailedList(t *testing.T) {
-	for _, o := range []stub.Options{{Empty: true}, {Fail: true}} {
-		_, tt := open(t, stub.New(o))
-		if !tt.HasText("沒有符合的技能") || !tt.HasText("尚未安裝任何技能。") {
-			t.Errorf("%+v: no empty state", o)
+const noneInstalled, noMatch = "尚未安裝任何技能。", "沒有符合的技能"
+
+func TestEmptyList(t *testing.T) {
+	_, tt := open(t, stub.New(stub.Options{Empty: true}))
+	for _, want := range []string{noMatch, noneInstalled, "探索技能"} {
+		if !tt.HasText(want) {
+			t.Errorf("missing %q", want)
 		}
 	}
 }
 
-func TestLoading(t *testing.T) {
-	server := httptest.NewServer(stub.New(stub.Options{Delay: time.Hour}))
-	defer func() {
-		server.CloseClientConnections()
-		server.Close()
-	}()
-	m := New(api.New(server.URL+"/api/v1"), i18n.Load("zh-Hant"), "")
-	tt := ui.NewTester(m.View, 1200, 800)
-	defer tt.Close()
-	if err := m.Settle(tt, m.Ready); err != nil {
+// click presses label and waits for what it fetches.
+func click(t *testing.T, m *Model, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := tt.Find("Loading"); !ok || tt.HasText("anthropics/skills") {
-		t.Errorf("no spinner while the list is held back: %q", tt.Texts())
+	if err := m.Settle(tt, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A read the page cannot do without shows why, not an empty list.
+func TestFailedListAndRetry(t *testing.T) {
+	for _, route := range []string{"agents", "agents/availability", "agents/disabled", "agents/all/skills", "skills/lock/global"} {
+		t.Run(route, func(t *testing.T) {
+			server := stub.New(stub.Options{Broken: route})
+			m, tt := open(t, server)
+			for _, want := range []string{"發生錯誤", "500 Internal Server Error", "重試"} {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q: %q", want, tt.Texts())
+				}
+			}
+			for _, unwanted := range []string{noneInstalled, noMatch, "個技能可更新", "未記錄來源"} {
+				if tt.HasText(unwanted) {
+					t.Errorf("shows %q beside the error", unwanted)
+				}
+			}
+			server.Set(stub.Options{})
+			click(t, m, tt, "重試")
+			if !tt.HasText("anthropics/skills") || tt.HasText("發生錯誤") {
+				t.Errorf("retry did not load the list: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+// What is already on screen stays when reading it again fails, and says so.
+func TestFailedRefreshAndUpdateCheck(t *testing.T) {
+	for route, title := range map[string]string{"agents/all/skills": "發生錯誤", "skills/check-updates": "無法檢查技能更新。"} {
+		t.Run(route, func(t *testing.T) {
+			server := stub.New(stub.Options{})
+			m, tt := open(t, server)
+			server.Set(stub.Options{Broken: route})
+			click(t, m, tt, "重新整理技能")
+			if !tt.HasText(title) || !tt.HasText("500") || !tt.HasText("anthropics/skills") {
+				t.Errorf("after a failed refresh: %q", tt.Texts())
+			}
+			server.Set(stub.Options{})
+			click(t, m, tt, "重試")
+			if tt.HasText(title) {
+				t.Error("the notice outlived a good refresh")
+			}
+		})
+	}
+}
+
+func TestFailedDetail(t *testing.T) {
+	for _, route := range []string{"skills/content", "skills/tree"} {
+		t.Run(route, func(t *testing.T) {
+			server := stub.New(stub.Options{Broken: route})
+			m, tt := open(t, server)
+			if !tt.HasText("500 Internal Server Error") {
+				t.Fatalf("a failed read shows nothing: %q", tt.Texts())
+			}
+			server.Set(stub.Options{})
+			// It stands below the card, where the content would.
+			tt.Scroll(ui.Point{X: 800, Y: 400}, 0, 2000)
+			tt.Frame()
+			click(t, m, tt, "重試")
+			if tt.HasText("500 Internal Server Error") {
+				t.Error("retry did not read it")
+			}
+		})
+	}
+}
+
+// skills/open answers 200 when it fails, with the reason as the body.
+func TestOpenFolderFailure(t *testing.T) {
+	server := stub.New(stub.Options{OpenError: "Failed to open folder: no launcher"})
+	m, tt := open(t, server)
+	if err := tt.Click(m.t.T("openFolder")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Settle(tt, func() bool { return tt.HasText("no launcher") }); err != nil {
+		t.Fatalf("the failure does not show: %q", tt.Texts())
+	}
+	server.Set(stub.Options{})
+	click(t, m, tt, "重試")
+	if tt.HasText("no launcher") {
+		t.Error("the failure outlived a good retry")
+	}
+}
+
+func TestOpenURLFailure(t *testing.T) {
+	m, tt := open(t, stub.New(stub.Options{}))
+	tt.FailOpenURL(errors.New("no browser"))
+	click(t, m, tt, m.t.T("openInBrowser"))
+	if !tt.HasText("no browser") {
+		t.Errorf("the failure does not show: %q", tt.Texts())
+	}
+	click(t, m, tt, "關閉")
+	if tt.HasText("no browser") {
+		t.Error("close left it")
+	}
+}
+
+// Neither pane may claim anything about what is installed before the list is in.
+func TestLoading(t *testing.T) {
+	for _, held := range []string{"/api/v1/agents/all/skills", "/api/v1/skills/lock/global"} {
+		base := stub.New(stub.Options{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == held {
+				<-r.Context().Done()
+				return
+			}
+			base.ServeHTTP(w, r)
+		}))
+		m := New(api.New(server.URL+"/api/v1"), i18n.Load("zh-Hant"), "")
+		tt := ui.NewTester(m.View, 1200, 800)
+		if err := m.Settle(tt, m.Ready); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := tt.Find("Loading"); !ok || tt.HasText("anthropics/skills") || tt.HasText(noneInstalled) || tt.HasText(noMatch) {
+			t.Errorf("%s held back: %q", held, tt.Texts())
+		}
+		tt.Close()
+		server.CloseClientConnections()
+		server.Close()
 	}
 }
 

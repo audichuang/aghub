@@ -26,6 +26,11 @@ type Options struct {
 	Empty bool          // no skill is installed
 	Fail  bool          // the skill list answers 500
 	Delay time.Duration // held back: the skill list and the locks
+	// Broken is a route, as "skills/lock/global", that answers 500.
+	Broken string
+	// OpenError is why skills/open fails. It answers 200 with it, as the Rust
+	// route does.
+	OpenError string
 
 	// Upstream is a running aghub-api that answers instead of the recordings.
 	// Empty does not apply to it: run it on an empty home.
@@ -91,6 +96,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 	name, ok := routes[path]
+	if path == "skills/open" && r.Method == http.MethodPost && o.Upstream == nil {
+		io.WriteString(w, o.OpenError)
+		return
+	}
 	if !ok && o.Upstream == nil {
 		log.Printf("stub: no recording for %s %s", r.Method, r.URL.Path)
 		http.NotFound(w, r)
@@ -103,7 +112,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if o.Fail && name == "skills" && r.Method == http.MethodGet {
+	if (o.Fail && name == "skills" || o.Broken != "" && o.Broken == path) && r.Method == http.MethodGet {
 		cors()
 		http.Error(w, `{"error":"stub failure","code":"INTERNAL"}`, http.StatusInternalServerError)
 		return
