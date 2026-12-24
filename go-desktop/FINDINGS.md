@@ -139,7 +139,7 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 | skills.sh | 切到專案範圍後被隱藏的代理不送出（照送）                                   | `skillssh.TestHiddenPickIsNotInstalledTo`                                                     |
 | skills.sh | 安裝請求失敗也重讀（只在成功時重讀）                                       | `skillssh.TestInstallRequestFails`                                                            |
 | MCP       | 批次管理代理部分失敗：toast 帶第一個原因（沒有說明）                       | `mcp.TestBulk`                                                                                |
-| MCP       | 刪除、編輯部分失敗：列出每個代理的原因，編輯重試只送沒成功的（只報第一個） | `mcp.TestDelete`、`mcp.TestEdit`                                                              |
+| MCP       | 刪除、編輯部分失敗：列出每個代理的原因，編輯重試只送沒成功的（只報第一個） | `mcp.TestEveryRefusalIsNamed`、`mcp.TestEdit`                                                 |
 | MCP       | 匯入部分失敗：說明成敗，只留失敗的代理重試（只報一個錯誤）                 | `mcp.TestImport`                                                                              |
 | MCP       | 匯入 JSON 的非整數逾時在前端報錯（送到伺服器）                             | `mcp.TestImport`                                                                              |
 | MCP       | 摺疊中的逾時欄位錯誤會展開「進階設定」（按鈕像沒反應）                     | `mcp.TestCreate`                                                                              |
@@ -149,24 +149,26 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 | MCP       | 複製目的地讀不到：原因與重試（當成沒裝）                                   | `mcp.TestTransfer`                                                                            |
 | MCP       | 複製請求整個失敗：代理列顯示原因（一直轉圈）                               | `mcp.TestTransfer`                                                                            |
 | MCP       | 代理列狀態圖示的無障礙文字有翻譯（讀出原始鍵名）                           | `mcp.TestManageAgents`                                                                        |
-| 外掛      | 詳情讀取中轉圈、失敗有原因與重試（空白）                                   | `plugins.TestDetailFailureSaysWhy`                                                            |
+| 外掛      | 詳情讀取中轉圈、失敗有原因與重試（空白）                                   | `plugins.TestDetailBeingReadSpins`、`plugins.TestDetailFailureSaysWhy`                        |
 | 外掛      | 清單、市集、來源重讀失敗：保留舊資料，顯示原因                             | `plugins.TestRefresh`、`plugins.TestMarketFailsAndRetries`、`plugins.TestMarketplaceFailures` |
 | 外掛      | 市集讀完前頁尾不顯示數量                                                   | `plugins.TestMarketLoadingIsNotEmpty`                                                         |
 | 外掛      | 編輯器清單讀不到：說明原因（只藏起按鈕）                                   | `plugins.TestEditorsThatCannotBeReadSayWhy`                                                   |
 | 外掛      | 啟停、複製失敗：顯示原因                                                   | `plugins.TestToggleFailureSaysWhy`、`plugins.TestCopyServer`                                  |
 | 外掛      | 更新成功顯示裝到的版本或「已是最新」（舊版號，可能出現 vv1.0.0）           | `plugins.TestUpdate`、`plugins.TestUpdateWithNothingNewer`、`plugins.TestUpdatedTitle`        |
-| 外掛      | 解除或重裝中途失敗後重讀                                                   | `plugins.TestReinstallThatStopsHalfway`                                                       |
+| 外掛      | 解除或重裝中途失敗後重讀                                                   | `plugins.TestFailedUninstallReadsAgain`、`plugins.TestReinstallThatStopsHalfway`              |
 | 外掛      | 本機市集資料夾不存在：顯示錯誤（沒反應）；列上按鈕的無障礙名稱帶名稱       | `plugins.TestMarketplaceRows`                                                                 |
 | 外掛      | 清單搜尋框的清除鈕看得到、按得到（被欄位切掉）                             | `plugins.TestSearch`                                                                          |
 | 子代理    | 建立時沒選代理：除紅框外顯示訊息（寫了但看不到）                           | `subagents.TestCreate`                                                                        |
-| 子代理    | 刪除失敗的 toast 附原因；刪除中對話框留著轉圈                              | `subagents.TestDeletePartly`、`subagents.TestDelete`                                          |
-| 子代理    | 複製請求整個失敗：代理列顯示原因並重讀（一直轉圈）                         | `subagents.TestTransferRefused`                                                               |
+| 子代理    | 刪除失敗的 toast 附原因；刪除中對話框留著、不能取消                        | `subagents.TestDeletePartly`、`subagents.TestDelete`                                          |
+| 子代理    | 複製請求整個失敗：代理列顯示原因（一直轉圈）                               | `subagents.TestTransferRefused`                                                               |
 | 子代理    | 搜尋無結果說「沒有符合的資源」（「尚無子代理」）                           | `subagents.TestListAndDetail`                                                                 |
 | 子代理    | 重讀失敗：保留清單，顯示原因與重試（沒有提示）                             | `subagents.TestErrorAndRetry`                                                                 |
-| 子代理    | 建立、編輯部分失敗：逐一列出代理與原因，建立只重試失敗的（只報一個）       | `subagents.TestCreatePartly`、`subagents.TestEditPartly`                                      |
+| 子代理    | 建立、編輯部分失敗：列出代理與原因，建立只重試失敗的（只報一個）           | `subagents.TestCreatePartly`、`subagents.TestEditPartly`                                      |
 | 子代理    | 取消或離開後才完成：toast 告知，不跳頁                                     | `subagents.TestCreateCancelledThenFails`、`subagents.TestSavedAfterLeavingStays ※`            |
 | 子代理    | 編輯中或顯示中的項目從清單消失：表單保留、詳情回未選取（右側空白）         | `subagents.TestGoneWhileEditing ※`、`subagents.TestGoneWhileShown ※`                          |
 | 子代理    | 複製目的地讀不到：原因與重試，停用「複製」（當成沒裝）                     | `subagents.TestTransferDestinationUnread`                                                     |
+
+子代理頁還有三處行為在程式裡、但沒有測試守著：刪除按鈕在刪除中轉圈、複製請求整個失敗後重讀清單、不只一個代理失敗時全部列出。
 
 錯誤原因照 `src/lib/api.ts`：API 有回訊息就顯示訊息，沒有才是 `Request failed with status code …` 加網址（假 API 的 500
 沒標成 JSON，截圖裡是後者）。用量（`skills/usage`）讀不到仍不提示，同 React。
