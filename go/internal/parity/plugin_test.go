@@ -76,6 +76,9 @@ func installFakeClaude(s *sandbox, says map[string]string) {
 		copyExecutable(s.t, self, bin)
 	}
 	s.Vars[fakeClaudeEnv] = dir
+	if runtime.GOOS == "windows" {
+		s.Vars["PATHEXT"] = ".COM;.EXE;.BAT;.CMD" // the oracle finds nothing without it
+	}
 	s.Vars["PATH"] = filepath.Dir(bin) + string(os.PathListSeparator) + s.Vars["PATH"]
 }
 
@@ -159,12 +162,13 @@ func installed(id, scope string, enabled bool, path string) obj {
 		"installedAt": "2026-01-01T00:00:00Z", "lastUpdated": "2026-01-02T00:00:00Z"}
 }
 
-const cache = "<ROOT>/home/.claude/plugins/cache/mk/"
+// A plugin cache outside the home, which on Windows is not under <ROOT>.
+const cache = "<ROOT>/cached/.claude/plugins/cache/mk/"
 
 // pluginDirs gives one plugin a skills dir in a sibling version only.
 func pluginDirs(s *sandbox) {
-	s.mkdir(filepath.Join(s.Home, ".claude/plugins/cache/mk/sibling/2/skills"))
-	s.mkdir(filepath.Join(s.Home, ".claude/plugins/cache/mk/sibling/1"))
+	s.mkdir(filepath.Join(s.Root, "cached/.claude/plugins/cache/mk/sibling/2/skills"))
+	s.mkdir(filepath.Join(s.Root, "cached/.claude/plugins/cache/mk/sibling/1"))
 	s.mkdir(filepath.Join(s.Root, "dot", ".claude", "skills"))
 	s.write(filepath.Join(s.Root, "file", "skills"), "not a directory")
 }
