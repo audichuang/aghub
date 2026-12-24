@@ -72,6 +72,13 @@ func coverageClick(label string) func(*app.Model, *ui.Tester) error {
 			tt.Advance(50 * time.Millisecond)
 			time.Sleep(10 * time.Millisecond)
 		}
+		// MyGo hovers a cell enabled again only once the mouse comes back to
+		// it; the browser does at once.
+		if r, ok := tt.Find(label); ok {
+			tt.MoveTo(ui.Point{X: r.X - 20, Y: r.Center().Y})
+			tt.MoveTo(r.Center())
+			tt.Advance(50 * time.Millisecond)
+		}
 		return nil
 	}
 }
