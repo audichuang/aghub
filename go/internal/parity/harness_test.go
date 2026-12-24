@@ -283,7 +283,9 @@ func (s *sandbox) normalize(out string) string {
 		out = strings.ReplaceAll(out, strings.ReplaceAll(path, `\`, `\\`), with)
 	}
 	replace(s.Root, "<ROOT>")
-	replace(filepath.ToSlash(s.Root), "<ROOT>") // as git writes it on Windows
+	// git writes / on Windows. Its own marker, so that Go and the oracle
+	// spelling the same root differently still fails.
+	replace(filepath.ToSlash(s.Root), "<ROOT/>")
 	if rel, ok := strings.CutPrefix(s.Root, s.Home+string(os.PathSeparator)); ok {
 		replace("~/"+rel, "~<ROOT>")
 	}
