@@ -165,8 +165,8 @@ func formatSkill(s model.Skill, existing *string, preserved map[string]*serdeyam
 	if len(s.Tools) > 0 {
 		values["allowed-tools"] = serdeyaml.String(strings.Join(s.Tools, ","))
 	}
-	// serde_yaml's unwrap_or_default: a value it cannot write (a nested tag)
-	// empties the whole frontmatter. Matched, though it loses the author's keys.
+	// serde_yaml's unwrap_or_default: a value it reads but cannot write empties
+	// the whole frontmatter. Matched, though it loses the author's keys.
 	yaml, _ := marshalSorted(values)
 	body := "\n# " + s.Name + "\n\n"
 	if s.Content != nil {

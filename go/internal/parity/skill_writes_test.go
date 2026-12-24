@@ -479,7 +479,11 @@ func TestSkillUpdates(t *testing.T) {
 		}},
 		{name: "empty body", fixture: installed(fm("name: a\ndescription: d\n", "")), steps: []step{run("update skills a -d x --json")}},
 		{name: "crlf", fixture: installed("---\r\nname: a\r\ndescription: d\r\nk: v\r\n---\r\nbody\r\nmore\r\n"), steps: []step{run("update skills a -d x --json")}},
-		{name: "nested tag empties the frontmatter", fixture: installed(fm("name: a\ndescription: d\nk: !x [ !y 1 ]\n", "body")), steps: []step{
+		{name: "nested tags", fixture: installed(fm("name: a\ndescription: d\nk: !x [ !y 1 ]\n", "body")), steps: []step{
+			run("update skills a -d x --json"),
+		}},
+		// serde_yaml reads this and cannot write it: both lose the frontmatter.
+		{name: "unwritable value empties the frontmatter", fixture: installed(fm("name: a\ndescription: d\nk: {? {a: b} : c}\n", "body")), steps: []step{
 			run("update skills a -d x --json"),
 		}},
 		{name: "tagged value", fixture: installed(fm("name: a\ndescription: d\nk: !x 1\n", "body")), steps: []step{run("update skills a -d x --json")}},
