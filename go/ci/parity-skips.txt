@@ -11,3 +11,54 @@ windows internal/parity TestCases/coverage_emoji_HOME # the oracle ignores HOME
 windows internal/skill/lock TestRustIO/atomic_write_json_preserves_existing_mode # Windows has no unix mode bits
 windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite_an_unreadable_lock # chmod 0 does not stop reads on Windows
 windows internal/parity TestUnreadable # the fixtures take away unix file modes
+#
+# Reading is denied with mode bits, which Windows does not have.
+windows internal/parity TestSkillCases/unreadable_group_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_group_dir_-g_describe_skills_alpha_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_group_dir_-g_doctor_--verify-links_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_group_dir_-g_get_skills # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_group_dir_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_group_dir_skill-usage_-v # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_manifest_-a_all_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_manifest_-g_describe_skills_alpha_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_manifest_-g_doctor_--verify-links_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_manifest_-g_get_skills # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_manifest_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_manifest_skill-usage_-v # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_master_store_-a_all_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_master_store_-g_describe_skills_alpha_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_master_store_-g_doctor_--verify-links_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_master_store_-g_get_skills # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_master_store_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_master_store_skill-usage_-v # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_skills_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_skills_dir_-g_describe_skills_alpha_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_skills_dir_-g_doctor_--verify-links_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_skills_dir_-g_get_skills # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_skills_dir_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_skills_dir_skill-usage_-v # mode bits cannot deny reading
+windows internal/parity TestSkillCases/claude.json_mode_0_get_skills # mode bits cannot deny reading
+windows internal/parity TestSkillCases/claude.json_mode_0_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/claude.json_mode_0_-a_all_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/claude.json_mode_0_skill-usage_-v # mode bits cannot deny reading
+windows internal/parity TestSkillCases/claude.json_mode_100_get_skills # mode bits cannot deny reading
+windows internal/parity TestSkillCases/claude.json_mode_100_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/claude.json_mode_100_-a_all_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/claude.json_mode_100_skill-usage_-v # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_get_skills # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_describe_skills_alpha # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
+windows internal/parity TestSkillCases/unreadable_sub-agent_dir_skill-usage_-v # mode bits cannot deny reading
+#
+# Windows arguments are UTF-16, so none of them can hold a stray byte.
+windows internal/parity TestCases/not_UTF-8_0 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_1 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_2 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_3 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_4 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_5 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_6 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_7 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_8 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_9 # arguments are UTF-16

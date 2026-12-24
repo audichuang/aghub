@@ -1,9 +1,9 @@
-package skill
+// Package libyaml is a port of unsafe-libyaml 0.2.11's reader, which serde_yaml
+// uses. go-yaml, although a libyaml port too, tracks comments, accepts different
+// input and drops a lone "!", so its verdicts and messages are not the Rust ones.
+package libyaml
 
-// The scanner half of a libyaml port (after unsafe-libyaml 0.2.11, which
-// serde_yaml uses). go-yaml, although a libyaml port too, tracks comments,
-// accepts different input and drops a lone "!", so its verdicts and messages
-// are not the Rust ones.
+// This is the scanner half.
 
 import (
 	"slices"
@@ -12,13 +12,13 @@ import (
 	"unicode/utf8"
 )
 
-// yamlMark is a zero-based position.
-type yamlMark struct{ index, line, column int }
+// Mark is a zero-based position.
+type Mark struct{ index, line, column int }
 
-type yamlTokenKind int
+type tokenKind int
 
 const (
-	tokStreamEnd yamlTokenKind = iota
+	tokStreamEnd tokenKind = iota
 	tokVersionDirective
 	tokTagDirective
 	tokDocumentStart
@@ -40,26 +40,26 @@ const (
 	tokScalar
 )
 
-type yamlToken struct {
-	kind         yamlTokenKind
-	start, end   yamlMark
+type token struct {
+	kind         tokenKind
+	start, end   Mark
 	value        string // scalar, anchor or alias name, or tag handle
 	suffix       string // tag suffix
 	plain        bool   // scalar style
 	major, minor int    // version directive
 }
 
-// yamlError is a reader, scanner or parser failure; it is thrown with panic and
-// recovered in loadYAML and followed.
-type yamlError struct {
+// syntaxError is a reader, scanner or parser failure; it is thrown with panic and
+// recovered in Load and followed.
+type syntaxError struct {
 	problem     string
-	mark        yamlMark
+	mark        Mark
 	offset      int // reader errors have only this
 	context     string
-	contextMark yamlMark
+	contextMark Mark
 }
 
-func (e *yamlError) Error() string {
+func (e *syntaxError) Error() string {
 	message := e.problem
 	if at := e.mark.String(); at != "" {
 		message += at
@@ -76,7 +76,7 @@ func (e *yamlError) Error() string {
 }
 
 // String is how serde_yaml appends a mark to a message: nothing at the origin.
-func (m yamlMark) String() string {
+func (m Mark) String() string {
 	if m.line == 0 && m.column == 0 {
 		return ""
 	}
@@ -86,17 +86,17 @@ func (m yamlMark) String() string {
 type simpleKey struct {
 	possible, required bool
 	token              int
-	mark               yamlMark
+	mark               Mark
 }
 
-type yamlScanner struct {
+type scanner struct {
 	data    string
 	limit   int // bytes decoded so far
 	unread  int // characters decoded but not consumed
 	drained bool
-	mark    yamlMark
+	mark    Mark
 
-	tokens    []yamlToken
+	tokens    []token
 	parsed    int // tokens consumed
 	available bool
 
@@ -108,17 +108,17 @@ type yamlScanner struct {
 	firstKey   int // no key before this one is possible
 }
 
-func newYAMLScanner(text string) yamlScanner {
-	return yamlScanner{data: text, indent: -1, keyAllowed: true, keys: make([]simpleKey, 1), firstKey: 1}
+func newScanner(text string) scanner {
+	return scanner{data: text, indent: -1, keyAllowed: true, keys: make([]simpleKey, 1), firstKey: 1}
 }
 
-func (s *yamlScanner) fail(context string, mark yamlMark, problem string) {
-	panic(&yamlError{problem: problem, mark: s.mark, context: context, contextMark: mark})
+func (s *scanner) fail(context string, mark Mark, problem string) {
+	panic(&syntaxError{problem: problem, mark: s.mark, context: context, contextMark: mark})
 }
 
 // cache decodes ahead. Input is read in 16 KiB steps because a control character
 // is reported when its step is decoded, before earlier syntax errors.
-func (s *yamlScanner) cache(n int) {
+func (s *scanner) cache(n int) {
 	for s.unread < n && !s.drained {
 		end := min(len(s.data), s.limit+16384)
 		s.drained = s.limit == len(s.data)
@@ -128,7 +128,7 @@ func (s *yamlScanner) cache(n int) {
 				break
 			}
 			if !(r == '\t' || r == '\n' || r == '\r' || r >= 0x20 && r <= 0x7E || r == 0x85 || r >= 0xA0 && r <= 0xFFFD || r >= 0x10000) {
-				panic(&yamlError{problem: "control characters are not allowed", offset: s.limit})
+				panic(&syntaxError{problem: "control characters are not allowed", offset: s.limit})
 			}
 			s.limit += width
 			s.unread++
@@ -137,19 +137,19 @@ func (s *yamlScanner) cache(n int) {
 }
 
 // at is the byte i after the current position, 0 past the end.
-func (s *yamlScanner) at(i int) byte {
+func (s *scanner) at(i int) byte {
 	if s.mark.index+i < len(s.data) {
 		return s.data[s.mark.index+i]
 	}
 	return 0
 }
 
-func (s *yamlScanner) rest() string { return s.data[min(s.mark.index, len(s.data)):] }
+func (s *scanner) rest() string { return s.data[min(s.mark.index, len(s.data)):] }
 
-func (s *yamlScanner) blankAt(i int) bool { return s.at(i) == ' ' || s.at(i) == '\t' }
+func (s *scanner) blankAt(i int) bool { return s.at(i) == ' ' || s.at(i) == '\t' }
 
 // breakWidth is the byte length of the line break at i, or 0.
-func (s *yamlScanner) breakWidth(i int) int {
+func (s *scanner) breakWidth(i int) int {
 	switch {
 	case s.at(i) == '\r' && s.at(i+1) == '\n':
 		return 2
@@ -163,11 +163,11 @@ func (s *yamlScanner) breakWidth(i int) int {
 	return 0
 }
 
-func (s *yamlScanner) isBreak() bool       { return s.breakWidth(0) != 0 }
-func (s *yamlScanner) breakzAt(i int) bool { return s.at(i) == 0 || s.breakWidth(i) != 0 }
-func (s *yamlScanner) blankzAt(i int) bool { return s.blankAt(i) || s.breakzAt(i) }
-func (s *yamlScanner) isAlpha() bool       { return isTagWord(s.at(0)) }
-func (s *yamlScanner) oneOf(set string) bool {
+func (s *scanner) isBreak() bool       { return s.breakWidth(0) != 0 }
+func (s *scanner) breakzAt(i int) bool { return s.at(i) == 0 || s.breakWidth(i) != 0 }
+func (s *scanner) blankzAt(i int) bool { return s.blankAt(i) || s.breakzAt(i) }
+func (s *scanner) isAlpha() bool       { return isTagWord(s.at(0)) }
+func (s *scanner) oneOf(set string) bool {
 	return s.at(0) != 0 && strings.IndexByte(set, s.at(0)) >= 0
 }
 
@@ -176,7 +176,7 @@ func isTagWord(c byte) bool {
 }
 
 // take consumes one character and returns it.
-func (s *yamlScanner) take() string {
+func (s *scanner) take() string {
 	_, width := utf8.DecodeRuneInString(s.rest())
 	text := s.rest()[:width]
 	s.mark.index += width
@@ -186,7 +186,7 @@ func (s *yamlScanner) take() string {
 }
 
 // takeBreak consumes a line break, if there is one, and returns it normalized.
-func (s *yamlScanner) takeBreak() string {
+func (s *scanner) takeBreak() string {
 	width := s.breakWidth(0)
 	if width == 0 {
 		return ""
@@ -196,21 +196,21 @@ func (s *yamlScanner) takeBreak() string {
 	if text == "\r\n" {
 		s.unread--
 	}
-	s.mark = yamlMark{index: s.mark.index + width, line: s.mark.line + 1}
+	s.mark = Mark{index: s.mark.index + width, line: s.mark.line + 1}
 	if width == 3 {
 		return text
 	}
 	return "\n"
 }
 
-func (s *yamlScanner) takeBlanks() {
+func (s *scanner) takeBlanks() {
 	for s.cache(1); s.blankAt(0); s.cache(1) {
 		s.take()
 	}
 }
 
 // takeComment consumes a comment, if there is one, up to the line break.
-func (s *yamlScanner) takeComment() {
+func (s *scanner) takeComment() {
 	if s.at(0) == '#' {
 		for !s.breakzAt(0) {
 			s.take()
@@ -219,7 +219,7 @@ func (s *yamlScanner) takeComment() {
 	}
 }
 
-func (s *yamlScanner) peek() yamlToken {
+func (s *scanner) peek() token {
 	if !s.available {
 		for s.needMoreTokens() {
 			s.fetchToken()
@@ -229,13 +229,13 @@ func (s *yamlScanner) peek() yamlToken {
 	return s.tokens[0]
 }
 
-func (s *yamlScanner) drop() {
+func (s *scanner) drop() {
 	s.available = false
 	s.parsed++
 	s.tokens = s.tokens[1:]
 }
 
-func (s *yamlScanner) needMoreTokens() bool {
+func (s *scanner) needMoreTokens() bool {
 	if len(s.tokens) == 0 {
 		return true
 	}
@@ -243,12 +243,12 @@ func (s *yamlScanner) needMoreTokens() bool {
 	return slices.ContainsFunc(s.keys[s.firstKey:], func(k simpleKey) bool { return k.possible && k.token == s.parsed })
 }
 
-func (s *yamlScanner) push(kind yamlTokenKind, start yamlMark) {
-	s.tokens = append(s.tokens, yamlToken{kind: kind, start: start, end: s.mark})
+func (s *scanner) push(kind tokenKind, start Mark) {
+	s.tokens = append(s.tokens, token{kind: kind, start: start, end: s.mark})
 }
 
 // indicator consumes width characters as one token.
-func (s *yamlScanner) indicator(kind yamlTokenKind, width int) {
+func (s *scanner) indicator(kind tokenKind, width int) {
 	start := s.mark
 	for range width {
 		s.take()
@@ -256,7 +256,7 @@ func (s *yamlScanner) indicator(kind yamlTokenKind, width int) {
 	s.push(kind, start)
 }
 
-func (s *yamlScanner) fetchToken() {
+func (s *scanner) fetchToken() {
 	s.toNextToken()
 	s.expireKeys()
 	s.unroll(s.mark.column)
@@ -354,7 +354,7 @@ func (s *yamlScanner) fetchToken() {
 	}
 }
 
-func (s *yamlScanner) toNextToken() {
+func (s *scanner) toNextToken() {
 	for {
 		s.cache(1)
 		if s.mark.column == 0 && strings.HasPrefix(s.rest(), "\uFEFF") {
@@ -378,7 +378,7 @@ func (s *yamlScanner) toNextToken() {
 }
 
 // expireKeys drops candidates for "key: value" that span lines or 1024 bytes.
-func (s *yamlScanner) expireKeys() {
+func (s *scanner) expireKeys() {
 	for i := s.firstKey; i < len(s.keys); i++ {
 		k := &s.keys[i]
 		if k.possible && (k.mark.line < s.mark.line || k.mark.index+1024 < s.mark.index) {
@@ -393,7 +393,7 @@ func (s *yamlScanner) expireKeys() {
 	}
 }
 
-func (s *yamlScanner) saveKey() {
+func (s *scanner) saveKey() {
 	if s.keyAllowed {
 		s.removeKey()
 		s.keys[len(s.keys)-1] = simpleKey{
@@ -404,7 +404,7 @@ func (s *yamlScanner) saveKey() {
 	}
 }
 
-func (s *yamlScanner) removeKey() {
+func (s *scanner) removeKey() {
 	k := &s.keys[len(s.keys)-1]
 	if k.possible && k.required {
 		s.fail("while scanning a simple key", k.mark, "could not find expected ':'")
@@ -413,25 +413,25 @@ func (s *yamlScanner) removeKey() {
 }
 
 // startBlock opens a block collection at an indicator, where one is allowed.
-func (s *yamlScanner) startBlock(kind yamlTokenKind, notAllowed string) {
+func (s *scanner) startBlock(kind tokenKind, notAllowed string) {
 	if s.flow == 0 {
 		if !s.keyAllowed {
-			s.fail("", yamlMark{}, notAllowed)
+			s.fail("", Mark{}, notAllowed)
 		}
 		s.roll(s.mark, s.parsed+len(s.tokens), kind)
 	}
 }
 
 // roll opens a block collection at mark, before token number.
-func (s *yamlScanner) roll(mark yamlMark, number int, kind yamlTokenKind) {
+func (s *scanner) roll(mark Mark, number int, kind tokenKind) {
 	if s.flow == 0 && s.indent < mark.column {
 		s.indents = append(s.indents, s.indent)
 		s.indent = mark.column
-		s.tokens = slices.Insert(s.tokens, number-s.parsed, yamlToken{kind: kind, start: mark, end: mark})
+		s.tokens = slices.Insert(s.tokens, number-s.parsed, token{kind: kind, start: mark, end: mark})
 	}
 }
 
-func (s *yamlScanner) unroll(column int) {
+func (s *scanner) unroll(column int) {
 	for s.flow == 0 && s.indent > column {
 		s.push(tokBlockEnd, s.mark)
 		s.indent = s.indents[len(s.indents)-1]
@@ -439,9 +439,9 @@ func (s *yamlScanner) unroll(column int) {
 	}
 }
 
-func (s *yamlScanner) fetchValue() {
+func (s *scanner) fetchValue() {
 	if k := &s.keys[len(s.keys)-1]; k.possible {
-		s.tokens = slices.Insert(s.tokens, k.token-s.parsed, yamlToken{kind: tokKey, start: k.mark, end: k.mark})
+		s.tokens = slices.Insert(s.tokens, k.token-s.parsed, token{kind: tokKey, start: k.mark, end: k.mark})
 		s.roll(k.mark, k.token, tokBlockMappingStart)
 		k.possible = false
 		s.keyAllowed = false
@@ -452,9 +452,9 @@ func (s *yamlScanner) fetchValue() {
 	s.indicator(tokValue, 1)
 }
 
-func (s *yamlScanner) directive() yamlToken {
+func (s *scanner) directive() token {
 	const context = "while scanning a directive"
-	t := yamlToken{start: s.mark}
+	t := token{start: s.mark}
 	s.take()
 	name := s.words()
 	switch {
@@ -500,7 +500,7 @@ func (s *yamlScanner) directive() yamlToken {
 }
 
 // words reads letters, digits, "_" and "-".
-func (s *yamlScanner) words() string {
+func (s *scanner) words() string {
 	from := s.mark.index
 	for s.cache(1); s.isAlpha(); s.cache(1) {
 		s.take()
@@ -508,7 +508,7 @@ func (s *yamlScanner) words() string {
 	return s.data[from:s.mark.index]
 }
 
-func (s *yamlScanner) versionNumber(start yamlMark) int {
+func (s *scanner) versionNumber(start Mark) int {
 	const context = "while scanning a %YAML directive"
 	value, length := 0, 0
 	for s.cache(1); s.at(0) >= '0' && s.at(0) <= '9'; s.cache(1) {
@@ -524,8 +524,8 @@ func (s *yamlScanner) versionNumber(start yamlMark) int {
 	return value
 }
 
-func (s *yamlScanner) anchor() yamlToken {
-	t := yamlToken{kind: tokAnchor, start: s.mark}
+func (s *scanner) anchor() token {
+	t := token{kind: tokAnchor, start: s.mark}
 	context := "while scanning an anchor"
 	if s.at(0) == '*' {
 		t.kind, context = tokAlias, "while scanning an alias"
@@ -539,9 +539,9 @@ func (s *yamlScanner) anchor() yamlToken {
 	return t
 }
 
-func (s *yamlScanner) tag() yamlToken {
+func (s *scanner) tag() token {
 	const context = "while scanning a tag"
-	t := yamlToken{kind: tokTag, start: s.mark}
+	t := token{kind: tokTag, start: s.mark}
 	s.cache(2)
 	if s.at(1) == '<' {
 		s.take()
@@ -568,7 +568,7 @@ func (s *yamlScanner) tag() yamlToken {
 	return t
 }
 
-func (s *yamlScanner) tagHandle(directive bool, start yamlMark) string {
+func (s *scanner) tagHandle(directive bool, start Mark) string {
 	s.cache(1)
 	if s.at(0) != '!' {
 		context := "while scanning a tag"
@@ -588,7 +588,7 @@ func (s *yamlScanner) tagHandle(directive bool, start yamlMark) string {
 
 // tagURI reads a URI; head is a handle that turned out to be its beginning. The
 // result ends at a NUL, as the C string it is in Rust does.
-func (s *yamlScanner) tagURI(full, directive bool, head string, start yamlMark) string {
+func (s *scanner) tagURI(full, directive bool, head string, start Mark) string {
 	context := "while parsing a tag"
 	if directive {
 		context = "while parsing a %TAG directive"
@@ -614,7 +614,7 @@ func (s *yamlScanner) tagURI(full, directive bool, head string, start yamlMark) 
 }
 
 // uriEscape reads the %XX octets of one UTF-8 sequence.
-func (s *yamlScanner) uriEscape(uri *strings.Builder, context string, start yamlMark) {
+func (s *scanner) uriEscape(uri *strings.Builder, context string, start Mark) {
 	for width := 0; ; {
 		s.cache(3)
 		octet, ok := s.hex(1, 2)
@@ -648,7 +648,7 @@ func (s *yamlScanner) uriEscape(uri *strings.Builder, context string, start yaml
 }
 
 // hex reads n hexadecimal digits from offset i on, without consuming them.
-func (s *yamlScanner) hex(i, n int) (value uint32, ok bool) {
+func (s *scanner) hex(i, n int) (value uint32, ok bool) {
 	for ; n > 0; n-- {
 		digit := strings.IndexByte("0123456789abcdef", s.at(i)|0x20)
 		if c := s.at(i); digit < 0 || c < '0' {
@@ -660,9 +660,9 @@ func (s *yamlScanner) hex(i, n int) (value uint32, ok bool) {
 	return value, true
 }
 
-func (s *yamlScanner) blockScalar(literal bool) yamlToken {
+func (s *scanner) blockScalar(literal bool) token {
 	const context = "while scanning a block scalar"
-	t := yamlToken{kind: tokScalar, start: s.mark}
+	t := token{kind: tokScalar, start: s.mark}
 	s.take()
 	var chomp byte
 	increment := 0
@@ -727,7 +727,7 @@ func (s *yamlScanner) blockScalar(literal bool) yamlToken {
 
 // blockBreaks eats indentation and empty lines, detecting the indentation if it
 // is still 0, and returns the line breaks.
-func (s *yamlScanner) blockBreaks(indent *int, t *yamlToken) string {
+func (s *scanner) blockBreaks(indent *int, t *token) string {
 	var breaks strings.Builder
 	deepest := 0
 	t.end = s.mark
@@ -762,7 +762,7 @@ type folding struct {
 }
 
 // add consumes one blank or line break.
-func (f *folding) add(s *yamlScanner) {
+func (f *folding) add(s *scanner) {
 	switch {
 	case s.blankAt(0) && f.broken:
 		s.take()
@@ -791,13 +791,13 @@ func (f *folding) text() string {
 	return f.trailing.String()
 }
 
-func (s *yamlScanner) atDocumentMarker() bool {
+func (s *scanner) atDocumentMarker() bool {
 	return s.mark.column == 0 && (strings.HasPrefix(s.rest(), "---") || strings.HasPrefix(s.rest(), "...")) && s.blankzAt(3)
 }
 
-func (s *yamlScanner) flowScalar(quote byte) yamlToken {
+func (s *scanner) flowScalar(quote byte) token {
 	const context = "while scanning a quoted scalar"
-	t := yamlToken{kind: tokScalar, start: s.mark}
+	t := token{kind: tokScalar, start: s.mark}
 	s.take()
 	var text strings.Builder
 	for {
@@ -850,7 +850,7 @@ var yamlEscapes = map[byte]string{
 	' ': " ", '"': `"`, '/': "/", '\\': `\`, 'N': "\u0085", '_': "\u00a0", 'L': "\u2028", 'P': "\u2029",
 }
 
-func (s *yamlScanner) escape(text *strings.Builder, start yamlMark) {
+func (s *scanner) escape(text *strings.Builder, start Mark) {
 	const context = "while parsing a quoted scalar"
 	short, ok := yamlEscapes[s.at(1)]
 	digits := map[byte]int{'x': 2, 'u': 4, 'U': 8}[s.at(1)]
@@ -877,9 +877,9 @@ func (s *yamlScanner) escape(text *strings.Builder, start yamlMark) {
 	}
 }
 
-func (s *yamlScanner) plainScalar() yamlToken {
+func (s *scanner) plainScalar() token {
 	const context = "while scanning a plain scalar"
-	t := yamlToken{kind: tokScalar, start: s.mark, end: s.mark, plain: true}
+	t := token{kind: tokScalar, start: s.mark, end: s.mark, plain: true}
 	indent := s.indent + 1
 	var text strings.Builder
 	var space folding

@@ -50,7 +50,7 @@ func newSubAgentView(s model.SubAgent, agent model.AgentType) subAgentView {
 func get(c *Context, args []string) error {
 	kind := resourceNames[args[0]]
 	if kind == resSkills {
-		return stub(c, args)
+		return getSkills(c)
 	}
 	log := c.Log()
 	var loaded []load.AgentResources

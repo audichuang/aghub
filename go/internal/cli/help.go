@@ -70,19 +70,14 @@ func helpText(cmd *cobra.Command, long bool) string {
 	if cmd.Long != "" {
 		about += ".\n\n" + cmd.Long
 	}
-	usage := []string{"Usage:", Program + strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name())}
 	var options []helpItem
 	if !isHelp {
-		usage = append(usage, "[OPTIONS]")
-		var required []string
-		options, required = optionItems(cmd, long)
-		usage = append(usage, required...)
+		options = optionItems(cmd, long)
 	}
 	var sections []string
 
 	var args []helpItem
-	for _, name := range strings.Fields(cmd.Use)[1:] {
-		usage = append(usage, name)
+	for _, name := range argNames(cmd) {
 		item := helpItem{name: name, text: cmd.Annotations[name]}
 		if values := cmd.Annotations[name+possible]; values != "" {
 			item.specs = []string{"[possible values: " + values + "]"}
@@ -93,7 +88,6 @@ func helpText(cmd *cobra.Command, long bool) string {
 		sections = append(sections, "Arguments:\n"+renderItems(args, long))
 	}
 	if cmd.HasSubCommands() {
-		usage = append(usage, "<COMMAND>")
 		sections = append(sections, "Commands:\n"+renderCommands(cmd.Commands()))
 	}
 	if len(options) > 0 {
@@ -105,7 +99,64 @@ func helpText(cmd *cobra.Command, long bool) string {
 	if long && cmd.Example != "" {
 		sections = append(sections, "Examples:\n"+cmd.Example)
 	}
-	return summary(about, long) + "\n\n" + strings.Join(usage, " ") + "\n\n" + strings.Join(sections, "\n\n") + "\n"
+	return summary(about, long) + "\n\n" + usageLine(cmd, nil) + "\n\n" + strings.Join(sections, "\n\n") + "\n"
+}
+
+// usageLine is the "Usage:" line. An error shows the arguments that were used, by
+// flag name or placeholder, where help shows [OPTIONS].
+func usageLine(cmd *cobra.Command, used []string) string {
+	line := []string{"Usage:", programPath(cmd)}
+	if len(used) == 0 && cmd.Name() != "help" {
+		line = append(line, "[OPTIONS]")
+	}
+	l, args := level{cmd: cmd}, argNames(cmd)
+	flags := requiredFlags(cmd)
+	for _, name := range used {
+		if i := slices.Index(args, name); i >= 0 {
+			args[i] = asRequired(name)
+		} else if !slices.Contains(flags, name) {
+			flags = append(flags, name)
+		}
+	}
+	for _, name := range flags {
+		line = append(line, l.shown(name))
+	}
+	line = append(line, args...)
+	if cmd.HasSubCommands() {
+		line = append(line, "<COMMAND>")
+	}
+	return strings.Join(line, " ")
+}
+
+func programPath(cmd *cobra.Command) string {
+	return Program + strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name())
+}
+
+// argNames lists the placeholders of cmd's positional arguments.
+func argNames(cmd *cobra.Command) []string { return strings.Fields(cmd.Use)[1:] }
+
+func asRequired(placeholder string) string { return "<" + strings.Trim(placeholder, "<[]>") + ">" }
+
+func requiredFlags(cmd *cobra.Command) (names []string) {
+	cmd.Flags().SortFlags = false
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Annotations[cobra.BashCompOneRequiredFlag] != nil {
+			names = append(names, f.Name)
+		}
+	})
+	return names
+}
+
+// flagName is a flag as help and errors spell it: "--agent <AGENT>".
+func flagName(f *pflag.Flag) string {
+	name := "--" + f.Name
+	if f.Value.Type() == "bool" {
+		return name
+	}
+	if v := f.Annotations[valueName]; v != nil {
+		return name + " " + v[0]
+	}
+	return name + " <" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_")) + ">"
 }
 
 func summary(text string, long bool) string {
@@ -133,35 +184,24 @@ func renderCommands(cmds []*cobra.Command) string {
 
 // optionItems lists the visible flags in clap's order: by position within the
 // level that declares them, own flags and globals interleaved, ties by letter.
-// It also returns the required ones as the usage line spells them.
-func optionItems(cmd *cobra.Command, long bool) (items []helpItem, required []string) {
+func optionItems(cmd *cobra.Command, long bool) (items []helpItem) {
 	add := func(order int, f *pflag.Flag) {
 		if f.Hidden {
 			return
 		}
-		item := helpItem{order: order, key: f.Name, name: "--" + f.Name, text: summary(f.Usage, long)}
+		item := helpItem{order: order, key: f.Name, name: flagName(f), text: summary(f.Usage, long)}
 		if f.Shorthand != "" {
 			item.short = "-" + f.Shorthand + ", "
 			item.key = strings.ToLower(f.Shorthand)
 		}
-		if f.Value.Type() != "bool" {
-			placeholder := "<" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_")) + ">"
-			if v := f.Annotations[valueName]; v != nil {
-				placeholder = v[0]
-			}
-			item.name += " " + placeholder
-			if f.Value.Type() == "string" && f.DefValue != "" {
-				item.specs = append(item.specs, "[default: "+f.DefValue+"]")
-			}
+		if f.Value.Type() == "string" && f.DefValue != "" {
+			item.specs = append(item.specs, "[default: "+f.DefValue+"]")
 		}
 		if v := f.Annotations[visibleAlias]; v != nil {
 			item.specs = append(item.specs, "[alias: --"+v[0]+"]")
 		}
 		if v := f.Annotations[possible]; v != nil {
 			item.specs = append(item.specs, "[possible values: "+strings.Join(v, ", ")+"]")
-		}
-		if f.Annotations[cobra.BashCompOneRequiredFlag] != nil {
-			required = append(required, item.name)
 		}
 		items = append(items, item)
 	}
@@ -195,7 +235,7 @@ func optionItems(cmd *cobra.Command, long bool) (items []helpItem, required []st
 			items[i].short = "    "
 		}
 	}
-	return items, required
+	return items
 }
 
 func renderItems(items []helpItem, long bool) string {

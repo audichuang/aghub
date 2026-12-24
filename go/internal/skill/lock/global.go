@@ -181,7 +181,11 @@ func (l *GlobalFile) MarshalJSON() ([]byte, error) {
 
 // decodeGlobal parses any version; callers apply the old-format wipe.
 func decodeGlobal(data []byte) (*GlobalFile, error) {
-	v, err := parseJSON(data)
+	return explain(data, globalShape, decodeGlobalFields)
+}
+
+func decodeGlobalFields(data []byte) (*GlobalFile, error) {
+	v, err := ParseJSON(data)
 	if err != nil {
 		return nil, err
 	}

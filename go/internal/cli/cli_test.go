@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,11 +39,28 @@ func TestEveryCommandHasAScopePolicy(t *testing.T) {
 	}
 }
 
+// The examples of clap's own suggestion tests.
+func TestSimilar(t *testing.T) {
+	for _, c := range []struct {
+		word             string
+		candidates, want []string
+	}{
+		{"te", []string{"test", "temp", "possible"}, []string{"test", "temp"}},
+		{"hahaahahah", []string{"test", "possible"}, nil},
+		{"alignmentScorr", []string{"test", "alignmentScore", "alignmentStart"}, []string{"alignmentStart", "alignmentScore"}},
+		{"", []string{"test"}, nil},
+	} {
+		if got := similar(c.word, c.candidates); !slices.Equal(got, c.want) {
+			t.Errorf("similar(%q) = %q, want %q", c.word, got, c.want)
+		}
+	}
+}
+
 // Not comparable with the oracle: it has these commands implemented.
 func TestUnportedCommandsFail(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, args := range [][]string{
-		{"get", "skills"}, {"-a", "all", "get", "skills"}, {"describe", "skills", "x"}, {"-a", "claude,codex", "add", "mcps", "-n", "x", "-c", "y"},
+		{"-a", "claude,codex", "add", "mcps", "-n", "x", "-c", "y"},
 		{"check", "skills", "--write-result", "out.json", "--check-remote"},
 		{"apply-update", "skills", "--outdated"}, {"-g", "source", "install", "o/r", "--git-ref", "v1", "--skill", "a", "--skill", "b"},
 		{"inference", "add", "--latin-name", "n", "--display-name", "d", "--format", " OpenAI_Completion", "--api-base-url", "u"},

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -63,8 +64,12 @@ func (a *app) inferenceCmd() *cobra.Command {
 }
 
 func inferenceFormat(s string) error {
-	return oneOf("anthropic",
+	format := strings.ToLower(strings.TrimSpace(s))
+	if oneOf("anthropic",
 		"openai_completions", "openai_completion", "openai-chat-completions", "openai_chat_completions",
 		"openai_responses", "openai_response", "openai-responses",
-	)(strings.ToLower(strings.TrimSpace(s)))
+	)(format) != nil {
+		return fmt.Errorf("unsupported inference provider format: %s (expected one of: anthropic|openai_completions|openai_responses)", format)
+	}
+	return nil
 }

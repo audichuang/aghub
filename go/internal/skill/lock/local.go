@@ -88,7 +88,11 @@ func (l *LocalFile) MarshalJSON() ([]byte, error) {
 }
 
 func decodeLocal(data []byte) (*LocalFile, error) {
-	v, err := parseJSON(data)
+	return explain(data, localShape, decodeLocalFields)
+}
+
+func decodeLocalFields(data []byte) (*LocalFile, error) {
+	v, err := ParseJSON(data)
 	if err != nil {
 		return nil, err
 	}

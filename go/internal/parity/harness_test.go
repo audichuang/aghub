@@ -234,7 +234,7 @@ type parityCase struct {
 }
 
 // check runs the case against both binaries and compares exit code, stdout and
-// stderr. Only a usage error's prose is clap's own and left out.
+// stderr.
 func check(t *testing.T, c parityCase) {
 	t.Helper()
 	if c.unixOnly && runtime.GOOS == "windows" {
@@ -259,8 +259,7 @@ func check(t *testing.T, c parityCase) {
 	if got.stdout != want.stdout {
 		t.Errorf("%q: stdout differs\n--- oracle\n%s\n--- go\n%s", c.args, want.stdout, got.stdout)
 	}
-	usage := want.code == 2 && strings.HasPrefix(want.stderr, "error:")
-	if !usage && got.stderr != want.stderr {
+	if got.stderr != want.stderr {
 		t.Errorf("%q: stderr differs\n--- oracle\n%s--- go\n%s", c.args, want.stderr, got.stderr)
 	}
 }

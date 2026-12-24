@@ -44,7 +44,7 @@ func mcpFlags(cmd *cobra.Command, transport string) {
 	f.StringP("transport", "t", transport, "For MCP: switch the transport kind (streamable-http, sse); absent keeps the current kind. On a stdio server it needs --url")
 	f.StringArray("header", nil, "For MCP with URL: HTTP headers")
 	f.StringArrayP("env", "e", nil, "For MCP with command: Environment variables")
-	f.Uint64("timeout", 0, "For MCP: request timeout in seconds")
+	f.Var(new(seconds), "timeout", "For MCP: request timeout in seconds")
 	f.StringP("description", "d", "", "For skill / sub-agent: Description")
 	f.String("instruction", "", "For sub-agent: instruction text (the markdown body)")
 	f.String("author", "", "For skill: Author name")
@@ -55,5 +55,5 @@ func mcpFlags(cmd *cobra.Command, transport string) {
 	valued(cmd, "header", "<KEY:VALUE>")
 	valued(cmd, "env", "<KEY=VALUE>")
 	valued(cmd, "timeout", "<SECONDS>")
-	cmd.MarkFlagsMutuallyExclusive("command", "url")
+	annotate(cmd, "command", conflicts, "url")
 }

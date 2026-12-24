@@ -7,7 +7,8 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
 - `cmd/aghub-cli` entry point; stamp the version with
   `-ldflags "-X github.com/audichuang/aghub/go/internal/cli.Version=X.Y.Z"`
 - `internal/cli` global flags, shared checks, `scope.go` (the one scope table), `help.go`
-  (clap's help layout; its texts are the commands' `Short`/`Long` and flag usages), one file per command
+  (clap's help layout; its texts are the commands' `Short`/`Long` and flag usages), `args.go`
+  (clap's parsing order and usage errors; cobra only runs what it accepted), one file per command
 - `internal/model` shared types, agent roster and `--agent` parsing, wire error codes
 - `internal/paths` app data root, home/config dirs, project root, path resolution
 - `internal/agents` one descriptor per agent (paths, skill dirs, capabilities, dialects)
@@ -17,8 +18,9 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
   `libyaml.go` being a port of libyaml's scanner and parser;
   `toml_parse.go` reads TOML like the toml crate, error text included)
 - `internal/subagent` sub-agent files, markdown and Codex TOML
-- `internal/load` one or every agent's MCP servers, sub-agents and skill names per scope
-- `internal/settings` which agents are managed (`agents.json`)
+- `internal/load` one or every agent's MCP servers, sub-agents and skills per scope
+- `internal/settings` which agents are managed (`agents.json`), and serde_json's wording for a
+  file of the wrong shape (`Check`)
 - `internal/parity` differential tests
 
 ## Parity

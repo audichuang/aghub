@@ -161,6 +161,35 @@ func TestCases(t *testing.T) {
 	} {
 		cases = append(cases, parityCase{name: "args " + args, args: line(args)})
 	}
+	// The wording of usage errors: tips, value lists and the usage line, which
+	// shows the arguments already given.
+	for _, args := range []string{
+		"-g", "agents -g", "doctor x", "describe skills", "describe skills a b", "get skills --bogus",
+		"get skills --jso", "get skills --hel", "get -x", "coverage -x", "coverage -gx", "get skillz",
+		"doctr", "a", "agents lst", "agents zzz", "agents -- list", "-- zzz", "help agents lst", "help help x",
+		"--verify-links doctor", "get --name", "check skills --check-remot", "check --write-result --bogus",
+		"check --write-result=a --write-result", "add --name x -g", "add --universal", "add --universa",
+		"add skills -u a -c b --name x", "add mcps --timeout=-5", "add mcps --timeout=", "add mcps --timeout 99999999999999999999",
+		"apply-update skills --outdated x -g", "apply-update", "apply-update -y --json=1", "transfer skill",
+		"transfer skill --to", "transfer skill --to a,b", "source accept-rename --yes a", "inference add --latin-name x -g",
+		"inference add --format BAD", "reconcile skill --add codex,,x", "plugin install x --scope glob",
+		"plugin install --scope=", "coverage -v --json=1", "-v --json=1 coverage", "-g --version=1", "-g=1 coverage",
+		"-a x -a y coverage --nope", "-a x -a y coverage", "get bogus --nope", "get bogus -g", "describe -a -- skills",
+	} {
+		cases = append(cases, parityCase{name: "usage " + args, args: line(args)})
+	}
+	cases = append(cases,
+		parityCase{name: "usage empty resource", args: []string{"get", ""}},
+		parityCase{name: "usage non-ascii flag", args: []string{"get", "-中"}},
+		parityCase{name: "usage renamed binary", args: line("agents -g"), fixture: renamed},
+	)
+	for i, args := range [][]string{
+		{"-a", "x\xff", "coverage"}, {"describe", "skills", "x\xff"}, {"get", "s\xff"}, {"get\xff"}, {"get", "-\xffa"},
+		{"get", "-g\xff"}, {"get", "--x\xff"}, {"plugin", "install", "x", "--scope=\xff"}, {"add", "mcps", "--timeout=\xff"},
+		{"transfer", "skill", "--to=\xff"},
+	} {
+		cases = append(cases, parityCase{name: fmt.Sprintf("not UTF-8 %d", i), args: args, unixOnly: true})
+	}
 	cases = append(cases, parityCase{name: "empty plugin path", args: []string{"plugin", "validate", ""}})
 
 	for _, c := range cases {

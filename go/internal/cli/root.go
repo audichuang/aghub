@@ -70,11 +70,7 @@ var errHelpShown = errors.New("help shown")
 func Run(args []string, stdout, stderr io.Writer) int {
 	a := &app{stdout: stdout, stderr: stderr}
 	root := a.newRoot()
-	var version bool
-	args, err := pluginUsage(root, args)
-	if err == nil {
-		args, version, err = a.precheck(root, args)
-	}
+	args, version, err := a.precheck(root, args)
 	if err == nil {
 		if version {
 			fmt.Fprintf(stdout, "aghub-cli %s\n", Version)
@@ -95,11 +91,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case errors.Is(err, errHelpShown):
 		return 2
 	}
-	footer := "\n\nFor more information, try '--help'."
-	if strings.HasSuffix(err.Error(), " help [COMMAND]...") {
-		footer = "" // clap's help command has no --help to point at
-	}
-	fmt.Fprintf(stderr, "error: %v%s\n", err, footer)
+	fmt.Fprintf(stderr, "error: %v\n", err)
 	return 2
 }
 
@@ -197,10 +189,7 @@ func (a *app) group(cmd *cobra.Command, subs ...*cobra.Command) *cobra.Command {
 	cmd.AddCommand(help)
 	cmd.SetHelpCommand(help)
 	cmd.Args = cobra.ArbitraryArgs
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if len(args) > 0 {
-			return fmt.Errorf("unrecognized subcommand '%s'", args[0])
-		}
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		cmd.SetOut(a.stderr)
 		if err := cmd.Help(); err != nil {
 			return err

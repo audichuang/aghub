@@ -1,7 +1,7 @@
 package skill
 
 // serde_yaml 0.9: the same typing, limits and error messages, over the events of
-// the libyaml port in yamlparse.go.
+// the libyaml port in package libyaml.
 
 import (
 	"errors"
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/libyaml"
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
 
@@ -58,14 +59,14 @@ func (p yamlPath) key(name string) yamlPath {
 }
 
 type yamlBuilder struct {
-	events []yamlEvent
+	events []libyaml.Event
 	err    error // what ended the events early
 	jumps  int
 }
 
 // decodeYAML is serde_yaml::from_str::<Value>.
 func decodeYAML(text string) (any, error) {
-	events, loadErr, more := loadYAML(text)
+	events, loadErr, more := libyaml.Load(text)
 	if len(events) == 0 && loadErr == nil {
 		return nil, nil
 	}
@@ -83,19 +84,19 @@ func decodeYAML(text string) (any, error) {
 	return v, nil
 }
 
-func nodeError(ev yamlEvent, path yamlPath, message string) error {
+func nodeError(ev libyaml.Event, path yamlPath, message string) error {
 	if path.text != "" {
 		message = path.text + ": " + message
 	}
-	return errors.New(message + ev.mark.String())
+	return errors.New(message + ev.Mark.String())
 }
 
 // ended reports whether the next event is kind, and consumes it if so.
-func (b *yamlBuilder) ended(pos *int, kind yamlEventKind) (bool, error) {
+func (b *yamlBuilder) ended(pos *int, kind libyaml.EventKind) (bool, error) {
 	if *pos >= len(b.events) {
 		return false, b.err
 	}
-	if b.events[*pos].kind != kind {
+	if b.events[*pos].Kind != kind {
 		return false, nil
 	}
 	*pos++
@@ -111,32 +112,32 @@ func (b *yamlBuilder) build(pos *int, path yamlPath, depth int, tagged bool) (an
 	}
 	ev := b.events[*pos]
 	*pos++
-	if ev.kind == evAlias {
+	if ev.Kind == libyaml.Alias {
 		if b.jumps++; b.jumps > len(b.events)*100 {
 			return nil, errors.New("repetition limit exceeded")
 		}
 		path.root = false
-		return b.build(&ev.target, path, depth, false)
+		return b.build(&ev.Target, path, depth, false)
 	}
-	if strings.HasPrefix(ev.tag, "!") && utf8.ValidString(ev.tag) && !tagged {
+	if strings.HasPrefix(ev.Tag, "!") && utf8.ValidString(ev.Tag) && !tagged {
 		*pos--
 		v, err := b.build(pos, path, depth, true)
-		tag := ev.tag
+		tag := ev.Tag
 		if tag != "!" {
 			tag = tag[1:]
 		}
 		return yamlTag{tag, v}, err
 	}
-	if ev.kind == evScalar {
+	if ev.Kind == libyaml.Scalar {
 		return buildScalar(ev, path, tagged)
 	}
 	if depth == 0 {
-		return nil, errors.New("recursion limit exceeded" + ev.mark.String())
+		return nil, errors.New("recursion limit exceeded" + ev.Mark.String())
 	}
-	if ev.kind == evSequenceStart {
+	if ev.Kind == libyaml.SequenceStart {
 		list := []any{}
 		for {
-			if end, err := b.ended(pos, evSequenceEnd); end || err != nil {
+			if end, err := b.ended(pos, libyaml.SequenceEnd); end || err != nil {
 				return list, err
 			}
 			v, err := b.build(pos, yamlPath{text: path.String() + "[" + strconv.Itoa(len(list)) + "]"}, depth-1, false)
@@ -149,12 +150,12 @@ func (b *yamlBuilder) build(pos *int, path yamlPath, depth int, tagged bool) (an
 	m := &yamlMap{}
 	seen := map[string]bool{}
 	for {
-		if end, err := b.ended(pos, evMappingEnd); end || err != nil {
+		if end, err := b.ended(pos, libyaml.MappingEnd); end || err != nil {
 			return m, err
 		}
 		name := "?"
-		if first := b.events[*pos]; first.kind == evScalar {
-			name = first.value
+		if first := b.events[*pos]; first.Kind == libyaml.Scalar {
+			name = first.Value
 		}
 		key, err := b.build(pos, path, depth-1, false)
 		if err != nil {
@@ -245,42 +246,42 @@ func rustQuote(s string) string {
 	return out.String()
 }
 
-func buildScalar(ev yamlEvent, path yamlPath, tagConsumed bool) (any, error) {
+func buildScalar(ev libyaml.Event, path yamlPath, tagConsumed bool) (any, error) {
 	wrong := func(expected string) (any, error) {
-		return nil, nodeError(ev, path, "invalid value: string "+rustQuote(ev.value)+", expected "+expected)
+		return nil, nodeError(ev, path, "invalid value: string "+rustQuote(ev.Value)+", expected "+expected)
 	}
 	const core = "tag:yaml.org,2002:"
 	tag := ""
-	if ev.tagged && !tagConsumed {
-		tag = ev.tag
+	if ev.Tagged && !tagConsumed {
+		tag = ev.Tag
 	}
 	var v any
 	switch {
 	case tag == core+"bool":
-		b, ok := parseBool(ev.value)
+		b, ok := parseBool(ev.Value)
 		if !ok {
 			return wrong("a boolean")
 		}
 		return b, nil
 	case tag == core+"int":
-		if v = parseInt(ev.value); v == nil {
+		if v = parseInt(ev.Value); v == nil {
 			return wrong("an integer")
 		}
 	case tag == core+"float":
-		f, ok := parseFloat(ev.value)
+		f, ok := parseFloat(ev.Value)
 		if !ok {
 			return wrong("a float")
 		}
 		return f, nil
 	case tag == core+"null":
-		if !isNullWord(ev.value) {
+		if !isNullWord(ev.Value) {
 			return wrong("null")
 		}
 		return nil, nil
-	case ev.plain && (!ev.tagged || tagConsumed || strings.HasPrefix(tag, "!")):
-		v = infer(ev.value)
+	case ev.Plain && (!ev.Tagged || tagConsumed || strings.HasPrefix(tag, "!")):
+		v = infer(ev.Value)
 	default:
-		return ev.value, nil
+		return ev.Value, nil
 	}
 	if huge, ok := v.(hugeInt); ok {
 		return nil, nodeError(ev, path, "invalid type: integer `"+huge.text+"` as "+huge.kind+", expected any YAML value")

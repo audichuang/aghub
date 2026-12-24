@@ -22,5 +22,6 @@ func (a *app) applyUpdateCmd() *cobra.Command {
 	}
 	argHelp(cmd, "<RESOURCE>", "Skills only", "skills")
 	argHelp(cmd, "[NAME]", "The skill to update. Omit it and pass --outdated to update every skill `check --online` reports as update-available")
+	cmd.Annotations["[NAME]"+conflicts] = "outdated"
 	return cmd
 }

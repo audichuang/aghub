@@ -56,3 +56,17 @@ func TestDeepKeys(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Messages of the Rust binary (aghub-cli 2.44.3).
+func TestParseErrors(t *testing.T) {
+	for in, want := range map[string]string{
+		"a: 1\na: 2\nb: {c":     "duplicate entry with key \"a\"",
+		"a: {K-0\n  r:\n":       "did not find expected ',' or '}' at line 2 column 4, while parsing a flow mapping at line 1 column 4",
+		"\ta: 1":                "found character that cannot start any token, while scanning for the next token",
+		"\"a\nb: c\"\nd: \"e\"": "deserializing from YAML containing more than one document is not supported",
+	} {
+		if _, err := Parse(in); err == nil || err.Error() != want {
+			t.Errorf("%q: %v, want %s", in, err, want)
+		}
+	}
+}

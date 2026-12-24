@@ -6,18 +6,21 @@ import (
 	"github.com/audichuang/aghub/go/internal/format"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/settings"
+	"github.com/audichuang/aghub/go/internal/skills"
 	"github.com/audichuang/aghub/go/internal/subagent"
 
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"unicode/utf8"
 )
 
 // Resources is what one agent holds.
 type Resources struct {
-	// Names only: skills are not ported, but loading them still counts and fails.
-	Skills    []string
+	Skills    []model.Skill
 	Mcps      []model.McpServer
 	SubAgents []model.SubAgent
 }
@@ -91,7 +94,23 @@ func All(scope model.ResourceScope, root string, log output.Log) []AgentResource
 	return out
 }
 
+// Managed is All without the agents the user turned off: the set a fan-out that
+// writes may touch. "Who else holds this?" must keep asking All. An unreadable
+// selection manages every agent.
+func Managed(scope model.ResourceScope, root string, log output.Log) []AgentResources {
+	disabled, _, err := settings.ReadDisabled()
+	if err != nil {
+		log.Warnf("ignoring unreadable agent settings in %q: %v", paths.AppDataDir(), err)
+	}
+	return slices.DeleteFunc(All(scope, root, log), func(a AgentResources) bool {
+		return slices.Contains(disabled, a.Agent)
+	})
+}
+
 func annotate(r Resources, source model.ConfigSource) {
+	for i := range r.Skills {
+		r.Skills[i].Source = &source
+	}
 	for i := range r.Mcps {
 		r.Mcps[i].Source = &source
 	}
@@ -106,7 +125,7 @@ func annotate(r Resources, source model.ConfigSource) {
 // shadowed.
 func merge(d *agents.Descriptor, root string, log output.Log, annotated bool) (Resources, error) {
 	var out Resources
-	skills, subAgents := map[string]bool{}, map[string]bool{}
+	seenSkills, subAgents := map[string]bool{}, map[string]bool{}
 	for _, layer := range []struct {
 		scope  model.ResourceScope
 		source model.ConfigSource
@@ -134,14 +153,14 @@ func merge(d *agents.Descriptor, root string, log output.Log, annotated bool) (R
 		}
 		// Annotated project entries are never dropped, even repeated names.
 		shadowable := !annotated || !project
-		for _, name := range r.Skills {
-			if shadowable && skills[name] {
+		for _, s := range r.Skills {
+			if shadowable && seenSkills[s.Name] {
 				continue
 			}
 			if !annotated || project {
-				skills[name] = true
+				seenSkills[s.Name] = true
 			}
-			out.Skills = append(out.Skills, name)
+			out.Skills = append(out.Skills, s)
 		}
 		out.Mcps = append(out.Mcps, r.Mcps...)
 		for _, a := range r.SubAgents {
@@ -184,7 +203,7 @@ func config(d *agents.Descriptor, root string, scope model.ResourceScope) (r Res
 		}
 	}
 	if skill {
-		if r.Skills, err = skillNames(d.SkillReadPaths(root, scope)); err != nil {
+		if r.Skills, err = skills.ReadDirs(d.SkillReadPaths(root, scope)); err != nil {
 			return r, err
 		}
 	}

@@ -32,7 +32,7 @@ type field struct {
 func describe(c *Context, args []string) error {
 	kind, name := resourceNames[args[0]], args[1]
 	if kind == resSkills {
-		return stub(c, args)
+		return describeSkill(c, name)
 	}
 	d, r, err := loadAgent(c)
 	if err != nil {

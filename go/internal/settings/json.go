@@ -78,6 +78,34 @@ func parseAgentFile(data []byte) (file agentFile, err error) {
 	return file, nil
 }
 
+// SyntaxError is what serde_json says about data that is not a JSON object or
+// array it can read, nil when the syntax is fine. A wrongly shaped document
+// gets no message here.
+func SyntaxError(data []byte) error {
+	r := &reader{data: data}
+	c, ok := r.peek()
+	if !ok {
+		return r.failNext("EOF while parsing a value")
+	}
+	var err error
+	switch c {
+	case '{', '[':
+		err = r.ignore()
+	default:
+		// Where a struct is wanted, a bad literal fails inside the literal.
+		if err = r.invalidType("struct"); err != nil && strings.HasPrefix(err.Error(), "invalid type") {
+			err = nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if _, more := r.peek(); more {
+		return r.failNext("trailing characters")
+	}
+	return nil
+}
+
 // object reads the struct written as {"enabled": [...], ...}.
 func (r *reader) object(file *agentFile) error {
 	r.pos++
