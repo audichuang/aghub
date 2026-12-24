@@ -14,7 +14,27 @@ import (
 // version is CURRENT_VERSION of lib/store/types.ts.
 const version = 7
 
-// Migrate brings the file to the current version, as the app does at start.
+// takeOverWebStorage copies theme and language from the Tauri webview into the
+// file, once: a member already there is the user's later choice.
+func (s *Store) takeOverWebStorage(doc document) (bool, error) {
+	missing := slices.DeleteFunc(slices.Clone(webKeys), func(k string) bool { _, ok := doc[k]; return ok })
+	if s.webStorage == nil || len(missing) == 0 {
+		return false, nil
+	}
+	found, changed := s.webStorage(), false
+	for _, key := range missing {
+		if v := found[key]; v != "" {
+			if err := put(doc, key, v); err != nil {
+				return false, err
+			}
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+// Migrate brings the file to the current version, as the app does at start, and
+// takes over what the Tauri build kept outside it.
 func (s *Store) Migrate() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -26,7 +46,14 @@ func (s *Store) Migrate() error {
 	if _, err := lookup(doc, "version", &from); err != nil {
 		return err
 	}
+	taken, err := s.takeOverWebStorage(doc)
+	if err != nil {
+		return err
+	}
 	if from == version {
+		if taken {
+			return s.write(doc)
+		}
 		return nil
 	}
 	steps := []func() error{
@@ -249,9 +276,8 @@ func (s *Store) LogConfig() (LogConfig, error) {
 
 func (s *Store) SetLogConfig(c LogConfig) error { return s.Set("logConfig", c) }
 
-// The Tauri build keeps theme and language in the webview's localStorage, which
-// is not this file; these members are new and that build ignores them. "" means
-// follow the system.
+// Theme and Language are members of this build's own, which the Tauri build
+// ignores; Migrate fills them from its webview. "" means follow the system.
 func (s *Store) Theme() (string, error)    { return read(s, "theme", "") }
 func (s *Store) SetTheme(v string) error   { return s.Set("theme", v) }
 func (s *Store) Language() (string, error) { return read(s, "language", "") }
