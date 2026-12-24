@@ -144,6 +144,28 @@ func TestReadOnlyFileIsRefused(t *testing.T) {
 	want(t, path, "original", 0o400)
 }
 
+func TestWriteTargetReplacesReadOnlyFiles(t *testing.T) {
+	dir := t.TempDir()
+	path, link := filepath.Join(dir, "config"), filepath.Join(dir, "link")
+	put(t, path, 0o400)
+	must(t, os.Symlink("config", link))
+	must(t, WriteTarget(link, []byte("new"), 0o666))
+	want(t, path, "new", 0o400)
+	if to, err := os.Readlink(link); err != nil || to != "config" {
+		t.Errorf("link = %q, %v", to, err)
+	}
+	only(t, dir, "config", "link")
+	if os.Getuid() == 0 {
+		return
+	}
+	must(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if err := WriteTarget(link, []byte("newer"), 0o666); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("err = %v", err)
+	}
+	want(t, path, "new", 0o400)
+}
+
 // A rename cannot do these, so they are written in place, and a failed write
 // puts the old content back.
 func TestInPlace(t *testing.T) {

@@ -1,6 +1,7 @@
 package parity
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -64,6 +65,52 @@ func TestAgentsFileDanglingLink(t *testing.T) {
 			}
 			if !rustMode.IsRegular() || c.kept != (mode&os.ModeSymlink != 0) || !c.kept && mode != rustMode {
 				t.Errorf("modes: go %v, rust %v", mode, rustMode)
+			}
+		})
+	}
+}
+
+// A read-only target is no obstacle to Rust, which replaces the link. The Go
+// build replaces the target, or like Rust the link when it can not; the mode stays.
+func TestAgentsFileReadOnlyTarget(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("unix only: mode bits, which root ignores")
+	}
+	for name, dirMode := range map[string]os.FileMode{"file": 0o700, "file and folder": 0o500} {
+		t.Run(name, func(t *testing.T) {
+			base := tempBase(t)
+			one := func(name, bin string) (r result, link, target os.FileMode, text string) {
+				s := newSandbox(t, base, name)
+				path, file := filepath.Join(s.Vars["AGHUB_DATA_DIR"], "agents.json"), filepath.Join(s.Root, "dotfiles", "a.json")
+				s.write(file, `{"enabled":["claude","codex"]}`)
+				s.symlink("../dotfiles/a.json", path)
+				if err := errors.Join(os.Chmod(file, 0o400), os.Chmod(filepath.Dir(file), dirMode)); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(filepath.Dir(file), 0o700) })
+				r = s.exec(bin, line("agents disable codex")...)
+				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+				linkInfo, err := os.Lstat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fileInfo, err := os.Stat(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r, linkInfo.Mode(), fileInfo.Mode(), string(data)
+			}
+			want, rustLink, _, rustText := one("o", oracleBin)
+			got, link, target, text := one("g", goBin)
+			if got != want || got.code != 0 || text != rustText {
+				t.Errorf("got %+v %q\nwant %+v %q", got, text, want, rustText)
+			}
+			if kept := dirMode == 0o700; !rustLink.IsRegular() || kept != (link&os.ModeSymlink != 0) || !kept && link != 0o400 || target != 0o400 {
+				t.Errorf("modes: go %v and %v, rust %v", link, target, rustLink)
 			}
 		})
 	}

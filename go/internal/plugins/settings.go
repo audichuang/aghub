@@ -6,7 +6,6 @@ package plugins
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -103,12 +102,12 @@ func (s Settings) save(path string) error {
 	}
 	// Rust renames a new file over path, which turns a symlinked settings.json
 	// (dotfiles repositories) into a regular one and resets its mode.
-	err = atomicfile.WriteFile(path, text, 0o666)
-	if _, gone := os.Stat(path); err != nil && errors.Is(gone, fs.ErrNotExist) {
-		// A link that leads where nothing can be written: replace it, as Rust does.
-		err = atomicfile.Replace(path, text, nil, 0o666, nil)
+	if atomicfile.WriteTarget(path, text, 0o666) == nil {
+		return nil
 	}
-	if err != nil {
+	// It leads where nothing can be written: replace it, as Rust does.
+	info, _ := os.Stat(path)
+	if err := atomicfile.Replace(path, text, info, 0o666, nil); err != nil {
 		return wrap(osError(err), "Failed to replace settings at %s", path)
 	}
 	return nil
