@@ -65,6 +65,20 @@ func main() {
 		log.Fatal("AGHUB_ORACLE is not usable, so there is no number to compare with")
 	}
 
+	// Windows takes the home from the OS, whatever HOME says, so the installed
+	// skills go into the real profile: a disposable runner's, as for parity.
+	home := filepath.Join(root, "home")
+	if runtime.GOOS == "windows" {
+		if os.Getenv("AGHUB_PARITY_REAL_HOME") != "1" {
+			log.Fatal("on Windows this needs AGHUB_PARITY_REAL_HOME=1, on a disposable runner only")
+		}
+		home = os.Getenv("USERPROFILE")
+		if _, err := os.Lstat(filepath.Join(home, ".claude")); err == nil {
+			log.Fatalf("refusing to use the real profile: %s already has .claude", home)
+		}
+		defer os.RemoveAll(filepath.Join(home, ".claude"))
+	}
+
 	api := newGithub()
 	caFile := filepath.Join(root, "ca.pem")
 	write(caFile, string(api.ca))
@@ -86,7 +100,7 @@ func main() {
 			}
 			repo["skills/"+name+"/SKILL.md"] = []byte(skillMD(name, "upstream"))
 			// An older copy is installed, so every source has to be fetched.
-			write(filepath.Join(root, "home", ".claude", "skills", name, "SKILL.md"), skillMD(name, "installed"))
+			write(filepath.Join(home, ".claude", "skills", name, "SKILL.md"), skillMD(name, "installed"))
 			row := func(kind, host string) string {
 				return fmt.Sprintf(`%q:{"source":"o/r%d","sourceType":%q,"sourceUrl":"https://%s/o/r%d.git","skillPath":"skills/%s/SKILL.md","skillFolderHash":"","installedAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}`,
 					name, s, kind, host, s, name)
@@ -105,7 +119,7 @@ func main() {
 
 	env := os.Environ()
 	for key, value := range map[string]string{
-		"HOME": filepath.Join(root, "home"), "USERPROFILE": filepath.Join(root, "home"),
+		"HOME": home, "USERPROFILE": home,
 		"XDG_STATE_HOME": filepath.Join(root, "state"), "XDG_DATA_HOME": filepath.Join(root, "data"),
 		"XDG_CONFIG_HOME": filepath.Join(root, "config"), "AGHUB_DATA_DIR": filepath.Join(root, "app"),
 		"GIT_CONFIG_GLOBAL": filepath.Join(root, "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
