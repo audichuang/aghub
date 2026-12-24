@@ -2,9 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -56,17 +61,17 @@ func TestRetries(t *testing.T) {
 }
 
 func TestTimeoutIsNotAFailureToRetry(t *testing.T) {
-	tries := 0
+	var tries atomic.Int32
 	release := make(chan struct{})
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		tries++
+		tries.Add(1)
 		<-release
 	})
 	defer close(release)
 	err := c.call(context.Background(), request{method: "GET", path: "x", timeout: 20 * time.Millisecond}, nil)
 	var timedOut *TimeoutError
-	if !errors.As(err, &timedOut) || tries != 1 {
-		t.Fatal(err, tries)
+	if !errors.As(err, &timedOut) || tries.Load() != 1 {
+		t.Fatal(err, tries.Load())
 	}
 }
 
@@ -108,5 +113,68 @@ func TestBothShapesOfUpdates(t *testing.T) {
 		if err != nil || len(got) != 1 || got[0].Name != "a" {
 			t.Fatal(got, err)
 		}
+	}
+}
+
+func TestBulkUninstallNamesEveryFailure(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(b), `"b"`) || strings.Contains(string(b), `"local"`) {
+			w.WriteHeader(422)
+			io.WriteString(w, `{"error":"no"}`)
+			return
+		}
+		io.WriteString(w, "{}")
+	})
+	scopes := func(names ...string) (out []CCPluginScopeResponse) {
+		for _, n := range names {
+			out = append(out, CCPluginScopeResponse{Scope: n})
+		}
+		return out
+	}
+	plugins := []CCPluginResponse{{ID: "a", Scopes: scopes("user", "local", "local")}, {ID: "b", Scopes: scopes("user")}}
+	if err := c.UninstallPlugins(t.Context(), plugins); err == nil || err.Error() != "a (local): no; b (user): no" {
+		t.Error(err)
+	}
+	if err := c.UninstallPlugins(t.Context(), []CCPluginResponse{{ID: "a", Scopes: scopes("user")}}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestReinstallDoesNotInstallAfterAFailedUninstall(t *testing.T) {
+	var paths []string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.WriteHeader(422)
+	})
+	if _, err := c.ReinstallPlugin(t.Context(), "a", "user", true); err == nil || len(paths) != 1 {
+		t.Error(err, paths)
+	}
+}
+
+func TestNamedRepairsJoinTheirReports(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		var body RepairRequest
+		if err := json.UnmarshalRead(r.Body, &body); err != nil {
+			t.Error(err)
+		}
+		if body.Name == "bad" {
+			w.WriteHeader(500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"dry_run":true,"scope":"global","skills":[{"name":%q}],"refused":%v}`, body.Name, body.Name == "a")
+	})
+	body := RepairRequest{Scope: "global", DryRun: true}
+	got, err := c.RepairSkillsNamed(t.Context(), body, []string{"a", "b"})
+	if err != nil || !got.DryRun || got.Scope != "global" || !got.Refused || len(got.Skills) != 2 || got.Skills[0].Name != "a" || got.Skills[1].Name != "b" {
+		t.Errorf("%+v %v", got, err)
+	}
+	if got, err := c.RepairSkillsNamed(t.Context(), body, []string{}); err != nil || got.Refused || len(got.Skills) != 0 {
+		t.Errorf("nothing chosen must repair nothing: %+v %v", got, err)
+	}
+	if got, err := c.RepairSkillsNamed(t.Context(), body, []string{"a", "bad", "b"}); !IsStatus(err, 500) || got.Skills != nil {
+		t.Errorf("%+v %v", got, err)
 	}
 }

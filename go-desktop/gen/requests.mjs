@@ -5,6 +5,8 @@
 import { load } from "./load.mjs";
 
 const { createApi } = await load(process.argv[2], "src/lib/api.ts");
+const { bulkUninstallPluginsMutationOptions, reinstallPluginMutationOptions } = await load(process.argv[2], "src/requests/plugins.ts");
+const { repairSkillsMutationOptions } = await load(process.argv[2], "src/requests/skills.ts");
 
 let log = [];
 globalThis.fetch = async (request) => {
@@ -223,6 +225,21 @@ const pluginPrune = { scope: "user", dry_run: true };
 await add("PrunePlugins", [pluginPrune], () => plugins.prune(pluginPrune));
 const validate = { path: "/p" };
 await add("ValidatePlugin", [validate], () => plugins.validate(validate));
+
+// The writes of requests/*.ts that take more than one request.
+const flow = (options, variables) => options.mutationFn(variables);
+await add("ReinstallPlugin", ["a@m", "user", false], () => flow(reinstallPluginMutationOptions({ api }), { plugin_id: "a@m", scope: "user" }));
+await add("ReinstallPlugin", ["a@m", "local", true], () => flow(reinstallPluginMutationOptions({ api }), { plugin_id: "a@m", scope: "local", keep_data: true }));
+const installed = [
+	{ id: "a@m", scopes: [{ scope: "user" }, { scope: "project" }, { scope: "user" }] },
+	{ id: "b@m", scopes: [{ scope: "user" }] },
+	{ id: "c@m", scopes: [] },
+];
+await add("UninstallPlugins", [installed], () => flow(bulkUninstallPluginsMutationOptions({ api }), installed));
+for (const names of [undefined, ["b", "a"], []]) {
+	await add("RepairSkillsNamed", [{ scope: "project", project_root: "/p", dry_run: false }, names ?? null], () =>
+		flow(repairSkillsMutationOptions({ api }), { scope: "project", projectRoot: "/p", names, dryRun: false }));
+}
 
 const missed = Object.entries(raw)
 	.flatMap(([group, methods]) => Object.keys(methods).map((name) => group + "." + name))

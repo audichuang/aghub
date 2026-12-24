@@ -352,6 +352,24 @@ func TestTogglingAPluginMovesEveryViewAndRevertsOnRefusal(t *testing.T) {
 	}
 }
 
+func TestADeletedProviderLeavesTheListAtOnce(t *testing.T) {
+	c, _, _ := testClient(t)
+	refetch := make(chan struct{})
+	calls := 0
+	list := Observe(c, Options[[]api.InferenceProviderResponse]{Key: Key{"inference-providers", "list"}, StaleTime: Forever, Fetch: func(context.Context) ([]api.InferenceProviderResponse, error) {
+		if calls++; calls > 1 {
+			<-refetch
+		}
+		return []api.InferenceProviderResponse{{LatinName: "a"}, {LatinName: "b"}}[min(calls-1, 1):], nil
+	}})
+	eventually(t, func() bool { return list.State().HasData }, "no data")
+	c.ProviderDeleted("a")
+	if s := list.State(); len(s.Data) != 1 || s.Data[0].LatinName != "b" || !s.Fetching {
+		t.Errorf("%+v", s)
+	}
+	close(refetch)
+}
+
 // observed is a query on screen already holding data.
 func observed[T any](t *testing.T, c *Client, key Key, data T) *Observer[T] {
 	t.Helper()
