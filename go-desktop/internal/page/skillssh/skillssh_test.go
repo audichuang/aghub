@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -181,7 +182,9 @@ func TestResults(t *testing.T) {
 	p, s := open(t, "/skills-sh", stub.Options{}, nil)
 	search(t, p, "pdf")
 	until(t, p, has(p, "123萬"))
-	shows(t, p, "名稱", "安裝量", "來源", "10萬", "1.2萬", "1萬", "9999", longSkill, "PDF 表單自動填寫與簽核流程助手", "已安裝")
+	shows(t, p, "10萬", "1.2萬", "1萬", "9999", longSkill, "PDF 表單自動填寫與簽核流程助手", "已安裝")
+	// The React table draws no header row.
+	hides(t, p, "名稱", "安裝量", "來源")
 
 	// The next search replaces the entry, and asks again.
 	click(t, p, searchField)
@@ -313,6 +316,50 @@ func TestInstall(t *testing.T) {
 	until(t, p, func() bool { return len(s.lines("GET skills/lock/global")) > locks })
 	click(t, p, "完成")
 	until(t, p, func() bool { return !p.HasText("安裝技能") })
+}
+
+// installBeside presses the install button of the table row naming skill.
+func installBeside(t *testing.T, p pagetest.Page, skill string) {
+	t.Helper()
+	name, ok := p.Find(skill)
+	if !ok {
+		t.Fatalf("no row %q: %q", skill, p.Texts())
+	}
+	for _, x := range p.AccessAll() {
+		if x.Role == ui.RoleButton && x.Name == "安裝" && math.Abs(float64(x.Bounds.Center().Y-name.Center().Y)) < 10 {
+			p.ClickAt(x.Bounds.Center())
+			p.Advance(400 * time.Millisecond)
+			return
+		}
+	}
+	t.Fatalf("no install button beside %q", skill)
+}
+
+func TestInstallFromResults(t *testing.T) {
+	const skill = "PDF 表單自動填寫與簽核流程助手"
+	p, s := open(t, "/skills-sh", stub.Options{}, nil)
+	search(t, p, "pdf")
+	until(t, p, has(p, skill))
+	installBeside(t, p, skill)
+	until(t, p, has(p, "選擇要安裝此技能的代理："))
+	click(t, p, "Claude Code")
+	click(t, p, "安裝")
+	until(t, p, func() bool { return len(installs(s)) == 1 })
+	want := `POST skills/install {"source":"github/文件團隊/辦公室技能集","agents":["claude"],"skills":["PDF 表單自動填寫與簽核流程助手"],"scope":"global","project_path":null,"install_all":false}`
+	if got := installs(s)[0]; got != want {
+		t.Errorf("sent %s, want %s", got, want)
+	}
+}
+
+func TestCancelInstall(t *testing.T) {
+	p, s := open(t, "/skills-sh", stub.Options{}, nil)
+	show(t, p, "pptx")
+	click(t, p, "Claude Code")
+	click(t, p, "取消")
+	until(t, p, func() bool { return !p.HasText("安裝技能") })
+	if got := installs(s); len(got) != 0 {
+		t.Errorf("cancelled, yet sent %q", got)
+	}
 }
 
 func TestInstallAllIntoProject(t *testing.T) {

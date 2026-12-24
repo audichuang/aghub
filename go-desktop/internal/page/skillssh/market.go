@@ -58,7 +58,7 @@ func featuredCard(e *page.Env, locks *installed, in *installer, skill logic.Feat
 		ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Start), s.Justify(s.SpaceBetween)).Children(func() {
 			// The React card's "px-0 py-0" loses to the info card's own padding.
 			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.PaddingX(kit.Space3), s.PaddingY(10)).Children(func() {
-				skillInfo(skill.Name, skill.Source)
+				skillInfo(skill.Name, skill.Source, kit.TextBase, kit.LineBase)
 			})
 			ui.Show(func() bool { return locks.has(skill.Source, skill.Name) }, func() { installedChip(e) })
 		})
@@ -71,11 +71,12 @@ func featuredCard(e *page.Env, locks *installed, in *installer, skill logic.Feat
 }
 
 // skillInfo is the inside of components/skill-info-card.tsx: the name, when
-// there is one, over the source.
-func skillInfo(name, source string) {
+// there is one, over the source. The name has no size of its own in React, so
+// each caller passes what it inherits there.
+func skillInfo(name, source string, size, line float32) {
 	ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch), s.MinWidth(s.Px(0))).Children(func() {
 		if name != "" {
-			kit.Line(name, kit.TextBase, kit.LineBase, kit.Foreground).Style(s.FontWeight(s.Medium))
+			kit.Line(name, size, line, kit.Foreground).Style(s.FontWeight(s.Medium))
 		}
 		ui.Row().Style(s.Gap(kit.Space1_5), s.Align(s.Center)).Children(func() {
 			icon := "GlobeAlt"
