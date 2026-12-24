@@ -269,11 +269,10 @@ func (m *Model) locationRow(l location) {
 		})
 		ui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
 			kit.IconButton("Trash", 16, 32, kit.Muted, m.t.T("delete"), nil)
-			kit.IconButton("CodeBracket", 16, 32, kit.Muted, m.t.T("editInEditor"), func() {
-				m.send("integrations/open-with-editor", map[string]string{"path": l.path})
-			})
+			// Which editor to open is a preference of the React app's store.
+			kit.IconButton("CodeBracket", 16, 32, kit.Muted, m.t.T("editInEditor"), nil)
 			kit.IconButton("Folder", 16, 32, kit.Muted, m.t.T("openFolder"), func() {
-				m.send("integrations/open-folder", map[string]string{"path": l.path})
+				m.send("skills/open", map[string]string{"skill_path": l.path})
 			})
 		})
 	})

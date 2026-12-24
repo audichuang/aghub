@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -126,6 +127,32 @@ func TestFilterCollapseAndAccordion(t *testing.T) {
 	do(tt.Click(m.t.T("collapseSourceGroup")))
 	if tt.HasExactText("skill-creator") {
 		t.Error("the first source did not collapse")
+	}
+}
+
+// The one action that reaches the API sends what src/lib/api.ts sends.
+func TestOpenFolder(t *testing.T) {
+	sent := make(chan string, 1)
+	base := stub.New(stub.Options{})
+	m, tt := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			sent <- r.URL.Path + " " + string(body)
+			return
+		}
+		base.ServeHTTP(w, r)
+	}))
+	if err := tt.Click(m.t.T("openFolder")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-sent:
+		want := `/api/v1/skills/open {"skill_path":"/Users/demo/.claude/skills/pdf/SKILL.md"}`
+		if got != want {
+			t.Errorf("sent %s, want %s", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("nothing was sent")
 	}
 }
 
