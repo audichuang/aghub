@@ -10,3 +10,4 @@ windows internal/parity TestCases/coverage_wide_HOME # the oracle ignores HOME
 windows internal/parity TestCases/coverage_emoji_HOME # the oracle ignores HOME
 windows internal/skill/lock TestRustIO/atomic_write_json_preserves_existing_mode # Windows has no unix mode bits
 windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite_an_unreadable_lock # chmod 0 does not stop reads on Windows
+windows internal/parity TestUnreadable # the fixtures take away unix file modes

@@ -7,9 +7,10 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/jsonc"
 )
 
 // The oracle reads agents.json with serde_json into a derived struct, which
@@ -257,7 +258,7 @@ func (r *reader) invalidType(want string) error {
 		r.pos++
 		var s string
 		s, err = r.str(true)
-		got = "string " + rustQuote(s)
+		got = "string " + jsonc.Quote(s)
 	case c == '-' || c >= '0' && c <= '9':
 		got, err = r.number()
 	case c == '[':
@@ -511,35 +512,4 @@ func (r *reader) hex() (rune, error) {
 		return 0, r.fail("invalid escape")
 	}
 	return rune(n), nil
-}
-
-// rustQuote is Rust's Debug form of a string.
-// shortcut: Unicode "printable" is approximated by unicode.IsPrint; only an
-// error message about a wrongly typed string would differ.
-func rustQuote(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, c := range s {
-		switch c {
-		case 0:
-			b.WriteString(`\0`)
-		case '\t':
-			b.WriteString(`\t`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\\', '"':
-			b.WriteByte('\\')
-			b.WriteRune(c)
-		default:
-			if unicode.IsPrint(c) {
-				b.WriteRune(c)
-			} else {
-				fmt.Fprintf(&b, `\u{%x}`, c)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
 }

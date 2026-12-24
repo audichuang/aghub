@@ -11,7 +11,13 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
 - `internal/model` shared types, agent roster and `--agent` parsing, wire error codes
 - `internal/paths` app data root, home/config dirs, project root, path resolution
 - `internal/agents` one descriptor per agent (paths, skill dirs, capabilities, dialects)
-- `internal/output` serde_json-style JSON and tabled-style tables
+- `internal/output` serde_json-style JSON, tabled-style tables, the stderr logger
+- `internal/format` parse and serialize every MCP config dialect (`jsonc` patches JSON in
+  place like jsonc-parser; `serdeyaml` reads and writes YAML like serde_yaml,
+  `libyaml.go` being a port of libyaml's scanner and parser;
+  `toml_parse.go` reads TOML like the toml crate, error text included)
+- `internal/subagent` sub-agent files, markdown and Codex TOML
+- `internal/load` one or every agent's MCP servers, sub-agents and skill names per scope
 - `internal/settings` which agents are managed (`agents.json`)
 - `internal/parity` differential tests
 

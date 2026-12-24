@@ -51,7 +51,7 @@ type RejectedTarget struct {
 	Reason  string                 `json:"reason"`
 	Kind    *string                `json:"kind,omitempty"`
 	Path    *string                `json:"path,omitempty"`
-	Readers []RejectedTargetReader `json:"readers,omitempty"`
+	Readers []RejectedTargetReader `json:"readers,omitzero"`
 }
 
 // Error is a failure with a wire code. Errors without one report CLI_ERROR.

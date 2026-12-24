@@ -42,7 +42,7 @@ func TestEveryCommandHasAScopePolicy(t *testing.T) {
 func TestUnportedCommandsFail(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, args := range [][]string{
-		{"get", "skills"}, {"-a", "all", "get", "mcps"}, {"-a", "claude,codex", "add", "mcps", "-n", "x", "-c", "y"},
+		{"get", "skills"}, {"-a", "all", "get", "skills"}, {"describe", "skills", "x"}, {"-a", "claude,codex", "add", "mcps", "-n", "x", "-c", "y"},
 		{"check", "skills", "--write-result", "out.json", "--check-remote"},
 		{"apply-update", "skills", "--outdated"}, {"-g", "source", "install", "o/r", "--git-ref", "v1", "--skill", "a", "--skill", "b"},
 		{"inference", "add", "--latin-name", "n", "--display-name", "d", "--format", " OpenAI_Completion", "--api-base-url", "u"},

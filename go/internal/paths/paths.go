@@ -114,6 +114,17 @@ func Getwd() (string, error) {
 	return syscall.Getwd()
 }
 
+// ReadDir lists dir in the order the OS returns it, which is what the Rust
+// build sees: ties between same-named resources are broken by it.
+func ReadDir(dir string) ([]os.DirEntry, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.ReadDir(-1)
+}
+
 // FindProjectRoot walks up from start to the first directory holding a skills
 // lock or one of the agents' project markers. "" when there is none.
 func FindProjectRoot(start string, markers []string) string {

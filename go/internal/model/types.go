@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"go.yaml.in/yaml/v3"
+	"github.com/audichuang/aghub/go/internal/serdeyaml"
 )
 
 // ResourceScope selects which config layers a command reads.
@@ -132,5 +132,5 @@ type SubAgent struct {
 	// ExtraFrontmatter is the mapping of frontmatter keys aghub does not model,
 	// nil when there are none. Writers must carry it over: a rename, a transfer
 	// or a save that rewrites sibling files would otherwise drop those keys.
-	ExtraFrontmatter *yaml.Node `json:"-"`
+	ExtraFrontmatter *serdeyaml.Node `json:"-"`
 }

@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -21,6 +24,20 @@ func (a *app) coverageCmd() *cobra.Command {
 	}
 }
 
+func logAvailability(c *Context, d *agents.Descriptor) {
+	exists := false
+	if d.DataDir != nil {
+		if dir := d.DataDir(); dir != "" {
+			_, err := os.Stat(dir)
+			exists = err == nil
+		}
+	}
+	// A relative PATH entry counts, as it does for the Rust `which` crate.
+	_, err := exec.LookPath(d.CLIName)
+	c.Log().Debugf("availability for agent '%s': has_global_directory=%t, has_cli=%t",
+		d.ID, exists, err == nil || errors.Is(err, exec.ErrDot))
+}
+
 // coverage is a static capability matrix: where each agent's skill link would
 // go at this scope and who else reads that directory.
 func coverage(c *Context, _ []string) error {
@@ -34,6 +51,9 @@ func coverage(c *Context, _ []string) error {
 	var rows []row
 	table := [][]string{{"AGENT", "SUPPORTED", "REFERRER DIR", "SHARES WITH"}}
 	for _, d := range agents.All {
+		if c.Verbose {
+			logAvailability(c, d)
+		}
 		dir := d.SkillWritePath(c.Scope.ProjectRoot(), c.Scope.Kind())
 		supported := dir != ""
 		shared := []model.AgentType{}

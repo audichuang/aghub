@@ -106,6 +106,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 // report prints a failure: under --json the envelope goes to stdout, where the
 // success payload would have gone. The prose goes to stderr either way.
 func (a *app) report(err error) {
+	chain := errorChain(err)
 	if a.json && !a.answered {
 		type body struct {
 			Code      string `json:"code"`
@@ -114,7 +115,7 @@ func (a *app) report(err error) {
 		}
 		envelope := struct {
 			Error body `json:"error"`
-		}{body{Code: model.CodeCLI, Message: err.Error()}}
+		}{body{Code: model.CodeCLI, Message: strings.Join(chain, ": ")}}
 		var coded *model.Error
 		if errors.As(err, &coded) {
 			envelope.Error.Code, envelope.Error.Retryable = coded.Code, coded.Retryable()
@@ -123,7 +124,32 @@ func (a *app) report(err error) {
 			fmt.Fprintf(a.stderr, "Error: %v\n", writeErr)
 		}
 	}
-	fmt.Fprintf(a.stderr, "Error: %v\n", err)
+	fmt.Fprintf(a.stderr, "Error: %s\n", chain[0])
+	if causes := chain[1:]; len(causes) == 1 {
+		fmt.Fprintf(a.stderr, "\nCaused by:\n    %s\n", strings.ReplaceAll(causes[0], "\n", "\n    "))
+	} else if len(causes) > 1 {
+		fmt.Fprint(a.stderr, "\nCaused by:\n")
+		for i, cause := range causes {
+			fmt.Fprintf(a.stderr, "%5d: %s\n", i, strings.ReplaceAll(cause, "\n", "\n       "))
+		}
+	}
+}
+
+// errorChain is a failure and what caused it, outermost first. The I/O and JSON
+// errors of the Rust build wrap the error whose message they repeat.
+func errorChain(err error) []string {
+	if c, ok := err.(contextual); ok {
+		return append([]string{c.msg}, errorChain(c.err)...)
+	}
+	chain := []string{err.Error()}
+	if coded, ok := err.(*model.Error); ok {
+		for code, prefix := range map[string]string{model.CodeIO: "IO error: ", model.CodeJSONParse: "JSON parsing error: "} {
+			if cause, ok := strings.CutPrefix(coded.Message, prefix); ok && coded.Code == code {
+				chain = append(chain, cause)
+			}
+		}
+	}
+	return chain
 }
 
 func init() {
@@ -257,6 +283,10 @@ func (a *app) preflight(cmd *cobra.Command) (*Context, error) {
 		Path: path, Agents: selection,
 		AgentList: strings.Contains(a.agent, ",") || len(selection.List) > 1,
 		app:       a,
+	}
+	// The Rust CLI names the agent before it resolves the scope.
+	if (path == "get" || path == "describe") && !selection.All && !c.AgentList {
+		c.Log().Debugf("Agent type: %s", a.agent)
 	}
 	if policy := scopePolicies[path]; policy != nil {
 		c.Scope, err = resolveScope(a.globals, *policy, findRoot)
