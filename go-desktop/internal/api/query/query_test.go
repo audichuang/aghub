@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
@@ -296,4 +299,63 @@ func TestCloseReleasesWaiters(t *testing.T) {
 	if s.count() != 1 {
 		t.Errorf("%d requests", s.count())
 	}
+}
+
+func TestTogglingAPluginMovesEveryViewAndRevertsOnRefusal(t *testing.T) {
+	refuse, release := false, make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		if refuse {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, `{"id":"p","name":"new","version":"2","enabled":false}`)
+	}))
+	defer server.Close()
+	a := api.New(server.URL + "/api/v1")
+	c, _, _ := testClient(t)
+
+	repo := "r"
+	current := api.CCPluginResponse{ID: "p", Name: "old", Enabled: true, Repository: &repo}
+	other := api.CCPluginResponse{ID: "q", Enabled: true}
+	yes := true
+	list := observed(t, c, Key{"plugins", "list"}, api.CCPluginListResponse{Plugins: []api.CCPluginResponse{current, other}})
+	detail := observed(t, c, Key{"plugins", "detail", "p"}, api.CCPluginDetailResponse{ID: "p", Name: "old", Enabled: true, Repository: &repo, ProvidedSkills: []api.CCPluginSkillInfo{{}}})
+	market := observed(t, c, Key{"plugins", "market"}, []api.CCPluginMarketResponse{{ID: "p", Enabled: &yes}})
+	enabled := func() [3]bool {
+		return [3]bool{list.State().Data.Plugins[0].Enabled, detail.State().Data.Enabled, *market.State().Data[0].Enabled}
+	}
+
+	for _, refused := range []bool{true, false} {
+		refuse = refused
+		done := make(chan error)
+		go func() {
+			_, err := c.TogglePlugin(context.Background(), a, current, false)
+			done <- err
+		}()
+		eventually(t, func() bool { return enabled() == [3]bool{} }, "the switch did not move before the answer")
+		release <- struct{}{}
+		if err := <-done; (err != nil) != refused {
+			t.Fatalf("refused %v: %v", refused, err)
+		}
+		if want := [3]bool{refused, refused, refused}; enabled() != want {
+			t.Errorf("refused %v: %v", refused, enabled())
+		}
+	}
+	p, d := list.State().Data.Plugins[0], detail.State().Data
+	if p.Name != "new" || p.Repository == nil || d.Name != "new" || d.Repository == nil || len(d.ProvidedSkills) != 1 {
+		t.Errorf("the answer was not merged over what was there: %+v %+v", p, d)
+	}
+	if !list.State().Data.Plugins[1].Enabled {
+		t.Error("another plugin changed")
+	}
+}
+
+// observed is a query on screen already holding data.
+func observed[T any](t *testing.T, c *Client, key Key, data T) *Observer[T] {
+	t.Helper()
+	o := Observe(c, Options[T]{Key: key, StaleTime: Forever, Fetch: func(context.Context) (T, error) { return data, nil }})
+	eventually(t, func() bool { return o.State().HasData }, "no data")
+	return o
 }

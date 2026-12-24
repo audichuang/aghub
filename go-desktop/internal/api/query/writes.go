@@ -124,7 +124,7 @@ func (c *Client) PluginsRemoved() {
 	c.Invalidate(skills, true)
 }
 
-// PluginToggled follows enable and disable, whose answer Edit already merged.
+// PluginToggled follows enable and disable; TogglePlugin calls it.
 func (c *Client) PluginToggled() { c.Invalidate(skills, true) }
 
 // MarketplacesChanged follows adding, updating and removing a marketplace.
