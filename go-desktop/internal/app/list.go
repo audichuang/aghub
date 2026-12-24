@@ -1,0 +1,435 @@
+package app
+
+import (
+	"fmt"
+	"slices"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/audichuang/aghub/go-desktop/internal/api"
+	"github.com/audichuang/aghub/go-desktop/internal/kit"
+)
+
+func (m *Model) skillsPage() {
+	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
+		m.listColumn()
+		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(m.panel)
+	})
+}
+
+func (m *Model) listColumn() {
+	ui.Column().Style(
+		s.Width(320), s.NoShrink(true), s.Align(s.Stretch),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
+	).Children(func() {
+		ui.Column().Style(s.PaddingX(12), s.PaddingTop(12), s.Align(s.Stretch)).Children(func() {
+			ui.Dynamic(m.filters)
+		})
+		m.searchHeader()
+		ui.Dynamic(m.statusStrip)
+		m.skillList()
+	})
+}
+
+type agentCount struct {
+	id, name string
+	count    int
+}
+
+// agentCounts is the agent filter's rows: distinct skills per usable agent,
+// most first. The selected agent stays even with none left.
+func (m *Model) agentCounts(selected string) (rows []agentCount, total int) {
+	names := map[string]map[string]bool{}
+	all := map[string]bool{}
+	for _, sk := range m.skills {
+		if !m.usable[sk.Agent] {
+			continue
+		}
+		if names[sk.Agent] == nil {
+			names[sk.Agent] = map[string]bool{}
+		}
+		names[sk.Agent][sk.Name] = true
+		all[sk.Name] = true
+	}
+	if selected != "" && names[selected] == nil {
+		names[selected] = map[string]bool{}
+	}
+	for id, set := range names {
+		rows = append(rows, agentCount{id, m.agentName(id), len(set)})
+	}
+	slices.SortFunc(rows, func(a, b agentCount) int {
+		if a.count != b.count {
+			return b.count - a.count
+		}
+		return compareNames(a.name, b.name)
+	})
+	return rows, len(all)
+}
+
+func (m *Model) agentName(id string) string {
+	for _, a := range m.agents {
+		if a.ID == id {
+			return a.DisplayName
+		}
+	}
+	return id
+}
+
+// filters is the scope select, the agent select and the cost of the listing.
+func (m *Model) filters() {
+	m.version.Get()
+	selected := m.agent.Get()
+	rows, total := m.agentCounts(selected)
+	showSelect := len(rows) >= 2 || selected != ""
+	ui.Row().Style(s.Gap(6), s.Align(s.Stretch)).Children(func() {
+		scope := m.t.T("scopeSwitchGlobal")
+		// Project scopes come from the React app's own store: not ported.
+		selectTrigger("", scope, m.t.T("scope"), 42, func(menu *ui.Menu) {
+			menu.Item(scope).Checked(true)
+		})
+		if !showSelect {
+			return
+		}
+		all := fmt.Sprintf("%s (%d)", m.t.T("allAgentsFilter"), total)
+		value := all
+		for _, r := range rows {
+			if r.id == selected {
+				value = fmt.Sprintf("%s (%d)", r.name, r.count)
+			}
+		}
+		selectTrigger("CpuChip", value, m.t.T("filterByAgent"), 58, func(menu *ui.Menu) {
+			menu.Item(all).Checked(selected == "").OnClick(func() { m.agent.Set("") })
+			for _, r := range rows {
+				menu.Item(fmt.Sprintf("%s (%d)", r.name, r.count)).Checked(selected == r.id).
+					OnClick(func() { m.agent.Set(r.id) })
+			}
+		})
+	})
+	if cost, ok := m.cost(rows, selected); ok {
+		ui.Box().Style(s.PaddingTop(6)).Children(func() { m.costLine(cost) })
+	}
+}
+
+func selectTrigger(icon, value, label string, grow float32, menu func(*ui.Menu)) {
+	ui.ButtonBase().Style(
+		s.Grow(grow), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Height(36),
+		s.PaddingLeft(12), s.PaddingRight(8), s.Radius(kit.RadiusField), s.Background(kit.Default),
+		s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer),
+	).Label(label).Value(value).PopoverMenuButton(menu).Children(func() {
+		if icon != "" {
+			kit.Icon(icon, 16, kit.Muted).Style(s.MarginRight(6))
+		}
+		kit.Line(value, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)))
+		kit.Icon("SelectChevron", 16, kit.Muted)
+	})
+}
+
+func (m *Model) searchHeader() {
+	ui.Row().Style(s.Padding(12), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		field := ui.Row().Style(
+			s.Grow(1), s.Basis(s.Px(0)), s.Height(36), s.Align(s.Center), s.PaddingLeft(12), s.PaddingRight(2),
+			s.Radius(kit.RadiusField), s.Background(kit.Surface), s.Shadow(kit.SurfaceShadow),
+			s.FocusWithin(s.Shadow(kit.FocusShadow)), s.Overflow(s.Clip),
+		)
+		field.Children(func() {
+			kit.Icon("Search", 16, kit.Muted)
+			in := ui.TextInputBase(m.query).Search().Placeholder(m.t.T("searchSkills"))
+			in.Label(m.t.T("searchSkills")).FocusRing(false).Style(
+				s.Grow(1), s.Basis(s.Px(0)), s.PaddingX(8), s.Height(20), s.SingleLine(true),
+				s.FontSize(kit.TextSm), s.FixedLineHeight(kit.LineSm), s.PlaceholderColor(kit.Muted),
+			)
+			// HeroUI's SearchField clears on Escape.
+			in.OnShortcut(0, ui.KeyEscape, func() { m.query.Set("") })
+		})
+		ui.Row().Style(s.Gap(4)).Children(func() {
+			// Multi-select and the add menu lead to dialogs and panels that
+			// are not ported yet.
+			kit.IconButton("RectangleStack", 16, 32, kit.Muted, m.t.T("multiSelect"), nil)
+			kit.IconButton("Plus", 16, 32, kit.DefaultForeground, m.t.T("addSkill"), nil)
+			ui.Dynamic(func() {
+				m.version.Get()
+				busy := m.loadingSkills || m.checking
+				b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, m.t.T("refreshSkills"), m.refresh)
+				if busy {
+					b.Disabled(true)
+				}
+			})
+		})
+	})
+}
+
+func (m *Model) statusStrip() {
+	m.version.Get()
+	n := pendingUpdates(m.updates, m.lock)
+	if n == 0 {
+		return
+	}
+	ui.Row().Role(ui.RoleStatus).Style(
+		s.MarginX(12), s.MarginBottom(8), s.Padding(8, 12), s.Gap(8), s.Align(s.Center), s.NoShrink(true),
+		s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary), s.BorderWidth(1), s.BorderColor(kit.Separator),
+	).Children(func() {
+		kit.Icon("ArrowPath", 16, kit.Warning)
+		kit.Line(m.t.T("updateAllSkills", "count", n), kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)))
+		// Applying updates mutates skills: not ported.
+		kit.Button(kit.Ghost, kit.ButtonSm, "", m.t.T("sourceUpdateAll"), nil)
+	})
+}
+
+type rowKind int
+
+const (
+	headerRow rowKind = iota
+	skillRow
+	footerRow
+)
+
+// listRow is one row of the virtualised list. It is comparable, so a row is
+// made anew only when what it shows changes.
+type listRow struct {
+	kind    rowKind
+	group   string // the source; "" for the unrecorded ones
+	name    string // the skill
+	count   int    // skills of a group, or agents of a skill
+	open    bool
+	last    bool
+	update  string // the skill's update status worth a badge
+	reason  string // why it cannot be checked, per row or for the whole group
+	starred bool
+}
+
+func (r listRow) key() string { return fmt.Sprintf("%d\x00%s\x00%s", r.kind, r.group, r.name) }
+
+// sharedReason is the one reason every skill of a group cannot be checked for,
+// which the header then says once.
+func sharedReason(skills []group, updates map[string]api.Update) string {
+	reason := ""
+	for i, g := range skills {
+		u := updates[g.Name]
+		if u.Status != "uncheckable" || i > 0 && u.Reason != reason {
+			return ""
+		}
+		reason = u.Reason
+	}
+	return reason
+}
+
+// rows flattens the grouped list.
+func (m *Model) rows() []listRow {
+	m.version.Get()
+	agent := m.agent.Get()
+	updates := map[string]api.Update{}
+	for _, u := range m.updates {
+		updates[u.Name] = u
+	}
+	var out []listRow
+	for _, g := range bySource(m.groups, m.lock, m.query.Get(), agent, m.starred) {
+		open := !m.collapsed[g.Source]
+		shared := sharedReason(g.Skills, updates)
+		out = append(out, listRow{kind: headerRow, group: g.Source, count: len(g.Skills), open: open, reason: shared})
+		if !open {
+			continue
+		}
+		for i, sk := range g.Skills {
+			r := listRow{kind: skillRow, group: g.Source, name: sk.Name, last: i == len(g.Skills)-1, starred: m.starred[sk.Name]}
+			if agent == "" {
+				r.count = len(sk.Items)
+			}
+			if u := updates[sk.Name]; shared == "" && u.Status != "upToDate" {
+				r.update, r.reason = u.Status, u.Reason
+			}
+			out = append(out, r)
+		}
+		out = append(out, listRow{kind: footerRow, group: g.Source})
+	}
+	return out
+}
+
+func (m *Model) skillList() {
+	ui.DynamicOn(func() bool { m.version.Get(); return m.loadingLock }, func(loading bool) {
+		if loading {
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Spinner(32) })
+			return
+		}
+		list := ui.List(m.rows, listRow.key, func(r listRow, _ ui.ListRow) { m.row(r) })
+		list.Label(m.t.T("skills")).Style(s.Grow(1), s.Basis(s.Px(0)))
+		list.OnKey(func(e ui.KeyEvent) bool {
+			switch e.Key {
+			case ui.KeyDown:
+				m.step(1)
+			case ui.KeyUp:
+				m.step(-1)
+			default:
+				return false
+			}
+			return true
+		})
+		// An element of a list shows only while the list has no rows.
+		list.Children(func() {
+			kit.Text(m.t.T("noSkillsMatch"), kit.TextSm, kit.LineSm, kit.Muted).
+				Style(s.Padding(24, 12), s.TextAlign(s.Center), s.Width(s.Fill))
+		})
+	})
+}
+
+// step moves the selection to the next or previous skill of the list.
+func (m *Model) step(by int) {
+	var names []string
+	for _, r := range m.rows() {
+		if r.kind == skillRow {
+			names = append(names, r.name)
+		}
+	}
+	g, _ := m.active()
+	i := slices.Index(names, g.Name) + by
+	if i >= 0 && i < len(names) {
+		m.selected.Set(names[i])
+	}
+}
+
+func (m *Model) row(r listRow) {
+	switch r.kind {
+	case headerRow:
+		m.groupHeader(r)
+	case footerRow:
+		ui.Box().Style(s.Width(s.Fill), s.Height(9), s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Separator))
+	case skillRow:
+		m.skillItem(r)
+	}
+}
+
+func (m *Model) groupHeader(r listRow) {
+	title := r.group
+	if title == "" {
+		title = m.t.T("skillsUnrecordedSource")
+	}
+	// A header without the source's 32px buttons is as tall as its chevron.
+	bar := float32(48)
+	if r.group == "" {
+		bar = 40
+	}
+	height, bottom := bar+9, float32(0)
+	if !r.open {
+		height, bottom = bar+2, 1
+	}
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(height), s.Align(s.Stretch),
+		s.BorderWidth(1, 0, bottom, 0), s.BorderColor(kit.Separator),
+	).Children(func() {
+		ui.Row().Style(s.Height(bar), s.PaddingX(12), s.Gap(4), s.Align(s.Center), s.Hover(s.Background(kit.Default))).Children(func() {
+			icon, label := "ChevronRight", m.t.T("expandSourceGroup")
+			if r.open {
+				icon, label = "ChevronDown", m.t.T("collapseSourceGroup")
+			}
+			kit.IconButton(icon, 16, 24, kit.Muted, label, func() {
+				m.collapsed[r.group] = !m.collapsed[r.group]
+				m.changed()
+			}).Style(s.Radius(kit.RadiusSm))
+			ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Gap(8), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
+				kit.Line(title, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Shrink(1))
+				kit.Chip(kit.Default, 20).Children(func() {
+					kit.Line(fmt.Sprint(r.count), kit.TextXS, kit.LineSm, kit.DefaultForeground).Style(s.FontWeight(s.Medium), s.PaddingX(2))
+				})
+			})
+			switch r.reason {
+			case "":
+			case "auth":
+				kit.Button(kit.Ghost, kit.ButtonSm, "", m.t.T("credentialBind"), nil)
+			default:
+				kit.Line(m.t.T("skillGroupAllUncheckable"), kit.TextXS, kit.LineXS, kit.Muted).Tooltip(m.t.T(uncheckableKey(r.reason)))
+			}
+			if r.group != "" {
+				// The source view and the group's agent dialog are not ported.
+				kit.IconButton("ArrowTopRightOnSquare", 16, 32, kit.Muted, m.t.T("viewSkillSource"), nil)
+				kit.IconButton("Users", 16, 32, kit.Muted, m.t.T("bulkManageGroupAgents"), nil)
+			}
+		})
+	})
+}
+
+func (m *Model) skillItem(r listRow) {
+	height := float32(40)
+	if r.last {
+		height = 36
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(height), s.PaddingLeft(24), s.PaddingRight(8), s.Align(s.Stretch)).Children(func() {
+		current := func() bool {
+			m.version.Get()
+			g, ok := m.active()
+			return ok && g.Name == r.name
+		}
+		item := ui.ButtonBase().Style(
+			s.Height(36), s.PaddingX(8), s.Gap(8), s.Radius(kit.RadiusItem), s.Align(s.Center), s.Justify(s.Start),
+			s.Hover(s.Background(kit.Default)), s.Cursor(s.CursorPointer),
+			s.Checked(s.Background(kit.Surface), s.TextColor(kit.Foreground)),
+		)
+		item.Label(r.name).Selected(current).Style(s.TextColor(kit.Foreground)).OnClick(func() { m.selected.Set(r.name) })
+		item.Children(func() {
+			ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Children(func() {
+				if r.starred {
+					kit.Icon("Star", 14, kit.Warning)
+				}
+			})
+			kit.Line(r.name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Grow(1), s.Basis(s.Px(0)))
+			m.badge(r.update, r.reason)
+			if r.count > 0 {
+				kit.Line(fmt.Sprint(r.count), kit.TextXS, kit.LineXS, kit.Muted).
+					Tooltip(m.t.T("skillInstalledAgentCount", "count", r.count))
+			}
+		})
+	})
+}
+
+func uncheckableKey(reason string) string {
+	switch reason {
+	case "auth":
+		return "skillUncheckableAuth"
+	case "network":
+		return "skillUncheckableNetwork"
+	case "local":
+		return "skillUncheckableLocal"
+	case "ssh", "unsupportedScheme":
+		return "skillUncheckableUnsupported"
+	case "noPath":
+		return "skillUncheckableNoPath"
+	case "notUpstream":
+		return "skillUncheckableNotUpstream"
+	case "timeout":
+		return "skillUncheckableTimeout"
+	case "ambiguousHost":
+		return "skillUncheckableAmbiguousHost"
+	}
+	return "skillUncheckableGeneric"
+}
+
+// badge is SkillStatusBadge: only what the user can act on shows.
+func (m *Model) badge(status, reason string) {
+	var icon, label, tip string
+	color := kit.Warning
+	switch status {
+	case "updateAvailable":
+		icon, label = "ArrowPath", m.t.T("skillUpdateAvailableBadge")
+	case "renamed":
+		icon, label = "ExclamationTriangle", m.t.T("skillRenamedBadge")
+	case "uncheckable":
+		color = kit.Muted
+		icon, label, tip = "QuestionMarkCircle", m.t.T("skillUncheckable"), m.t.T(uncheckableKey(reason))
+		if reason == "auth" {
+			icon, label, tip = "LockClosed", m.t.T("skillNeedsCredential"), m.t.T("skillNeedsCredentialTooltip")
+		}
+	default:
+		return
+	}
+	bg := kit.Default.Alpha(.5)
+	if status == "uncheckable" {
+		bg = s.Transparent
+	}
+	chip := kit.Chip(bg, 16)
+	if tip != "" {
+		chip.Tooltip(tip)
+	}
+	chip.Children(func() {
+		kit.Icon(icon, 12, color)
+		kit.Line(label, kit.TextXS, kit.LineXS, color).Style(s.FontWeight(s.Medium))
+	})
+}
