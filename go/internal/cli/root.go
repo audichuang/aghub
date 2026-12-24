@@ -70,7 +70,11 @@ var errHelpShown = errors.New("help shown")
 func Run(args []string, stdout, stderr io.Writer) int {
 	a := &app{stdout: stdout, stderr: stderr}
 	root := a.newRoot()
-	args, version, err := a.precheck(root, args)
+	var version bool
+	err := pluginUsage(root, args)
+	if err == nil {
+		args, version, err = a.precheck(root, args)
+	}
 	if err == nil {
 		if version {
 			fmt.Fprintf(stdout, "aghub-cli %s\n", Version)
@@ -91,7 +95,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case errors.Is(err, errHelpShown):
 		return 2
 	}
-	fmt.Fprintf(stderr, "error: %v\n\nFor more information, try '--help'.\n", err)
+	footer := "\n\nFor more information, try '--help'."
+	if strings.HasSuffix(err.Error(), " help [COMMAND]...") {
+		footer = "" // clap's help command has no --help to point at
+	}
+	fmt.Fprintf(stderr, "error: %v%s\n", err, footer)
 	return 2
 }
 
