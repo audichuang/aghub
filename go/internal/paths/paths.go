@@ -16,13 +16,19 @@ import (
 // DataDirEnv overrides the app data dir.
 const DataDirEnv = "AGHUB_DATA_DIR"
 
+// folder is a Windows known folder.
+type folder int
+
+const (
+	folderProfile folder = iota
+	folderRoamingAppData
+	folderLocalAppData
+)
+
 // Home is the user's home directory, "" when there is none.
-//
-// Deviation: on Windows the Rust CLI asks the Known Folder API, which ignores
-// the environment. USERPROFILE is used here so that tests can isolate it.
 func Home() string {
 	if runtime.GOOS == "windows" {
-		return os.Getenv("USERPROFILE")
+		return knownFolder(folderProfile)
 	}
 	if h := os.Getenv("HOME"); h != "" {
 		return h
@@ -37,7 +43,7 @@ func Home() string {
 func ConfigDir() string {
 	switch runtime.GOOS {
 	case "windows":
-		return windowsDir("APPDATA", "Roaming")
+		return knownFolder(folderRoamingAppData)
 	case "darwin":
 		return underHome("Library/Application Support")
 	}
@@ -56,17 +62,9 @@ func DataDir() string {
 // DataLocalDir is dirs::data_local_dir.
 func DataLocalDir() string {
 	if runtime.GOOS == "windows" {
-		return windowsDir("LOCALAPPDATA", "Local")
+		return knownFolder(folderLocalAppData)
 	}
 	return DataDir()
-}
-
-// windowsDir follows the same USERPROFILE deviation as Home.
-func windowsDir(env, leaf string) string {
-	if v := os.Getenv(env); v != "" {
-		return v
-	}
-	return underHome("AppData/" + leaf)
 }
 
 func xdgDir(env, fallback string) string {
@@ -144,12 +142,7 @@ func Exists(path string) bool {
 // (so ".." after a symlink means what the OS says) and treats only the rest
 // lexically. Use it, never filepath.Clean, to compare two paths.
 func ResolveExisting(path string) string {
-	abs := path
-	if !filepath.IsAbs(abs) {
-		if wd, err := Getwd(); err == nil {
-			abs = Join(wd, abs)
-		}
-	}
+	abs := absolute(path)
 	volume := filepath.VolumeName(abs)
 	parts := strings.FieldsFunc(abs[len(volume):], func(r rune) bool {
 		return r < 0x80 && os.IsPathSeparator(byte(r))
@@ -160,7 +153,7 @@ func ResolveExisting(path string) string {
 	}
 	for split := len(parts); split >= 0; split-- {
 		prefix := root + strings.Join(parts[:split], string(os.PathSeparator))
-		resolved, err := filepath.EvalSymlinks(prefix)
+		resolved, err := Canonicalize(prefix)
 		if err != nil {
 			continue
 		}

@@ -17,6 +17,10 @@ import (
 // Version is stamped with -ldflags "-X .../internal/cli.Version=...".
 var Version = "dev"
 
+// Program is the file name of argv[0], which clap's usage lines carry: renamed
+// copies show their own name, and on Windows ".exe" when invoked with it.
+var Program = "aghub-cli"
+
 const about = "Manage Code Agent configurations"
 
 const agentAllError = "--agent all is accepted by `get`, `doctor --verify-links` and `source sync` only. " +
@@ -116,6 +120,7 @@ func (a *app) report(err error) {
 
 func init() {
 	cobra.EnableCommandSorting = false
+	cobra.MousetrapHelpText = "" // cobra would refuse to run when started from Explorer
 }
 
 func (a *app) newRoot() *cobra.Command {

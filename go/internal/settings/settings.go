@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"runtime"
 	"slices"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/model"
@@ -18,7 +20,15 @@ import (
 // The file is an allow-list ("enabled"), so an agent it predates is off; a
 // v2.34.0 file stored the complement ("disabled").
 func ReadDisabled() (disabled []model.AgentType, configured bool, err error) {
-	text, err := os.ReadFile(paths.Join(paths.AppDataDir(), "agents.json"))
+	path := paths.Join(paths.AppDataDir(), "agents.json")
+	text, err := os.ReadFile(path)
+	if err != nil && runtime.GOOS == "windows" {
+		// Rust cannot open a directory at all (ERROR_ACCESS_DENIED); Go opens it
+		// and fails on the read with something else.
+		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+			err = syscall.Errno(5)
+		}
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}

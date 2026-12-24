@@ -1,0 +1,72 @@
+package paths
+
+import (
+	"syscall"
+	"unsafe"
+)
+
+var (
+	shell32              = syscall.NewLazyDLL("shell32.dll")
+	shGetKnownFolderPath = shell32.NewProc("SHGetKnownFolderPath")
+	coTaskMemFree        = syscall.NewLazyDLL("ole32.dll").NewProc("CoTaskMemFree")
+	getFinalPathName     = syscall.NewLazyDLL("kernel32.dll").NewProc("GetFinalPathNameByHandleW")
+
+	knownFolderIDs = [...]syscall.GUID{
+		folderProfile: {Data1: 0x5E6C858F, Data2: 0x0E22, Data3: 0x4760,
+			Data4: [8]byte{0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73}},
+		folderRoamingAppData: {Data1: 0x3EB685DB, Data2: 0x65F9, Data3: 0x4CF6,
+			Data4: [8]byte{0xA0, 0x3A, 0xE3, 0xEF, 0x65, 0x72, 0x9F, 0x3D}},
+		folderLocalAppData: {Data1: 0xF1B32785, Data2: 0x6FBA, Data3: 0x4FCF,
+			Data4: [8]byte{0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91}},
+	}
+)
+
+// knownFolder is what the `dirs` crate asks: USERPROFILE and APPDATA do not
+// override it.
+func knownFolder(f folder) string {
+	var p *uint16
+	hr, _, _ := shGetKnownFolderPath.Call(uintptr(unsafe.Pointer(&knownFolderIDs[f])), 0, 0, uintptr(unsafe.Pointer(&p)))
+	defer coTaskMemFree.Call(uintptr(unsafe.Pointer(p)))
+	if hr != 0 {
+		return ""
+	}
+	n := 0
+	for *(*uint16)(unsafe.Add(unsafe.Pointer(p), 2*n)) != 0 {
+		n++
+	}
+	return syscall.UTF16ToString(unsafe.Slice(p, n))
+}
+
+// absolute is std::path::absolute, which on Windows also collapses "..".
+func absolute(path string) string {
+	if full, err := syscall.FullPath(path); err == nil {
+		return full
+	}
+	return path
+}
+
+// Canonicalize is std::fs::canonicalize: it follows junctions, which
+// filepath.EvalSymlinks does not, and returns the \\?\ form.
+func Canonicalize(path string) (string, error) {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	const shareAll = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
+	h, err := syscall.CreateFile(name, 0, shareAll, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", err
+	}
+	defer syscall.CloseHandle(h)
+	for size := 512; ; {
+		buf := make([]uint16, size)
+		n, _, err := getFinalPathName.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0)
+		switch {
+		case n == 0:
+			return "", err
+		case int(n) < len(buf):
+			return syscall.UTF16ToString(buf[:n]), nil
+		}
+		size = int(n) + 1
+	}
+}

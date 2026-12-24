@@ -1,0 +1,20 @@
+//go:build !windows
+
+package paths
+
+import "path/filepath"
+
+// Known folders exist on Windows only; callers check runtime.GOOS first.
+func knownFolder(folder) string { return "" }
+
+func absolute(path string) string {
+	if !filepath.IsAbs(path) {
+		if wd, err := Getwd(); err == nil {
+			return Join(wd, path)
+		}
+	}
+	return path
+}
+
+// Canonicalize is std::fs::canonicalize.
+func Canonicalize(path string) (string, error) { return filepath.EvalSymlinks(path) }

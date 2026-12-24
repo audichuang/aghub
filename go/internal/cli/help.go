@@ -70,7 +70,7 @@ func helpText(cmd *cobra.Command, long bool) string {
 	if cmd.Long != "" {
 		about += ".\n\n" + cmd.Long
 	}
-	usage := []string{"Usage:", cmd.CommandPath()}
+	usage := []string{"Usage:", Program + strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name())}
 	var options []helpItem
 	if !isHelp {
 		usage = append(usage, "[OPTIONS]")

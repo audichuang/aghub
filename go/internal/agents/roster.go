@@ -174,7 +174,7 @@ func openclawBundledSkills() []string {
 	if err != nil {
 		return nil
 	}
-	real, err := filepath.EvalSymlinks(bin)
+	real, err := paths.Canonicalize(bin)
 	if err != nil {
 		return nil
 	}

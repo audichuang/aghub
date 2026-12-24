@@ -3,10 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"syscall"
-	"unicode"
-	"unicode/utf8"
 )
 
 // Wire error codes, the vocabulary shared with the HTTP API. Never rename one.
@@ -116,7 +113,5 @@ func IOMessage(err error) string {
 	if !errors.As(err, &errno) {
 		return err.Error()
 	}
-	msg := errno.Error()
-	first, size := utf8.DecodeRuneInString(msg)
-	return fmt.Sprintf("%c%s (os error %d)", unicode.ToUpper(first), strings.TrimRight(msg[size:], "\r\n"), int(errno))
+	return fmt.Sprintf("%s (os error %d)", errnoText(errno), int(errno))
 }
