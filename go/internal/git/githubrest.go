@@ -24,6 +24,10 @@ const (
 	MaxRestBlobs = 100
 	// BulkHandoff marks that deliberate handoff; it is not a failure.
 	BulkHandoff = "bulk download handed to git"
+	// maxBlobsInFlight bounds the listed size of the blobs being downloaded at
+	// once, across every repository of a backend: net/http buffers up to 4 MiB of
+	// each HTTP/2 response ahead of its reader.
+	maxBlobsInFlight = 32 << 20
 
 	acceptJSON = "application/vnd.github+json"
 	acceptRaw  = "application/vnd.github.raw"
@@ -144,6 +148,49 @@ func (r *recordReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// inFlight is a byte budget for concurrent downloads. A blob over the whole
+// budget is downloaded alone.
+type inFlight struct {
+	mu    sync.Mutex
+	freed *sync.Cond
+	max   uint64
+	used  uint64
+}
+
+func newInFlight(max uint64) *inFlight {
+	f := &inFlight{max: max}
+	f.freed = sync.NewCond(&f.mu)
+	return f
+}
+
+// acquire waits for room, no longer than deadline, and returns what gives it
+// back.
+func (f *inFlight) acquire(n uint64, deadline time.Time) (release func(), err error) {
+	n = min(n, f.max)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.used+n > f.max && !deadline.IsZero() {
+		defer time.AfterFunc(time.Until(deadline), func() {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.freed.Broadcast()
+		}).Stop()
+	}
+	for f.used+n > f.max {
+		if _, err := remainingTimeout(deadline); err != nil {
+			return nil, err
+		}
+		f.freed.Wait()
+	}
+	f.used += n
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.used -= n
+		f.freed.Broadcast()
+	}, nil
+}
+
 type repoContext struct {
 	apiHost, owner, repo, token, treeOID string
 	hasToken                             bool
@@ -224,7 +271,8 @@ func rateRemaining(headers http.Header) (uint64, bool) {
 }
 
 // GithubRest fetches only the selected files of a github.com repository through
-// the REST API. Set the exported fields before first use.
+// the REST API. Create it with NewGithubRest and set the exported fields before
+// first use.
 type GithubRest struct {
 	NoRefBackend // ref operations are served by git
 	Transport    HTTPTransport
@@ -236,12 +284,16 @@ type GithubRest struct {
 	Blobs       *BlobStore
 	ETags       *ETagStore
 
+	flight *inFlight
+
 	mu    sync.Mutex
 	cache map[string]*repoContext // by commit oid
 }
 
 // NewGithubRest has no deadline and no on-disk stores.
-func NewGithubRest(t HTTPTransport) *GithubRest { return &GithubRest{Transport: t} }
+func NewGithubRest(t HTTPTransport) *GithubRest {
+	return &GithubRest{Transport: t, flight: newInFlight(maxBlobsInFlight)}
+}
 
 func (g *GithubRest) operationDeadline() (time.Time, error) {
 	if !g.Deadline.IsZero() {
@@ -597,6 +649,8 @@ func restEntry(e any) (entry TreeEntry, ok bool, err error) {
 	return entry, true, nil
 }
 
+// ReadBlobs holds every blob it returns in memory, which only the caller's
+// selection bounds; Materialize is the way to fetch whole folders.
 func (g *GithubRest) ReadBlobs(snapshot RepoSnapshot, oids []string) ([]Blob, error) {
 	c, err := g.context(snapshot.CommitOID)
 	if err != nil {
@@ -705,7 +759,22 @@ func (g *GithubRest) readBlobs(c *repoContext, oids []string, deadline time.Time
 				if i >= len(missing) {
 					return
 				}
-				blob, reading, err := g.fetchBlob(c, missing[i], sizes[missing[i]], spool, deadline)
+				size, listed := sizes[missing[i]]
+				weight := size
+				if !listed {
+					weight = g.flight.max / DefaultConcurrency
+				}
+				var blob loadedBlob
+				var reading *rateReading
+				release, err := g.flight.acquire(weight, deadline)
+				if err == nil {
+					if aborted.Load() { // while waiting
+						release()
+						return
+					}
+					blob, reading, err = g.fetchBlob(c, missing[i], size, spool, deadline)
+					release()
+				}
 				mu.Lock()
 				if reading != nil {
 					observed = mergeReading(observed, *reading)

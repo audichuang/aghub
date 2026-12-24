@@ -3,6 +3,7 @@ package git
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -500,5 +502,98 @@ func TestTreeBodyIsNeverHeldWhole(t *testing.T) {
 		if grown := peak - min(peak, base); grown > 4<<20 {
 			t.Errorf("%s: %d KB live while decoding a 14 MB body", name, grown>>10)
 		}
+	}
+}
+
+// trackedBody reports its listed size as in flight until it is closed.
+type trackedBody struct {
+	io.Reader
+	closed func()
+}
+
+func (b trackedBody) Close() error { b.closed(); return nil }
+
+func TestBlobBytesInFlightAreBounded(t *testing.T) {
+	const limit = 1000
+	sizes := map[string]int{}
+	var oids, entries []string
+	for i := range 40 {
+		oid, size := fmt.Sprintf("%040x", i+1), 300
+		if i%10 == 0 {
+			size = 5000 // over the whole budget, so downloaded alone
+		}
+		sizes[oid] = size
+		oids = append(oids, oid)
+		entries = append(entries, entryJSON("f"+oid, "100644", oid, size))
+	}
+	var mu sync.Mutex
+	var bytes, blobs, peak, peakBlobs int
+	g, _ := backendWith(func(r HTTPRequest) (HTTPResponse, error) {
+		oid, ok := requestedBlob(r.URL)
+		switch {
+		case strings.Contains(r.URL, "/git/trees/"):
+			return reply(200, treeJSONOf(entries...))
+		case !ok: // two repositories share the backend's budget
+			sha := commitOID
+			if strings.Contains(r.URL, "/other/") {
+				sha = treeOID
+			}
+			return reply(200, strings.Replace(commitJSON(), commitOID, sha, 1))
+		}
+		size := sizes[oid]
+		mu.Lock()
+		defer mu.Unlock()
+		bytes, blobs = bytes+size, blobs+1
+		peakBlobs = max(peakBlobs, blobs)
+		if blobs > 1 { // one oversized blob alone is allowed
+			peak = max(peak, bytes)
+		}
+		return HTTPResponse{Status: 200, Headers: http.Header{}, Body: trackedBody{
+			Reader: slowReader{strings.NewReader(strings.Repeat("x", size))},
+			closed: func() {
+				mu.Lock()
+				defer mu.Unlock()
+				bytes, blobs = bytes-size, blobs-1
+			},
+		}}, nil
+	})
+	g.flight = newInFlight(limit)
+	var wg sync.WaitGroup
+	for _, repo := range []string{"skills", "other"} {
+		snap := must(g.Resolve(SourceRef{URL: "https://github.com/acme/" + repo}, nil))
+		wg.Go(func() {
+			_, got, err := g.ReadTreeAndBlobs(snap, func(RepoTree) []string { return oids })
+			if err != nil || len(got) != len(oids) {
+				t.Error(len(got), err)
+			}
+		})
+	}
+	wg.Wait()
+	if peak > limit || peakBlobs < 2 {
+		t.Errorf("%d bytes in flight at once, want at most %d; %d blobs", peak, limit, peakBlobs)
+	}
+	if g.flight.used != 0 {
+		t.Error(g.flight.used, "bytes never given back")
+	}
+}
+
+type slowReader struct{ io.Reader }
+
+func (r slowReader) Read(p []byte) (int, error) {
+	time.Sleep(time.Millisecond)
+	return r.Reader.Read(p)
+}
+
+// Waiting for room does not outlast the operation's deadline.
+func TestInFlightWaitEndsAtTheDeadline(t *testing.T) {
+	f := newInFlight(10)
+	release := must(f.acquire(10, time.Time{}))
+	if _, err := f.acquire(1, time.Now().Add(20*time.Millisecond)); !IsRestFallback(err) {
+		t.Fatal(err)
+	}
+	release()
+	must(f.acquire(10, time.Now().Add(time.Minute)))()
+	if f.used != 0 {
+		t.Error(f.used)
 	}
 }
