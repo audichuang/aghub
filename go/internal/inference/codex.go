@@ -629,6 +629,11 @@ func (a Codex) APIKey(store Store, providerID string) (string, bool, error) {
 	if !ok {
 		return "", false, nil
 	}
+	return a.tableKey(t)
+}
+
+// tableKey is the key Codex would use for a provider table.
+func (a Codex) tableKey(t *format.TOMLTable) (string, bool, error) {
 	if shared, _ := t.Bool("requires_openai_auth"); shared && !t.Has("auth") {
 		return a.sharedKey()
 	}
@@ -701,24 +706,80 @@ func (a Codex) RemoveProvider(store Store, providerID string) (AgentBinding, err
 		return none, err
 	}
 	providers.Remove(id)
-	clearSelection := func(t *format.TOMLTable) {
+	clearSelection(doc, id)
+	if err := a.write(doc); err != nil {
+		return none, err
+	}
+	return b, nil
+}
+
+// clearSelection unselects a removed provider at the top level and in profiles.
+func clearSelection(doc *format.TOMLDocument, id string) {
+	clear := func(t *format.TOMLTable) {
 		if selected, ok := t.String("model_provider"); ok && selected == id {
 			t.Remove("model_provider")
 			t.Remove("model")
 		}
 	}
-	clearSelection(doc.Root)
+	clear(doc.Root)
 	if profiles, ok := doc.Root.Table("profiles"); ok {
 		for _, name := range profiles.Keys() {
 			if profile, ok := profiles.Table(name); ok {
-				clearSelection(profile)
+				clear(profile)
 			}
 		}
 	}
-	if err := a.write(doc); err != nil {
-		return none, err
+}
+
+// removeUnbound removes the tables no binding owns that hold a deleted
+// provider's address and key.
+func (a Codex) removeUnbound(store Store, provider Provider, key string) error {
+	doc, err := a.read()
+	if err != nil {
+		return unreadable(a.ConfigPath, key, err)
 	}
-	return b, nil
+	providers, ok := doc.Root.TableLike("model_providers")
+	if !ok {
+		return nil
+	}
+	var ids []string
+	for _, id := range providers.Keys() {
+		t, ok := providers.TableLike(id)
+		if !ok {
+			continue
+		}
+		if url, ok := t.String("base_url"); !ok || !sameAddress(provider, url) {
+			continue
+		}
+		found, ok, err := a.tableKey(t)
+		if err != nil { // only auth.json is read here
+			if err := unreadable(a.AuthPath, key, err); err != nil {
+				return err
+			}
+		}
+		if ok && found == key {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := store.Bindings(codexID)
+	if err != nil {
+		return err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		clean, _ := cleanRouteID(id)
+		return slices.ContainsFunc(rows, func(r Binding) bool { return r.ID == clean })
+	})
+	if len(ids) == 0 {
+		return nil
+	}
+	for _, id := range ids {
+		providers.Remove(id)
+		clearSelection(doc, id)
+	}
+	return a.write(doc)
 }
 
 // LoadProviders reads config.toml alone.

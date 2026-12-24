@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -65,5 +66,46 @@ func TestCascadeLeavesTheExactOwner(t *testing.T) {
 		OpenCode{filepath.Join(dir, "opencode.json"), filepath.Join(dir, "auth.json")}))
 	if got := text(t, claude.ConfigPath); got != settings {
 		t.Errorf("settings = %s", got)
+	}
+}
+
+// The sweeps run after the bindings are gone: a failed write must leave the
+// file whole, the provider kept and a retry able to finish.
+func TestCascadeSweepFailureCanBeRetried(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root ignores file modes")
+	}
+	for name, file := range map[string]struct{ file, content string }{
+		"claude": {"claude.json", `{"model":"mine","env":{"ANTHROPIC_BASE_URL":"https://x.example","ANTHROPIC_AUTH_TOKEN":"secret","ANTHROPIC_MODEL":"bound"}}`},
+		"codex":  {"config.toml", "[model_providers.twin]\nbase_url = \"https://x.example\"\nexperimental_bearer_token = \"secret\"\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			s, _ := storeAt(dir)
+			p := must[Provider](t)(s.Create(Input{LatinName: "acme", DisplayName: "acme", Format: OpenAIResponses,
+				APIBaseURL: "https://x.example", APIKey: "secret"}))
+			must[Binding](t)(s.CreateBinding(claudeID, p.ID, ptr("bound")))
+			path := filepath.Join(dir, file.file)
+			put(t, path, file.content)
+			noError(t, os.Chmod(path, 0o400))
+			remove := func() error {
+				return DeleteProviderReferences(s, p, Claude{filepath.Join(dir, "claude.json")}, NewCodex(filepath.Join(dir, "config.toml")),
+					OpenCode{filepath.Join(dir, "opencode.json"), filepath.Join(dir, "auth.json")})
+			}
+			if err := remove(); err == nil || text(t, path) != file.content {
+				t.Fatalf("err = %v, file = %s", err, text(t, path))
+			}
+			if name == "claude" {
+				if rows := must[[]Binding](t)(s.Bindings(claudeID)); len(rows) != 1 || *rows[0].Model != "bound" {
+					t.Fatalf("bindings = %+v", rows)
+				}
+			}
+			noError(t, os.Chmod(path, 0o600))
+			noError(t, remove())
+			want := map[string]string{"claude": "{\n  \"model\": \"mine\"\n}", "codex": ""}[name]
+			if got := text(t, path); got != want {
+				t.Errorf("after the retry: %q", got)
+			}
+		})
 	}
 }

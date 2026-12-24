@@ -420,6 +420,72 @@ func (a Claude) RemoveBinding(store Store, bindingID string) (AgentBinding, erro
 	return binding, nil
 }
 
+// removeLeftover takes a deleted provider's address and key out of
+// settings.json, with the model values that are still the bound ones.
+func (a Claude) removeLeftover(store Store, provider Provider, key string, bound []Binding) error {
+	config, err := a.read()
+	if err != nil {
+		return unreadable(a.ConfigPath, key, err)
+	}
+	root, _ := config.(*jsonc.Object)
+	env := objectAt(config, "env")
+	if env == nil {
+		return nil
+	}
+	url := stringAt(env, baseURLEnv)
+	if url == nil || !sameAddress(provider, *url) {
+		return nil
+	}
+	var holding []string
+	for _, name := range []string{authTokenEnv, claudeKeyEnv} {
+		if v := stringAt(env, name); v != nil && *v == key {
+			holding = append(holding, name)
+		}
+	}
+	if len(holding) == 0 {
+		return nil
+	}
+	// Another bound provider with this address and key owns the settings.
+	rows, err := store.Bindings(claudeID)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		other, err := store.Get(row.ProviderID)
+		if err != nil {
+			return err
+		}
+		if !sameAddress(other, *url) {
+			continue
+		}
+		if k, stored, err := store.APIKey(other.ID); err != nil || stored && k == key {
+			return err
+		}
+	}
+	for _, name := range holding {
+		env.Delete(name)
+	}
+	// The address and models stay while another key still uses them.
+	if stringAt(env, authTokenEnv) == nil && stringAt(env, claudeKeyEnv) == nil {
+		env.Delete(baseURLEnv)
+		isBound := func(v *string) bool {
+			return v != nil && slices.ContainsFunc(bound, func(r Binding) bool { return r.Model != nil && *r.Model == *v })
+		}
+		if isBound(stringAt(root, modelKey)) {
+			root.Delete(modelKey)
+		}
+		for _, name := range []string{modelEnv, smallFastModelEnv, reasoningModelEnv, haikuModelEnv, sonnetModelEnv, opusModelEnv} {
+			if isBound(stringAt(env, name)) {
+				env.Delete(name)
+			}
+		}
+	}
+	if env.Len() == 0 {
+		root.Delete("env")
+	}
+	return a.write(config)
+}
+
 // SyncActiveBinding writes a provider into settings.json.
 func (a Claude) SyncActiveBinding(provider Provider, apiKey string, model *string) error {
 	return a.SaveConfigState(ClaudeConfig{
