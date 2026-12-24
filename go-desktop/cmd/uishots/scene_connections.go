@@ -1,0 +1,244 @@
+package main
+
+import (
+	"errors"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/audichuang/aghub/go-desktop/internal/api"
+	"github.com/audichuang/aghub/go-desktop/internal/app"
+	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
+	"github.com/audichuang/aghub/go-desktop/internal/page/connections"
+	"github.com/audichuang/aghub/go-desktop/internal/store"
+	"github.com/audichuang/aghub/go-desktop/internal/stub"
+)
+
+const connVM, connLong = "開發虛擬機", "繁體中文超長名稱的遠端開發機-用來確認清單與下拉選單在很窄的欄位裡會正確截斷"
+
+// connRemote answers for the remote host's aghub-api.
+var connRemote = sync.OnceValue(func() int {
+	server := httptest.NewServer(stub.New(stub.Options{}))
+	u, err := url.Parse(server.URL)
+	if err != nil {
+		panic(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		panic(err)
+	}
+	return port
+})
+
+func connFake() *connections.Fake {
+	return &connections.Fake{
+		Port: connRemote(), Version: "2.44.3", Alive: true,
+		Hosts: []connections.SSHConfigHost{
+			{Alias: "devbox", HostName: "192.168.1.20"}, {Alias: "ttnas", HostName: "ttnas.local"}, {Alias: "bastion"},
+		},
+	}
+}
+
+func connSeed(prefs *store.Store) error {
+	port := 2222
+	if _, err := prefs.AddConnection(logic.Connection{
+		Label: connVM, SSHTarget: "devbox", User: "deploy", Port: &port, RemoteAghubPath: "~/.local/bin/aghub-api",
+	}); err != nil {
+		return err
+	}
+	_, err := prefs.AddConnection(logic.Connection{Label: connLong, SSHTarget: "build-server-with-a-very-long-host-name.internal.example.com"})
+	return err
+}
+
+// connWait lets commands answer, which they do on goroutines.
+func connWait(tt *ui.Tester) {
+	for range 20 {
+		tt.Advance(50 * time.Millisecond)
+		time.Sleep(3 * time.Millisecond)
+	}
+}
+
+type connStep func(*ui.Tester) error
+
+func connClick(labels ...string) connStep {
+	return func(tt *ui.Tester) error {
+		for _, label := range labels {
+			if err := tt.Click(label); err != nil {
+				return err
+			}
+			connWait(tt)
+		}
+		return nil
+	}
+}
+
+// connDown scrolls a dialog to its foot.
+func connDown(tt *ui.Tester) error {
+	tt.Scroll(ui.Point{X: 600, Y: 400}, 0, 4000)
+	connWait(tt)
+	return nil
+}
+
+// connClickLast presses the last element of that name.
+func connClickLast(name string) connStep {
+	return func(tt *ui.Tester) error {
+		var found *ui.AccessInfo
+		for _, a := range tt.AccessAll() {
+			if a.Name == name && a.Role == ui.RoleButton {
+				found = &a
+			}
+		}
+		if found == nil {
+			return errors.New("no button " + name)
+		}
+		tt.ClickAt(found.Bounds.Center())
+		connWait(tt)
+		return nil
+	}
+}
+
+func connType(field, value string) connStep {
+	return func(tt *ui.Tester) error {
+		for _, a := range tt.AccessAll() {
+			if a.Name == field && a.Role == ui.RoleTextField {
+				tt.ClickAt(a.Bounds.Center())
+				tt.Type(value)
+				tt.Key(0, ui.KeyTab)
+				connWait(tt)
+				return nil
+			}
+		}
+		return errors.New("no field " + field)
+	}
+}
+
+var (
+	connManage  = connClick("連線", "管理連線…")
+	connConnect = connClick("連線", connVM)
+	connFill    = []connStep{connType("名稱", connVM), connType("SSH 主機", "devbox")}
+)
+
+// connScene shows the app at the skills page over a fake SSH backend.
+func connScene(name string, seed bool, change func(*connections.Fake), steps ...connStep) {
+	scenes = append(scenes, scene{
+		name: "connections-" + name, at: "/skills",
+		prefs: func(prefs *store.Store) error {
+			fake := connFake()
+			if change != nil {
+				change(fake)
+			}
+			connections.DefaultBackend = fake
+			if seed {
+				return connSeed(prefs)
+			}
+			return nil
+		},
+		act: func(_ *app.Model, tt *ui.Tester) error {
+			for _, step := range steps {
+				if err := step(tt); err != nil {
+					return err
+				}
+			}
+			// The pointer rests where it lights nothing up.
+			tt.MoveTo(ui.Point{X: 600, Y: 20})
+			connWait(tt)
+			return nil
+		},
+	})
+}
+
+func connForm(steps ...connStep) []connStep {
+	return append(append([]connStep{connManage}, connFill...), steps...)
+}
+
+func init() {
+	old := "2.30.0"
+	result := func(change func(*connections.TestResult)) func(*connections.Fake) {
+		return func(f *connections.Fake) {
+			version := "2.44.3"
+			f.Result = connections.TestResult{
+				Reachable: true, APIPresent: true, APIVersion: &version, Compatible: true, Message: "aghub-api 2.44.3 is compatible",
+			}
+			change(&f.Result)
+		}
+	}
+	fails := func(method string, err error) func(*connections.Fake) {
+		return func(f *connections.Fake) { f.Err = map[string]error{method: err} }
+	}
+	holds := func(method string) func(*connections.Fake) {
+		return func(f *connections.Fake) { f.Hold = map[string]chan struct{}{method: make(chan struct{})} }
+	}
+	incompatible := fails("connect_remote", &connections.Error{Payload: logic.RemotePayload{Kind: "incompatible", RemoteVersion: &old}})
+
+	connScene("switcher", false, nil, connClick("連線"))
+	connScene("switcher-remotes", true, nil, connClick("連線"))
+	connScene("switcher-connected", true, nil, connConnect, connClick("連線"))
+	connScene("manage-empty", false, nil, connManage)
+	connScene("manage-list", true, nil, connManage)
+	connScene("manage-invalid", false, nil, connManage, connClick("儲存"))
+	connScene("manage-aliases", true, nil, connManage, connClick("選擇別名"))
+	connScene("manage-edit", true, nil, connManage, connClickLast("編輯"))
+	connScene("manage-testing", true, holds("test_connection"), connForm(connClick("測試連線"))...)
+	connScene("manage-ok", true, result(func(*connections.TestResult) {}), connForm(connClick("測試連線"))...)
+	connScene("manage-unreachable", true, result(func(r *connections.TestResult) {
+		*r = connections.TestResult{Message: "ssh: connect to host devbox port 2222: Connection refused"}
+	}), connForm(connClick("測試連線"))...)
+	connScene("manage-incompatible", true, result(func(r *connections.TestResult) {
+		r.APIVersion, r.Compatible, r.Message = &old, false, "remote aghub-api 2.30.0 is older than this desktop"
+	}), connForm(connClick("測試連線"))...)
+	connScene("manage-confirm", true, nil, connForm(connDown, connClick("強制重新安裝"))...)
+	connScene("manage-reinstalling", true, holds("reinstall_remote_api"), connForm(connDown, connClick("強制重新安裝", "重新安裝"))...)
+	connScene("pending", true, holds("connect_remote"), connConnect)
+	connScene("error", true, fails("connect_remote", errors.New("ssh: connect to host devbox port 2222: No route to host")), connConnect)
+	connScene("incompatible", true, incompatible, connConnect)
+	connScene("incompatible-confirm", true, incompatible, connConnect, connClick("強制重新安裝"))
+
+	connPicker("picker", func(f *connections.Fake) {
+		f.Listing = map[string]connections.DirectoryListing{"": {Path: "/home/deploy", Entries: []connections.DirectoryEntry{
+			{Name: "..", Path: "/home"}, {Name: "src", Path: "/home/deploy/src"}, {Name: "專案資料夾", Path: "/home/deploy/專案資料夾"},
+		}}}
+	})
+	connPicker("picker-error", fails("list_remote_directories", errors.New("cd: ~/nope: No such file or directory")))
+	connPicker("picker-empty", func(f *connections.Fake) {
+		f.Listing = map[string]connections.DirectoryListing{"": {Path: "/home/deploy/empty"}}
+	})
+}
+
+// connPicker shows the directory picker alone: the project page's dialog, which
+// opens it, is another page's.
+func connPicker(name string, change func(*connections.Fake)) {
+	scenes = append(scenes, scene{name: "connections-" + name, view: func() func() {
+		fake := connFake()
+		change(fake)
+		connections.DefaultBackend = fake
+		prefs := store.Open("")
+		env := page.NewEnv(i18n.Load("zh-Hant"), api.New("http://127.0.0.1:1/api/v1"), prefs)
+		open := ui.NewSignal(false)
+		opened := false
+		return func() {
+			c := ui.Current()
+			kit.Themes(c)
+			env.Mount()
+			connections.Mount(env, nil)
+			if !opened {
+				opened = true
+				c.Post(func() {
+					env.Switch("remote")
+					open.Set(true)
+				})
+			}
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(kit.Background))
+			connections.DirectoryPicker(env, open, func() string { return "" }, func(string) {})
+			// The listing answers on a goroutine, and this view has no act.
+			time.Sleep(5 * time.Millisecond)
+		}
+	}})
+}
