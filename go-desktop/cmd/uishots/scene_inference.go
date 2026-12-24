@@ -65,7 +65,7 @@ func init() {
 		}
 	}
 	press := func(key string) step {
-		return func(tt *ui.Tester) error { return click(tr.T(key), ui.RoleButton)(tt) } //keys: createInferenceProvider editInferenceProvider deleteInferenceProvider create save saveAndSyncAgentProviders createClaudeProvider createCodexProvider editOpenCodeProvider add revealProviderApiKey
+		return func(tt *ui.Tester) error { return click(tr.T(key), ui.RoleButton)(tt) } //keys: createInferenceProvider editInferenceProvider deleteInferenceProvider create save saveAndSyncAgentProviders createClaudeProvider createCodexProvider createOpenCodeProvider editOpenCodeProvider deleteClaudeProvider deleteCodexProvider deleteOpenCodeProvider syncOpenCodeProvider enable delete add revealProviderApiKey
 	}
 	row := func(name string) step { return click(name, ui.RoleListItem) }
 	// bottom scrolls the right side to its end.
@@ -142,6 +142,7 @@ func init() {
 			return nil
 		})
 	plain("presets", press("createInferenceProvider"), click(tr.T("providerPresetsTitle"), ui.RolePopUpButton))
+	plain("formats", press("createInferenceProvider"), click(tr.T("providerFormat"), ui.RolePopUpButton))
 	filled := []step{
 		press("createInferenceProvider"), fill("providerDisplayName", "Acme"),
 		fill("providerApiBaseUrl", "https://api.acme.test/v1"), fill("providerApiKey", "sk-typed-0123456789"),
@@ -170,4 +171,15 @@ func init() {
 	add("codex-add-failed", ok, seed(refuse("POST", "/codex/providers", "config.toml is read only")), false,
 		row("Codex"), press("createCodexProvider"), press("add"), shows("config.toml is read only"))
 	plain("opencode-edit", row("OpenCode"), press("editOpenCodeProvider"))
+	add("opencode-add-none", stub.Options{Empty: true}, seed(), false, row("OpenCode"), press("createOpenCodeProvider"))
+	add("claude-loading", ok, seed(hold("GET", "/agents/claude/state")), false, row("Claude Code"))
+	plain("claude-delete", row("Claude Code"), press("deleteClaudeProvider"))
+	plain("codex-delete", row("Codex"), press("deleteCodexProvider"))
+	plain("opencode-delete", row("OpenCode"), press("deleteOpenCodeProvider"))
+	add("delete-pending", ok, seed(hold("DELETE", "/inference/providers/")), false, press("deleteInferenceProvider"), press("delete"))
+	add("codex-delete-pending", ok, seed(hold("DELETE", "/codex/providers/")), false,
+		row("Codex"), press("deleteCodexProvider"), press("delete"))
+	add("key-pending", ok, seed(hold("GET", "/password")), false, press("revealProviderApiKey"))
+	add("opencode-sync-pending", ok, seed(hold("POST", "/sync")), false, row("OpenCode"), press("syncOpenCodeProvider"))
+	add("claude-enable-pending", ok, seed(hold("PUT", "/claude/providers/")), false, row("Claude Code"), press("enable"))
 }
