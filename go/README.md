@@ -22,6 +22,9 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
   like the toml crate, error text included)
 - `internal/subagent` sub-agent files, markdown and Codex TOML
 - `internal/load` one or every agent's MCP servers, sub-agents and skills per scope
+- `internal/skills` discovery, link shapes and the health report
+- `internal/update` which installed skills differ from their source (`check`, `source list`,
+  `source diff`); one source is fetched at a time to stay in the memory budget
 - `internal/settings` which agents are managed (`agents.json`)
 - `internal/inference` the provider inventory, a SQLite database shared with the Rust build (its
   migrations are byte copies of `crates/inference/migrations`)
@@ -39,6 +42,13 @@ go test's cache; a replaced oracle does not (use `-count=1`).
 Every run gets a temp HOME and a clean environment. On Windows the oracle ignores
 HOME, so they additionally need `AGHUB_PARITY_REAL_HOME=1` and use the real
 profile: only on a disposable runner (it refuses if agent config already exists).
+
+## Memory
+
+    AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli go run ./ci/memory
+
+Peak RSS of `check --online` and `source diff` against 13 local sources, next to Rust's; it
+fails above 64 MB, and CI runs it on every OS.
 
 ## Adding a case
 
