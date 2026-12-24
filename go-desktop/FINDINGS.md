@@ -34,8 +34,8 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 - **視覺 1:1**：這一頁可行。其他頁的表單、對話框、toast、拖放沒試，不能外推工期。
 - **繁中輸入法**：MyGo 原始碼有 macOS（NSTextInputClient）與 Windows（WM_IME）實作。無頭測試確認組字中的
   注音不會拿去搜尋、送出後才過濾。**沒用真的注音輸入法打過**，候選窗位置未知。上線前要人試打。
-- **Windows**：原型在 CI 實跑過（見 `ci/WINDOWS.md`）；平台層與中文字型修正**還沒在 Windows 上跑**。中文輸入法、
-  實機 HiDPI 仍未知。
+- **Windows**：平台層、中文字型與元件庫在 CI 的 windows-latest 實跑通過（見 `ci/WINDOWS.md`）。中文輸入法、
+  實機 HiDPI、滑鼠點系統匣圖示仍未知。
 - **長清單**：500 個技能只建立畫面上的 15 列；捲 200 次的版面計算約 10 ms（無頭，不含繪製）。
   真視窗的幀率沒量。列高不固定，捲軸長度是 MyGo 估的。SKILL.md 內文是單一文字元件，超大檔未測。
 - **大小**：macOS arm64 23.5 MB（`-s -w` 16.5 MB），Windows amd64 25.5 MB（18.2 MB），不含 aghub-api。
@@ -49,8 +49,8 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 淺深色跟隨系統（MyGo 內建）。
 
 開發版的識別是 `aghub-go-dev`（資料夾、單一實例、Run 登錄值），打包時要換。**scheme 仍是 `aghub`**：在裝了 Tauri
-版的 Windows 上跑開發版會接走深層連結，下次開 Tauri 版才搶回去。Windows 的行為只有假桌面單元測試；真的登錄與系統匣
-要等 `go-desktop.yml` 跑過。macOS 只開窗一次：系統語言的選單列、第二個實例直接結束、SIGTERM 正常退出。
+版的 Windows 上跑開發版會接走深層連結，下次開 Tauri 版才搶回去。Windows 的行為由 `go-desktop.yml` 用真的 exe 驗
+（`ci/windows-smoke.ps1`）。macOS 只開窗一次：系統語言的選單列、第二個實例直接結束、SIGTERM 正常退出。
 
 MyGo 沒有的，與因此和現在不同的地方：
 
@@ -162,7 +162,8 @@ MyGo 沒有的，與因此和現在不同的地方：
 - React 版疑似小毛病（照抄）：SSH alias 選單項的主機位址跟別名黏在同一行。
 - React 版的 `ToggleButtonGroup.Separator` 畫在整組左緣（看起來是它的小毛病），原生版沒畫。
 - 無效的白底欄位只畫紅框，少了 HeroUI 還留著的淡陰影（淺色才有，肉眼幾乎看不出）。
-- 沒做：螢幕閱讀器實測、真的輸入法打字（只有 Tester 的 `Compose`）、Windows 執行、開真視窗。
+- 沒做：螢幕閱讀器實測、真的輸入法打字（只有 Tester 的 `Compose`）、開真視窗。Windows 上只跑過單元測試與無頭渲染
+  （CI artifact 的 `kit/`），沒和 React 基準逐張比對。
 
 MyGo 的坑（改元件前看）：
 
