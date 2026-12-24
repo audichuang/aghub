@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/coverage"
 	"github.com/audichuang/aghub/go-desktop/internal/page/inference"
 	"github.com/audichuang/aghub/go-desktop/internal/page/mcp"
@@ -47,7 +48,7 @@ func (m *Model) route(r *ui.Route) {
 		settings.View(e, r)
 	case r.Match("/sub-agents"):
 		subagents.View(e, r)
-	case r.Match("/projects/{id}"):
+	case r.Match(page.ProjectRoute):
 		project.View(e, r)
 	default:
 		m.toDefaultPage()
