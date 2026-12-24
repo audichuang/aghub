@@ -329,7 +329,7 @@ func (v *view) install(listed []api.CCPluginMarketResponse, ids []string) {
 			v.e.Post(func() {
 				if err != nil {
 					m.installs.Clear(p.ID)
-					v.danger(err.Error(), p.ID)
+					v.danger(err.Error(), "")
 				} else {
 					v.success(t.T("pluginInstalled", "id", p.ID), "")
 					done := m.now()

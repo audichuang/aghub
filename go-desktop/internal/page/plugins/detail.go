@@ -160,8 +160,8 @@ func (v *view) enableSwitch(p api.CCPluginResponse, name string) {
 	sw.OnChange(func() { v.toggle(p) })
 }
 
-func sectionTitle(title string) {
-	ui.Text(strings.ToUpper(title)).Role(ui.RoleHeading).Level(3).Style(
+func pairsTitle(title string) {
+	ui.Text(strings.ToUpper(title)).Role(ui.RoleHeading).Level(4).Style(
 		s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS), s.FontWeight(s.Medium), s.TextColor(kit.Muted), s.LetterSpacing(0.6),
 	)
 }
@@ -358,8 +358,11 @@ func (v *view) mcpServers(id string, config *api.CCPluginMcpConfigResponse) {
 	})
 }
 
+// line11 is the inherited line height of 11px text: text-[11px] sets none.
+const line11 = 16.5
+
 func fieldLabel(text string) {
-	kit.Text(strings.ToUpper(text), 11, kit.LineXS, kit.Muted).Style(s.FontWeight(s.Medium), s.LetterSpacing(0.3))
+	kit.Text(strings.ToUpper(text), 11, line11, kit.Muted).Style(s.FontWeight(s.Medium), s.LetterSpacing(0.3))
 }
 
 func codeBox(text string, bordered bool) {
@@ -404,7 +407,7 @@ func (v *view) mcpServer(key string, server api.CCPluginMcpServerResponse) {
 				codeBox(strings.Join(append([]string{command}, server.Args...), " "), true)
 			})
 		} else if url := deref(server.URL); url != "" {
-			ui.Column().Style(s.Gap(kit.Space1_5), s.Align(s.Stretch)).Children(func() {
+			ui.Column().Style(s.PaddingY(kit.Space1), s.Gap(kit.Space1_5), s.Align(s.Stretch)).Children(func() {
 				fieldLabel(t.T("url"))
 				shown := url
 				if r := []rune(url); len(r) > metaLimit {
@@ -445,8 +448,8 @@ func (v *view) pairs(key, title string, values map[string]string) {
 	keys := slices.Sorted(maps.Keys(values))
 	open := ui.NewSignal(v.expanded[key])
 	ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
-		fieldLabel(title)
-		ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
+		pairsTitle(title)
+		ui.Column().Style(s.Gap(kit.Space1_5), s.Align(s.Stretch)).Children(func() {
 			ui.DynamicOn(open.Get, func(all bool) {
 				shown := keys
 				if !all && len(keys) > collapsedPairs {
@@ -458,7 +461,7 @@ func (v *view) pairs(key, title string, values map[string]string) {
 							s.Padding(kit.Space2, kit.Space3), s.Gap(kit.Space1), s.Align(s.Stretch), s.Radius(kit.Radius),
 							s.Background(kit.SurfaceSecondary), s.BorderWidth(1), s.BorderColor(kit.Separator),
 						).Children(func() {
-							kit.Text(name, 11, kit.LineXS, kit.Muted).Style(s.Font("monospace"))
+							kit.Text(name, 11, line11, kit.Muted).Style(s.Font("monospace"))
 							ui.Text(values[name]).Selectable().Style(
 								s.Font("monospace"), s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineSm), s.TextColor(kit.Foreground),
 							)
