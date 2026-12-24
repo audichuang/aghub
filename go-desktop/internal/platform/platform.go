@@ -83,6 +83,9 @@ func Prepare(logs store.LogConfig, link func(intent *logic.DeepLinkIntent, errKe
 			restore()
 		}
 	})
+	if err := adoptLogin(); err != nil {
+		slog.Warn("start at login not taken over", "error", err)
+	}
 	// At every launch, as the Tauri build. macOS takes the scheme from the
 	// bundle's configuration instead.
 	if goos == "windows" || goos == "linux" {
@@ -109,6 +112,9 @@ func SetAutostart(value string) error {
 		return errors.New("-autostart takes on or off")
 	}
 	app.SetName(name)
+	if err := adoptLogin(); err != nil {
+		return err
+	}
 	return app.SetOpenAtLogin(value == "on")
 }
 
