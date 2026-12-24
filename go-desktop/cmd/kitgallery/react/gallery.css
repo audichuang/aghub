@@ -1,0 +1,8 @@
+/* The app's own stylesheet, told to read the class names of its components too. */
+@import "../src/index.css";
+@source "../src";
+
+/* The window behind a component is the app's background. */
+body {
+	background: var(--background);
+}
