@@ -2,9 +2,7 @@ package parity
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -244,9 +242,6 @@ func TestResources(t *testing.T) {
 
 // Permission failures need unix modes.
 func TestUnreadable(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("unix permissions")
-	}
 	// deny removes every permission and gives it back, so cleanup can delete.
 	deny := func(path, content string) func(*sandbox) {
 		return func(s *sandbox) {
@@ -256,10 +251,7 @@ func TestUnreadable(t *testing.T) {
 			} else {
 				s.write(full, content)
 			}
-			if err := os.Chmod(full, 0); err != nil {
-				s.t.Fatal(err)
-			}
-			s.t.Cleanup(func() { os.Chmod(full, 0o755) })
+			s.deny(full, 0)
 		}
 	}
 	fixtures := map[string]func(*sandbox){

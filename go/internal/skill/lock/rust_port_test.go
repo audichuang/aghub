@@ -432,15 +432,16 @@ func TestRustLocal(t *testing.T) {
 			must(t, WriteLocal(&LocalFile{Version: 1, Skills: map[string]LocalEntry{"keep-me": localEntry()}}, root))
 			raw := damage(read(t, LocalPath(root)))
 			must(t, os.WriteFile(LocalPath(root), []byte(raw), 0o644))
+			restore := func() {}
 			if kind == KindPermissionDenied {
-				must(t, os.Chmod(LocalPath(root), 0))
+				restore = denyRead(t, LocalPath(root))
 				if _, err := os.ReadFile(LocalPath(root)); err == nil {
-					t.Skip("permissions not enforced (root or Windows)")
+					t.Skip("permissions not enforced (root)")
 				}
 			}
 			err := ModifyLocal(root, insert)
 			_, checked := ReadLocalChecked(root)
-			must(t, os.Chmod(LocalPath(root), 0o644))
+			restore()
 			var own *Error
 			if !errors.As(err, &own) || own.Kind != kind || checked == nil {
 				t.Errorf("modify: %v, checked read: %v", err, checked)

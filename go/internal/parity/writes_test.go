@@ -245,13 +245,10 @@ bearer_token_env_var = "TOKEN"
 x = 1
 `
 
-// readOnlyDir fails every create in dir; cleanup makes it removable again.
+// readOnlyDir fails every create in dir.
 func readOnlyDir(s *sandbox, path string) {
 	s.mkdir(path)
-	if err := os.Chmod(path, 0o555); err != nil {
-		s.t.Fatal(err)
-	}
-	s.t.Cleanup(func() { os.Chmod(path, 0o755) })
+	s.deny(path, 0o555)
 }
 
 func writeSeeded(files map[string]string) func(*sandbox) {

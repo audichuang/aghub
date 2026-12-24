@@ -69,7 +69,14 @@ type sandbox struct {
 	Dir     string            // cwd of the run
 	Vars    map[string]string // the complete child environment
 	Program string            // argv[0] of both binaries, "" = the oracle's path
-	wipe    func()            // empties the real profile (Windows only)
+	wipe    func()            // undoes deny, and empties the real profile (Windows)
+	undo    []func()
+}
+
+// restore runs undo before the profile is wiped, or when the test ends.
+func (s *sandbox) restore(undo func()) {
+	s.undo = append(s.undo, undo)
+	s.t.Cleanup(undo)
 }
 
 // newSandbox creates <base>/<name>. Sandboxes compared with each other need
@@ -84,9 +91,18 @@ func newSandbox(t *testing.T, base, name string) *sandbox {
 		unavailable(t, "AGHUB_ORACLE is not set")
 	}
 	root := filepath.Join(base, name)
-	s := &sandbox{t: t, Root: root, Home: filepath.Join(root, "home"), Project: filepath.Join(root, "proj"), wipe: func() {}}
+	s := &sandbox{t: t, Root: root, Home: filepath.Join(root, "home"), Project: filepath.Join(root, "proj")}
+	clearProfile := func() {}
 	if runtime.GOOS == "windows" {
-		s.Home, s.wipe = realProfile(t)
+		s.Home, clearProfile = realProfile(t)
+	}
+	s.wipe = func() {
+		// What a fixture denied would keep the profile from being removed.
+		for _, undo := range s.undo {
+			undo()
+		}
+		s.undo = nil
+		clearProfile()
 	}
 	for _, dir := range []string{s.Home, s.Project, filepath.Join(root, "bin")} {
 		s.mkdir(dir)

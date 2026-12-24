@@ -230,11 +230,7 @@ func zipped(s *sandbox) {
 
 func skillReadOnly(rel string, mode os.FileMode) func(*sandbox) {
 	return func(s *sandbox) {
-		path := s.at(rel)
-		if err := os.Chmod(path, mode); err != nil {
-			s.t.Fatal(err)
-		}
-		s.t.Cleanup(func() { os.Chmod(path, 0o755) })
+		s.deny(s.at(rel), mode)
 	}
 }
 
@@ -418,15 +414,15 @@ func TestSkillWrites(t *testing.T) {
 			put("home/.aghub/pk/SKILL.md", manifest("pk", "license: MIT"))), steps: []skillStep{
 			run(from + " --json"),
 		}},
-		{name: "from a source with an unreadable file", unixOnly: true, fixture: all(source, skillReadOnly("src/pk/scripts/run.sh", 0o000)), steps: []skillStep{
+		{name: "from a source with an unreadable file", fixture: all(source, skillReadOnly("src/pk/scripts/run.sh", 0o000)), steps: []skillStep{
 			run(from + " --json"),
 		}},
-		{name: "unwritable skills dir", unixOnly: true, fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".claude", "skills")) },
+		{name: "unwritable skills dir", fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".claude", "skills")) },
 			skillReadOnly("home/.claude/skills", 0o555)), steps: []skillStep{
 			run(from + " --json"),
 			run("add skills --name manual --json"),
 		}},
-		{name: "unwritable store", unixOnly: true, fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".aghub")) },
+		{name: "unwritable store", fixture: all(source, func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".aghub")) },
 			skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
 			run(from + " --json"),
 			run("add skills --name manual --json"),
@@ -529,7 +525,7 @@ func TestSkillUpdates(t *testing.T) {
 		{name: "read-only manifest is left whole", fixture: all(installed(manifest("a")), skillReadOnly(master, 0o444)), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
-		{name: "read-only folder, writable manifest", unixOnly: true, fixture: all(installed(manifest("a")), skillReadOnly("home/.aghub/a", 0o555)), steps: []skillStep{
+		{name: "read-only folder, writable manifest", fixture: all(installed(manifest("a")), skillReadOnly("home/.aghub/a", 0o555)), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
 		{name: "mode is kept", unixOnly: true, fixture: all(installed(manifest("a")), skillReadOnly(master, 0o600)), steps: []skillStep{
@@ -717,7 +713,7 @@ func TestAgentToggles(t *testing.T) {
 		{name: "legacy deny-list", fixture: stored(`{"disabled":["codex","future-agent"]}`), steps: []skillStep{run("agents disable zed --json")}},
 		{name: "allow-list", fixture: stored(`{"enabled":["codex","future-agent"],"other":1}`), steps: []skillStep{run("agents enable zed --json")}},
 		{name: "corrupt file is kept", fixture: stored("{not json"), steps: []skillStep{run("agents disable zed --json"), run("agents enable zed")}},
-		{name: "unwritable data dir", unixOnly: true, fixture: all(stored(`{}`), skillReadOnly("app", 0o555)), steps: []skillStep{run("agents disable zed --json")}},
+		{name: "unwritable data dir", fixture: all(stored(`{}`), skillReadOnly("app", 0o555)), steps: []skillStep{run("agents disable zed --json")}},
 		{name: "temp name taken", fixture: all(stored(`{}`), put("app/agents.json.tmp/x", "")), steps: []skillStep{run("agents disable zed --json")}},
 	}
 	for _, c := range cases {

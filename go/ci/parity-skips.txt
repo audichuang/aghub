@@ -9,7 +9,6 @@ windows internal/parity TestCases/coverage_trailing_separator_in_HOME # the orac
 windows internal/parity TestCases/coverage_wide_HOME # the oracle ignores HOME
 windows internal/parity TestCases/coverage_emoji_HOME # the oracle ignores HOME
 windows internal/skill/lock TestRustIO/atomic_write_json_preserves_existing_mode # Windows has no unix mode bits
-windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite_an_unreadable_lock # chmod 0 does not stop reads on Windows
 #
 # Intentional difference, not skips: TestInferenceMaskedWords holds the usage
 # errors where the Rust build quotes an unexpected word, which may be a mistyped
@@ -17,47 +16,6 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 #
 # TestInference's "no keyring" cases are not skips: they are only generated on
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
-windows internal/parity TestUnreadable # the fixtures take away unix file modes
-windows internal/parity TestUpdateSidecarReadOnly # the fixture takes away write permission on a folder
-#
-# Reading is denied with mode bits, which Windows does not have.
-windows internal/parity TestSkillCases/unreadable_group_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_-g_describe_skills_alpha_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_-g_doctor_--verify-links_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-g_describe_skills_alpha_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-g_doctor_--verify-links_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-g_describe_skills_alpha_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-g_doctor_--verify-links_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-g_describe_skills_alpha_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-g_doctor_--verify-links_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_0_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_0_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_0_-a_all_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_0_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_100_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_100_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_100_-a_all_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_100_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_describe_skills_alpha # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_skill-usage_-v # mode bits cannot deny reading
 #
 # Windows arguments are UTF-16, so none of them can hold a stray byte.
 windows internal/parity TestCases/not_UTF-8_0 # arguments are UTF-16
@@ -87,19 +45,13 @@ windows internal/keyring TestNativeRoundTrip # runs in the native keyring step
 windows internal/keyring TestNativeSharedWithRust # runs in the native keyring step
 darwin internal/keyring TestNativeSharedWithRustMacOS # runs in the native keyring step
 #
-#
-# Skill writes: a failure is provoked with mode bits on a folder or an unreadable
-# file. The only mode Windows keeps is the read-only attribute of a file.
-windows internal/parity TestSkillWrites/from_a_source_with_an_unreadable_file # mode bits cannot deny reading
-windows internal/parity TestSkillWrites/unwritable_skills_dir # the read-only attribute does not stop writes into a folder
-windows internal/parity TestSkillWrites/unwritable_store # the read-only attribute does not stop writes into a folder
-windows internal/parity TestSkillUpdates/read-only_folder,_writable_manifest # the read-only attribute does not stop writes into a folder
+# The only mode Windows keeps is the read-only attribute of a file; what a test
+# denies by mode elsewhere it denies by an ACL entry there.
 windows internal/parity TestSkillUpdates/mode_is_kept # Windows keeps only the read-only attribute, which the read-only case covers
-windows internal/parity TestAgentToggles/unwritable_data_dir # the read-only attribute does not stop writes into a folder
-windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no file size limit to fake a full disk with
-windows internal/parity TestSkillWritesDiskFull/nothing_fits # no file size limit to fake a full disk with
-windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no file size limit to fake a full disk with
-windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no file size limit to fake a full disk with
-windows internal/parity TestSkillWritesDiskFull/agents # no file size limit to fake a full disk with
-windows internal/parity TestSkillWritesDiskFull/update # no file size limit to fake a full disk with
-windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
+windows internal/parity TestSkillWritesDiskFull/nothing_fits # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
+windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
+windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
+windows internal/parity TestSkillWritesDiskFull/agents # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
+windows internal/parity TestSkillWritesDiskFull/update # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
+windows internal/parity TestSkillWritesDiskFull/update_json # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume

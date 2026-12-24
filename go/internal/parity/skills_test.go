@@ -121,15 +121,7 @@ func only(fault string) func(*sandbox) {
 func chmod(build func(*sandbox), mode os.FileMode, rel ...string) func(*sandbox) {
 	return func(s *sandbox) {
 		build(s)
-		path := filepath.Join(append([]string{s.Home}, rel...)...)
-		info, err := os.Stat(path)
-		if err != nil {
-			s.t.Fatal(err)
-		}
-		if err := os.Chmod(path, mode); err != nil {
-			s.t.Fatal(err)
-		}
-		s.t.Cleanup(func() { os.Chmod(path, info.Mode().Perm()) })
+		s.deny(filepath.Join(append([]string{s.Home}, rel...)...), mode)
 	}
 }
 
@@ -257,7 +249,7 @@ func TestSkillCases(t *testing.T) {
 	for _, mode := range []os.FileMode{0, 0o100} {
 		for _, command := range []string{"get skills", "get skills --json", "-a all get skills --json", "skill-usage -v"} {
 			cases = append(cases, parityCase{name: fmt.Sprintf("claude.json mode %o %s", mode, command), args: line(command),
-				fixture: chmod(claudeConfig("{}"), mode, ".claude.json"), unixOnly: true})
+				fixture: chmod(claudeConfig("{}"), mode, ".claude.json")})
 		}
 	}
 	for _, command := range []string{"-g get skills", "-g get skills --json", "-g describe skills alpha", "-a all -g get skills --json",
@@ -266,10 +258,9 @@ func TestSkillCases(t *testing.T) {
 			fixture: chmod(func(s *sandbox) {
 				claudeConfig("{}")(s)
 				s.mkdir(filepath.Join(s.Home, ".claude", "agents"))
-			}, 0, ".claude", "agents"), unixOnly: true})
+			}, 0, ".claude", "agents")})
 	}
 
-	// Mode bits cannot take read access away on Windows.
 	denied := []struct {
 		name string
 		rel  []string
@@ -283,7 +274,7 @@ func TestSkillCases(t *testing.T) {
 		for _, command := range []string{"-g get skills", "-g get skills --json", "-a all -g get skills --json",
 			"-g describe skills alpha --json", "-g doctor --verify-links --json", "skill-usage -v"} {
 			cases = append(cases, parityCase{name: "unreadable " + d.name + " " + command, args: line(command),
-				fixture: chmod(skillWorld, 0, d.rel...), unixOnly: true})
+				fixture: chmod(skillWorld, 0, d.rel...)})
 		}
 	}
 
