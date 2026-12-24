@@ -5,6 +5,10 @@ package app
 
 import (
 	"net/url"
+	"os"
+	"runtime"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -31,7 +35,7 @@ type Model struct {
 	query    *ui.Signal[string]
 	selected *ui.Signal[string] // follows ?skill=
 	agent    *ui.Signal[string] // the agent filter; "" shows all
-	list     *page.SkillList
+	list     *page.TaggedSkillList
 	dialogs  *skillui.Dialogs
 	q        *skillsQueries // nil while the page is not shown
 	scope    scopeKey
@@ -62,8 +66,27 @@ type Model struct {
 	treeErr      error
 	actionErr    *failure // the last action of the detail that did not work
 	allLocations bool
-	showContent  *ui.Signal[bool]
-	showFiles    *ui.Signal[bool]
+	applying     string // the skill whose update is being applied
+	applyingAll  bool
+	refreshing   bool // the refresh button's own update check is running
+	checkedAt    time.Time
+
+	// The list's selection and filters, and what the right panel shows
+	// instead of a skill.
+	sel       *page.Selection
+	multi     *ui.Signal[bool]
+	tagFilter *ui.Signal[[]string]
+	tags      logic.SkillTags
+	panelMode *ui.Signal[string] // create, import, import-github or ""
+	source    *ui.Signal[string] // follows ?source=
+	withheld  int
+	repairs   []api.RepairReportDto
+	lastCheck *logic.LastSkillCheck
+	// lastCheckFile is what the scheduled CLI check writes; "" reads none.
+	lastCheckFile string
+	editor        string // the code editor files open in, "" for none
+	showContent   *ui.Signal[bool]
+	showFiles     *ui.Signal[bool]
 }
 
 // failure is an action that did not work, named by the string of its button.
@@ -75,6 +98,24 @@ type failure struct {
 // lockEntry is a record of either lock, global or of a project.
 type lockEntry struct {
 	Name, Source, SourceType, SourceURL, Hash string
+	SkillPath                                 string // within the repository; global only
+}
+
+// sourceURL is where the record's source can be opened, derived for a GitHub
+// one that stores none; "" for no address.
+func (e lockEntry) sourceURL() string {
+	if e.SourceURL == "" && e.SourceType == "github" && e.Source != "" {
+		return "https://github.com/" + strings.TrimPrefix(e.Source, "github/")
+	}
+	return e.SourceURL
+}
+
+// bindingSource is what a credential is bound to for this record.
+func (e lockEntry) bindingSource(scope string) string {
+	if scope == "project" {
+		return e.Source
+	}
+	return e.SourceURL
 }
 
 // New returns the state of a window reading from client, in the language of t.
@@ -100,6 +141,12 @@ func New(client *api.Client, t i18n.Table, selected string, prefs ...*store.Stor
 		agent:       ui.NewSignal(""),
 		showContent: ui.NewSignal(false),
 		showFiles:   ui.NewSignal(false),
+		panelMode:   ui.NewSignal(""),
+	}
+	// Only the installed app's window reads the machine's sidecar: a test or a
+	// screenshot, which brings its own preferences, sets the path itself.
+	if len(prefs) == 0 {
+		m.lastCheckFile = lastCheckPath(runtime.GOOS, os.Getenv, os.UserHomeDir)
 	}
 	if selected != "" {
 		m.env.Router.Replace("/skills?" + url.Values{"skill": {selected}}.Encode())

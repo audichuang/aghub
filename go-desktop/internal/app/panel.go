@@ -19,12 +19,15 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
-	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
 func compareNames(a, b string) int { return collate.New(language.Und).CompareString(a, b) }
 
 func (m *Model) active() (group, bool) {
+	// The source view has no row of its own highlighted beneath it.
+	if m.source != nil && m.source.Get() != "" {
+		return group{}, false
+	}
 	return activeGroup(m.groups, m.selected.Get(), m.agent.Get())
 }
 
@@ -43,6 +46,23 @@ func (m *Model) activePath() string {
 func (m *Model) panel() {
 	ui.Dynamic(func() {
 		m.version.Get()
+		switch {
+		case !m.scope.ready():
+			kit.Centered().Children(func() { kit.Text(m.t.T("selectProject"), kit.TextSm, kit.LineSm, kit.Muted) })
+			return
+		case m.source.Get() != "":
+			m.skillImportPanel("viewSkillSource")
+			return
+		case m.panelMode.Get() == "create":
+			m.skillImportPanel("createCustomSkill")
+			return
+		case m.panelMode.Get() == "import":
+			m.skillImportPanel("importFromFile")
+			return
+		case m.panelMode.Get() == "import-github":
+			m.skillImportPanel("importRemoteSource")
+			return
+		}
 		if m.skills == nil {
 			kit.Centered().Children(func() { kit.Spinner(32) })
 			return
@@ -65,11 +85,15 @@ func (m *Model) panel() {
 
 func (m *Model) emptyPanel() {
 	kit.Centered().Children(func() {
+		if len(m.groups) > 0 {
+			// The agent filter left none to show.
+			kit.Text(m.t.T("selectSkill"), kit.TextSm, kit.LineSm, kit.Muted)
+			return
+		}
 		kit.Text(m.t.T("skillsEmptyStateHint"), kit.TextSm, kit.LineSm, kit.Muted)
 		ui.Row().Style(s.Gap(kit.Space2)).Children(func() {
-			// The market and the import panel are not ported.
-			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("menu.discoverSkills"), nil)
-			kit.Button(kit.Secondary, kit.ButtonMd, "", m.t.T("importFromFile"), nil)
+			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("menu.discoverSkills"), func() { m.env.Go("/skills-sh") })
+			kit.Button(kit.Secondary, kit.ButtonMd, "", m.t.T("importFromFile"), func() { m.openPanel("import") })
 		})
 	})
 }
@@ -125,6 +149,11 @@ func (m *Model) detail(g group) {
 				m.readFailed(m.t.T("skillFiles"), m.treeErr)
 			} else if m.tree != nil && logic.HasSupplementarySkillFiles(*m.tree) {
 				kit.Accordion(m.t.T("skillFiles"), m.t.T("skillFilesDescription", "count", logic.CountTreeNodes(*m.tree)), m.showFiles, func() {
+					if m.editor != "" {
+						root := m.tree.Path
+						kit.Button(kit.Ghost, kit.ButtonSm, "CodeBracket", m.t.T("editInEditor"), func() { m.openInEditor(root) }).
+							Style(s.AlignSelf(s.Start), s.MarginBottom(kit.Space3))
+					}
 					m.treeRows(*m.tree, 1)
 				})
 			}
@@ -261,8 +290,9 @@ func (m *Model) locationRow(skill string, l logic.LocationGroup) {
 		})
 		ui.Row().Style(s.Gap(kit.Space1), s.NoShrink(true)).Children(func() {
 			kit.IconButton("Trash", 16, 32, kit.Muted, m.t.T("delete"), func() { m.dialogs.DeleteLocation(skill, l, m.scope.path) })
-			// Which editor to open is a preference of the React app's store.
-			kit.IconButton("CodeBracket", 16, 32, kit.Muted, m.t.T("editInEditor"), nil)
+			// Without an installed editor React sends a request that can only fail.
+			kit.IconButton("CodeBracket", 16, 32, kit.Muted, m.t.T("editInEditor"), func() { m.openInEditor(l.SourcePath) }).
+				Disabled(m.editor == "")
 			kit.IconButton("Folder", 16, 32, kit.Muted, m.t.T("openFolder"), func() {
 				m.openFolder(l.SourcePath)
 			})
@@ -276,11 +306,12 @@ func (m *Model) sourceSection(g group) {
 		return
 	}
 	entry := m.lock[i]
-	hash := entry.Hash
-	var update api.SkillUpdateResponse
-	if j := slices.IndexFunc(m.updates, func(u api.SkillUpdateResponse) bool { return u.Name == g.Name }); j >= 0 {
-		update = m.updates[j]
+	hash, link, binding := entry.Hash, entry.sourceURL(), entry.bindingSource(m.scope.scope)
+	scope := "global"
+	if src := g.Items[0].Source; src != nil {
+		scope = string(*src)
 	}
+	update, checked := m.updateOf(g.Name, scope)
 	kit.Section(m.t.T("installedFrom"), func() {
 		kit.Well().Children(func() {
 			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Start), s.Gap(kit.Space1)).Children(func() {
@@ -297,24 +328,43 @@ func (m *Model) sourceSection(g group) {
 						kit.Icon("Hashtag", 12, kit.Muted)
 						kit.Line(hash[:min(8, len(hash))], kit.TextXS, kit.LineXS, kit.Muted).Style(s.Font("monospace"))
 					})
-					if entry.SourceURL == "" {
+					if link == "" {
 						return
 					}
-					page.StatusBadge(m.t, update.Status, update.Reason)
+					if !checked {
+						label := m.t.T("checkForSkillUpdates")
+						if m.checking {
+							label = m.t.T("checkingForSkillUpdates")
+						}
+						kit.Button(kit.Ghost, kit.ButtonXS, "", label, m.checkUpdates).Disabled(m.checking)
+						return
+					}
+					var resolve func()
+					if binding != "" {
+						resolve = func() { m.dialogs.BindCredential(binding) }
+					}
+					m.updateBadge(update, resolve)
 					if update.Status == "updateAvailable" {
-						// Applying mutates the skill: not ported.
-						kit.Button(kit.Secondary, kit.ButtonXS, "ArrowPath", m.t.T("apply"), nil)
+						label := m.t.T("apply")
+						if m.applying == g.Name {
+							label = m.t.T("applying")
+						}
+						kit.Button(kit.Secondary, kit.ButtonXS, "ArrowPath", label, func() { m.applyUpdate(update) }).Disabled(m.applying != "")
 					}
 				})
 			})
 			ui.Row().Style(s.Gap(kit.Space1), s.NoShrink(true)).Children(func() {
-				if !strings.EqualFold(entry.SourceType, "local") {
-					kit.IconButton("GlobeAlt", 16, 32, kit.Muted, m.t.T("viewSkillSource"), nil)
+				if entry.Source != "" && !strings.EqualFold(entry.SourceType, "local") {
+					kit.IconButton("GlobeAlt", 16, 32, kit.Muted, m.t.T("viewSkillSource"), func() {
+						m.showSource(logic.SourceCoordinate(entry.Source, entry.SourceURL))
+					})
 				}
-				if entry.SourceURL != "" {
-					kit.IconButton("ArrowPath", 16, 32, kit.Muted, m.t.T("syncFromSource"), nil)
+				if link != "" {
+					kit.IconButton("ArrowPath", 16, 32, kit.Muted, m.t.T("syncFromSource"), func() {
+						m.dialogs.Sync(g, link, entry.SkillPath, m.scope.path)
+					})
 					c := ui.Current()
-					kit.IconButton("Link", 16, 32, kit.Muted, m.t.T("openInBrowser"), func() { m.openURL(c, entry.SourceURL) })
+					kit.IconButton("Link", 16, 32, kit.Muted, m.t.T("openInBrowser"), func() { m.openURL(c, link) })
 				}
 			})
 		})

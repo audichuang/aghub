@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/url"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -26,14 +27,19 @@ type scopeKey struct{ scope, path string }
 func (k scopeKey) ready() bool { return k.scope == "global" || k.path != "" }
 
 type skillsQueries struct {
-	skills  *page.Query[[]api.SkillResponse]
-	global  *page.Query[api.GlobalSkillLockResponse]
-	project *page.Query[api.ProjectSkillLockResponse]
-	updates *page.Query[[]api.SkillUpdateResponse]
-	usage   *page.Query[[]api.SkillUsageResponse]
-	stars   *page.Query[[]string]
-	content *page.Query[string]
-	tree    *page.Query[api.SkillTreeNodeResponse]
+	skills   *page.Query[[]api.SkillResponse]
+	global   *page.Query[api.GlobalSkillLockResponse]
+	project  *page.Query[api.ProjectSkillLockResponse]
+	updates  *page.Query[[]api.SkillUpdateResponse]
+	usage    *page.Query[[]api.SkillUsageResponse]
+	stars    *page.Query[[]string]
+	editors  *page.Query[[]api.ToolInfoDto]
+	prefs    *page.Query[logic.IntegrationPreferences]
+	content  *page.Query[string]
+	tags     *page.Query[logic.SkillTags]
+	withheld *page.Query[[]api.SkillResponse]
+	repairs  *page.Query[api.RepairResponse]
+	tree     *page.Query[api.SkillTreeNodeResponse]
 }
 
 // skillsPage is /skills, with ?scope=, and ?skill= or ?source=.
@@ -42,12 +48,23 @@ func (m *Model) skillsPage(r *ui.Route) {
 	m.query, m.agent = ui.NewSignal(""), ui.NewSignal("")
 	m.selected = ui.NewSignal(ui.Untrack(func() string { return r.Query("skill") }))
 	ui.Watch(func() string { return r.Query("skill") }, func(name, _ string) { m.selected.Set(name) })
+	m.source = ui.NewSignal(ui.Untrack(func() string { return r.Query("source") }))
+	ui.Watch(func() string { return r.Query("source") }, func(name, _ string) { m.source.Set(name) })
+	m.tagFilter = ui.NewSignalFunc[[]string](nil, slices.Equal[[]string])
 	m.list = m.skillListView()
 	ui.OnCleanup(func() { m.q, m.list = nil, nil })
 
 	scope := func() scopeKey { return scopeOf(r.Query("scope"), m.env.Projects()) }
 	ui.DynamicOn(scope, func(k scopeKey) {
+		// A checked name does not carry over to another data root.
+		m.sel, m.multi = page.NewSelection(), ui.NewSignal(false)
 		m.bind(k)
+		// Only an update check, not a reload of the list, offers the hint.
+		ui.Watch(m.hintDue, func(due, _ bool) {
+			if due {
+				m.speedHint()
+			}
+		})
 		// The detail follows whatever skill the panel is showing.
 		ui.Watch(m.activePath, func(path, _ string) {
 			if path != m.detailPath {
@@ -90,6 +107,13 @@ func (m *Model) bind(k scopeKey) {
 	q.updates = page.Use(e, checks)
 	q.usage = page.Use(e, query.SkillUsage(a))
 	q.stars = page.Use(e, query.StarredSkills(e.Store))
+	q.editors = page.Use(e, query.CodeEditors(a))
+	q.prefs = page.Use(e, query.IntegrationPreferences(e.Store))
+	q.tags = page.Use(e, query.SkillTags(e.Store))
+	withheld := query.WithheldSkills(a, k.scope, k.path)
+	q.withheld = page.Use(e, withheld)
+	q.repairs = page.Use(e, query.RepairPreview(a, k.scope, k.path))
+	m.readLastCheck()
 	ui.OnCleanup(m.closeDetail)
 	ui.Untrack(func() bool { m.sync(); return true })
 }
@@ -120,7 +144,7 @@ func (m *Model) sync() {
 			if x.ContentHash != nil && *x.ContentHash != "" {
 				hash = *x.ContentHash
 			}
-			entries = append(entries, lockEntry{x.Name, x.Source, x.SourceType, x.SourceURL, hash})
+			entries = append(entries, lockEntry{x.Name, x.Source, x.SourceType, x.SourceURL, hash, deref(x.SkillPath)})
 		}
 	} else {
 		s := q.project.Observer.State()
@@ -133,10 +157,23 @@ func (m *Model) sync() {
 
 	updates := q.updates.Observer.State()
 	m.updates, m.checking, m.updateErr = updates.Data, updates.Fetching, updates.Err
+	m.checkedAt = updates.UpdatedAt
+	m.tags = q.tags.Observer.State().Data
+	m.withheld = len(q.withheld.Observer.State().Data)
+	repairs := q.repairs.Observer.State()
+	m.repairs = logic.MigrationBannerModel(repairs.Data, repairs.HasData && repairs.Err == nil).Rows
 	m.usage = q.usage.Observer.State().Data
 	m.starred = map[string]bool{}
 	for _, name := range q.stars.Observer.State().Data {
 		m.starred[name] = true
+	}
+
+	m.editor = q.prefs.Observer.State().Data.CodeEditor
+	if m.editor == "" {
+		editors := q.editors.Observer.State().Data
+		if i := slices.IndexFunc(editors, func(t api.ToolInfoDto) bool { return t.Installed }); i >= 0 {
+			m.editor = editors[i].ID
+		}
 	}
 
 	if q.content != nil {
@@ -197,11 +234,24 @@ func (m *Model) loadDetail(path string) {
 
 // selectSkill puts the skill in the URL, keeping the scope.
 func (m *Model) selectSkill(name string) {
-	v := url.Values{"skill": {name}}
+	// Whatever else holds the panel gives it up, or the press reads as dead.
+	m.panelMode.Set("")
+	m.replaceSkills(url.Values{"skill": {name}})
+}
+
+// replaceSkills puts v in the URL, keeping the scope.
+func (m *Model) replaceSkills(v url.Values) {
+	if v == nil {
+		v = url.Values{}
+	}
 	if scope := m.env.Router.Query("scope"); scope != "" {
 		v.Set("scope", scope)
 	}
-	m.env.Router.Replace("/skills?" + v.Encode())
+	target := "/skills"
+	if len(v) > 0 {
+		target += "?" + v.Encode()
+	}
+	m.env.Router.Replace(target)
 }
 
 // selectScope changes the page's data root, which clears the selection.
@@ -215,7 +265,7 @@ func (m *Model) selectScope(scope, path string) {
 
 func (m *Model) toggleStar(name string) {
 	if err := m.env.Queries.ToggleSkillStar(m.env.Store, name); err != nil {
-		m.env.Toast(kit.ToastOptions{Status: kit.StatusDanger, Title: err.Error()})
+		m.env.Toast(kit.ToastOptions{Status: kit.StatusDanger, Title: m.t.T("favoriteSaveError"), Description: err.Error()})
 	}
 }
 
