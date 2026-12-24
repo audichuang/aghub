@@ -133,10 +133,43 @@ func Attach(w *mygo.Window, t i18n.Table, navigate func(route string)) {
 			}
 		})
 		w.OnMinimize(w.Hide)
+		// MyGo fits a restored window to its display but not a first one: at
+		// 150% on a 1080-row screen 800 DIPs reach under the taskbar.
+		if !w.IsMaximized() {
+			b := w.Bounds()
+			if fit := fitWorkArea(b, mygo.Screen.Displays()); fit != b {
+				w.SetBounds(fit)
+			}
+		}
 		addTray()
 	case "darwin":
 		app.SetMenu(appMenu(t, navigate))
 	}
+}
+
+// fitWorkArea shrinks a window that is larger than the work area of the
+// display it is mostly on.
+func fitWorkArea(b mygo.Rectangle, displays []mygo.Display) mygo.Rectangle {
+	var work mygo.Rectangle
+	largest := 0
+	for _, d := range displays {
+		a := d.WorkArea
+		w := min(a.X+a.Width, b.X+b.Width) - max(a.X, b.X)
+		h := min(a.Y+a.Height, b.Y+b.Height) - max(a.Y, b.Y)
+		if w > 0 && h > 0 && w*h > largest {
+			work, largest = a, w*h
+		}
+	}
+	if largest == 0 {
+		return b
+	}
+	if b.Width > work.Width {
+		b.X, b.Width = work.X, work.Width
+	}
+	if b.Height > work.Height {
+		b.Y, b.Height = work.Y, work.Height
+	}
+	return b
 }
 
 // restore brings the window back from the tray, the taskbar or behind others.
