@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -311,22 +312,24 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 			load()
 		}
 	})
-	number := func(text string, most int) (uint32, bool) {
-		n, err := strconv.Atoi(strings.TrimSpace(text))
-		return uint32(n), err == nil && n >= 1 && n <= most
+	// As in React, whose max only bounds the arrows of its input: any positive
+	// number the file can hold is taken.
+	number := func(text string) (uint32, bool) {
+		n, err := strconv.ParseUint(strings.TrimSpace(text), 10, 32)
+		return uint32(n), err == nil && n >= 1
 	}
 	dirty := func() bool {
 		c := saved.Get()
 		return problem.Get() == "" && (size.Get() != strconv.Itoa(int(c.MaxFileSizeMB)) || keep.Get() != strconv.Itoa(int(c.MaxArchives)))
 	}
 	valid := func() bool {
-		_, a := number(size.Get(), 100)
-		_, b := number(keep.Get(), 20)
+		_, a := number(size.Get())
+		_, b := number(keep.Get())
 		return a && b
 	}
 	save := func() {
-		a, ok1 := number(size.Peek(), 100)
-		b, ok2 := number(keep.Peek(), 20)
+		a, ok1 := number(size.Peek())
+		b, ok2 := number(keep.Peek())
 		if !ok1 || !ok2 {
 			return
 		}
@@ -344,10 +347,10 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 					v.failed(message, load)
 					return
 				}
-				field := func(label string, value *ui.Signal[string], most int) {
+				field := func(label string, value *ui.Signal[string]) {
 					// React's own input here, a bordered box rather than HeroUI's field.
 					invalid := func() bool {
-						_, ok := number(value.Get(), most)
+						_, ok := number(value.Get())
 						return !ok
 					}
 					ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
@@ -361,12 +364,12 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 							s.When(invalid, s.BorderColor(kit.Danger)),
 						)
 						ui.Show(invalid, func() {
-							in.ErrorMessage(kit.Text(fmt.Sprintf("1 – %d", most), kit.TextXS, kit.LineXS, kit.Danger))
+							in.ErrorMessage(kit.Text(fmt.Sprintf("1 – %d", uint32(math.MaxUint32)), kit.TextXS, kit.LineXS, kit.Danger))
 						})
 					})
 				}
-				field(t.T("maxFileSizeMb"), size, 100)
-				field(t.T("maxArchives"), keep, 20)
+				field(t.T("maxFileSizeMb"), size)
+				field(t.T("maxArchives"), keep)
 				ui.Show(dirty, func() {
 					kit.Text(t.T("logRotationSettingsDescription"), kit.TextXS, kit.LineXS, amber500)
 				})

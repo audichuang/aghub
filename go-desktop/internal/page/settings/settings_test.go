@@ -761,22 +761,58 @@ func TestLogRotationSettings(t *testing.T) {
 	retype := func(text string) {
 		s.named(ui.RoleTextField, field)
 		s.Key(0, ui.KeyEnd)
-		for range 8 {
+		for range 10 {
 			s.Key(0, ui.KeyBackspace)
 		}
 		s.Type(text)
 	}
-	retype("500")
-	s.click("儲存")
-	if c, _ := s.Env.Store.LogConfig(); c.MaxFileSizeMB != 10 {
-		t.Errorf("an out of range size was saved: %+v", c)
+	for _, text := range []string{"0", "4294967296"} {
+		retype(text)
+		s.shows("1 – 4294967295")
+		s.click("儲存")
+		if c, _ := s.Env.Store.LogConfig(); c.MaxFileSizeMB != 10 {
+			t.Errorf("%s was saved: %+v", text, c)
+		}
 	}
-	retype("25")
+	// Over the arrows' 100, which React takes when typed.
+	retype("500")
 	s.shows("更改將在重啟應用程式後生效。")
 	s.click("儲存")
 	s.shows("日誌設定已儲存")
-	if c, err := s.Env.Store.LogConfig(); err != nil || c.MaxFileSizeMB != 25 || c.MaxArchives != 5 {
+	if c, err := s.Env.Store.LogConfig(); err != nil || c.MaxFileSizeMB != 500 || c.MaxArchives != 5 {
 		t.Errorf("saved %+v %v", c, err)
+	}
+}
+
+// Where a browser lays the columns out: in proportion to their titles while
+// there are no rows, else fitted to them.
+func TestCredentialColumns(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		o    stub.Options
+		wide bool
+	}{
+		{"empty", stub.Options{Empty: true}, true},
+		{"failed", stub.Options{Broken: "credentials"}, true},
+		{"rows", stub.Options{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := open(t, "integrations", c.o, nil, nil)
+			s.until("laid out", func() bool {
+				widths := map[string]float32{}
+				for _, a := range s.AccessAll() {
+					if a.Role == ui.RoleColumnHeader {
+						widths[a.Name] = a.Bounds.W
+					}
+				}
+				name, kind, rest := widths["名稱"], widths["類型"], widths[""]
+				if c.wide {
+					// The titles are as long as one another, the last has none.
+					return name > 300 && name-kind < 2 && kind-name < 2 && rest > name/2 && rest < name*2/3
+				}
+				return kind == 76 && rest == 68
+			})
+		})
 	}
 }
 
