@@ -70,6 +70,7 @@ type writeCase struct {
 	args     []string
 	script   map[string][]reply
 	settings string
+	linked   bool // settings.json is a link into a dotfiles folder
 	unixOnly bool
 }
 
@@ -119,6 +120,13 @@ func checkPluginWrite(t *testing.T, c writeCase) {
 		s.write(filepath.Join(dir, "script.json"), encode(c.script))
 		if c.settings != "" {
 			settingsFile(c.settings)(s)
+		}
+		if c.linked {
+			path, target := filepath.Join(s.Home, ".claude", "settings.json"), filepath.Join(s.Root, "dotfiles.json")
+			if err := os.Rename(path, target); err != nil {
+				t.Fatal(err)
+			}
+			s.symlink(target, path)
 		}
 		if runtime.GOOS != "windows" {
 			if !strings.HasPrefix(s.Vars["HOME"], base) {
@@ -212,6 +220,13 @@ func TestPluginWrites(t *testing.T) {
 		named("list fails after", args, map[string][]reply{list: {fails}})
 		named("list unreadable", args, map[string][]reply{list: {says("nonsense")}})
 		named("list skips", args, map[string][]reply{list: {says(`[{"id":"a@b"}]`)}})
+	}
+	// Only claude writes settings.json here. The one writer of our own,
+	// plugins.UpdateSettings, has no command; its tests are in that package.
+	for _, verb := range []string{"install", "enable", "disable"} {
+		scope := map[string]string{"install": " --scope user"}[verb]
+		named("linked settings", "plugin "+verb+" a@b", map[string][]reply{list: {installedAt("user")}, "plugin " + verb + " a@b" + scope: {touched}})
+		cases[len(cases)-1].linked, cases[len(cases)-1].unixOnly = true, true
 	}
 	for _, flags := range []string{"--keep-data", "--prune", "--keep-data --prune"} {
 		add("plugin uninstall a@b "+flags, nil)
