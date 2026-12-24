@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/api/query"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page/pagetest"
@@ -429,9 +433,55 @@ func TestInstallRequestFails(t *testing.T) {
 	})
 	show(t, p, "pptx")
 	click(t, p, "Claude Code")
+	read := len(s.lines("GET skills/lock/global"))
 	click(t, p, "安裝")
 	until(t, p, has(p, "source has no SKILL.md"))
 	hides(t, p, "安裝成功")
+	// It may still have written something; React reads again only on success.
+	until(t, p, func() bool { return len(s.lines("GET skills/lock/global")) > read })
+}
+
+// An agent picked before the project scope hid it is not installed to, which
+// React does.
+func TestHiddenPickIsNotInstalledTo(t *testing.T) {
+	recorded := stub.New(stub.Options{Page: "skillssh"})
+	globalOnly := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/agents" {
+			recorded.ServeHTTP(w, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		recorded.ServeHTTP(rec, r)
+		var agents []api.AgentInfo
+		if err := json.Unmarshal(rec.Body.Bytes(), &agents); err != nil {
+			t.Error(err)
+		}
+		for i := range agents {
+			if agents[i].ID == "codex" {
+				agents[i].Capabilities.Skills.MutableProject = false
+			}
+		}
+		maps.Copy(w.Header(), rec.Header())
+		w.Header().Del("Content-Length")
+		json.NewEncoder(w).Encode(agents)
+	}))
+	t.Cleanup(globalOnly.Close)
+	upstream, err := url.Parse(globalOnly.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, s := open(t, "/skills-sh", stub.Options{Upstream: upstream}, withProject)
+	show(t, p, "pptx")
+	click(t, p, "Claude Code")
+	click(t, p, "Codex")
+	click(t, p, "安裝到專案")
+	click(t, p, "選擇專案")
+	click(t, p, "demo-app")
+	click(t, p, "安裝")
+	until(t, p, func() bool { return len(installs(s)) == 1 })
+	if got := installs(s)[0]; !strings.Contains(got, `"agents":["claude"]`) {
+		t.Errorf("sent %s", got)
+	}
 }
 
 func TestClosedWhilePending(t *testing.T) {

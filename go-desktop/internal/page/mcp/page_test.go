@@ -393,6 +393,22 @@ func TestCreatePendingAndRemote(t *testing.T) {
 	wantSent(t, b.sent(), `POST mcps/batch?scope=global {"agents":["claude"],"mcp":{"name":"docs","transport":{"type":"sse","url":"https://example.test/sse","headers":{"X-Key":"1"},"timeout":null},"timeout":null}}`)
 }
 
+// React also refuses to send for a pair of the transport that is not shown,
+// with nothing on screen to say why.
+func TestHiddenPairsDoNotBlock(t *testing.T) {
+	b := &backend{}
+	h := open(t, "/mcp", b, stub.Options{}, nil)
+	h.click(h.tr("addMcpServer"))
+	h.click(h.tr("manualCreation"))
+	h.into(h.tr("name"), "docs")
+	h.into(h.tr("envEditor.keyPlaceholder"), "HALF")
+	h.control(h.tr("transportType"), func(a ui.AccessInfo) bool { return a.Role == ui.RolePopUpButton || a.Role == ui.RoleComboBox })
+	h.click("sse")
+	h.into("URL", "https://example.test/sse")
+	h.click(h.tr("create"))
+	h.until("a request", func() bool { return len(b.sent()) == 1 })
+}
+
 func TestEnvFromClipboard(t *testing.T) {
 	h := open(t, "/mcp", &backend{}, stub.Options{}, nil)
 	h.click(h.tr("addMcpServer"))
@@ -456,6 +472,10 @@ func TestImport(t *testing.T) {
 	h.has(h.tr("invalidJson"))
 	h.into(h.tr("jsonConfig"), `{"mcpServers":{}}`)
 	h.lacks(h.tr("invalidJson"))
+	h.click(h.tr("parseAndImport"))
+	h.has(h.tr("parseError"))
+	// React sends it on, for the server to refuse.
+	h.into(h.tr("jsonConfig"), `{"mcpServers":{"a":{"command":"a","timeout":1.5}}}`)
 	h.click(h.tr("parseAndImport"))
 	h.has(h.tr("parseError"))
 	// The first server of the text, not of the alphabet.
@@ -600,6 +620,21 @@ func TestTransfer(t *testing.T) {
 	h.shows(h.tr("alreadyAdded"))
 	h.tag("Codex")
 	h.has("+ " + h.tr("adding"))
+	// A request that fails as a whole is said on the rows too; React leaves them
+	// spinning.
+	b.script(func(string) (int, string) { return 500, `{"error":"disk full","code":"INTERNAL"}` })
+	h.button(h.tr("transfer"))
+	h.shows("disk full")
+	var told int
+	for _, a := range h.AccessAll() {
+		if strings.Contains(a.Name+" "+a.Description, "disk full") {
+			told++
+		}
+	}
+	if told < 2 {
+		t.Errorf("only the toast says it: %q", h.Texts())
+	}
+	b.sent()
 	b.script(func(string) (int, string) {
 		return 200, `{"success_count":1,"failed_count":0,"results":[]}`
 	})
