@@ -12,6 +12,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
+	skillui "github.com/audichuang/aghub/go-desktop/internal/page/skills"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
 
@@ -31,6 +32,7 @@ type Model struct {
 	selected *ui.Signal[string] // follows ?skill=
 	agent    *ui.Signal[string] // the agent filter; "" shows all
 	list     *page.SkillList
+	dialogs  *skillui.Dialogs
 	q        *skillsQueries // nil while the page is not shown
 	scope    scopeKey
 
