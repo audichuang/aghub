@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -24,6 +25,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/app"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
 )
 
@@ -43,6 +45,7 @@ func main() {
 	outdated := flag.String("outdated", "", "skill to report as updatable (with -api)")
 	locale := flag.String("locale", "en-US", "language of dates and of the fonts drawing Chinese; the React baseline is en-US")
 	scale := flag.Float64("scale", 1, "device pixels per DIP (not with -react)")
+	only := flag.String("scene", "", "render only the scenes whose name starts with this")
 	flag.Parse()
 	if (*full == "") != (*empty == "") {
 		log.Fatal("-api and -empty-api go together")
@@ -56,21 +59,16 @@ func main() {
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	for _, state := range []string{"selected", "search", "empty", "loading", "error", "conn-error"} {
+	for _, sc := range scenes {
+		if !strings.HasPrefix(sc.name, *only) {
+			continue
+		}
 		for _, theme := range []string{"light", "dark"} {
-			name := state + "-" + theme
-			var o stub.Options
-			switch state {
-			case "empty":
-				o.Empty = true
-			case "loading":
-				o.Delay = time.Hour
-			case "error":
-				o.Fail = true
-			}
+			name := sc.name + "-" + theme
+			o := sc.stub
 			if *full != "" {
 				base := *full
-				if state == "empty" {
+				if o.Empty {
 					base = *empty
 				}
 				u, err := url.Parse(base)
@@ -79,49 +77,97 @@ func main() {
 				}
 				o.Upstream, o.Outdated = u, *outdated
 			}
-			img, err := render(state, theme == "dark", *locale, float32(*scale), o)
+			img, err := render(sc, theme == "dark", *locale, float32(*scale), o)
 			if err != nil {
 				log.Fatalf("%s: %v", name, err)
 			}
 			save(filepath.Join(*out, name+".png"), img)
 			if *react != "" {
-				compare(*out, name, filepath.Join(*react, name+".png"), img)
+				reference := filepath.Join(*react, name+".png")
+				if _, err := os.Stat(reference); err == nil {
+					compare(*out, name, reference, img)
+				}
 			}
 		}
 	}
 }
 
-func render(state string, dark bool, locale string, scale float32, opts stub.Options) (*image.RGBA, error) {
+// scene is one state to shoot. A page adds its own in scene_<page>.go, from
+// an init function.
+type scene struct {
+	name string // also the file name of the React screenshot
+	// at is the location shown, as "/mcp?server=github".
+	at    string
+	stub  stub.Options
+	prefs func(*store.Store) error // seeds the preferences
+	// loading shoots as soon as pages show, without waiting for their data.
+	loading bool
+	refused bool // nothing answers at the API's address
+	// act changes the state once it has settled.
+	act func(*app.Model, *ui.Tester) error
+	// view, when set, makes what is shown instead of the app: a state of one
+	// component.
+	view func() func()
+}
+
+var scenes []scene
+
+func render(sc scene, dark bool, locale string, scale float32, opts stub.Options) (*image.RGBA, error) {
 	server := httptest.NewServer(stub.New(opts))
 	defer func() {
 		server.CloseClientConnections()
 		server.Close()
 	}()
 	client := api.New(server.URL + "/api/v1")
-	if state == "conn-error" {
+	if sc.refused {
 		client.HTTP = &http.Client{Transport: refused{}}
 	}
-	// The React run opens the same skill through ?skill=.
-	model := app.New(client, i18n.Load("zh-Hant"), "pdf")
-	tt := ui.NewTester(model.View, width, height)
+	// Never the installed app's preferences.
+	dir, err := os.MkdirTemp("", "aghub-uishots-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	prefs := store.Open(filepath.Join(dir, "store.json"))
+	if sc.prefs != nil {
+		// Migrating a file with no version empties it, so before seeding.
+		if err := prefs.Migrate(); err != nil {
+			return nil, err
+		}
+		if err := sc.prefs(prefs); err != nil {
+			return nil, err
+		}
+	}
+	var model *app.Model
+	var view func()
+	if sc.view != nil {
+		view = sc.view()
+	} else {
+		model = app.New(client, i18n.Load("zh-Hant"), "", prefs)
+		model.Navigate(sc.at)
+		view = model.View
+	}
+	tt := ui.NewTester(view, width, height)
 	defer tt.Close()
 	// The baseline is a browser of this locale, which dates follow.
 	tt.SetLocale(locale)
 	tt.SetScale(scale)
 	tt.SetDark(dark)
+	if model == nil {
+		tt.Advance(time.Second)
+		return tt.Image(), nil
+	}
 	var done func() bool
-	if state == "loading" {
+	if sc.loading {
 		done = model.Ready
 	}
 	if err := model.Settle(tt, done); err != nil {
 		return nil, err
 	}
-	if state == "search" {
-		// Typed as the browser run typed it, which leaves the field focused.
-		if err := tt.Focus(i18n.Load("zh-Hant").T("searchSkills")); err != nil {
+	if sc.act != nil {
+		if err := sc.act(model, tt); err != nil {
 			return nil, err
 		}
-		tt.Type("doc")
 		tt.Advance(time.Second)
 	}
 	return tt.Image(), nil
