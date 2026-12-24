@@ -145,6 +145,10 @@ func gitSandbox(s *sandbox, rewrite map[string]string) {
 	for from, to := range rewrite {
 		fmt.Fprintf(&content, "[url %q]\n\tinsteadOf = %s\n", to, from)
 	}
+	// go-windows.yml runs the fetching cases under each value.
+	if value := os.Getenv("AGHUB_PARITY_AUTOCRLF"); value != "" {
+		fmt.Fprintf(&content, "[core]\n\tautocrlf = %s\n", value)
+	}
 	s.write(config, content.String())
 	s.Vars["GIT_CONFIG_GLOBAL"], s.Vars["GIT_CONFIG_NOSYSTEM"] = config, "1"
 	if runtime.GOOS == "windows" {

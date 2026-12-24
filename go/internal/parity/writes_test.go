@@ -65,6 +65,9 @@ func (s *sandbox) writeTree() string {
 			case info.Mode()&fs.ModeSymlink != 0:
 				target, _ := os.Readlink(path)
 				line += " -> " + s.normalize(target)
+			case info.Mode()&fs.ModeIrregular != 0: // a junction
+				target, _ := os.Readlink(path)
+				line += " => " + s.normalize(target)
 			case info.Mode().IsRegular():
 				content, _ := os.ReadFile(path)
 				line += " " + strings.ReplaceAll(s.normalize(string(content)), "\n", "\\n")
