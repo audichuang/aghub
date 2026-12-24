@@ -89,6 +89,12 @@ jobs:
                   AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli${{ runner.os == 'Windows' && '.exe' || '' }}
                   AGHUB_PARITY_REAL_HOME: ${{ runner.os == 'Windows' && '1' || '' }}
               run: go run ./ci/paritygate
+            # The only place the native keyring backends run.
+            - name: Native keyring, shared with the Rust build
+              shell: bash
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli${{ runner.os == 'Windows' && '.exe' || '' }}
+              run: bash go/ci/native-keyring.sh
 
     windows-shell:
         name: Windows shells

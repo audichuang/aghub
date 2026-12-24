@@ -23,6 +23,10 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
 - `internal/subagent` sub-agent files, markdown and Codex TOML
 - `internal/load` one or every agent's MCP servers, sub-agents and skills per scope
 - `internal/settings` which agents are managed (`agents.json`)
+- `internal/inference` the provider inventory, a SQLite database shared with the Rust build (its
+  migrations are byte copies of `crates/inference/migrations`)
+- `internal/keyring` the native keyring backends, items laid out as the Rust build's; their tests
+  write to the real keyring and run only in CI (`ci/native-keyring.sh`)
 - `internal/parity` differential tests
 
 ## Parity

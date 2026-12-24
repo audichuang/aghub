@@ -70,9 +70,9 @@ func (a *app) precheck(root *cobra.Command, args []string) (out []string, versio
 					for _, name := range args[i+1:] {
 						if sub = subcommand(cmd, name); sub == nil {
 							if cmd.Name() == "help" { // has no --help to point to
-								return out, false, usageError(fmt.Sprintf("unrecognized subcommand '%s'\n\n%s", name, usageLine(cmd, nil)))
+								return out, false, usageError(fmt.Sprintf("unrecognized subcommand '%s'\n\n%s", echo(cmd, name), usageLine(cmd, nil)))
 							}
-							return out, false, fail(fmt.Sprintf("unrecognized subcommand '%s'", name), usageLine(cmd, nil))
+							return out, false, fail(fmt.Sprintf("unrecognized subcommand '%s'", echo(cmd, name)), usageLine(cmd, nil))
 						}
 						cmd = sub
 					}
@@ -178,6 +178,7 @@ func (l *level) short(letters string) (opened *pflag.Flag, done string, err erro
 		}
 		if flag == nil {
 			_ = l.resolve()
+			unknown = echo(l.cmd, unknown)
 			return nil, "", fail(fmt.Sprintf("unexpected argument '%s' found", unknown),
 				usageLine(l.cmd, nil), l.asValue(unknown)...)
 		}
@@ -229,7 +230,11 @@ func (l *level) word(tok string, escaped bool) error {
 	}
 	_ = l.resolve()
 	usage := usageLine(l.cmd, nil)
-	unexpected := fmt.Sprintf("unexpected argument '%s' found", tok)
+	shown := tok
+	if subcommand(l.cmd, tok) == nil { // "-- list" names a known word
+		shown = echo(l.cmd, tok)
+	}
+	unexpected := fmt.Sprintf("unexpected argument '%s' found", shown)
 	if !l.cmd.HasSubCommands() {
 		return fail(unexpected, usage)
 	}
@@ -245,7 +250,7 @@ func (l *level) word(tok string, escaped bool) error {
 	} else if len(near) > 1 {
 		tips = []string{fmt.Sprintf("some similar subcommands exist: '%s'", strings.Join(near, "', '"))}
 	}
-	return fail(fmt.Sprintf("unrecognized subcommand '%s'", tok), usage, tips...)
+	return fail(fmt.Sprintf("unrecognized subcommand '%s'", shown), usage, tips...)
 }
 
 // resolve checks the values of the argument parsed before.
@@ -434,7 +439,7 @@ func (l *level) unknownLong(name string, rest []string) error {
 			l.given = append(l.given, best)
 		}
 	} else {
-		tips = l.asValue("--" + name)
+		tips = l.asValue(echo(l.cmd, "--"+name))
 		at := len(rest)
 		for _, sub := range l.cmd.Commands() {
 			near := similar(name, longNames(sub))
@@ -444,7 +449,30 @@ func (l *level) unknownLong(name string, rest []string) error {
 			}
 		}
 	}
-	return fail(fmt.Sprintf("unexpected argument '--%s' found", name), usageLine(l.cmd, l.visible()), tips...)
+	return fail(fmt.Sprintf("unexpected argument '%s' found", echo(l.cmd, "--"+name)), usageLine(l.cmd, l.visible()), tips...)
+}
+
+// echo is how a usage error quotes a word cmd did not expect. An intentional
+// difference from the Rust build: under `inference` it may be a mistyped API
+// key, so anything but a flag name is masked. A single short flag holds one
+// character and stays.
+func echo(cmd *cobra.Command, word string) string {
+	for cmd.HasParent() && cmd.Parent().HasParent() {
+		cmd = cmd.Parent()
+	}
+	if cmd.Name() != "inference" || word == "" || word[:min(1, len(word))] == "-" && utf8.RuneCountInString(word) == 2 && utf8.ValidString(word) {
+		return word
+	}
+	if name, ok := strings.CutPrefix(word, "--"); ok {
+		known := cmd.Root().Flags().Lookup(name) != nil // --version
+		for _, c := range append(slices.Clone(cmd.Commands()), cmd) {
+			known = known || slices.Contains(longNames(c), name)
+		}
+		if known {
+			return word
+		}
+	}
+	return "***"
 }
 
 // asValue is the tip for a word that looks like a flag.
