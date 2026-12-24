@@ -162,7 +162,7 @@ func (m *Model) connectionError() {
 	).Children(func() {
 		ui.Column().Role(ui.RoleAlert).Style(
 			s.Width(576), s.MaxWidth(s.Fill), s.Align(s.Stretch), s.Padding(kit.Space5), s.Radius(kit.Radius),
-			s.Background(kit.Surface), s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.3)), s.Shadow(kit.SurfaceShadow),
+			s.Background(kit.Surface), s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.3)), s.Shadow(kit.ShadowSm),
 		).Children(func() {
 			kit.Text(strings.ToUpper(m.t.T("connStatusError")), kit.TextXS, kit.LineXS, kit.Danger).Style(s.FontWeight(s.Medium))
 			kit.Text(m.t.T("connErrorTitle", "label", m.t.T("connLocal")), kit.TextLg, kit.LineLg, kit.Foreground).
