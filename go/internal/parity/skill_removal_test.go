@@ -80,6 +80,10 @@ func TestSkillRemovals(t *testing.T) {
 			every("-a claude,cursor delete skills a")...)},
 		{name: "disabled beside the request", fixture: all(held, settings(`{"disabled":["cursor"]}`)), steps: every("delete skills a")},
 		{name: "unreadable settings", fixture: all(onlyClaude, settings("{")), steps: every("delete skills a")},
+		{name: "unreadable settings with a list", fixture: all(held, settings("{")), steps: append(append(every("-a claude,cursor delete skills a"),
+			every("-a claude delete skills b")...), every("delete skills a --all-agents")...)},
+		{name: "unreadable settings and a refused commit", fixture: all(projectGit(true), settings("{")),
+			steps: every("-p -a codex delete skills s --all-agents")},
 		{name: "private copy", fixture: put("home/.claude/skills/old/SKILL.md", manifest("old")), steps: every("delete skills old")},
 		{name: "private copy all agents", fixture: put("home/.claude/skills/old/SKILL.md", manifest("old")),
 			steps: every("delete skills old --all-agents")},
@@ -292,6 +296,9 @@ func TestSkillMoves(t *testing.T) {
 			reconcile(from+"--add codex --remove claude")...)},
 		{name: "transfer with a broken lock", fixture: all(alone, func(s *sandbox) { globalLock(s, "<<<<<<< HEAD\n") }),
 			steps: transfer(from + "--to cursor")},
+
+		{name: "move with unreadable settings", fixture: all(held, settings("{")), steps: append(append(reconcile(from+"--remove cursor"),
+			reconcile(from+"--add codex --remove claude,cursor")...), reconcile("--from-agent gemini --name a --add kiro")...)},
 
 		{name: "add to a list", fixture: source, steps: []skillStep{
 			run("-a claude,cursor add skills --name n --json"),
