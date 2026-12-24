@@ -91,7 +91,7 @@ Scenario 'a standard user with a Chinese name, from a read-only folder' {
     $listing = (Get-ChildItem -Recurse $folder | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ';'
     $path = Join-Path $folder 'aghub.exe'
     # CreateProcessWithLogonW gives the new user access to this desktop.
-    $p = Start-Process $path -ArgumentList '-lang', 'zh-Hant' -Credential ([pscredential]::new($user, $secure)) -WorkingDirectory $folder -LoadUserProfile -PassThru
+    $p = Start-Process $path -ArgumentList '-lang', 'zh-Hant' -Credential ([pscredential]::new($user, $secure)) -WorkingDirectory $folder -LoadUserProfile -UseNewEnvironment -PassThru
     try {
         $hwnd = MainWindow $p.Id 60
         if ($hwnd -eq [IntPtr]::Zero) { throw "no window for the standard user; exited: $($p.HasExited)" }
@@ -155,7 +155,16 @@ Scenario 'sleep and resume broadcast' {
     WindowShot 'sleep-resumed' $app.hwnd
 }
 
-# The rectangle of the app's tray icon, nothing when the notification area has none.
+# Whether the notification area holds the icon, shown or in its overflow: a
+# change of nothing succeeds only for one it has.
+function HasTrayIcon($app) {
+    $data = [Env.NOTIFYICONDATA]::new()
+    $data.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($data)
+    $data.hWnd = AppWindow $app
+    $data.uID = 1
+    [Env.Win]::Shell_NotifyIcon(1, [ref]$data)
+}
+# Where the icon is, nothing when the notification area does not say.
 function TrayIcon($app) {
     $id = [Env.NOTIFYICONIDENTIFIER]::new()
     $id.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($id)
@@ -164,18 +173,19 @@ function TrayIcon($app) {
     $r = [Env.RECT]::new()
     if ([Env.Win]::Shell_NotifyIconGetRect([ref]$id, [ref]$r) -eq 0) { $r }
 }
+# The classic taskbar then shows every icon; it reads this as it starts, below.
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' EnableAutoTray 0 -Type DWord
 Scenario 'Explorer restarted' {
     ResetProfile
     $app = StartApp 'explorer'
-    if (-not (Until { TrayIcon $app } 15)) { throw 'no tray icon before the restart' }
-    Check $true "the tray icon is at $(Describe (TrayIcon $app))"
+    Check (Until { HasTrayIcon $app } 15) 'the notification area has the tray icon'
     [void][Env.Win]::PostMessage($app.hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
     Check (Until { -not [Env.Win]::IsWindowVisible($app.hwnd) }) 'the window is in the tray'
     $old = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object Id)
     Stop-Process -Name explorer -Force
     if (-not (Until { Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $old -notcontains $_.Id } } 15)) { Start-Process explorer.exe }
     if (-not (Until { [Env.Win]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero } 60)) { throw 'the taskbar did not come back' }
-    Check (Until { TrayIcon $app } 60) 'the tray icon comes back with Explorer'
+    Check (Until { HasTrayIcon $app } 60) 'the tray icon comes back with Explorer'
     Start-Sleep -Seconds 5
     Shot 'explorer-restarted'
     TrayMessage $app 0x202; TrayMessage $app 0x202
@@ -183,12 +193,27 @@ Scenario 'Explorer restarted' {
     # A real click, when the icon sits on the taskbar and not in its overflow.
     [void][Env.Win]::PostMessage($app.hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
     $null = Until { -not [Env.Win]::IsWindowVisible($app.hwnd) }
+    function DoubleClickIcon {
+        $icon = TrayIcon $app
+        if (-not $icon) { return $false }
+        [Env.Win]::Move([int](($icon.Left + $icon.Right) / 2), [int](($icon.Top + $icon.Bottom) / 2)); Start-Sleep -Milliseconds 500
+        foreach ($i in 1..2) { [Env.Win]::Button($false); [Env.Win]::Button($true); Start-Sleep -Milliseconds 80 }
+        Say "     double click at $(Describe $icon)"
+        Until { [Env.Win]::IsWindowVisible($app.hwnd) } 5
+    }
     $icon = TrayIcon $app
-    Start-Sleep -Seconds 1
-    [Env.Win]::Move([int](($icon.Left + $icon.Right) / 2), [int](($icon.Top + $icon.Bottom) / 2)); Start-Sleep -Milliseconds 300
-    foreach ($i in 1..2) { [Env.Win]::Button($false); [Env.Win]::Button($true); Start-Sleep -Milliseconds 80 }
-    if (Until { [Env.Win]::IsWindowVisible($app.hwnd) } 5) { Check $true 'a real double click on the tray icon brings the window back' }
-    else { Shot 'tray-real-click'; NotCovered 'a real mouse click on the tray icon' "the double click at $(Describe $icon) reached no icon (the taskbar keeps new icons in its overflow)" }
+    $clicked = DoubleClickIcon
+    if (-not $clicked -and $icon) {
+        # New icons wait in the overflow, whose button the rectangle was: open
+        # it, then the icon has a rectangle of its own.
+        KeyTap 0x1B 500
+        ClickAt ([int](($icon.Left + $icon.Right) / 2)) ([int](($icon.Top + $icon.Bottom) / 2))
+        Start-Sleep -Seconds 1
+        Shot 'tray-overflow'
+        $clicked = DoubleClickIcon
+    }
+    if ($clicked) { Check $true 'a real double click on the tray icon brings the window back' }
+    else { Shot 'tray-real-click'; NotCovered 'a real mouse click on the tray icon' "no double click reached the icon (the taskbar keeps new icons in its overflow); see tray-real-click.png" }
 }
 
 Scenario 'a crash leaves a log and the next start is clean' {

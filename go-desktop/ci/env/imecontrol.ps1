@@ -10,6 +10,11 @@ $box = [Windows.Forms.TextBox]::new()
 $box.Width = 280
 $box.Font = [Drawing.Font]::new('Segoe UI', 14)
 $form.Controls.Add($box)
+# Where the focus goes to leave the first box.
+$other = [Windows.Forms.TextBox]::new()
+$other.Top = 60
+$other.Width = 280
+$form.Controls.Add($other)
 $box.add_TextChanged({ [IO.File]::WriteAllText($Out, $box.Text) })
 $form.add_Shown({ $form.Activate(); [void]$box.Focus() })
 [Windows.Forms.Application]::Run($form)

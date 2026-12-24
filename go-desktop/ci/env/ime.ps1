@@ -8,14 +8,14 @@ StartSuite 'ime'
 
 # keys: what types the word. commit: the key that takes the composition. enter:
 # what the field holds after Enter took it. pick: opens the candidates of one
-# syllable, and pickEnd takes the chosen one.
+# syllable, pick chooses one of them that is not the first, and pickEnd takes it.
 $imes = @(
     @{ name = 'bopomofo'; tip = '0404:{B115690A-EA02-48D5-A231-E3578D2FDF80}{B2F9C502-1742-11D4-9790-0080C882687E}'
         klid = '00000404'; langid = 0x404; clsid = 'B115690A-EA02-48D5-A231-E3578D2FDF80'; profile = 'B2F9C502-1742-11D4-9790-0080C882687E'
-        keys = 'su3cl3'; word = '你好'; commit = 0x0D; enter = '你好'; one = 'su3'; open = @(0x28); pickEnd = @(0x0D); afterBack = '你'; backs = 1 }
+        keys = 'su3cl3'; word = '你好'; commit = 0x0D; enter = '你好'; one = 'su3'; open = @(0x28); pick = '3'; pickEnd = @(0x0D); afterBack = '你'; backs = 1 }
     @{ name = 'pinyin'; tip = '0804:{81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E}{FA550B04-5AD7-411F-A5AC-CA038EC515D7}'
         klid = '00000804'; langid = 0x804; clsid = '81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E'; profile = 'FA550B04-5AD7-411F-A5AC-CA038EC515D7'
-        keys = 'nihao'; word = '你好'; commit = 0x20; enter = 'nihao'; one = 'ni'; open = @(); pickEnd = @(); afterBack = '你'; backs = 3 }
+        keys = 'nihao'; word = '你好'; commit = 0x20; enter = 'nihao'; one = 'ni'; open = @(); pick = '2'; pickEnd = @(); afterBack = '你'; backs = 3 }
 )
 
 function HasHan([string]$s) { $s -match '\p{IsCJKUnifiedIdeographs}' }
@@ -78,6 +78,30 @@ function ControlComposes($ime, [string]$approach) {
         $ok = Probe $ime { if (Test-Path $file) { [string](Get-Content -Raw -Encoding utf8 $file) } else { '' } }
         WindowShot "control-$($ime.name)" $hwnd
         $ok
+    }
+    finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+}
+
+# What a plain text box keeps when another takes the focus while composing.
+function ControlFocusLoss($ime, [string]$approach) {
+    $file = Join-Path $Out "control-$($ime.name)-focus.txt"
+    Remove-Item $file -ErrorAction SilentlyContinue
+    $p = Start-Process pwsh -ArgumentList '-STA', '-NoProfile', '-File', "$PSScriptRoot/imecontrol.ps1", '-Out', $file -PassThru
+    try {
+        $find = { [Env.Win]::FindWindow([NullString]::Value, 'ime-control') }
+        if (-not (Until { (& $find) -ne [IntPtr]::Zero } 30)) { throw 'the control window did not open' }
+        $hwnd = & $find
+        Front $hwnd
+        $edits = (UiaRoot $hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))
+        Click $edits[0]
+        UseInputMethod $hwnd $ime $approach
+        TypeKeys $ime.keys
+        Click $edits[1]
+        Start-Sleep -Seconds 1
+        $kept = if (Test-Path $file) { [string](Get-Content -Raw -Encoding utf8 $file) } else { '' }
+        Say "     a plain text box keeps '$kept' when the focus leaves while composing"
+        $kept
     }
     finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 }
@@ -151,10 +175,10 @@ function SearchCases($ime, [string]$approach, [string]$id) {
         TypeKeys $ime.one
         foreach ($k in $ime.open) { KeyTap $k 500 }
         WindowShot "$id-choose-open" $app.hwnd
-        TypeKeys '2'
+        TypeKeys $ime.pick
         foreach ($k in $ime.pickEnd) { KeyTap $k 800 }
         $second = Value
-        Check ((HasHan $first) -and (HasHan $second) -and $second -cne $first -and $second.Length -eq 1) "$id choose - candidate 2 gives '$second', the first is '$first'"
+        Check ((HasHan $first) -and (HasHan $second) -and $second -cne $first -and $second.Length -eq 1) "$id choose - candidate $($ime.pick) gives '$second', the first is '$first'"
     }
     Scenario "$id search: Backspace" {
         $null = ImeApp $ime "$id-backspace" $approach
@@ -182,7 +206,8 @@ function SearchCases($ime, [string]$approach, [string]$id) {
         WindowShot "$id-focus-left" $app.hwnd
         $kept = ValueOf (SearchField $app.hwnd)
         Say "     the field holds '$kept' after the focus left"
-        Check ($kept -ceq '' -or $kept -ceq $ime.word -or $kept -ceq $ime.enter) "$id focus - leaving keeps or drops the composition whole: '$kept'"
+        # Or what a plain Windows text box keeps of it.
+        Check ($kept -ceq '' -or $kept -ceq $ime.word -or $kept -ceq $ime.enter -or $kept -ceq $script:native) "$id focus - leaving keeps or drops the composition whole: '$kept'"
         Click (SearchField $app.hwnd)
         ClearField
         TypeKeys $ime.keys; KeyTap $ime.commit 800
@@ -238,7 +263,7 @@ function MultiLineCases($ime, [string]$approach, [string]$id) {
         $field = Find $app.hwnd (T 'subAgentInstruction') 'Edit'
         Click $field
         $box = Box $field
-        Unicode '第一行'
+        Paste '第一行'
         KeyTap 0x0D 500
         $s = [Env.Win]::GetDpiForWindow($app.hwnd) / 96
         # The second line: below the first, within two lines of the top.
@@ -266,7 +291,9 @@ Scenario 'install the Chinese input methods' {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     foreach ($lang in 'zh-TW', 'zh-CN') {
         try {
-            if (Get-Command Install-Language -ErrorAction SilentlyContinue) { Install-Language $lang | Out-Null; Say "     Install-Language $lang done" }
+            # The display language too, which locale.ps1 needs, only for zh-TW:
+            # it takes over ten minutes a language.
+            if ($lang -eq 'zh-TW' -and (Get-Command Install-Language -ErrorAction SilentlyContinue)) { Install-Language $lang | Out-Null; Say "     Install-Language $lang done" }
             else {
                 Get-WindowsCapability -Online -Name "Language.*~~~$lang~*" | Where-Object Name -Match 'Basic' |
                     ForEach-Object { Add-WindowsCapability -Online -Name $_.Name | Out-Null; Say "     added $($_.Name)" }
@@ -311,6 +338,8 @@ foreach ($ime in $imes) {
     }
     $working = $script:found
     if (-not $working) { continue }
+    $script:native = $null
+    Scenario "$($ime.name): a plain text box losing the focus while composing" { $script:native = ControlFocusLoss $ime $working }
     foreach ($scale in 100, 150) {
         $id = "$($ime.name)-$scale"
         if (-not (SetScale $scale)) { Check $false "$id - scaling $scale% did not apply"; continue }

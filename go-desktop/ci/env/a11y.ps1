@@ -102,6 +102,9 @@ function TabWalk($app, [string]$where, $inside) {
         if (-not $c.IsKeyboardFocusable -or -not $c.IsEnabled -or $c.IsOffscreen) { continue }
         if ($visited[(Id $e)] -or ($inside -and -not $inside[(Id $e)])) { continue }
         if ($arrowed -contains (TypeOf $e) -or (InList $e)) { continue }
+        # A box that holds stops, as a dialog itself, takes focus without
+        # being one, as in the browser.
+        if ('Pane', 'Group', 'Window' -contains (TypeOf $e) -and ($e.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $visited[(Id $_)] })) { continue }
         $missed[(Label $e)] = $true
     }
     if ($missed.Count) { $problems.Add("Tab never reached: $($missed.Keys -join ', ')") }
@@ -131,7 +134,8 @@ $pages = @(
 )
 
 # open: the button, by its string's key or, with name, by its text. select: a
-# row to choose first.
+# row to choose first. alert: an alert dialog, which Esc leaves open, as
+# HeroUI's do; its Cancel closes it.
 $dialogs = @(
     @{ id = 'tags'; nav = 'skills'; open = 'manageTags' }
     @{ id = 'delete-skill'; nav = 'skills'; open = 'deleteSkill' }
@@ -147,9 +151,9 @@ $dialogs = @(
     @{ id = 'subagent-copy'; nav = 'subAgents'; select = 'code-reviewer'; open = 'transfer' }
     @{ id = 'subagent-agents'; nav = 'subAgents'; select = 'code-reviewer'; open = 'addToAgent' }
     @{ id = 'plugin-market'; nav = 'claudeCodePlugins'; open = 'installFromMarket' }
-    @{ id = 'plugin-uninstall'; nav = 'claudeCodePlugins'; open = 'uninstallPlugin' }
+    @{ id = 'plugin-uninstall'; nav = 'claudeCodePlugins'; open = 'uninstallPlugin'; alert = $true }
     @{ id = 'log-rotation'; nav = 'settings'; tab = 'logs'; open = 'logRotationSettings' }
-    @{ id = 'clear-logs'; nav = 'settings'; tab = 'logs'; open = 'clearLogs' }
+    @{ id = 'clear-logs'; nav = 'settings'; tab = 'logs'; open = 'clearLogs'; alert = $true }
     @{ id = 'add-credential'; nav = 'settings'; tab = 'integrations'; open = 'createCredential' }
     @{ id = 'add-project'; nav = 'skills'; open = 'addProject' }
     @{ id = 'skills-sh-install'; nav = 'skillsSh'; name = 'pdf' }
@@ -204,7 +208,14 @@ foreach ($d in $dialogs) {
         if ($d.id -notlike '*-menu') { TabWalk $app "$($d.id) dialog" $inside }
         KeyTap 0x1B 1000
         $left = @(UiaAll $app.hwnd | Where-Object { $inside[(Id $_)] -and $_.Current.IsKeyboardFocusable })
-        Check ($left.Count -eq 0) "$($d.id) - Esc closes it ($($left.Count) focusable elements left)"
+        if ($d.alert) {
+            Check ($left.Count -gt 0) "$($d.id) - Esc leaves the alert dialog open"
+            Click (Find $app.hwnd (T 'cancel') 'Button')
+            Start-Sleep -Seconds 1
+            $left = @(UiaAll $app.hwnd | Where-Object { $inside[(Id $_)] -and $_.Current.IsKeyboardFocusable })
+            Check ($left.Count -eq 0) "$($d.id) - Cancel closes it ($($left.Count) focusable elements left)"
+        }
+        else { Check ($left.Count -eq 0) "$($d.id) - Esc closes it ($($left.Count) focusable elements left)" }
         $now = Focused
         Check ((Id $now) -eq $opened -or $now.Current.Name -ceq $name) "$($d.id) - focus returns to '$name': $(Label $now)"
     }
@@ -232,10 +243,22 @@ function CheckContrast($hwnd, [string]$where) {
     Check ($n -gt 5 -and $low.Count -eq 0) "$where - $n texts read at 3:1 or better$(if ($low.Count) { ', not: ' + ($low -join ', ') })"
 }
 
+# What of an element shows: its box within those around it, which scroll and
+# cut it.
+function Shown($e) {
+    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+    $box = Box $e
+    for ($p = $walker.GetParent($e); $p -and (TypeOf $p) -ne 'Window'; $p = $walker.GetParent($p)) {
+        $o = Box $p
+        $box = Rect ([Math]::Max($box.Left, $o.Left)) ([Math]::Max($box.Top, $o.Top)) ([Math]::Min($box.Right, $o.Right)) ([Math]::Min($box.Bottom, $o.Bottom))
+    }
+    $box
+}
+
 # Lines of text must not lie on one another.
 function CheckOverlap($hwnd, [string]$where) {
     $texts = @(UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and -not $_.Current.IsOffscreen -and $_.Current.Name.Trim() } |
-            ForEach-Object { @{ name = $_.Current.Name; box = (Box $_) } })
+            ForEach-Object { @{ name = $_.Current.Name; box = (Shown $_) } })
     $bad = [Collections.Generic.List[string]]::new()
     for ($i = 0; $i -lt $texts.Count; $i++) {
         for ($j = $i + 1; $j -lt $texts.Count; $j++) {
@@ -289,7 +312,7 @@ Scenario 'text size 200%' {
             OpenPage $app.hwnd $page
             WindowShot "text-200-$($page.id)" $app.hwnd
             CheckOverlap $app.hwnd "text 200% $($page.id)"
-            if ($page.id -eq 'skills') { Say "     OBSERVED: a line of text is $small px high at 100% and $(TitleHeight $app.hwnd) px at 200%" }
+            if ($page.id -eq 'skills') { Observe "a line of text is $small px high at 100% and $(TitleHeight $app.hwnd) px at the Windows text size 200%" }
             StopApp $app
         }
     }

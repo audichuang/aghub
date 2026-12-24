@@ -24,6 +24,15 @@ namespace Env {
       dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
   }
   [StructLayout(LayoutKind.Sequential)] public struct NOTIFYICONIDENTIFIER { public uint cbSize; public IntPtr hWnd; public uint uID; public Guid guidItem; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct NOTIFYICONDATA {
+    public uint cbSize; public IntPtr hWnd; public uint uID, uFlags, uCallbackMessage; public IntPtr hIcon;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+    public uint dwState, dwStateMask;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string szInfo;
+    public uint uVersion;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string szInfoTitle;
+    public uint dwInfoFlags; public Guid guidItem; public IntPtr hBalloonIcon;
+  }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct HIGHCONTRAST { public uint cbSize, dwFlags; [MarshalAs(UnmanagedType.LPWStr)] public string scheme; }
 
   [ComImport, Guid("71C6E74C-0F28-11D8-A82A-00065B84435C"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -32,6 +41,8 @@ namespace Env {
   }
 
   public static class Win {
+    [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern bool Shell_NotifyIcon(uint message, ref NOTIFYICONDATA data);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, IntPtr ptr, uint flags);
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfo")] public static extern bool GetWorkArea(uint action, uint param, ref RECT rect, uint flags);
@@ -185,6 +196,9 @@ function Check([bool]$ok, [string]$what) {
     if ($ok) { $script:Passed++; Say "ok   $what" } else { Say "FAIL $what"; $script:Failed.Add($what) }
 }
 function NotCovered([string]$name, [string]$why) { Say "NOT COVERED $name - $why"; $script:Gaps.Add("$name - $why") }
+# What a run saw and does not judge, in the job summary too.
+$script:Seen = [Collections.Generic.List[string]]::new()
+function Observe([string]$what) { Say "     OBSERVED: $what"; if (-not $script:Seen.Contains($what)) { $script:Seen.Add($what) } }
 
 function Until([scriptblock]$test, [int]$seconds = 10) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -327,8 +341,8 @@ function MainWindow([int]$process, [int]$seconds = 30) {
     if ($h) { $h } else { [IntPtr]::Zero }
 }
 function Front($hwnd) {
-    # Above the runner's console, at the top left so that it fits.
-    [void][Env.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41)
+    # Above the runner's console, where the app put itself.
+    [void][Env.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x43)
     [void][Env.Win]::SetForegroundWindow($hwnd)
     Start-Sleep -Milliseconds 300
 }
@@ -343,6 +357,9 @@ function Settle($hwnd) {
     }
     Say "     the tree did not settle: $last elements"
 }
+# Text through the clipboard: typed as characters, a Chinese input method may
+# keep it in composition and take the Enter or Tab that follows.
+function Paste([string]$text) { Set-Clipboard $text; Chord @(0x11) 0x56; Start-Sleep -Milliseconds 500 }
 # Windows PowerShell, for the International module: pwsh cannot marshal to it.
 function WinPS([string]$code) {
     $all = '$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"; ' + $code
@@ -454,6 +471,16 @@ function StartSuite([string]$name) {
     Say $script:Image
     # Lets SetForegroundWindow work from a script.
     [void][Env.Win]::SystemParametersInfo(0x2001, 0, [IntPtr]::Zero, 0)
+    # The ARM image starts in the privacy page of Windows Setup, which covers the
+    # desktop and keeps the keyboard.
+    New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' | New-ItemProperty -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
+    foreach ($w in (UiaRoot ([Env.Win]::GetDesktopWindow())).FindAll([Windows.Automation.TreeScope]::Children,
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Windows Setup'))) {
+        $p = Get-Process -Id $w.Current.ProcessId
+        Say "     closing Windows Setup: $($p.Name)"
+        Stop-Process -Id $p.Id -Force
+        Start-Sleep -Seconds 3
+    }
     (New-Object -ComObject Shell.Application).MinimizeAll()
     if (-not (SetResolution 1920 1080)) { Say "     no 1920x1080 mode" }
     Say "     screen $(Describe (ScreenRect)), work area $(Describe (WorkArea)), UI culture $((Get-UICulture).Name)"
@@ -476,6 +503,7 @@ function FinishSuite {
     $lines = @("## $script:Suite on $script:Image", '', "$script:Passed passed, $($script:Failed.Count) failed, $($script:Gaps.Count) not covered", '')
     $lines += $script:Failed | ForEach-Object { "- FAIL: $_" }
     $lines += $script:Gaps | ForEach-Object { "- not covered: $_" }
+    $lines += $script:Seen | ForEach-Object { "- observed: $_" }
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY ($lines -join [Environment]::NewLine) }
     Say ($lines -join [Environment]::NewLine)
     if ($script:Passed -eq 0 -and $script:Gaps.Count -eq 0) { Say 'nothing was checked'; exit 1 }

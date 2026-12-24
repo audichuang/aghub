@@ -1,6 +1,7 @@
 # A system in Traditional Chinese and no -lang: the interface, the tray menu,
 # dates, the font of untagged Chinese, and the system's folder and save dialogs.
-# Run after ime.ps1, which installs zh-TW.
+# Run after ime.ps1, which installs zh-TW and leaves Bopomofo as the input
+# method a zh-TW user has.
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
 . "$PSScriptRoot/lib.ps1"
 StartSuite 'locale'
@@ -15,15 +16,21 @@ Scenario 'make the system Traditional Chinese' {
     Set-ItemProperty $desktop PreferredUILanguagesPending -Type MultiString -Value @('zh-TW')
     $probe = & (Join-Path $Bin 'probe.exe') 2>&1 | Out-String
     $probe.Trim().Split([char]10) | ForEach-Object { Say "     probe: $($_.Trim())" }
-    Check ($probe -match 'preferred languages: \[zh') 'a new process gets Chinese as the preferred UI language'
+    $script:system = $probe -match 'preferred languages: \[zh'
+    if (-not $script:system -and -not (Get-Command Install-Language -ErrorAction SilentlyContinue)) {
+        NotCovered 'a Chinese display language (interface language, tray menu, date, font and dialog language without -lang)' 'this image has no Install-Language, and setting the language list does not change the UI language without a display language pack'
+    }
+    else { Check $script:system 'a new process gets Chinese as the preferred UI language' }
 }
+# Without a Chinese system the dialogs are still driven, in the app's zh-Hant.
+$arguments = if ($script:system) { @() } else { @('-lang', 'zh-Hant') }
 
 function Han([string]$run, [string[]]$arguments) {
     ResetProfile
     $app = StartApp $run $arguments
     $field = SearchField $app.hwnd
     Click $field
-    Unicode '直骨，。'
+    Paste '直骨，。'
     KeyTap 0x09 800 # the blinking caret leaves the picture
     $b = Grab (Box $field)
     $b.Save((Join-Path $Out "$run-han.png"))
@@ -31,7 +38,7 @@ function Han([string]$run, [string[]]$arguments) {
     $b
 }
 
-Scenario 'interface language and font without -lang' {
+if ($script:system) { Scenario 'interface language and font without -lang' {
     ResetProfile
     $app = StartApp 'zh-default' @()
     Check ($null -ne (TryFind $app.hwnd (T 'searchSkills') 'Edit')) 'the search field is named in Traditional Chinese'
@@ -47,9 +54,9 @@ Scenario 'interface language and font without -lang' {
     $b = Han 'han-zh-Hant' @('-lang', 'zh-Hant')
     $d = PictureDiff $a $b
     Check ($d.Count -eq 0) "untagged Chinese is drawn as in a zh-Hant window: $($d.Count) pixels off"
-}
+} }
 
-Scenario 'tray menu' {
+if ($script:system) { Scenario 'tray menu' {
     ResetProfile
     $app = StartApp 'zh-tray' @()
     TrayMessage $app 0x205 # right button up
@@ -60,7 +67,7 @@ Scenario 'tray menu' {
     Say "     tray menu: $($names -join ' | ')"
     Check ($names -contains '顯示 aghub' -and $names -contains '退出 aghub') 'the tray menu is in Traditional Chinese'
     KeyTap 0x1B 500
-}
+} }
 
 # The first window of the dialog class that belongs to a process.
 function DialogOf([int]$process) {
@@ -74,7 +81,7 @@ New-Item -ItemType Directory -Force $folder | Out-Null
 
 Scenario 'save dialog of the log export' {
     ResetProfile
-    $app = StartApp 'zh-save' @()
+    $app = StartApp 'zh-save' $arguments
     GoTo $app.hwnd 'settings'
     Click (Find $app.hwnd (T 'logs') 'TabItem')
     Settle $app.hwnd
@@ -85,12 +92,12 @@ Scenario 'save dialog of the log export' {
     Shot 'zh-save-dialog'
     $names = DialogNames $dialog
     Say "     save dialog '$([Env.Win]::Title($dialog))': $($names -join ' | ')"
-    Check (($names -join ' ') -match '儲存|存檔') 'the save dialog is in Traditional Chinese'
+    if ($script:system) { Check (($names -join ' ') -match '儲存|存檔') 'the save dialog is in Traditional Chinese' }
     $file = Join-Path $folder '日誌.zip'
     Remove-Item $file -ErrorAction SilentlyContinue
     Chord @(0x12) 0x4E # Alt+N: the file name field
     Chord @(0x11) 0x41
-    Unicode $file
+    Paste $file
     KeyTap 0x0D 2000
     Check (Until { Test-Path $file }) "the logs are written to $file"
     Check ($null -eq (DialogOf $app.p.Id)) 'the save dialog closed'
@@ -109,11 +116,15 @@ Scenario 'folder dialog (MyGo call of the import panel, by folderpick.exe)' {
         Shot 'zh-folder-dialog'
         $names = DialogNames $dialog
         Say "     folder dialog '$([Env.Win]::Title($dialog))': $($names -join ' | ')"
-        Check (($names -join ' ') -match '選擇資料夾|選取資料夾') 'the folder dialog is in Traditional Chinese'
+        if ($script:system) { Check (($names -join ' ') -match '選擇資料夾|選取資料夾') 'the folder dialog is in Traditional Chinese' }
         [void][Env.Win]::SetForegroundWindow($dialog)
-        Unicode $folder
+        Paste $folder
         KeyTap 0x0D 1500
-        if (DialogOf $p.Id) { KeyTap 0x0D 1500 } # the first Enter only went into the folder
+        # Enter only goes into the folder; its button takes it.
+        if (DialogOf $p.Id) {
+            $button = UiaAll $dialog | Where-Object { (TypeOf $_) -eq 'Button' -and $_.Current.Name -match '^(選擇資料夾|選取資料夾|Select Folder)$' } | Select-Object -First 1
+            if ($button) { Click $button }
+        }
         Check ($p.WaitForExit(15000)) 'the folder dialog closed'
         $got = (Get-Content -Raw -Encoding utf8 $stdout).Trim()
         Check ($got -ceq $folder) "the chosen folder is '$got'"

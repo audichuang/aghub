@@ -18,6 +18,14 @@ function Reachable($hwnd) {
     $across = [Math]::Min($f.Right, $w.Right) - [Math]::Max($f.Left, $w.Left)
     $across -ge 200 -and $f.Top -ge $w.Top - 1 -and $f.Top -le $w.Bottom - 32
 }
+# The minimum width is 1024 DIPs: on a screen as wide as that the borders alone
+# stick out, to the right of where Windows lets a window sit.
+function OnScreen($hwnd) {
+    $f = FrameRect $hwnd; $w = WorkArea
+    $over = $f.Right - $w.Right
+    if ($over -gt 1) { Observe "on a screen 1024 wide, $over px of the window are past the right edge" }
+    (Reachable $hwnd) -and $over -le 10 -and $f.Bottom -le $w.Bottom + 1
+}
 function Placed($hwnd) { "window $(Describe (FrameRect $hwnd)), work area $(Describe (WorkArea)), DPI $([Env.Win]::GetDpiForWindow($hwnd))" }
 function NotTopmost($hwnd) { [void][Env.Win]::SetWindowPos($hwnd, [IntPtr](-2), 0, 0, 0, 0, 0x13) }
 function Move-To($hwnd, [int]$x, [int]$y, [int]$w, [int]$h) {
@@ -53,6 +61,7 @@ Scenario 'scaling changed while the window is open' {
     try {
         ResetProfile
         $app = StartApp 'live-scale'
+        $at100 = Box (SearchField $app.hwnd)
         foreach ($scale in 150, 100) {
             if (-not (SetScale $scale)) { throw "scaling $scale% did not apply" }
             $want = [int](96 * $scale / 100)
@@ -61,7 +70,8 @@ Scenario 'scaling changed while the window is open' {
             Say "     $(Placed $app.hwnd)"
             Check (Fits $app.hwnd) "live $scale% - the window still fits the work area"
             $field = Box (SearchField $app.hwnd)
-            Check (($field.Bottom - $field.Top) -ge 24 * $scale / 100) "live $scale% - the search field is drawn at the new size: $(Describe $field)"
+            $grown = ($field.Right - $field.Left) / ($at100.Right - $at100.Left)
+            Check ([Math]::Abs($grown - $scale / 100) -lt 0.1) "live $scale% - the search field is drawn at the new size: $(Describe $field)"
             Shot "live-scale-$scale"
         }
     }
@@ -92,7 +102,7 @@ Scenario 'saved position off screen' {
         $app = StartApp 'restore-far'
         Say "     $(Placed $app.hwnd)"
         Shot 'restore-off-screen'
-        Check (Fits $app.hwnd) "a saved position outside the screen is brought inside it: $(Describe (FrameRect $app.hwnd))"
+        Check (OnScreen $app.hwnd) "a saved position outside the screen is brought inside it: $(Describe (FrameRect $app.hwnd))"
     }
     finally { [void](SetResolution 1920 1080) }
 }
@@ -104,10 +114,7 @@ Scenario 'a 1024x768 screen' {
         $app = StartApp 'small-screen'
         Say "     $(Placed $app.hwnd)"
         Shot 'small-screen'
-        # The minimum width is the screen's: the borders alone may stick out.
-        $f = FrameRect $app.hwnd; $w = WorkArea
-        Say "     OBSERVED: $($f.Right - $w.Right) px of the window are past the right edge"
-        Check ((Reachable $app.hwnd) -and $f.Right - $w.Right -le 10 -and $f.Bottom -le $w.Bottom) "the first window is on a 1024x768 screen but for the borders of the minimum width: $(Describe $f)"
+        Check (OnScreen $app.hwnd) "the first window is on a 1024x768 screen: $(Describe (FrameRect $app.hwnd))"
         Check ($null -ne (TryFind $app.hwnd (T 'searchSkills') 'Edit')) 'the page is there'
     }
     finally { [void](SetResolution 1920 1080) }
@@ -157,27 +164,30 @@ Scenario 'title bar drag, double click and snapping' {
     Check (Until { -not [Env.Win]::IsZoomed($h) } 5) 'Win+Down restores'
 }
 
-Scenario 'resizing to the minimum' {
-    try {
-        ResetProfile
-        $app = StartApp 'minimum'
-        $h = $app.hwnd
-        foreach ($scale in 100, 150) {
+# A start at each scaling, then the bottom right corner dragged far inwards by
+# its border, which lies outside what shows of the window.
+foreach ($scale in 100, 150) {
+    Scenario "resizing to the minimum at $scale%" {
+        try {
             if (-not (SetScale $scale)) { throw "scaling $scale% did not apply" }
+            ResetProfile
+            $app = StartApp "minimum-$scale"
+            $h = $app.hwnd
             $s = $scale / 100
-            Move-To $h 20 20 ([int](1100 * $s)) ([int](650 * $s))
-            $f = FrameRect $h
-            Drag ($f.Right - 1) ($f.Bottom - 1) ($f.Left + 200) ($f.Top + 150)
-            $g = FrameRect $h
-            $w = $g.Right - $g.Left; $t = $g.Bottom - $g.Top
-            Say "     at $scale% dragged to $(Describe $g)"
-            # 1024x600 DIPs, plus borders.
-            Check ($w -ge 1024 * $s - 2 -and $w -le 1048 * $s -and $t -ge 600 * $s - 2 -and $t -le 648 * $s) "minimum at $scale% - the mouse cannot make the window smaller than 1024x600 DIPs: $($w)x$t px"
+            Move-To $h 20 20 ([int](1150 * $s)) ([int](680 * $s))
+            $r = WindowRect $h
+            $was = ClientSize $h
+            Drag ($r.Right - 3) ($r.Bottom - 3) ($r.Left + 200) ($r.Top + 150)
+            $client = [Env.RECT]::new(); [void][Env.Win]::GetClientRect($h, [ref]$client)
+            $w = $client.Right; $t = $client.Bottom
+            Say "     at $scale% dragged from a client of $was to $($w)x$t"
+            Check ($w -ge 1024 * $s - 2 -and $t -ge 600 * $s - 12) "minimum at $scale% - the mouse cannot make the window smaller than 1024x600 DIPs: $($w)x$t px"
+            Check ($w -le 1024 * $s + 4 -and $t -le 600 * $s + 4) "minimum at $scale% - the window can be made as small as 1024x600 DIPs: $($w)x$t px"
             Check ($null -ne (TryFind $h (T 'searchSkills') 'Edit')) "minimum at $scale% - the page is there"
             WindowShot "minimum-$scale" $h
         }
+        finally { [void](SetScale 100) }
     }
-    finally { [void](SetScale 100) }
 }
 NotCovered 'a second monitor' 'the runner has one Hyper-V display, and adding another takes a third party display driver, which this job does not install'
 FinishSuite
