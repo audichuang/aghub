@@ -11,10 +11,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/skills"
 	"github.com/audichuang/aghub/go/internal/subagent"
 
-	"errors"
-	"io/fs"
 	"slices"
-	"unicode/utf8"
 )
 
 // Resources is what one agent holds.
@@ -188,17 +185,8 @@ func supports(d *agents.Descriptor, scope model.ResourceScope) (mcp, skill, sub 
 func config(d *agents.Descriptor, root string, scope model.ResourceScope) (r Resources, err error) {
 	mcp, skill, sub := supports(d, scope)
 	if path := d.MCPPath(root, scope); mcp && path != "" && d.MCP != nil {
-		content, err := paths.ReadFile(path)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-		case err != nil:
-			return r, model.IOError(err)
-		case !utf8.Valid(content):
-			return r, model.IOError(errors.New("stream did not contain valid UTF-8"))
-		default:
-			if r.Mcps, err = format.Parse(d.MCP, string(content)); err != nil {
-				return r, err
-			}
+		if r.Mcps, err = format.Load(d.MCP, path); err != nil {
+			return r, err
 		}
 	}
 	if skill {
