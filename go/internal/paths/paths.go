@@ -160,7 +160,7 @@ func FindProjectRoot(start string, markers []string) string {
 // Exists is Path::exists (follows symlinks).
 func Exists(path string) bool {
 	_, err := os.Stat(path)
-	return err == nil
+	return err == nil && !isDevice(path)
 }
 
 // ResolveExisting resolves the longest existing prefix through the filesystem

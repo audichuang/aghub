@@ -1,6 +1,8 @@
 package paths
 
 import (
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -52,6 +54,41 @@ func absolute(path string) string {
 		return full
 	}
 	return path
+}
+
+// isDevice reports whether a path ending in a device name (CON, NUL.txt)
+// answers Stat with the device, where Rust's Path::exists, which opens the file,
+// says no. Without it `add skills --name con` took the device for a skill.
+func isDevice(path string) bool {
+	// Past MAX_PATH the plain open below fails for an ordinary file too.
+	if len(path) >= 248 || !reservedName(filepath.Base(path)) {
+		return false
+	}
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return false
+	}
+	const shareAll = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
+	h, err := syscall.CreateFile(name, 0, shareAll, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return true
+	}
+	defer syscall.CloseHandle(h)
+	var info syscall.ByHandleFileInformation
+	return syscall.GetFileInformationByHandle(h, &info) != nil
+}
+
+func reservedName(base string) bool {
+	stem, _, _ := strings.Cut(base, ".")
+	switch stem = strings.ToUpper(strings.TrimRight(stem, " ")); stem {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	digit, ok := strings.CutPrefix(stem, "COM")
+	if !ok {
+		digit, ok = strings.CutPrefix(stem, "LPT")
+	}
+	return ok && len([]rune(digit)) == 1 && strings.ContainsAny(digit, "0123456789¹²³")
 }
 
 // Canonicalize is std::fs::canonicalize: it follows junctions, which
