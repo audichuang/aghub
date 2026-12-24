@@ -20,7 +20,7 @@ func StatusChip(label string, status Status, look ChipLook) ui.Element {
 	bg, fg := Default, status.text()
 	switch look {
 	case ChipSoft:
-		bg = [...]s.Color{DefaultSoft, AccentSoft, SuccessSoft, WarningSoft, DangerSoft}[status]
+		bg = status.soft()
 	case ChipTertiary:
 		bg = s.Transparent
 	case ChipSolid:
@@ -64,6 +64,54 @@ func Avatar(name, text string, size float32, accent bool) ui.Element {
 	).Role(ui.RoleImage).Label(name)
 	a.Children(func() { Line(text, font, line, fg).Style(s.FontWeight(s.Medium)) })
 	return a
+}
+
+// AvatarImage is HeroUI's Avatar.Image in a circle: the picture src gives,
+// stretched over the background that shows until it comes. fallback draws
+// meanwhile, as the initials; it may be nil.
+func AvatarImage(name string, size float32, src func() ui.ImageSource, fallback func()) ui.Element {
+	a := ui.Box().Style(
+		s.Width(size), s.Height(size), s.Radius(size/2), s.Background(Default), s.Align(s.Center), s.Justify(s.Center),
+		s.NoShrink(true), s.Overflow(s.Clip),
+	).Role(ui.RoleImage).Label(name)
+	if fallback == nil {
+		fallback = func() {}
+	}
+	a.Children(func() {
+		ui.Show(func() bool { return src() != nil }, func() {
+			ui.Image(src).Fit(ui.FillBox).Style(s.Width(size), s.Height(size)).AccessHidden(true)
+		}, fallback)
+	})
+	return a
+}
+
+// Logo is the 16 DIP mark of an inference provider beside its name: the
+// picture src gives, nothing until it comes, with its colors inverted in dark
+// as the app's dark:invert has them. The name says it, so it has none.
+//
+// shortcut: a bitmap keeps its colors in dark; every logo the app has is an
+// SVG.
+func Logo(src func() ui.ImageSource) ui.Element {
+	const size = Space4
+	c := ui.Current()
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).AccessHidden(true)
+	box.Children(func() {
+		ui.Image(func() ui.ImageSource {
+			svg, ok := src().(*ui.SVG)
+			if !ok || !c.Theme().Dark {
+				return src()
+			}
+			// Drawn large enough for a zoomed window on a 2x screen.
+			img := svg.Image(size*4, size*4, nil)
+			for i := 0; i < len(img.Pix); i += 4 {
+				for j := range 3 { // premultiplied, so the inverse is of the alpha
+					img.Pix[i+j] = img.Pix[i+3] - img.Pix[i+j]
+				}
+			}
+			return ui.NewBitmap(img)
+		}).Style(s.Width(size), s.Height(size))
+	})
+	return box
 }
 
 // HSeparator is HeroUI's horizontal Separator.
@@ -130,7 +178,7 @@ func Empty(media, title, description string, actions func()) ui.Element {
 			}
 			Line(title, TextLg, LineLg, Foreground).Style(s.FontWeight(s.Medium), s.LetterSpacing(-.45))
 			if description != "" {
-				Text(description, TextSm, 23, Muted).Style(s.TextAlign(s.Center))
+				Text(description, TextSm, 22.75, Muted).Style(s.TextAlign(s.Center))
 			}
 		})
 		if actions != nil {
@@ -153,7 +201,8 @@ func ErrorState(labels ErrorLabels, message string, retry func()) ui.Element {
 			Button(Outline, ButtonSm, "", labels.Retry, retry)
 			ui.Column().Style(s.MarginTop(Space2), s.MaxWidth(448), s.AlignSelf(s.Stretch), s.Align(s.Start)).Children(func() {
 				fold := ui.CollapsibleBase(open)
-				fold.Trigger.Style(s.Cursor(s.CursorPointer)).Label(labels.Details)
+				// The browser stands this small line at the foot of a 24px one.
+				fold.Trigger.Style(s.Cursor(s.CursorPointer), s.Margin(Space1_5, 0, Space0_5, 0)).Label(labels.Details)
 				fold.Trigger.Children(func() { Line(labels.Details, TextXS, LineXS, Muted) })
 				fold.Panel(func(panel ui.Element) {
 					panel.Style(s.PaddingTop(Space1))
@@ -187,11 +236,12 @@ func (col Column) style(el ui.Element) {
 }
 
 // Table is HeroUI's Table: a header over a card of rows. cell makes the content
-// of an item's column.
+// of an item's column, and empty what shows in place of the rows while there
+// are none.
 //
 // shortcut: Tab walks the buttons of the rows; React Aria's grid moves among
 // rows and cells with the arrows.
-func Table[T any, K comparable, V ui.ListValue[T]](label string, columns []Column, items V, key func(T) K, cell func(item T, col int)) ui.Element {
+func Table[T any, K comparable, V ui.ListValue[T]](label string, columns []Column, items V, key func(T) K, cell func(item T, col int), empty ...func()) ui.Element {
 	table := ui.Column().Style(
 		s.Padding(0, Space1, Space1, Space1), s.Radius(20), s.Background(SurfaceSecondary), s.Align(s.Stretch),
 	).Role(ui.RoleTable).Label(label)
@@ -210,8 +260,14 @@ func Table[T any, K comparable, V ui.ListValue[T]](label string, columns []Colum
 				})
 			}
 		})
-		ui.Column().Style(s.Background(Surface), s.Radius(RadiusItem), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
+		rows := ui.NewSignal(0).OwnedWrite() // counted as they come and go
+		ui.Column().Style(
+			s.When(func() bool { return rows.Get() > 0 }, s.Background(Surface)),
+			s.Radius(RadiusItem), s.Align(s.Stretch), s.Overflow(s.Clip),
+		).Children(func() {
 			ui.For(items, key, func(item T) {
+				rows.Set(rows.Peek() + 1)
+				ui.OnCleanup(func() { rows.Set(rows.Peek() - 1) })
 				row := ui.Row().Style(
 					s.MinHeight(45), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(Separator), s.Hover(s.Background(Default.Alpha(.3))),
 				).Role(ui.RoleRow)
@@ -223,6 +279,9 @@ func Table[T any, K comparable, V ui.ListValue[T]](label string, columns []Colum
 					}
 				})
 			})
+			if len(empty) > 0 {
+				ui.Show(func() bool { return rows.Get() == 0 }, empty[0])
+			}
 		})
 	})
 	return table

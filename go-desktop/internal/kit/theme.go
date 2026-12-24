@@ -142,6 +142,11 @@ const (
 	TextXl, LineXl     = 20, 28
 )
 
+// faded is HeroUI's look of what is disabled. An opacity of its own fades an
+// element as one group, as CSS does; MyGo's own dimming fades each thing it
+// draws, so that a button's color shows through its text.
+var faded = s.Disabled(s.Opacity(.5))
+
 // SurfaceShadow is --surface-shadow and --field-shadow, which dark has not.
 var SurfaceShadow = []s.BoxShadow{
 	{Y: 2, Blur: 4, Color: shade(.04)},

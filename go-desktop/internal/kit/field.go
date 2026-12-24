@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"slices"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -83,6 +85,7 @@ func Input(value *ui.Signal[string], secondary bool) *ui.TextInputElement {
 	in := ui.TextInputBase(value)
 	in.Style(s.Height(36), s.SingleLine(true))
 	inputLook(in.Element, secondary)
+	submits(in)
 	return in
 }
 
@@ -97,7 +100,7 @@ func TextArea(value *ui.Signal[string], rows int, secondary bool) *ui.TextAreaEl
 func inputLook(el ui.Element, secondary bool) {
 	el.FocusRing(false).Style(
 		s.PaddingX(Space3), s.PaddingY(Space2), s.Radius(RadiusField), s.FontSize(TextSm), s.FixedLineHeight(LineSm),
-		s.TextColor(Foreground), s.PlaceholderColor(Muted), s.MinWidth(s.Px(0)),
+		s.TextColor(Foreground), s.PlaceholderColor(Muted), s.MinWidth(s.Px(0)), faded,
 	)
 	if secondary {
 		el.Style(s.Background(Default), s.Hover(s.Background(DefaultHover)),
@@ -108,11 +111,50 @@ func inputLook(el ui.Element, secondary bool) {
 		s.Focused(s.Background(Surface), s.Shadow(FocusShadow)))
 }
 
-// Form is a column of fieldsets, which form.css sets 16px apart.
-func Form(body func()) ui.Element {
+// Form is a column of fieldsets, which form.css sets 16px apart. submit, when
+// given, runs for Enter in a one-line input, a check box or a switch of the
+// kit inside it, as a browser submits a form; give the submit button the same
+// function. A browser holds Enter back while that button is disabled, so
+// submit has to return then.
+func Form(body func(), submit ...func()) ui.Element {
 	f := ui.Column().Style(s.Gap(Space4), s.Align(s.Stretch))
 	f.Children(body)
+	if len(submit) > 0 {
+		entry := &form{f, submit[0]}
+		forms = append(forms, entry)
+		ui.OnCleanup(func() { forms = slices.DeleteFunc(forms, func(other *form) bool { return other == entry }) })
+	}
 	return f
+}
+
+type form struct {
+	el     ui.Element
+	submit func()
+}
+
+// forms are those showing, which a control finds its own in: MyGo has no
+// context to hand down, and an OnKey on the form would take the Enter of its
+// buttons too.
+//
+// shortcut: for one window, whose views run on one thread; key it by window
+// once the app has two.
+var forms []*form
+
+// submitForm submits the form with the focus in it, and reports whether there
+// was one.
+func submitForm() bool {
+	for _, f := range forms {
+		if f.el.FocusWithin() {
+			f.submit()
+			return true
+		}
+	}
+	return false
+}
+
+// submits has Enter in a one-line input submit the form around it.
+func submits(in *ui.TextInputElement) {
+	in.OnKey(func(k ui.KeyEvent) bool { return k.Key == ui.KeyEnter && k.Mods == 0 && submitForm() })
 }
 
 // Fieldset is HeroUI's Fieldset: an optional legend over a group of fields

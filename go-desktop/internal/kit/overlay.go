@@ -65,7 +65,7 @@ func Dropdown(trigger ui.Element, items []MenuItem, minWidth ...float32) {
 				menuRow(menu, item)
 			}
 		}
-	}, ui.Placement{Align: s.End, Offset: 8})
+	}, ui.Placement{Align: s.End, Offset: 8, EdgeMargin: 12})
 }
 
 func menuHeader(item MenuItem) {
@@ -216,9 +216,15 @@ type AlertOptions struct {
 	// Width is DialogWidth when 0.
 	Width float32
 	// Danger shows the warning circle over the title and a red Confirm.
-	Danger                 bool
+	Danger bool
+	// Circle is the status of the circle when it is not Danger's, as over the
+	// plain Confirm of the plugin dialogs; StatusDefault for none.
+	Circle                 Status
 	Cancel, Confirm, Close string
 	OnConfirm              func()
+	// Disabled keeps Confirm from being pressed while it returns true; may be
+	// nil.
+	Disabled func() bool
 	// Pending is true while the confirmed action runs: Confirm spins, and
 	// the dialog keeps itself open.
 	Pending func() bool
@@ -249,11 +255,15 @@ func AlertDialog(open *ui.Signal[bool], o AlertOptions) {
 					if o.Close != "" {
 						closeAt(o.Close, cancel)
 					}
+					circle := o.Circle
 					if o.Danger {
+						circle = StatusDanger
+					}
+					if circle != StatusDefault {
 						ui.Box().Style(
-							s.Width(Space10), s.Height(Space10), s.Radius(RadiusCard), s.Background(DangerSoft),
+							s.Width(Space10), s.Height(Space10), s.Radius(RadiusCard), s.Background(circle.soft()),
 							s.Align(s.Center), s.Justify(s.Center), s.AlignSelf(s.Start), s.MarginBottom(Space3),
-						).Children(func() { Icon("Danger", Space5, DangerSoftForeground) })
+						).Children(func() { Icon(circle.icon(), Space5, circle.text()) })
 					}
 					heading(o.Title)
 					// The 3px the body keeps for focus rings, which the Modal's
@@ -265,7 +275,10 @@ func AlertDialog(open *ui.Signal[bool], o AlertOptions) {
 						if o.Danger {
 							v = Destructive
 						}
-						PendingButton(v, ButtonMd, "", o.Confirm, pending, o.OnConfirm)
+						confirm := PendingButton(v, ButtonMd, "", o.Confirm, pending, o.OnConfirm)
+						if o.Disabled != nil {
+							confirm.Disabled(o.Disabled)
+						}
 					})
 				})
 			})
@@ -297,6 +310,11 @@ func (st Status) text() s.Color {
 		return DangerSoftForeground
 	}
 	return Foreground
+}
+
+// soft is the status's pale background.
+func (st Status) soft() s.Color {
+	return [...]s.Color{DefaultSoft, AccentSoft, SuccessSoft, WarningSoft, DangerSoft}[st]
 }
 
 func (st Status) icon() string {

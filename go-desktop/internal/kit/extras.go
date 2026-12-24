@@ -161,7 +161,14 @@ func NumberField(value *ui.Signal[string], lo, hi int, o NumberOptions) ui.Eleme
 				text.Set(kept)
 			}
 		})
-		in.OnSubmit(commit)
+		in.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key != ui.KeyEnter || k.Mods != 0 {
+				return false
+			}
+			commit()
+			submitForm()
+			return true
+		})
 		in.OnKey(func(k ui.KeyEvent) bool {
 			if k.Mods != 0 {
 				return false
@@ -217,6 +224,7 @@ func InputGroup(value *ui.Signal[string], suffix func()) (ui.Element, *ui.TextIn
 			s.FontSize(TextSm), s.FixedLineHeight(LineSm), s.TextColor(Foreground), s.PlaceholderColor(Muted),
 		)
 		in.OnFocus(focused.Set)
+		submits(in)
 		ui.Row().Style(s.PaddingLeft(Space3), s.NoShrink(true)).Children(suffix)
 	})
 	return group, in

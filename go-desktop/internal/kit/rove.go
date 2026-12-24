@@ -8,17 +8,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// roveHooks hear of the focus in a group of rove, either nil: focused each time
+// an item takes it, moved only as the group's keys took it there. An element
+// has one OnFocus, which rove uses.
+type roveHooks struct{ focused, moved func(i int) }
+
 // rove makes items one stop of Tab, as React Aria's composites are: Tab enters
 // at items[entry] or at the one that had the focus last, the arrows move the
 // focus without wrapping (ui.Element.FocusGroup wraps), and Home and End go to
 // the ends. prev and next are the arrows that move.
-func rove(items []ui.Element, entry int, prev, next []ui.Key) {
+func rove(items []ui.Element, entry int, prev, next []ui.Key, on roveHooks) {
 	for i, el := range items {
 		el.TabStop(i == entry)
 		el.OnFocus(func(in bool) {
 			if in {
 				for j, other := range items {
 					other.TabStop(j == i)
+				}
+				if on.focused != nil {
+					on.focused(i)
 				}
 			}
 		})
@@ -39,7 +47,11 @@ func rove(items []ui.Element, entry int, prev, next []ui.Key) {
 			default:
 				return false
 			}
-			items[max(0, min(to, len(items)-1))].Focus()
+			to = max(0, min(to, len(items)-1))
+			items[to].Focus()
+			if on.moved != nil {
+				on.moved(to)
+			}
 			return true
 		})
 	}
@@ -98,7 +110,14 @@ func ringAtStart(el ui.Element, w, h, radius float32) {
 }
 
 // enterDoesNothing keeps Enter from a check box or a switch, which HeroUI
-// toggles with Space alone; MyGo toggles with both.
+// toggles with Space alone; MyGo toggles with both. In a Form it submits, as in
+// a browser.
 func enterDoesNothing(el ui.Element) {
-	el.OnKey(func(k ui.KeyEvent) bool { return k.Key == ui.KeyEnter && k.Mods == 0 })
+	el.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key != ui.KeyEnter || k.Mods != 0 {
+			return false
+		}
+		submitForm()
+		return true
+	})
 }
