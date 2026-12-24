@@ -145,7 +145,7 @@ func (m *Model) refresh() {
 		})
 	}()
 	go func() {
-		var updates []api.Update
+		var updates api.Updates
 		err := m.api.Get(ctx, "skills/check-updates", global, &updates)
 		m.update(func() {
 			m.checking = false

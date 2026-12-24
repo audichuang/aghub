@@ -60,6 +60,23 @@ type Update struct {
 	NewName string `json:"newName"`
 }
 
+// Updates is the check-updates answer. aghub-api answers an object holding the
+// rows; an older one on a remote host answers the bare array. src/lib/api.ts
+// accepts both.
+type Updates []Update
+
+func (u *Updates) UnmarshalJSON(b []byte) error {
+	if bytes.HasPrefix(b, []byte("[")) {
+		return json.Unmarshal(b, (*[]Update)(u))
+	}
+	var body struct {
+		Results []Update `json:"results"`
+	}
+	err := json.Unmarshal(b, &body)
+	*u = body.Results
+	return err
+}
+
 type Usage struct {
 	Name       string `json:"name"`
 	UsageCount int    `json:"usage_count"`
