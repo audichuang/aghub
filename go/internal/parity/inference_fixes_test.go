@@ -308,6 +308,7 @@ var deleteChanges = func() map[string][]deleteChange {
 	boundGone := strings.Replace(unboundCodex, "[model_providers.acme]\nbase_url = \""+acmeURL+"\"\nexperimental_bearer_token = \"sk-acme\"\n\n", "", 1)
 	add("codex unbound tables", sizes("949", "426", boundGone, unboundCodexFixed))
 	add("codex never bound", sizes("1052", "323", unboundCodex, neverBoundCodexFixed))
+	add("codex unbound crlf", sizes("171", "64", crlf("\n"+unboundCRLF), ""))
 	add("codex inline unbound", sizes("137", "41",
 		"twin = { base_url = \""+acmeURL+"\", experimental_bearer_token = \"sk-acme\" }  # t\n", ""))
 	add("broken configs with the key", refused(`invalid codex provider config at <ROOT>/home/.codex/config.toml: TOML parse error at line 2, column 9
@@ -421,6 +422,8 @@ base_url = "` + acmeURL + `"
 experimental_bearer_token = "sk-acme"
 `
 
+const unboundCRLF = "[model_providers.twin]\nbase_url = \"" + acmeURL + "\"\nexperimental_bearer_token = \"sk-acme\"\n"
+
 // untouchedOpenCode has, beside the removed "acme", everything a save of the
 // whole state would rewrite.
 const untouchedOpenCode = `{
@@ -466,6 +469,10 @@ func fixedDeleteCases() []deleteCase {
 		}},
 		{name: "codex unbound tables", setup: unboundCodexWorld(usualBindings)},
 		{name: "codex never bound", setup: unboundCodexWorld(nil)},
+		{name: "codex unbound crlf", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: crlf("# header\nmodel = \"gpt-5\"   # keep me\n\n" + unboundCRLF + "\n[tui]\ntheme = \"dark\"\n")}.write(s)
+		}},
 		{name: "codex inline unbound", setup: func(s *sandbox) {
 			deleteWorld(s, bothKeys)
 			agentFiles{codex: "[model_providers]\nother = { name = \"O\" }\ntwin = { base_url = \"" + acmeURL + "\", experimental_bearer_token = \"sk-acme\" }  # t\n"}.write(s)

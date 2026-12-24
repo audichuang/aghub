@@ -779,7 +779,43 @@ func (a Codex) removeUnbound(store Store, provider Provider, key string) error {
 		providers.Remove(id)
 		clearSelection(doc, id)
 	}
-	return a.write(doc)
+	// Rust does not touch the file here, so what stays keeps its bytes.
+	before, _, err := readText(a.ConfigPath)
+	if err != nil {
+		return err
+	}
+	return writeText(a.ConfigPath, likeBefore(before, doc.String()))
+}
+
+// likeBefore gives text, before with some lines removed, the line endings, byte
+// order mark and missing final newline that writing TOML loses.
+func likeBefore(before, text string) string {
+	rest, marked := strings.CutPrefix(before, "\ufeff")
+	lines := slices.Collect(strings.Lines(rest))
+	eol := "\n"
+	if len(lines) > 0 && strings.HasSuffix(lines[0], "\r\n") {
+		eol = "\r\n"
+	}
+	out, unfinished := "", false
+	for line := range strings.Lines(text) {
+		bare, end := strings.TrimRight(line, "\r\n"), eol
+		i := slices.IndexFunc(lines, func(l string) bool { return strings.TrimRight(l, "\r\n") == bare })
+		unfinished = i >= 0 && !strings.HasSuffix(lines[i], "\n")
+		if i >= 0 {
+			if !unfinished {
+				end = lines[i][len(bare):]
+			}
+			lines = lines[i+1:]
+		}
+		out += bare + end
+	}
+	if unfinished {
+		out = strings.TrimSuffix(out, eol)
+	}
+	if marked {
+		out = "\ufeff" + out
+	}
+	return out
 }
 
 // LoadProviders reads config.toml alone.

@@ -3,6 +3,7 @@ package inference
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -105,6 +106,38 @@ func TestCascadeSweepFailureCanBeRetried(t *testing.T) {
 			want := map[string]string{"claude": "{\n  \"model\": \"mine\"\n}", "codex": ""}[name]
 			if got := text(t, path); got != want {
 				t.Errorf("after the retry: %q", got)
+			}
+		})
+	}
+}
+
+// Rust does not open a config.toml without a bound table for writing, so apart
+// from the removed table every byte stays.
+func TestCascadeKeepsCodexBytes(t *testing.T) {
+	const twin = "\n# twin\n[model_providers.twin]\nbase_url = \"https://x.example\"\nexperimental_bearer_token = \"secret\"\n"
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	// The blank line and comment above the table go with it.
+	const head, tail = "# header\nmodel = \"m\"   # keep\ntext = \"\"\"\na\n\nb\"\"\"\n", "\n[tui]\ntheme = \"dark\"\n\n# end\n"
+	for name, c := range map[string]struct{ before, after string }{
+		"lf":                {head + twin + tail, head + tail},
+		"crlf":              {crlf(head + twin + tail), crlf(head + tail)},
+		"mixed":             {crlf(head) + twin + tail, crlf(head) + tail},
+		"byte order mark":   {"\ufeff" + head + twin + tail, "\ufeff" + head + tail},
+		"no final newline":  {crlf(head+twin+tail) + "# x", crlf(head+tail) + "# x"},
+		"table at the end":  {crlf(head+"[tui]\n") + "[model_providers.twin]\r\n" + crlf(strings.TrimSpace(strings.SplitAfter(twin, "]\n")[1])), crlf(head + "[tui]\n")},
+		"selection cleared": {crlf(head + "[profiles.p]\nmodel_provider = \"twin\"\nx = 1\n" + twin), crlf(head + "[profiles.p]\nx = 1\n")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			s, _ := storeAt(dir)
+			p := must[Provider](t)(s.Create(Input{LatinName: "acme", DisplayName: "acme", Format: OpenAIResponses,
+				APIBaseURL: "https://x.example", APIKey: "secret"}))
+			codex := NewCodex(filepath.Join(dir, "config.toml"))
+			put(t, codex.ConfigPath, c.before)
+			noError(t, DeleteProviderReferences(s, p, Claude{filepath.Join(dir, "claude.json")}, codex,
+				OpenCode{filepath.Join(dir, "opencode.json"), filepath.Join(dir, "auth.json")}))
+			if got := text(t, codex.ConfigPath); got != c.after {
+				t.Errorf("got  %q\nwant %q", got, c.after)
 			}
 		})
 	}
