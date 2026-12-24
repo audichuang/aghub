@@ -43,13 +43,13 @@ func Field(label string, o FieldOptions, control func() ui.Element) ui.Element {
 		})
 		el := control()
 		el.LabelledBy(name).Invalid(invalid)
-		// Invalid outranks the input's own focus ring, so it says both.
-		// A state takes constants alone, so the thicker ring while focused is
-		// painted.
-		el.Style(s.Invalid(s.Shadow(InvalidShadow))).FocusRingColor(Danger).FocusRingOffset(0)
-		el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if invalid() && el.Focused() {
-				p.FocusRing(r, RadiusField)
+		el.Style(invalidLook(invalid))
+		// The ring MyGo draws round a select reached by the keyboard.
+		ui.Effect(func() {
+			if invalid() {
+				el.FocusRingColor(Danger).FocusRingOffset(0)
+			} else {
+				el.FocusRingColor(s.Color{}).FocusRingOffset(2)
 			}
 		})
 		if o.Disabled != nil {
@@ -66,6 +66,25 @@ func Field(label string, o FieldOptions, control func() ui.Element) ui.Element {
 		})
 	})
 	return col
+}
+
+// invalidLook is HeroUI's outline of a field while invalid holds, thicker while
+// the focus is in it. It is no s.Invalid, which a group never shows: MyGo
+// hands a group's invalidity to the input inside.
+func invalidLook(invalid func() bool) s.Attr {
+	ring := s.Shadow(s.BoxShadow{Spread: 2, Color: Danger})
+	return s.When(invalid, s.Shadow(InvalidShadow), s.FocusWithin(ring), s.Focused(ring))
+}
+
+// GroupElement is a frame around an input, as NumberField's. Give a Field its
+// Element.
+type GroupElement struct{ ui.Element }
+
+// Invalid marks the input inside invalid and outlines the frame.
+func (g GroupElement) Invalid(invalid func() bool) GroupElement {
+	g.Element.Invalid(invalid)
+	g.Style(invalidLook(invalid))
+	return g
 }
 
 // Label is HeroUI's label.

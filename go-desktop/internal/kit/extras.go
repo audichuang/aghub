@@ -84,7 +84,7 @@ type NumberOptions struct {
 // held to the range, once Enter is pressed or the focus leaves; Up, Down,
 // Page Up, Page Down, Home, End and the two buttons apply at once. It returns
 // the group, which Field labels and marks invalid.
-func NumberField(value *ui.Signal[string], lo, hi int, o NumberOptions) ui.Element {
+func NumberField(value *ui.Signal[string], lo, hi int, o NumberOptions) GroupElement {
 	text := ui.NewSignal(grouped(value.Peek()))
 	// Follows a value the app sets.
 	ui.Effect(func() { text.Set(grouped(value.Get())) })
@@ -126,7 +126,6 @@ func NumberField(value *ui.Signal[string], lo, hi int, o NumberOptions) ui.Eleme
 		s.Height(36), s.Align(s.Stretch), s.Radius(RadiusField),
 		s.Background(Surface), s.Shadow(SurfaceShadow), s.Overflow(s.Clip),
 		s.Hover(s.Background(FieldHover)), s.FocusWithin(s.Background(Surface), s.Shadow(FocusShadow)),
-		s.Invalid(s.Shadow(InvalidShadow)),
 	)
 	group.OnFocusLeave(commit)
 	group.Children(func() {
@@ -189,7 +188,7 @@ func NumberField(value *ui.Signal[string], lo, hi int, o NumberOptions) ui.Eleme
 		})
 		button("StepPlus", o.Increase, 1, hi, s.BorderWidth(0, 0, 0, 1))
 	})
-	return group
+	return GroupElement{group}
 }
 
 func digits(text string) string { return strings.ReplaceAll(text, ",", "") }
@@ -207,14 +206,13 @@ func grouped(value string) string {
 // InputGroup is HeroUI's secondary InputGroup, an input with what suffix
 // makes at its end, as a button that shows a password. It returns the group,
 // which takes Invalid, and the input, which takes the rest.
-func InputGroup(value *ui.Signal[string], suffix func()) (ui.Element, *ui.TextInputElement) {
+func InputGroup(value *ui.Signal[string], suffix func()) (GroupElement, *ui.TextInputElement) {
 	focused := ui.NewSignal(false)
 	group := ui.Row().Style(
 		s.MinHeight(36), s.Align(s.Center), s.Radius(RadiusField), s.Background(Default),
 		s.Hover(s.Background(DefaultHover)),
 		// The ring shows for the input's focus, not the suffix's.
 		s.When(focused.Get, s.Background(Default), s.Hover(s.Background(Default)), s.Shadow(s.BoxShadow{Spread: 2, Color: Accent})),
-		s.Invalid(s.Shadow(InvalidShadow)),
 	)
 	var in *ui.TextInputElement
 	group.Children(func() {
@@ -227,7 +225,7 @@ func InputGroup(value *ui.Signal[string], suffix func()) (ui.Element, *ui.TextIn
 		submits(in)
 		ui.Row().Style(s.PaddingLeft(Space3), s.NoShrink(true)).Children(suffix)
 	})
-	return group, in
+	return GroupElement{group}, in
 }
 
 // ScrollShadow is HeroUI's ScrollShadow with the scroll bar hidden: what body

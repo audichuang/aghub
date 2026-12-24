@@ -1202,6 +1202,35 @@ function Secret() {
 	);
 }
 
+function RequiredPort() {
+	return (
+		<NumberField className="w-full" minValue={1} maxValue={65535} isInvalid>
+			<Label>Port</Label>
+			<NumberField.Group>
+				<NumberField.DecrementButton />
+				<NumberField.Input placeholder="22" />
+				<NumberField.IncrementButton />
+			</NumberField.Group>
+			<FieldError>Required</FieldError>
+		</NumberField>
+	);
+}
+
+function RequiredSecret() {
+	return (
+		<TextField
+			className="w-full"
+			defaultValue="secret"
+			variant="secondary"
+			isInvalid
+		>
+			<Label>API key</Label>
+			<Secret />
+			<FieldError>Required</FieldError>
+		</TextField>
+	);
+}
+
 function TokenLink() {
 	return (
 		<div className="flex">
@@ -1234,6 +1263,24 @@ function Extras() {
 			</At>
 			<At x={c(1)} y={128} w={248} force="hover" on=".input-group">
 				<Secret />
+			</At>
+			<At
+				x={c(2)}
+				y={128}
+				w={192}
+				force="focus"
+				on=".number-field__group"
+			>
+				<Port value={22} invalid />
+			</At>
+			<At x={c(0)} y={440} w={192}>
+				<RequiredPort />
+			</At>
+			<At x={c(1)} y={440} w={248}>
+				<RequiredSecret />
+			</At>
+			<At x={c(2)} y={440} w={248} force="focus" on=".input-group">
+				<RequiredSecret />
 			</At>
 			<At x={c(0)} y={184}>
 				<TokenLink />
