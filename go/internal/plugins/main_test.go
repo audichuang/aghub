@@ -3,6 +3,7 @@ package plugins
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -11,6 +12,23 @@ import (
 
 // fakeClaude, when set, makes this test binary run as claude and print it.
 const fakeClaude = "AGHUB_TEST_CLAUDE_STDOUT"
+
+var gitBin string // found before PATH is emptied
+
+// testGit runs the real git and stands in for go/internal/git's parsing, for
+// the few reference shapes the tests use.
+var testGit = SystemGit{Resolve: func(reference string) (Remote, bool) {
+	rest, host := reference, "github.com"
+	if after, ok := strings.CutPrefix(rest, "git@"); ok {
+		host, rest, _ = strings.Cut(after, ":")
+	} else if after, ok := strings.CutPrefix(rest, "https://"); ok {
+		host, rest, _ = strings.Cut(after, "/")
+	} else if strings.Contains(rest, ":") || strings.HasPrefix(rest, "/") || strings.Count(rest, "/") != 1 {
+		return Remote{}, false
+	}
+	source := strings.TrimSuffix(strings.TrimSuffix(rest, "/"), ".git")
+	return Remote{Source: source, URL: "https://" + host + "/" + rest, GitHub: host == "github.com"}, true
+}}
 
 func TestMain(m *testing.M) {
 	if out, ok := os.LookupEnv(fakeClaude); ok && strings.HasPrefix(filepath.Base(os.Args[0]), "claude") {
@@ -25,6 +43,9 @@ func TestMain(m *testing.M) {
 	for _, key := range []string{"HOME", "USERPROFILE"} {
 		os.Setenv(key, home)
 	}
+	gitBin, _ = exec.LookPath("git")
+	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	os.Setenv("PATH", home)
 	code := m.Run()
 	os.RemoveAll(home)
