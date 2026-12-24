@@ -9,6 +9,10 @@ import (
 	mygo "github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	// MyGo's own strings, as the menu of a text field.
+	_ "github.com/egoist/mygo/locales/zh-Hans"
+	_ "github.com/egoist/mygo/locales/zh-Hant"
+
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/app"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
@@ -18,6 +22,14 @@ func main() {
 	base := flag.String("api", "http://127.0.0.1:8899/api/v1", "base URL of a running aghub-api")
 	lang := flag.String("lang", "", "interface language: en, zh-Hant or zh-Hans; default the system's")
 	flag.Parse()
+
+	// Without declared languages MyGo reports "en" on every system. The list
+	// also decides which Chinese glyphs the system's fonts draw.
+	languages := []string{"en", "zh-Hant", "zh-Hans"}
+	if *lang != "" {
+		languages = []string{i18n.Language(*lang)}
+	}
+	mygo.App.SetLanguages(languages...)
 
 	mygo.App.WhenReady(func() {
 		var model *app.Model
