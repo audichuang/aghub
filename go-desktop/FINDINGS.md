@@ -89,14 +89,28 @@ MyGo 沒有的，與因此和現在不同的地方：
 
 ## 刻意沒做
 
-多選與批次列、新增選單、所有對話框（刪除、標籤、複製、管理代理）、來源頁、全部更新／套用／從來源同步、
-憑證綁定、更新檢查的 `healError` 提示、skills.sh 搜尋、編輯器開啟、專案清單與專案範圍、連線切換與 SSH、toast、收藏持久化、
+技能頁的多選與批次列、新增選單、所有對話框（刪除、標籤、複製、管理代理）、來源頁、全部更新／套用／從來源同步、
+憑證綁定、更新檢查的 `healError` 提示與重新整理後的 toast、skills.sh 搜尋、編輯器開啟、
 沒有 `sourceUrl` 時由 `source` 推網址。這些按鈕照樣顯示但按了沒反應。
+
+## 外框與頁面接縫（U7）
+
+路由、側欄（可見性、順序、目前頁、專案清單）、連線選單、API 連不上時的整頁錯誤、拖曳區照 `src/App.tsx` 與
+`components/` 移植。各頁在 `internal/page/<名稱>`，寫法見 `internal/page/README.md`；技能頁改用
+`internal/logic`、`internal/api/query`、`internal/store`。偏好檔讀不了或搬移失敗時只顯示錯誤卡，不用預設值蓋掉。
+用真 aghub-api 2.44.3 重拍，選取與搜尋的像素差沒變（3.3–3.6%）。新圖在 `.agent-work/go-rewrite/ui-shots/U7-shell`。
+
+還沒做（畫面上是「Not ported yet」，這句沒翻譯）：MCP、推理 Provider、子代理、覆蓋、外掛、skills.sh、專案、設定各頁，
+新增專案對話框，切換與管理連線。`connection-gate.tsx` 的「連線中」與「版本不相容」畫面沒做：原生版還不會自己啟動
+API 或切換連線。主題與語言的偏好啟動時沒套用。共用元件的限制：`McpList` 搜尋不照 Fuse 分數排序；`AgentSelector`
+的錯誤只有文字、沒有紅框。新的 toast 只在原生版截圖（`uishots -scene toast`），沒跟 HeroUI 並排比過，
+`cmd/kitgallery` 也沒加對應狀態。
 
 ## 刻意與 React 版不同
 
 外觀照舊，React 版的毛病不搬過來。上面像素差表的「沒有技能」「清單 500 錯誤」「載入中」是修正前量的。
 
+- Windows 與 Linux 用 Ctrl+, 開設定（React 版只認 Cmd+,，那些鍵盤按不出來）。
 - 空清單主按鈕顯示「探索技能」（`menu.discoverSkills`），不是原始鍵名。`keys_test.go` 檢查程式用到的每個鍵在三個
   語系都有，佔位符都有填。
 - agents、availability、disabled、技能清單或 lock 第一次就讀不到：整頁換成錯誤卡（原因、重試），不顯示空清單與更新提示列。
