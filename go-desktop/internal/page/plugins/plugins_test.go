@@ -30,7 +30,7 @@ const (
 // backend is what the stub forwards to: the recordings, with every write kept,
 // routes that can be made to fail, and the detail of the plugin asked for.
 type backend struct {
-	inner *stub.Server
+	inner http.Handler
 
 	mu   sync.Mutex
 	sent []string
@@ -38,6 +38,8 @@ type backend struct {
 	fails map[string]string
 	// hold, while open, keeps every write unanswered.
 	hold chan struct{}
+	// holdReads keeps the reads of that path unanswered.
+	holdReads string
 }
 
 func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +61,12 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failure = reason
 		}
 	}
+	held := b.holdReads != "" && b.holdReads == path
 	b.mu.Unlock()
+	if held {
+		<-r.Context().Done()
+		return
+	}
 	if r.Method != http.MethodGet && hold != nil {
 		select {
 		case <-hold:
@@ -72,20 +79,6 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": failure, "code": "PLUGIN_FAILED"})
 		return
-	}
-	if id := r.URL.Query().Get("plugin_id"); path == "plugins/detail" && id != design {
-		list := httptest.NewRecorder()
-		b.inner.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/api/v1/plugins", nil))
-		var answer struct{ Plugins []map[string]any }
-		json.Unmarshal(list.Body.Bytes(), &answer)
-		for _, p := range answer.Plugins {
-			if p["id"] == id {
-				p["provided_skills"] = []any{}
-				w.Header().Set("Content-Type", "application/json")
-				json.NewEncoder(w).Encode(p)
-				return
-			}
-		}
 	}
 	b.inner.ServeHTTP(w, r)
 }
@@ -125,7 +118,7 @@ type fixture struct {
 
 func open(t *testing.T, o stub.Options) fixture {
 	t.Helper()
-	b := &backend{inner: stub.New(stub.Options{Page: "plugins", Empty: o.Empty}), fails: map[string]string{}}
+	b := &backend{inner: stub.PluginDetails(stub.New(stub.Options{Page: "plugins", Empty: o.Empty})), fails: map[string]string{}}
 	server := httptest.NewServer(b)
 	t.Cleanup(func() {
 		server.CloseClientConnections()
@@ -211,6 +204,41 @@ func TestLoadingIsNotEmpty(t *testing.T) {
 	if f.says(f.tr("noPluginsInstalled")) || f.says("frontend-design") {
 		t.Fatalf("loading shows %q", f.Texts())
 	}
+}
+
+func TestMarketLoadingIsNotEmpty(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.set(func() { f.holdReads = "plugins-market" })
+	f.click(f.tr("installFromMarket"))
+	f.until("the request", func() bool { return f.count("GET plugins-market") == 1 })
+	f.Advance(time.Second)
+	if f.says(f.tr("noPluginsFound")) || f.says(f.tr("availablePluginsCount", "count", 0)) {
+		t.Fatalf("loading says there is none: %q", f.Texts())
+	}
+}
+
+func TestLongNameStaysInTheDetail(t *testing.T) {
+	const long = "繁體中文超長名稱外掛-用來確認清單與標題在很窄的欄位裡會正確截斷而不是撐破版面"
+	f := open(t, stub.Options{})
+	f.click(long)
+	f.until("its detail", func() bool { return f.count("GET plugins/detail?plugin_id="+long+"@本機社群市集") == 1 })
+	f.Settle(t)
+	titles := 0
+	for _, el := range f.AccessAll() {
+		// The page alone: the list column is the first 320.
+		if el.Name == long && el.UnclippedBounds.X > 320 {
+			titles++
+			if right := el.UnclippedBounds.X + el.UnclippedBounds.W; right > 1200 {
+				t.Fatalf("the title ends at %v", right)
+			}
+		}
+	}
+	if titles != 1 {
+		t.Fatalf("%d titles in %q", titles, f.Texts())
+	}
+	// The actions are still there beside it.
+	f.click(f.tr("uninstallPlugin"))
+	f.see(f.tr("confirmUninstallDescription", "name", long))
 }
 
 func TestEmpty(t *testing.T) {
@@ -561,6 +589,25 @@ func TestAddMarketplace(t *testing.T) {
 	f.set(func() { clear(f.fails) })
 	f.click(f.tr("marketplaceAddSubmit"))
 	f.sends(body, body)
+	f.see(f.tr("marketplaceAdded", "name", "acme-marketplace"))
+}
+
+func TestPendingAddIsSentOnce(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.sourcesTab()
+	hold := make(chan struct{})
+	f.set(func() { f.hold = hold })
+	f.click(f.tr("marketplaceAddLabel"))
+	f.Type("acme/marketplace")
+	f.click(f.tr("marketplaceAddSubmit"))
+	f.until("the request", func() bool { return len(f.writes()) == 1 })
+	f.Click(f.tr("marketplaceAddSubmit"))
+	f.Key(0, ui.KeyEnter)
+	f.Advance(200 * time.Millisecond)
+	if n := len(f.writes()); n != 1 {
+		t.Fatalf("sent %d times", n)
+	}
+	close(hold)
 	f.see(f.tr("marketplaceAdded", "name", "acme-marketplace"))
 }
 
