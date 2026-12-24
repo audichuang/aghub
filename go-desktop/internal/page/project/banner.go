@@ -217,7 +217,7 @@ func (m *migration) body() {
 		return before
 	}
 	ui.Column().Style(
-		s.Padding(kit.Space3), s.Gap(kit.Space1), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.Border),
+		s.Padding(kit.Space3), s.Gap(kit.Space1), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.Default),
 		s.Background(kit.SurfaceSecondary), s.Align(s.Stretch),
 	).Children(func() {
 		line := func(text string) { kit.Text(text, kit.TextXS, kit.LineXS, kit.Muted) }
@@ -257,7 +257,7 @@ func (m *migration) row(row api.RepairReportDto, done bool) {
 	said := t.T(outcome) //keys: skillRepairOutcome_migrated skillRepairOutcome_reconciled skillRepairOutcome_relinked skillRepairOutcome_conformant skillRepairOutcome_tidied skillRepairOutcome_refused skillRepairOutcome_failed skillRepairOutcome_done_migrated skillRepairOutcome_done_reconciled skillRepairOutcome_done_relinked skillRepairOutcome_done_conformant skillRepairOutcome_done_tidied skillRepairOutcome_done_refused skillRepairOutcome_done_failed
 	if facts.Refused {
 		ui.Column().Style(
-			s.Padding(kit.Space3), s.Gap(kit.Space2), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.DangerSoft),
+			s.Padding(kit.Space3), s.Gap(kit.Space2), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.30)),
 			s.Align(s.Stretch),
 		).Children(func() {
 			ui.Row().Style(s.Gap(kit.Space2), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
