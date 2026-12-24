@@ -6,8 +6,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/app"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/onboarding"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
+	"github.com/audichuang/aghub/go-desktop/internal/stub"
 )
 
 func init() {
@@ -44,4 +47,33 @@ func init() {
 	welcome("tour-mcp", append(tour, next)...)
 	welcome("tour-settings", append(tour, next, next, next)...)
 	welcome("tour-setup", append(tour, next, next, next, connClick("繼續"))...)
+
+	for i, name := range []string{"resources", "search", "add", "detail", "bulk"} {
+		scenes = append(scenes, scene{
+			name: "onboarding-tour-project-" + name, at: "/skills", stub: stub.Options{Page: "project"},
+			prefs: func(prefs *store.Store) error {
+				_, err := prefs.AddProject(logic.LocalConnectionID, "demo-app", "/Users/demo/demo-app")
+				return err
+			},
+			act: func(m *app.Model, tt *ui.Tester) error {
+				onboarding.StartProjectTour(m.Env())
+				for range 6 {
+					connWait(tt)
+				}
+				// Until the project's page names its parts (page.TourAnchor) the
+				// picture is the toast saying the tour could not start.
+				if _, ok := page.Anchored(m.Env(), "project-resources"); !ok {
+					return nil
+				}
+				for range i {
+					if err := next(tt); err != nil {
+						return err
+					}
+				}
+				tt.MoveTo(ui.Point{X: 600, Y: 20})
+				connWait(tt)
+				return nil
+			},
+		})
+	}
 }

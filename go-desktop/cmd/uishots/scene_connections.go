@@ -258,39 +258,60 @@ func init() {
 // connPicker shows the directory picker over the app and the dialog that opens
 // it, both another ticket's, on a connected remote.
 func connPicker(name string, change func(*connections.Fake)) {
-	scenes = append(scenes, scene{name: "connections-" + name, view: func() func() {
+	connView("connections-"+name, func(prefs *store.Store) error {
 		fake := connFake()
 		change(fake)
 		connections.DefaultBackend = fake
+		return connSeed(prefs)
+	}, func(model *app.Model) func(int) {
+		env, under, open := model.Env(), ui.NewSignal(false), ui.NewSignal(false)
+		model.View()
+		project.CreateDialog(env, under)
+		connections.DirectoryPicker(env, open, func() string { return "" }, func(string) {})
+		ui.Current().Post(func() { connections.For(env).SetActive(env.Connections()[1].ID) })
+		return func(frame int) {
+			switch frame {
+			case 15:
+				under.Set(true)
+			case 16:
+				open.Set(true)
+			}
+		}
+	})
+}
+
+// connView is a scene of the app at the skills page made by view, which may
+// return what to do at each frame before the picture.
+func connView(name string, seed func(*store.Store) error, view func(*app.Model) func(frame int)) {
+	scenes = append(scenes, scene{name: name, view: func() func() {
 		dir, err := os.MkdirTemp("", "aghub-uishots-")
 		if err != nil {
 			panic(err)
 		}
 		prefs := store.Open(filepath.Join(dir, "store.json"))
-		if err := errors.Join(prefs.Migrate(), connSeed(prefs)); err != nil {
+		if err := prefs.Migrate(); err != nil {
 			panic(err)
+		}
+		if seed != nil {
+			if err := seed(prefs); err != nil {
+				panic(err)
+			}
 		}
 		model := app.New(api.New("http://127.0.0.1:"+strconv.Itoa(connRemote())+"/api/v1"), i18n.Load("zh-Hant"), "", prefs)
 		model.Navigate("/skills")
-		under, open := ui.NewSignal(false), ui.NewSignal(false)
 		return func() {
-			c, env := ui.Current(), model.Env()
+			c := ui.Current()
 			ui.OnCleanup(func() { _ = os.RemoveAll(dir) })
-			model.View()
-			project.CreateDialog(env, under)
-			connections.DirectoryPicker(env, open, func() string { return "" }, func(string) {})
-			c.Post(func() { connections.For(env).SetActive(env.Connections()[1].ID) })
+			act := view(model)
 			// A view has no act, and what it reads answers on goroutines: the
 			// frames of the second before the picture give them time.
 			frames := 0
 			var tick func()
 			tick = func() {
 				time.Sleep(10 * time.Millisecond)
-				switch frames++; frames {
-				case 15:
-					under.Set(true)
-				case 16:
-					open.Set(true)
+				frames++
+				if act != nil {
+					act(frames)
 				}
 				if frames < 30 {
 					c.After(20*time.Millisecond, tick)
