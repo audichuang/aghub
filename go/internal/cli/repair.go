@@ -4,11 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/plugins"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
@@ -36,11 +40,27 @@ func runRepair(c *Context, cmd *cobra.Command, args []string) error {
 		name = &args[0]
 	}
 	yes, _ := cmd.Flags().GetBool("yes")
+	// The Rust CLI prints every path lossily; the lock warnings carry them too.
+	warnf := lock.Warnf
+	defer func() { lock.Warnf = warnf }()
+	lock.Warnf = func(format string, args ...any) { warnf("%s", plugins.Lossy(fmt.Sprintf(format, args...))) }
 	reports, err := skills.Mutation{Scope: scope, Log: c.Log()}.Repair(name, !yes)
 	if err != nil {
 		return err
 	}
 	if c.JSON {
+		for i := range reports {
+			r := &reports[i]
+			// serde cannot write a path that is not UTF-8 and the Rust CLI
+			// unwraps that: it panics, after the repair has already run.
+			if !utf8.ValidString(fmt.Sprint(r.Master, r.Referrers, r.Unlinked, r.Shape)) {
+				fmt.Fprintf(c.Stderr, "\nthread 'main' (%d) panicked at crates/cli/src/commands/repair.rs:40:43:\n"+
+					"called `Result::unwrap()` on an `Err` value: Error(\"path contains invalid UTF-8 characters\", line: 0, column: 0)\n"+
+					"note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n", os.Getpid())
+				os.Exit(101)
+			}
+			r.Outcome.Reason = plugins.Lossy(r.Outcome.Reason)
+		}
 		label := "global"
 		if scope.ProjectRoot != "" {
 			label = "project"
@@ -54,7 +74,9 @@ func runRepair(c *Context, cmd *cobra.Command, args []string) error {
 			return err
 		}
 	} else {
-		renderRepair(c.Stdout, reports, !yes)
+		var text strings.Builder
+		renderRepair(&text, reports, !yes)
+		fmt.Fprint(c.Stdout, plugins.Lossy(text.String()))
 	}
 	for _, r := range reports {
 		if r.Outcome.Kind == skills.Refused || r.Outcome.Kind == skills.Failed {

@@ -3,9 +3,11 @@ package skills
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -85,12 +87,17 @@ func roster(scope model.WriteScope) []agentDirs {
 	return out
 }
 
+var hexEscape = regexp.MustCompile(`\\x[0-9a-f]{2}`)
+
 // disabledAgents fails open: a corrupt settings file must not block every
 // mutation on the machine.
 func disabledAgents(log output.Log) []model.AgentType {
 	disabled, _, err := settings.ReadDisabled()
 	if err != nil {
-		log.Warnf("ignoring unreadable agent settings in %q: %v", paths.AppDataDir(), err)
+		// Rust's {:?} writes a byte that is not UTF-8 as \xE9, %q as \xe9.
+		dir := hexEscape.ReplaceAllStringFunc(fmt.Sprintf("%q", paths.AppDataDir()),
+			func(m string) string { return `\x` + strings.ToUpper(m[2:]) })
+		log.Warnf("ignoring unreadable agent settings in %s: %v", dir, err)
 	}
 	return disabled
 }

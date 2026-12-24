@@ -18,6 +18,9 @@ import (
 // over the same cases.
 var quarantineStamp = regexp.MustCompile(`\d{10}-\d{9}`)
 
+// A Rust panic names the thread id, which differs per process.
+var panicThread = regexp.MustCompile(`thread 'main' \(\d+\)`)
+
 func checkRepair(t *testing.T, c skillWriteCase) {
 	t.Helper()
 	if c.unixOnly && runtime.GOOS == "windows" {
@@ -29,7 +32,8 @@ func checkRepair(t *testing.T, c skillWriteCase) {
 		tree string
 	}
 	stable := func(s *sandbox, text string) string {
-		return quarantineStamp.ReplaceAllString(skillTempName.ReplaceAllString(s.normalize(text), ".lock.*"), "<STAMP>")
+		text = panicThread.ReplaceAllString(s.normalize(text), "thread 'main'")
+		return quarantineStamp.ReplaceAllString(skillTempName.ReplaceAllString(text, ".lock.*"), "<STAMP>")
 	}
 	one := func(name, bin string) (out []observed) {
 		s := newSandbox(t, base, name)
