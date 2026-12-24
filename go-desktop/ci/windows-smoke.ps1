@@ -1,6 +1,8 @@
 # Starts aghub.exe against the stub API on a Windows runner's desktop, captures
-# the screen, types into the search field, works the window buttons and closes
-# it. Images and logs go to -Out; the exit code is 1 when a check failed.
+# the screen, types into the search field and works the window buttons, the tray,
+# the aghub:// scheme and start at login. It writes to the user's registry, so it
+# is for a throwaway runner. Images and logs go to -Out; the exit code is 1 when
+# a check failed.
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'
 
@@ -31,6 +33,27 @@ Add-Type -Namespace Win -Name Api -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE settings);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettings(ref DEVMODE settings, uint flags);
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT rect, int size);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wp, IntPtr lp);
+[DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(uint process);
+public delegate bool EnumProc(IntPtr hwnd, IntPtr lp);
+[DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lp);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, char[] name, int max);
+// The top level window of a class in a process, shown or not.
+public static IntPtr Find(uint process, string className) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr hwnd, IntPtr lp) {
+        uint owner;
+        GetWindowThreadProcessId(hwnd, out owner);
+        char[] name = new char[64];
+        if (owner == process && new string(name, 0, GetClassName(hwnd, name, name.Length)) == className) found = hwnd;
+        return found == IntPtr.Zero;
+    }, IntPtr.Zero);
+    return found;
+}
 '@
 # Per monitor v2, so that every coordinate below is a physical pixel.
 [void][Win.Api]::SetProcessDpiAwarenessContext([IntPtr](-4))
@@ -114,7 +137,174 @@ function TypeInSearch($hwnd, [string]$run) {
     }
 }
 
+$exe = Join-Path $Bin 'aghub.exe'
+# Where the app keeps the window's size and position.
+$stateFile = Join-Path $env:APPDATA 'aghub-go-dev\window-state.json'
+
+function Until([scriptblock]$test) {
+    foreach ($try in 1..50) {
+        if (& $test) { return $true }
+        Start-Sleep -Milliseconds 200
+    }
+    $false
+}
+
+# What the notification area posts to MyGo's application window for its first
+# icon (WM_APP + 3): the runner has no reliable way to click the icon itself.
+function TrayMessage($p, [int]$mouse) {
+    $app = [Win.Api]::Find($p.Id, 'MyGoApp')
+    [void][Win.Api]::AllowSetForegroundWindow($p.Id)
+    [void][Win.Api]::PostMessage($app, 0x8003, [IntPtr]1, [IntPtr]$mouse)
+}
+function TrayDoubleClick($p) {
+    TrayMessage $p 0x202 # left button up, twice
+    TrayMessage $p 0x202
+}
+# The index-th item of the tray menu: show, then quit.
+function TrayMenu($p, [int]$index, [string]$shot) {
+    TrayMessage $p 0x205 # right button up
+    Start-Sleep -Seconds 1
+    if ($shot) { Shot $shot (ScreenRect) }
+    $app = [Win.Api]::Find($p.Id, 'MyGoApp')
+    foreach ($key in @(0x28) * $index + 0x0D) { # down, then enter
+        [void][Win.Api]::PostMessage($app, 0x100, [IntPtr]$key, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 200
+    }
+}
+function Quit($p, [string]$run) {
+    TrayMenu $p 2 "$run-tray-menu"
+    $exited = $p.WaitForExit(15000)
+    Check $exited "$run exits by the tray menu's Quit"
+    if ($exited) { Check ($p.ExitCode -eq 0) "$run exit code $($p.ExitCode)" }
+}
+function CheckHidden($p, $hwnd, [string]$what) {
+    $hidden = Until { -not [Win.Api]::IsWindowVisible($hwnd) }
+    Check ($hidden -and -not $p.HasExited) "$what hides the window and keeps running"
+}
+function CheckShown($hwnd, [string]$what) {
+    $shown = Until { [Win.Api]::IsWindowVisible($hwnd) -and -not [Win.Api]::IsIconic($hwnd) }
+    Check $shown "$what shows the window"
+}
+# A second start hands over to the first one and exits.
+function StartAgain([string]$what) {
+    $second = Start-Process $exe -PassThru
+    $null = $second.Handle
+    $exited = $second.WaitForExit(15000)
+    Check ($exited -and $second.ExitCode -eq 0) "$what second instance exits"
+    if (-not $exited) { $second.Kill() }
+}
+function StartApp([string]$run, [string[]]$arguments) {
+    $start = @{
+        FilePath               = $exe
+        PassThru               = $true
+        RedirectStandardOutput = Join-Path $Out "$run.stdout.log"
+        RedirectStandardError  = Join-Path $Out "$run.stderr.log"
+    }
+    if ($arguments) { $start.ArgumentList = $arguments }
+    $p = Start-Process @start
+    $null = $p.Handle # or ExitCode stays empty
+    $p
+}
+# The window exists whether or not it shows.
+function MainWindow($p) {
+    $null = Until { [Win.Api]::Find($p.Id, 'MyGoWindow') -ne [IntPtr]::Zero }
+    [Win.Api]::Find($p.Id, 'MyGoWindow')
+}
+function StopApp($p, [string]$run) {
+    if (-not $p.HasExited) { $p.Kill() }
+    Get-Content (Join-Path $Out "$run.stderr.log") | ForEach-Object { Say "     $run stderr: $_" }
+}
+function Bounds($hwnd) {
+    $r = [Win.Api+RECT]::new()
+    [void][Win.Api]::GetWindowRect($hwnd, [ref]$r)
+    "$($r.Left),$($r.Top) $($r.Right - $r.Left)x$($r.Bottom - $r.Top)"
+}
+
+function TrayAndLinks {
+    Remove-Item $stateFile -ErrorAction SilentlyContinue
+    $p = StartApp 'tray' @('-lang', 'zh-Hant')
+    try {
+        $hwnd = MainWindow $p
+        CheckShown $hwnd 'tray: start'
+        # Above the runner's console, for the caption buttons.
+        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41)
+        [void][Win.Api]::SetForegroundWindow($hwnd)
+        Start-Sleep -Seconds 5
+        $command = (Get-Item 'HKCU:\Software\Classes\aghub\shell\open\command' -ErrorAction SilentlyContinue)?.GetValue('')
+        Check ($command -eq "`"$exe`" `"%1`"") "aghub:// is registered as $command"
+
+        ClickCaption $hwnd 2
+        CheckHidden $p $hwnd 'tray: the minimize button'
+        StartAgain 'tray:'
+        CheckShown $hwnd 'tray: a second start'
+        Start-Sleep -Seconds 1
+
+        ClickCaption $hwnd 0
+        CheckHidden $p $hwnd 'tray: the close button'
+        TrayDoubleClick $p
+        CheckShown $hwnd 'tray: a double click on the icon'
+
+        [void][Win.Api]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
+        CheckHidden $p $hwnd 'tray: WM_CLOSE'
+        TrayMenu $p 1
+        CheckShown $hwnd "tray: the menu's Show"
+
+        [void][Win.Api]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        CheckHidden $p $hwnd 'tray: WM_CLOSE again'
+        Start-Process 'aghub://import?type=skill&source=owner/repo&name=probe-skill'
+        CheckShown $hwnd 'tray: an aghub:// link'
+        $got = Until { Select-String -Quiet -SimpleMatch 'deep link: skill-market-install "probe-skill"' (Join-Path $Out 'tray.stderr.log') }
+        Check $got 'the link reaches the running app'
+
+        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr]::Zero, 120, 40, 1100, 700, 0x14) # keep z order, no activation
+        Start-Sleep -Seconds 1
+        $before = Bounds $hwnd
+        Quit $p 'tray'
+        Check (-not (Select-String -Quiet 'did not take the tray icon' (Join-Path $Out 'tray.stderr.log'))) 'the notification area took the icon'
+    }
+    finally { StopApp $p 'tray' }
+
+    $p = StartApp 'restore' @('-lang', 'zh-Hant')
+    try {
+        $hwnd = MainWindow $p
+        CheckShown $hwnd 'restore: start'
+        Start-Sleep -Seconds 3
+        $after = Bounds $hwnd
+        Check ($after -eq $before) "the window comes back at $after, was $before"
+        Quit $p 'restore'
+    }
+    finally { StopApp $p 'restore' }
+}
+
+function StartAtLogin {
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $on = Start-Process $exe -ArgumentList '-autostart', 'on' -PassThru -Wait
+    Check ($on.ExitCode -eq 0) "-autostart on exit code $($on.ExitCode)"
+    $command = (Get-Item $runKey).GetValue('aghub-go-dev')
+    Check ($command -eq "`"$exe`" --mygo-opened-at-login") "Run entry: $command"
+    # MyGo's entry, and the one the Tauri build wrote.
+    foreach ($arg in '--mygo-opened-at-login', '--minimized') {
+        $run = "login$arg"
+        $p = StartApp $run @($arg)
+        try {
+            $hwnd = MainWindow $p
+            Start-Sleep -Seconds 5
+            Check ($hwnd -ne [IntPtr]::Zero -and -not [Win.Api]::IsWindowVisible($hwnd) -and -not $p.HasExited) "$arg starts in the tray"
+            TrayDoubleClick $p
+            CheckShown $hwnd "$arg then a double click"
+            Start-Sleep -Seconds 2
+            WindowShot "$run-window" $hwnd
+            Quit $p $run
+        }
+        finally { StopApp $p $run }
+    }
+    $off = Start-Process $exe -ArgumentList '-autostart', 'off' -PassThru -Wait
+    Check ($off.ExitCode -eq 0 -and $null -eq (Get-Item $runKey).GetValue('aghub-go-dev')) '-autostart off removes the Run entry'
+}
+
 function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [switch]$type, [switch]$maximize) {
+    # Every picture starts from the default size and position.
+    Remove-Item $stateFile -ErrorAction SilentlyContinue
     $start = @{
         FilePath               = Join-Path $Bin 'aghub.exe'
         PassThru               = $true
@@ -160,9 +350,8 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
         }
         if ($type) { TypeInSearch $hwnd $run }
         if ($close -eq 'button') { ClickCaption $hwnd 0 } else { [void]$p.CloseMainWindow() }
-        $exited = $p.WaitForExit(15000)
-        Check $exited "$run exits after closing by $close"
-        if ($exited) { Check ($p.ExitCode -eq 0) "$run exit code $($p.ExitCode)" }
+        CheckHidden $p $hwnd "$run closing by $close"
+        Quit $p $run
     }
     finally {
         if (-not $p.HasExited) { $p.Kill() }
@@ -215,8 +404,14 @@ try {
         Theme 1
         Run '150-light' @('-lang', 'zh-Hant') 'button' 144 -type -maximize
     }
+    [void][Win.Api]::SystemParametersInfo(0x9F, 0, [IntPtr]::Zero, 1)
+    Start-Sleep -Seconds 3
+    TrayAndLinks
+    StartAtLogin
 }
 finally {
+    Remove-Item 'HKCU:\Software\Classes\aghub' -Recurse -ErrorAction SilentlyContinue
+    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'aghub-go-dev' -ErrorAction SilentlyContinue
     [void][Win.Api]::SystemParametersInfo(0x9F, 0, [IntPtr]::Zero, 1)
     Stop-Process -Id $stub.Id -Force
 }
