@@ -61,7 +61,7 @@ func ResolveExisting(path string) string {
 	}
 	for split := len(parts); split >= 0; split-- {
 		prefix := root + strings.Join(parts[:split], string(os.PathSeparator))
-		if resolved, err := filepath.EvalSymlinks(prefix); err == nil {
+		if resolved, err := canonicalize(prefix); err == nil {
 			return apply(resolved, parts[split:])
 		}
 	}
