@@ -55,11 +55,20 @@ var sharedClient = &http.Client{CheckRedirect: func(req *http.Request, via []*ht
 	if len(via) >= 10 {
 		return errors.New("too many redirects")
 	}
-	if req.URL.Host != via[len(via)-1].URL.Host {
+	// net/http copies the first request's headers onto every hop, so a token
+	// dropped on an earlier hop has to be dropped again.
+	previous := via[len(via)-1]
+	if previous.Header.Get("Authorization") == "" || !sameOrigin(previous.URL.String(), req.URL.String()) {
 		req.Header.Del("Authorization")
 	}
 	return nil
 }}
+
+func sameOrigin(a, b string) bool {
+	x, errX := parseWebURL(a)
+	y, errY := parseWebURL(b)
+	return errX == nil && errY == nil && x.scheme == y.scheme && x.host == y.host && x.port == y.port
+}
 
 type netTransport struct{}
 

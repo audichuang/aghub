@@ -611,3 +611,44 @@ func TestTransportDropsTokenOnCrossHostRedirect(t *testing.T) {
 		t.Error(string(res.Body))
 	}
 }
+
+func TestRedirectKeepsTokenOnlyWithinOneOrigin(t *testing.T) {
+	for _, c := range []struct {
+		previous, next string
+		keep           bool
+	}{
+		{"https://api.github.com/x", "https://api.github.com/y", true},
+		{"https://api.github.com/x", "https://api.github.com:443/y", true},
+		{"https://api.github.com/x", "http://api.github.com/x", false},
+		{"https://api.github.com/x", "http://api.github.com:443/x", false},
+		{"https://api.github.com/x", "https://api.github.com:444/x", false},
+		{"https://api.github.com/x", "https://codeload.github.com/x", false},
+	} {
+		previous := must(http.NewRequest("GET", c.previous, nil))
+		next := must(http.NewRequest("GET", c.next, nil))
+		previous.Header.Set("Authorization", "Bearer SECRET")
+		next.Header.Set("Authorization", "Bearer SECRET")
+		check(t, sharedClient.CheckRedirect(next, []*http.Request{previous}))
+		if keep := next.Header.Get("Authorization") != ""; keep != c.keep {
+			t.Errorf("%s -> %s: kept %v", c.previous, c.next, keep)
+		}
+	}
+}
+
+func TestTransportNeverRestoresADroppedToken(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/end" {
+			http.Redirect(w, r, "/end", http.StatusFound)
+			return
+		}
+		io.WriteString(w, "auth="+r.Header.Get("Authorization"))
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
+	defer srv.Close()
+	res, err := NewHTTPTransport().Execute(HTTPRequest{URL: srv.URL, Headers: buildHeaders("SECRET", true, acceptRaw)})
+	check(t, err)
+	if string(res.Body) != "auth=" {
+		t.Error(string(res.Body))
+	}
+}
