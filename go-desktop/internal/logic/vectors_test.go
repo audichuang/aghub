@@ -343,6 +343,16 @@ var answers = map[string]any{
 	"skill-detail-helpers.buildLocationGroups": func(items []api.SkillResponse, all []pick) []LocationGroup {
 		return BuildLocationGroups(items, ids(all))
 	},
+	"group-plugins-by-marketplace.pluginMarketplaceKey": PluginMarketplaceKey,
+	"group-plugins-by-marketplace.groupByMarketplace": func(plugins []pick) any {
+		key := func(p pick) string { return PluginMarketplaceKey(p.ID) }
+		groups := GroupByMarketplace(plugins, key, func(p pick) (string, bool) { return key(p), p.ID > "c" })
+		return mapped(groups, func(g MarketplaceGroup[pick]) any {
+			return map[string]any{"key": g.Key, "label": g.Label, "isGithub": g.IsGithub, "items": mapped(g.Items, func(p pick) any {
+				return map[string]any{"id": p.ID}
+			})}
+		})
+	},
 	"search.skill": SkillMatches,
 	"search.mcp":   McpGroupMatches,
 }

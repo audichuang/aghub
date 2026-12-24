@@ -317,6 +317,17 @@ func TestSidebarPreferences(t *testing.T) {
 	}
 }
 
+func TestMergeAvailability(t *testing.T) {
+	got := MergeAvailability(
+		[]api.AgentInfo{{ID: "a"}, {ID: "b"}, {ID: "c"}},
+		[]api.AgentAvailabilityDto{{ID: "a", IsAvailable: true}, {ID: "b", IsAvailable: true}},
+		[]string{"b"},
+	)
+	if !got[0].IsUsable || got[1].IsUsable || !got[1].IsDisabled || got[2].IsUsable || got[2].Availability.ID != "c" {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestSettleInstalls(t *testing.T) {
 	agents := []api.AgentInfo{{ID: "claude", DisplayName: "Claude"}}
 	pending := PendingInstalls([]string{"claude", "x"}, agents)

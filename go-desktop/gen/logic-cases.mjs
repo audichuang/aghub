@@ -164,6 +164,11 @@ export async function cases(real, record, encode) {
 		all,
 	]);
 
+	const plugins = ["a@z", "b@claude-plugins-official", "c", "d@Alpha", "e@z", "f@x@beta"].map((id) => ({ id }));
+	for (const { id } of plugins) run("group-plugins-by-marketplace.pluginMarketplaceKey", [id]);
+	const key = (p) => real["lib/group-plugins-by-marketplace"].pluginMarketplaceKey(p.id);
+	run("group-plugins-by-marketplace.groupByMarketplace", [plugins, key, (p) => ({ label: key(p), isGithub: p.id > "c" })], [plugins]);
+
 	// The two Fuse searches: which rows a query keeps.
 	let seed = 7;
 	const pick = (n) => (seed = (seed * 48271) % 2147483647) % n;
