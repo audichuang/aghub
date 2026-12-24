@@ -10,6 +10,65 @@ import (
 // Rust renames agents.json.tmp over agents.json, so a symlinked file becomes a
 // regular one and a private mode is reset. The Go build keeps both: the one
 // expected difference, spelled out here.
+// A dangling link into a folder that exists is written through and stays, where
+// Rust replaces it. One that leads nowhere writable is replaced, as in Rust.
+func TestAgentsFileDanglingLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix only: symlinks")
+	}
+	for _, c := range []struct {
+		name, target string
+		kept         bool
+	}{
+		{"folder exists", "dotfiles/agents.json", true},
+		{"folder missing", "nodir/agents.json", false},
+		{"folder read only", "ro/agents.json", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.name == "folder read only" && os.Getuid() == 0 {
+				t.Skip("root ignores file modes")
+			}
+			base := tempBase(t)
+			one := func(name, bin string) (result, os.FileMode, string) {
+				s := newSandbox(t, base, name)
+				path := filepath.Join(s.Vars["AGHUB_DATA_DIR"], "agents.json")
+				target := filepath.Join(s.Root, c.target)
+				for _, dir := range []string{"dotfiles", "ro"} {
+					s.write(filepath.Join(s.Root, dir, "keep"), "")
+				}
+				ro := filepath.Join(s.Root, "ro")
+				if err := os.Chmod(ro, 0o500); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(ro, 0o700) })
+				s.symlink(target, path)
+				r := s.exec(bin, line("agents disable claude")...)
+				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+				info, err := os.Lstat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(target); name == "g" && c.kept != (err == nil) {
+					t.Errorf("target: %v", err)
+				}
+				return r, info.Mode(), string(text)
+			}
+			want, rustMode, rustText := one("o", oracleBin)
+			got, mode, text := one("g", goBin)
+			if got != want || got.code != 0 || text != rustText {
+				t.Errorf("got %+v %q\nwant %+v %q", got, text, want, rustText)
+			}
+			if !rustMode.IsRegular() || c.kept != (mode&os.ModeSymlink != 0) || !c.kept && mode != rustMode {
+				t.Errorf("modes: go %v, rust %v", mode, rustMode)
+			}
+		})
+	}
+}
+
 func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("unix only: mode bits and symlinks")

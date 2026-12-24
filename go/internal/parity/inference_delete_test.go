@@ -206,6 +206,14 @@ func deleteCases() []deleteCase {
 		{name: "opencode numbers", setup: world(func(f *agentFiles) {
 			f.openCode = `{"provider": {"kept": {"options": {"a": [1.50, 1e5, -0], "b": [1.50, 1e5]}, "name": "k"}, "acme": {"options": {"baseURL": "` + acmeURL + `", "apiKey": "sk-acme"}}}}`
 		})},
+		// An exponent of -0 is not the number -0.
+		{name: "opencode exponent minus zero", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{
+				openCode:     `{"x":2.5e-0,"y":[1e-0,1E-0],"provider":{"acme":{"options":{"baseURL":"` + acmeURL + `","apiKey":"sk-acme"}}}}`,
+				openCodeAuth: `{"zed":{"expires":1e-0},"acme":{"type":"api","key":"sk-acme"}}`,
+			}.write(s)
+		}},
 		{name: "opencode invalid", setup: world(func(f *agentFiles) { f.openCode = "{ \"provider\": " })},
 		{name: "opencode wrong type", setup: world(func(f *agentFiles) { f.openCode = `{"provider": {"a": {"options": 1}}}` })},
 		{name: "opencode null provider", setup: world(func(f *agentFiles) { f.openCode = `{"provider": null}` })},

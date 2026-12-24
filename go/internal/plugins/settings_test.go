@@ -36,3 +36,22 @@ func TestUpdateSettingsKeepsLinkAndMode(t *testing.T) {
 		t.Errorf("target: %s %v", text, err)
 	}
 }
+
+// A link into a missing folder cannot be written through; Rust replaces it.
+func TestUpdateSettingsReplacesDeadLink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "settings.json")
+	if err := os.Symlink(filepath.Join(dir, "gone", "settings.json"), link); err != nil {
+		t.Skip("symlinks unavailable: ", err)
+	}
+	if err := UpdateSettings(link, output.Log{}, func(o *jsonc.Object) { o.Set("a@b", "v") }); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(link)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("settings.json: %v %v", info, err)
+	}
+	if text, err := os.ReadFile(link); err != nil || !strings.Contains(string(text), `"a@b": "v"`) {
+		t.Errorf("settings.json: %s %v", text, err)
+	}
+}

@@ -316,6 +316,7 @@ var deleteChanges = func() map[string][]deleteChange {
   |         ^
 string values must be quoted, expected literal string
 `))
+	add("broken codex auth with the key", refused("invalid codex credential store at <ROOT>/home/.codex/auth.json: expected `,` or `}` at line 1 column 29"))
 	add("broken claude with the key", refused("invalid claude provider config at <ROOT>/home/.claude/settings.json: key must be a string at line 1 column 3"))
 	return changes
 }()
@@ -474,6 +475,12 @@ func fixedDeleteCases() []deleteCase {
 			agentFiles{codex: "experimental_bearer_token = \"sk-acme\"\nmodel = \n"}.write(s)
 		}},
 		{name: "broken claude with the key", setup: claudeOnly("{ // sk-acme\n}", nil)},
+		// The table takes its key from auth.json, which does not parse.
+		{name: "broken codex auth with the key", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: "[model_providers.twin]\nbase_url = \"" + acmeURL + "\"\nrequires_openai_auth = true\n",
+				codexAuth: `{"OPENAI_API_KEY":"sk-acme" bad`}.write(s)
+		}},
 		// Without the key they are not the deletion's business, as in Rust.
 		{name: "broken configs without the key", setup: func(s *sandbox) {
 			deleteWorld(s, bothKeys)
