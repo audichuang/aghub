@@ -17,8 +17,7 @@ var team = []struct{ name, role, avatar, url string }{
 
 func (v *view) application() {
 	t := v.e.T
-	// The update check, the scheduled skill check and the onboarding have no
-	// implementation here yet.
+	// The onboarding has no implementation here yet.
 	missing := t.T("notAvailable")
 	later := func(label string) {
 		kit.Button(kit.Secondary, kit.ButtonSm, "", label, func() {}).Disabled(true).Tooltip(missing)
@@ -26,12 +25,9 @@ func (v *view) application() {
 	card().Children(func() {
 		setting(t.T("appName"), cmp.Or(v.h.Name(), "aghub"), nil)
 		setting(t.T("version"), cmp.Or(v.h.Version(), missing), nil)
-		setting(t.T("updates"), missing, func() { later(t.T("checkForUpdates")) })
+		v.updates()
 		v.autostart()
-		ui.Row().Style(s.Gap(kit.Space4), s.Align(s.Start)).Children(func() {
-			texts(t.T("skillCheckScheduleHeading"), t.T("skillCheckScheduleDescription"), missing)
-			kit.Switch(ui.NewSignal(false), "").Label(t.T("skillCheckScheduleHeading")).Disabled(true)
-		})
+		v.schedule()
 		setting(t.T("onboarding"), t.T("onboardingDescription")+"\n"+missing, func() {
 			ui.Row().Style(s.Gap(kit.Space2)).Children(func() {
 				later(t.T("showWelcome"))
@@ -75,6 +71,7 @@ func (v *view) autostart() {
 	setting(t.T("settingsAutostartHeading"), t.T("settingsAutostartDescription"), func() {
 		on := ui.NewSignal(enabled)
 		toggle := kit.Switch(on, "").Label(t.T("settingsAutostartToggleLabel"))
+		toggle.Style(s.AlignSelf(s.Center))
 		toggle.OnChange(func() {
 			wanted := on.Peek()
 			if err := v.h.SetAutostart(wanted); err != nil {
