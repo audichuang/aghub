@@ -129,7 +129,8 @@ func (b netBody) Close() error {
 }
 
 // recordReader tells a failed body read apart from a failure of whatever
-// consumed the body.
+// consumed the body. The first failure is kept: reading again reports a
+// different one.
 type recordReader struct {
 	r   io.Reader
 	err error
@@ -137,7 +138,7 @@ type recordReader struct {
 
 func (r *recordReader) Read(p []byte) (int, error) {
 	n, err := r.r.Read(p)
-	if err != nil && err != io.EOF {
+	if err != nil && err != io.EOF && r.err == nil {
 		r.err = err
 	}
 	return n, err
@@ -291,6 +292,14 @@ func (g *GithubRest) execute(url string, headers http.Header, deadline time.Time
 	res, err := g.Transport.Execute(HTTPRequest{URL: url, Headers: headers, Timeout: timeout})
 	if err != nil {
 		return res, restFallback("transport error: " + err.Error())
+	}
+	// As in Rust, a body that cannot be read whole is reported instead of its
+	// status.
+	if res.Status < 200 || res.Status >= 300 {
+		if _, err := io.Copy(io.Discard, res.Body); err != nil {
+			res.Body.Close()
+			return HTTPResponse{}, restFallback("transport error: " + err.Error())
+		}
 	}
 	return res, nil
 }

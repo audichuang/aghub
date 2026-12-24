@@ -188,10 +188,12 @@ func TestReleaseWaitsForEveryResolve(t *testing.T) {
 	clean()
 }
 
-func failingBlobs(fail HTTPResponse, err error) responder {
+// failingBlobs answers each blob request with a response of its own: the blobs
+// are fetched concurrently.
+func failingBlobs(fail func() (HTTPResponse, error)) responder {
 	return func(r HTTPRequest) (HTTPResponse, error) {
 		if _, ok := requestedBlob(r.URL); ok {
-			return fail, err
+			return fail()
 		}
 		return happy(r)
 	}
@@ -200,13 +202,16 @@ func failingBlobs(fail HTTPResponse, err error) responder {
 func TestNoTempLeftAfterFailure(t *testing.T) {
 	origin := buildOrigin(t)
 	clean := privateTemp(t)
-	cut := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(errors.New("operation was canceled")))
+	cutBody := func() (HTTPResponse, error) {
+		cut := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(errors.New("operation was canceled")))
+		return HTTPResponse{Status: 200, Headers: http.Header{}, Body: io.NopCloser(cut)}, nil
+	}
 	for name, c := range map[string]struct {
 		respond responder
 		timeout time.Duration
 	}{
-		"status": {failingBlobs(reply(500, "")), 0},
-		"body":   {failingBlobs(HTTPResponse{Status: 200, Headers: http.Header{}, Body: io.NopCloser(cut)}, nil), 0},
+		"status": {failingBlobs(func() (HTTPResponse, error) { return reply(500, "") }), 0},
+		"body":   {failingBlobs(cutBody), 0},
 		"deadline": {func(r HTTPRequest) (HTTPResponse, error) {
 			time.Sleep(30 * time.Millisecond)
 			return happy(r)
@@ -398,10 +403,66 @@ func TestStreamedTreeMatchesWholeDocumentDecode(t *testing.T) {
 
 	// A rune split across reads is still valid UTF-8; a cut one is not.
 	text := "\"\u00e9\u4e2d\U0001F600\""
-	if got, err := io.ReadAll(&utf8Reader{r: iotest.OneByteReader(strings.NewReader(text))}); err != nil || string(got) != text {
+	if got, err := io.ReadAll(&serdeReader{r: iotest.OneByteReader(strings.NewReader(text))}); err != nil || string(got) != text {
 		t.Error(string(got), err)
 	}
-	if _, err := io.ReadAll(&utf8Reader{r: strings.NewReader("a\xe4\xb8")}); err == nil {
+	if _, err := io.ReadAll(&serdeReader{r: strings.NewReader("a\xe4\xb8")}); err == nil {
 		t.Error("truncated rune accepted")
+	}
+}
+
+// failThen fails with one error, then with another, as a timed out connection
+// does when it is read again.
+type failThen struct{ n int }
+
+func (f *failThen) Read([]byte) (int, error) {
+	f.n++
+	if f.n == 1 {
+		return 0, errors.New("first failure")
+	}
+	return 0, errors.New("use of closed network connection")
+}
+
+// A cut off body is a transport error carrying the first failure, on success
+// and error statuses alike.
+func TestCutBodyReportsTheReadFailure(t *testing.T) {
+	for _, path := range []string{"/commits/", "/git/trees/", "/git/blobs/"} {
+		for _, status := range []int{200, 500} {
+			g, _ := backendWith(func(r HTTPRequest) (HTTPResponse, error) {
+				if strings.Contains(r.URL, path) {
+					body := io.MultiReader(strings.NewReader("{"), &failThen{})
+					return HTTPResponse{Status: status, Headers: http.Header{}, Body: io.NopCloser(body)}, nil
+				}
+				return happy(r)
+			})
+			snap, err := g.Resolve(githubRef, nil)
+			if err == nil {
+				err = g.Materialize(snap, []string{"skills/other"}, t.TempDir()+"/d")
+			}
+			if err == nil || !strings.HasSuffix(err.Error(), "transport error: first failure") {
+				t.Error(path, status, err)
+			}
+		}
+	}
+}
+
+func TestJSONNestingStopsWhereSerdeDoes(t *testing.T) {
+	nest := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
+	for name, decode := range map[string]func(*json.Decoder) error{
+		"skipped": skipValue,
+		"decoded": func(d *json.Decoder) error { var v any; return d.Decode(&v) },
+	} {
+		for body, ok := range map[string]bool{
+			nest(maxJSONDepth):     true,
+			nest(maxJSONDepth + 1): false,
+			nest(20000):            false,
+			// Brackets in a string do not nest.
+			`["\"` + strings.Repeat("[{", 100) + `\\"]`: true,
+		} {
+			err := decodeDocument(iotest.OneByteReader(strings.NewReader(body)), decode)
+			if (err == nil) != ok {
+				t.Errorf("%s %.20s (%d bytes): %v", name, body, len(body), err)
+			}
+		}
 	}
 }

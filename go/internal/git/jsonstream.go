@@ -9,10 +9,14 @@ import (
 
 var errInvalidJSON = errors.New("invalid JSON")
 
+// maxJSONDepth is serde_json's recursion limit: it refuses the 128th nested
+// array or object.
+const maxJSONDepth = 127
+
 // decodeDocument runs decode over exactly one JSON value, as strict as serde
-// about UTF-8 and trailing bytes.
+// about UTF-8, nesting and trailing bytes.
 func decodeDocument(r io.Reader, decode func(*json.Decoder) error) error {
-	d := json.NewDecoder(&utf8Reader{r: r})
+	d := json.NewDecoder(&serdeReader{r: r})
 	d.UseNumber()
 	if err := decode(d); err != nil {
 		return errInvalidJSON
@@ -86,17 +90,37 @@ func skipRest(d *json.Decoder, first json.Token) error {
 	}
 }
 
-// utf8Reader fails on invalid UTF-8, which encoding/json would silently replace.
-type utf8Reader struct {
-	r    io.Reader
-	tail []byte // a rune split across reads
+// serdeReader fails on what serde refuses and encoding/json lets through:
+// invalid UTF-8, which it would silently replace, and deep nesting, which its
+// Token never limits.
+type serdeReader struct {
+	r                 io.Reader
+	tail              []byte // a rune split across reads
+	depth             int
+	inString, escaped bool
 }
 
-func (u *utf8Reader) Read(p []byte) (int, error) {
-	n, err := u.r.Read(p)
+func (s *serdeReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	for _, c := range p[:n] {
+		switch {
+		case s.escaped:
+			s.escaped = false
+		case s.inString:
+			s.escaped, s.inString = c == '\\', c != '"'
+		case c == '"':
+			s.inString = true
+		case c == '{' || c == '[':
+			if s.depth++; s.depth > maxJSONDepth {
+				return 0, errInvalidJSON
+			}
+		case c == '}' || c == ']':
+			s.depth--
+		}
+	}
 	data := p[:n]
-	if len(u.tail) > 0 {
-		data = append(u.tail, data...)
+	if len(s.tail) > 0 {
+		data = append(s.tail, data...)
 	}
 	cut := len(data)
 	for i := len(data) - 1; i >= max(0, len(data)-utf8.UTFMax); i-- {
@@ -110,6 +134,6 @@ func (u *utf8Reader) Read(p []byte) (int, error) {
 	if !utf8.Valid(data[:cut]) || (err == io.EOF && cut < len(data)) {
 		return 0, errInvalidJSON
 	}
-	u.tail = append([]byte(nil), data[cut:]...)
+	s.tail = append([]byte(nil), data[cut:]...)
 	return n, err
 }
