@@ -2,6 +2,7 @@ package lock
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/user"
@@ -180,6 +181,13 @@ func AtomicWrite(path string, content []byte) (err error) {
 	}
 	tmp, err := os.CreateTemp(dir, ".lock.*")
 	if err != nil {
+		// Rust's tempfile names the file it could not create.
+		var failed *fs.PathError
+		if errors.As(err, &failed) {
+			own := IOError(err)
+			own.Msg += fmt.Sprintf(" at path %q", failed.Path)
+			return own
+		}
 		return err
 	}
 	defer func() {
