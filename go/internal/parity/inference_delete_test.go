@@ -204,6 +204,16 @@ func deleteCases() []deleteCase {
 		{name: "opencode invalid", setup: world(func(f *agentFiles) { f.openCode = "{ \"provider\": " })},
 		{name: "opencode wrong type", setup: world(func(f *agentFiles) { f.openCode = `{"provider": {"a": {"options": 1}}}` })},
 		{name: "opencode null provider", setup: world(func(f *agentFiles) { f.openCode = `{"provider": null}` })},
+		{name: "opencode null options", setup: world(func(f *agentFiles) {
+			f.openCode = `{"provider": {"acme": {"options": {"baseURL": "` + acmeURL + `", "apiKey": "sk-acme"}}, "k": {"options": null}, "m": {"models": {"a": {"options": null}}}}}`
+		})},
+		// The url crate rejects the host, so both sides compare as written.
+		{name: "opencode invalid punycode host", setup: func(s *sandbox) {
+			world(func(f *agentFiles) {
+				f.openCode = `{"provider": {"m": {"options": {"baseURL": "https://a.xn--a", "apiKey": "sk-acme"}}, "k": {}}}`
+			})(s)
+			sqlite(s, "UPDATE inference_providers SET api_base_url = 'https://a.xn--a' WHERE id = '"+idA+"'")
+		}},
 		{name: "opencode not an object", setup: world(func(f *agentFiles) { f.openCode = "[]" })},
 		{name: "opencode auth invalid", args: "--json inference delete --yes " + idA, setup: world(func(f *agentFiles) { f.openCodeAuth = "{ nope }" })},
 		{name: "sql delete fails", setup: func(s *sandbox) {

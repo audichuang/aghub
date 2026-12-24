@@ -34,14 +34,33 @@ func domainToASCII(domain string) (string, error) {
 	labels := strings.Split(mapped.String(), ".")
 	for i, label := range labels {
 		if rest, ok := strings.CutPrefix(label, "xn--"); ok {
-			if decoded, ok := punycodeDecode(rest); !ok || isASCII(string(decoded)) {
+			if decoded, ok := punycodeDecode(rest); !ok || isASCII(string(decoded)) || !validLabel(decoded) {
 				return "", errIDNA
 			}
 		} else if !isASCII(label) {
+			if !validLabel([]rune(label)) {
+				return "", errIDNA
+			}
 			labels[i] = "xn--" + punycodeEncode([]rune(label))
 		}
 	}
 	return strings.Join(labels, "."), nil
+}
+
+// validLabel reports whether a decoded label holds only code points UTS #46
+// keeps as they are.
+func validLabel(label []rune) bool {
+	for i, r := range label {
+		switch {
+		case i == 0 && unicode.Is(unicode.M, r):
+			return false
+		case r == '\u200c' || r == '\u200d' || r < utf8.RuneSelf:
+		case !unicode.IsGraphic(r) || unicode.IsSpace(r) || unicode.ToLower(r) != r || r == utf8.RuneError ||
+			r == '\u3002' || r >= '\uff01' && r <= '\uff61' || r >= '\ufe00' && r <= '\ufe0f':
+			return false
+		}
+	}
+	return true
 }
 
 func isASCII(s string) bool {

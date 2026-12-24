@@ -77,8 +77,9 @@ func (OpenCode) Capabilities() Capabilities {
 // The serde types of schema.rs; unknown members are kept.
 var (
 	optionalText = &jsonc.Type{Kind: jsonc.String, Optional: true}
-	anyMap       = &jsonc.Type{Kind: jsonc.Map}
-	modelType    = &jsonc.Type{Kind: jsonc.Struct, Name: "OpenCodeModelConfig", Flatten: true, Fields: []jsonc.Field{
+	// serde_json::Map also reads null, as an empty map; a BTreeMap does not.
+	anyMap    = &jsonc.Type{Kind: jsonc.Map, Optional: true}
+	modelType = &jsonc.Type{Kind: jsonc.Struct, Name: "OpenCodeModelConfig", Flatten: true, Fields: []jsonc.Field{
 		{Name: "id", Type: optionalText}, {Name: "name", Type: optionalText}, {Name: "options", Type: anyMap},
 	}}
 	providerType = &jsonc.Type{Kind: jsonc.Struct, Name: "OpenCodeProviderConfig", Flatten: true, Fields: []jsonc.Field{

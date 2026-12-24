@@ -122,6 +122,10 @@ func TestParseWebURLErrors(t *testing.T) {
 		"https://CORP\\alice:PW@tfs/x": nil,
 		"ssh://u:p/w@host/x":           errPort,
 		"github.com:o/r":               nil,
+		// Punycode that decodes to a control, and a private-use code point.
+		"https://a.xn--a/v1":   errIDNA,
+		"https://\ue000.com":   errIDNA,
+		"https://xn--ls8h.com": nil,
 	} {
 		if _, err := parseWebURL(in); err != want {
 			t.Errorf("%q: %v, want %v", in, err, want)
