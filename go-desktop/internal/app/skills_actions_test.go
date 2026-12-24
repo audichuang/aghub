@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,6 +163,46 @@ func TestAddMenuAndSourceViewAreTheSeam(t *testing.T) {
 	a.press(zh.T("viewSkillSource"))
 	a.sees("Not ported yet")
 	if got := a.Location(); !strings.HasPrefix(got, "/skills?source=") {
+		t.Errorf("at %s", got)
+	}
+}
+
+func TestStarSkill(t *testing.T) {
+	a := openActions(t, nil)
+	a.quiet()
+	check := func(want []string, label, first string) {
+		t.Helper()
+		if got, err := a.env.Store.StarredSkills(); err != nil || !slices.Equal(got, want) {
+			t.Errorf("starred %q %v, want %q", got, err, want)
+		}
+		if _, ok := a.AccessByRole(ui.RoleButton, label); !ok {
+			t.Errorf("no button %q", label)
+		}
+		if names := a.list.Names(); names[0] != first {
+			t.Errorf("the list shows %v, want %s first", names, first)
+		}
+	}
+	a.press(zh.T("starSkill"))
+	check([]string{"pdf"}, zh.T("unstarSkill"), "pdf")
+	a.press(zh.T("unstarSkill"))
+	check(nil, zh.T("starSkill"), "docx")
+}
+
+func TestStarSkillFails(t *testing.T) {
+	a := openActions(t, func(m *Model) {
+		if err := m.env.Store.Set("starredSkills", 7); err != nil {
+			t.Fatal(err)
+		}
+	})
+	a.quiet()
+	a.press(zh.T("starSkill"))
+	a.sees(zh.T("favoriteSaveError"))
+}
+
+func TestSearchOnSkillsSh(t *testing.T) {
+	a := openActions(t, nil)
+	a.press(zh.T("searchOnSkillsSh"))
+	if got := a.Location(); got != "/skills-sh/search?q=pdf" {
 		t.Errorf("at %s", got)
 	}
 }
