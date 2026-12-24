@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
@@ -43,10 +44,10 @@ func makeParent(path string) error {
 	return nil
 }
 
-// writeText is fs::write, as the Rust adapters use it: in place, so a symlinked
-// config stays a link and the file keeps its mode.
+// writeText is where the Rust adapters use fs::write, which truncates first;
+// here a crash or a full disk leaves the old config whole.
 func writeText(path, content string) error {
-	if err := os.WriteFile(path, []byte(content), 0o666); err != nil {
+	if err := atomicfile.WriteFile(path, []byte(content), 0o666); err != nil {
 		return ioError(err)
 	}
 	return nil

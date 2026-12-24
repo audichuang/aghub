@@ -4,14 +4,13 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -67,9 +66,9 @@ func Save(d *agents.Dialect, path string, servers []model.McpServer) error {
 	case err != nil:
 		return model.IOError(err)
 	case hardLinked(info):
-		// A rename would split the link, so rewrite in place. Not crash safe,
-		// but the caller holds the mutation lock.
-		if err := os.WriteFile(backing, []byte(content), 0o666); err != nil {
+		// A rename would split the link, so this rewrites in place. Not crash
+		// safe, but the caller holds the mutation lock.
+		if err := atomicfile.WriteFile(backing, []byte(content), 0o666); err != nil {
 			return model.IOError(err)
 		}
 		return nil
@@ -80,75 +79,29 @@ func Save(d *agents.Dialect, path string, servers []model.McpServer) error {
 	return Replace(lock.Verbatim(backing), content, info, nil, true)
 }
 
-// Replace writes content to a temp file beside path, syncs it and renames it
-// over path. keep carries the mode of the file being replaced; a new file gets
-// what a plain create would. check runs just before the rename. named is for the
-// writers that use the tempfile crate in Rust, whose failed create or write
-// names the temp file.
-func Replace(path, content string, keep fs.FileInfo, check func() error, named bool) (err error) {
-	var tmp *os.File
-	var name string
-	dir, _ := filepath.Split(path)
-	dir = strings.TrimRight(dir, "/"+string(os.PathSeparator))
-	for {
-		name = dir + string(os.PathSeparator) + ".tmp" + randomSuffix()
-		tmp, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
-		if !errors.Is(err, fs.ErrExist) {
-			break
+// Replace renames a new file holding content over path (see atomicfile.Replace).
+// check runs just before the rename. named is for the writers that use the
+// tempfile crate in Rust, whose failed create or write names the temp file.
+func Replace(path, content string, keep fs.FileInfo, check func() error, named bool) error {
+	var refused error
+	err := atomicfile.Replace(path, []byte(content), keep, 0o666, func(string) error {
+		if check != nil {
+			refused = check()
 		}
-	}
-	atTemp := func(err error) error {
-		failed := model.IOError(err)
-		if named {
-			failed.Message += " at path " + jsonc.Quote(name)
-		}
-		return failed
-	}
-	if err != nil {
-		return atTemp(err)
-	}
-	defer func() {
-		if err != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
-		}
-	}()
-	io := func(err error) error {
-		if err != nil {
-			return model.IOError(err)
-		}
+		return refused
+	})
+	var temp *atomicfile.TempError
+	switch {
+	case err == nil:
 		return nil
+	case refused != nil:
+		return refused
 	}
-	if keep != nil {
-		if err := io(tmp.Chmod(keep.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky))); err != nil {
-			return err
-		}
+	failed := model.IOError(err)
+	if named && errors.As(err, &temp) {
+		failed.Message += " at path " + jsonc.Quote(temp.Name)
 	}
-	if _, err := tmp.WriteString(content); err != nil {
-		return atTemp(err)
-	}
-	if err := io(tmp.Sync()); err != nil {
-		return err
-	}
-	if err := io(tmp.Close()); err != nil {
-		return err
-	}
-	if check != nil {
-		if err := check(); err != nil {
-			return err
-		}
-	}
-	return io(os.Rename(tmp.Name(), path))
-}
-
-// randomSuffix is six alphanumerics, the tempfile crate's shape.
-func randomSuffix() string {
-	const alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	var b [6]byte
-	for i := range b {
-		b[i] = alnum[rand.IntN(len(alnum))]
-	}
-	return string(b[:])
+	return failed
 }
 
 // BackingPath is the file a write to path must replace: a symlink is followed,

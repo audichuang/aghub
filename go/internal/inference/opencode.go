@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 )
@@ -197,12 +198,7 @@ func (a OpenCode) writeAuth(auth *jsonc.Object) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(a.AuthPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return ioError(err)
-	}
-	_, err = file.WriteString(content)
-	if err = errors.Join(err, file.Close()); err != nil {
+	if err := atomicfile.WriteFile(a.AuthPath, []byte(content), 0o600); err != nil {
 		return ioError(err)
 	}
 	if err := chmodPrivate(a.AuthPath); err != nil {
