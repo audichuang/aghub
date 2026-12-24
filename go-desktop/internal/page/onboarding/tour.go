@@ -163,7 +163,8 @@ func (c *controller) popover(panel ui.Element, t *tour, i int, target func() ui.
 	st, tr := t.steps[i], c.e.T
 	panel.Role(ui.RoleDialog).Label(st.title).Style(
 		s.MinWidth(304), s.MaxWidth(352), s.Padding(16), s.Radius(stageRadius), s.Background(kit.Surface),
-		s.BorderWidth(1), s.BorderColor(kit.Border), s.Shadow(kit.OverlayShadow), s.Align(s.Stretch),
+		s.BorderWidth(1), s.BorderColor(kit.Border.Alpha(.88)), s.Align(s.Stretch),
+		s.Shadow(s.BoxShadow{Y: 24, Blur: 64, Color: kit.Foreground.Alpha(.12)}),
 	)
 	panel.DrawOver(func(p *ui.Painter, r ui.Rect) { p.Fill(arrow(r, target(), st.side, st.align), kit.Surface, 0) })
 	panel.Children(func() {
