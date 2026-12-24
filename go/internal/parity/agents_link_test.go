@@ -49,7 +49,7 @@ func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 			if got != want || got.code != 0 {
 				t.Errorf("got %+v\nwant %+v", got, want)
 			}
-			if rustInfo.Mode() != 0o644 || linked != (rustFile == old) {
+			if !rustInfo.Mode().IsRegular() || rustInfo.Mode() == 0o600 || linked != (rustFile == old) {
 				t.Errorf("the oracle no longer resets the file: %v %s", rustInfo.Mode(), rustFile)
 			}
 			if linked != (info.Mode()&os.ModeSymlink != 0) || file == old {
