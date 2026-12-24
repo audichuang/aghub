@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/agents"
-	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -22,6 +21,7 @@ type scenario struct {
 	name    string
 	fixture func(*sandbox)
 	steps   []string // one command line each; "+" stands for a space in a value
+	done    func()   // after a binary's steps, before the profile is wiped
 }
 
 // tempName is a temp file named in an I/O error; its suffix is random.
@@ -47,22 +47,8 @@ func words(line string) []string {
 // tree is every file the sandbox holds, with its mode and content.
 func (s *sandbox) writeTree() string {
 	s.t.Helper()
-	roots := []string{s.Root}
-	if runtime.GOOS == "windows" {
-		// The home is the real profile: look only where agents keep state.
-		roots = append(roots, filepath.Join(s.Home, ".agents"), filepath.Join(s.Home, ".aghub"))
-		for _, d := range agents.All {
-			for _, p := range []string{d.DataDir(), d.MCPPath("", model.GlobalOnly), d.SubAgentDir("", model.GlobalOnly)} {
-				if strings.HasPrefix(p, s.Home) {
-					roots = append(roots, p)
-				}
-			}
-		}
-		slices.Sort(roots)
-		roots = slices.Compact(roots)
-	}
 	var lines []string
-	for _, root := range roots {
+	for _, root := range append([]string{s.Root}, leftovers()...) {
 		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return nil // absent, or unreadable by design
@@ -100,6 +86,8 @@ func runScenario(t *testing.T, sc scenario) {
 	one := func(name, bin string) []step {
 		s := newSandbox(t, base, name)
 		s.mkdir(filepath.Join(s.Project, ".git"))
+		// The project root marker: without one "-p" only tests the refusal.
+		s.mkdir(filepath.Join(s.Project, ".claude"))
 		if sc.fixture != nil {
 			sc.fixture(s)
 		}
@@ -114,6 +102,9 @@ func runScenario(t *testing.T, sc scenario) {
 			r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
 			r.stdout, r.stderr = tempName.ReplaceAllString(r.stdout, ".tmpXXXXXX"), tempName.ReplaceAllString(r.stderr, ".tmpXXXXXX")
 			out = append(out, step{r, s.writeTree()})
+		}
+		if sc.done != nil {
+			sc.done()
 		}
 		s.wipe()
 		return out
@@ -560,46 +551,58 @@ func writeScenarios() []scenario {
 		}})
 	}
 
-	// Symlinks and unix modes; Windows has no equivalent fixture.
+	edit := []string{"add mcps -n a -c run", "delete mcps old --yes"}
+	out = append(out,
+		scenario{name: "symlinked mcp config keeps its mode", fixture: func(s *sandbox) {
+			target := filepath.Join(s.Home, "dot", "claude.json")
+			s.write(target, claudeSeed)
+			if err := os.Chmod(target, 0o600); err != nil {
+				s.t.Fatal(err)
+			}
+			s.symlink(target, filepath.Join(s.Home, ".claude.json"))
+		}, steps: edit},
+		scenario{name: "dangling mcp config link", fixture: func(s *sandbox) {
+			s.symlink(filepath.Join(s.Home, "gone.json"), filepath.Join(s.Home, ".claude.json"))
+		}, steps: edit},
+		scenario{name: "hard-linked mcp config", fixture: func(s *sandbox) {
+			s.write(filepath.Join(s.Home, ".claude.json"), claudeSeed)
+			if err := os.Link(filepath.Join(s.Home, ".claude.json"), filepath.Join(s.Home, "twin.json")); err != nil {
+				s.t.Fatal(err)
+			}
+		}, steps: edit},
+		scenario{name: "hard links are one backing", fixture: func(s *sandbox) {
+			s.write(filepath.Join(s.Home, ".claude.json"), `{"mcpServers":{"a":{"command":"run"}}}`)
+			s.mkdir(filepath.Join(s.Home, ".cursor"))
+			if err := os.Link(filepath.Join(s.Home, ".claude.json"), filepath.Join(s.Home, ".cursor", "mcp.json")); err != nil {
+				s.t.Fatal(err)
+			}
+		}, steps: []string{
+			"delete mcps a --yes",
+			"reconcile mcp --from-agent claude --name a --remove cursor --yes",
+			"-a claude,cursor delete mcps a --yes --json",
+		}},
+		scenario{name: "linked sub-agent dirs", fixture: func(s *sandbox) {
+			s.write(filepath.Join(s.Home, ".claude", "agents", "x.md"), "---\nname: x\ndescription: d\n---\n\nbody\n")
+			s.symlink(filepath.Join(s.Home, ".claude", "agents"), filepath.Join(s.Home, ".config", "opencode", "agents"))
+		}, steps: []string{
+			"reconcile sub-agent --from-agent claude --name x --remove opencode",
+			"reconcile sub-agent --from-agent claude --name x --add opencode --remove claude --yes",
+			"reconcile sub-agent --from-agent claude --name x --remove claude,opencode --yes -v",
+		}},
+		scenario{name: "sub-agent behind a link", fixture: func(s *sandbox) {
+			s.write(filepath.Join(s.Home, "elsewhere.md"), "mine")
+			s.symlink(filepath.Join(s.Home, "elsewhere.md"), filepath.Join(s.Home, ".claude", "agents", "x.md"))
+			s.symlink(s.Home, filepath.Join(s.Project, ".claude", "agents"))
+		}, steps: []string{
+			"add sub-agents -n x -d d --instruction i",
+			"@-p add sub-agents -n y -d d --instruction i",
+			"@-p delete sub-agents y --yes",
+		}},
+	)
+
+	// The fixtures take away unix write permission.
 	if runtime.GOOS != "windows" {
-		edit := []string{"add mcps -n a -c run", "delete mcps old --yes"}
 		out = append(out,
-			scenario{name: "symlinked mcp config keeps its mode", fixture: func(s *sandbox) {
-				target := filepath.Join(s.Home, "dot", "claude.json")
-				s.write(target, claudeSeed)
-				if err := os.Chmod(target, 0o600); err != nil {
-					s.t.Fatal(err)
-				}
-				s.symlink(target, filepath.Join(s.Home, ".claude.json"))
-			}, steps: edit},
-			scenario{name: "dangling mcp config link", fixture: func(s *sandbox) {
-				s.symlink(filepath.Join(s.Home, "gone.json"), filepath.Join(s.Home, ".claude.json"))
-			}, steps: edit},
-			scenario{name: "hard-linked mcp config", fixture: func(s *sandbox) {
-				s.write(filepath.Join(s.Home, ".claude.json"), claudeSeed)
-				if err := os.Link(filepath.Join(s.Home, ".claude.json"), filepath.Join(s.Home, "twin.json")); err != nil {
-					s.t.Fatal(err)
-				}
-			}, steps: edit},
-			scenario{name: "hard links are one backing", fixture: func(s *sandbox) {
-				s.write(filepath.Join(s.Home, ".claude.json"), `{"mcpServers":{"a":{"command":"run"}}}`)
-				s.mkdir(filepath.Join(s.Home, ".cursor"))
-				if err := os.Link(filepath.Join(s.Home, ".claude.json"), filepath.Join(s.Home, ".cursor", "mcp.json")); err != nil {
-					s.t.Fatal(err)
-				}
-			}, steps: []string{
-				"delete mcps a --yes",
-				"reconcile mcp --from-agent claude --name a --remove cursor --yes",
-				"-a claude,cursor delete mcps a --yes --json",
-			}},
-			scenario{name: "linked sub-agent dirs", fixture: func(s *sandbox) {
-				s.write(filepath.Join(s.Home, ".claude", "agents", "x.md"), "---\nname: x\ndescription: d\n---\n\nbody\n")
-				s.symlink(filepath.Join(s.Home, ".claude", "agents"), filepath.Join(s.Home, ".config", "opencode", "agents"))
-			}, steps: []string{
-				"reconcile sub-agent --from-agent claude --name x --remove opencode",
-				"reconcile sub-agent --from-agent claude --name x --add opencode --remove claude --yes",
-				"reconcile sub-agent --from-agent claude --name x --remove claude,opencode --yes -v",
-			}},
 			// The failed temp file is named in the error.
 			scenario{name: "read-only config directories", fixture: func(s *sandbox) {
 				s.write(filepath.Join(s.Home, ".codex", "config.toml"), codexSeed)
@@ -625,15 +628,6 @@ func writeScenarios() []scenario {
 				"reconcile sub-agent --from-agent claude --name src --add opencode,codex --remove claude --yes --json",
 				"delete sub-agents src --yes",
 			}},
-			scenario{name: "sub-agent behind a link", fixture: func(s *sandbox) {
-				s.write(filepath.Join(s.Home, "elsewhere.md"), "mine")
-				s.symlink(filepath.Join(s.Home, "elsewhere.md"), filepath.Join(s.Home, ".claude", "agents", "x.md"))
-				s.symlink(s.Home, filepath.Join(s.Project, ".claude", "agents"))
-			}, steps: []string{
-				"add sub-agents -n x -d d --instruction i",
-				"@-p add sub-agents -n y -d d --instruction i",
-				"@-p delete sub-agents y --yes",
-			}},
 		)
 	}
 	return out
@@ -654,8 +648,8 @@ func TestWriteLockBusy(t *testing.T) {
 		}
 	}
 	defer release()
-	runScenario(t, scenario{name: "busy", fixture: func(s *sandbox) {
-		release() // one sandbox runs at a time
+	// Released before the wipe: Windows cannot delete a locked file.
+	runScenario(t, scenario{name: "busy", done: release, fixture: func(s *sandbox) {
 		var err error
 		if held, err = lock.Acquire("parity", lock.Project(s.Home)); err != nil {
 			s.t.Fatal(err)

@@ -41,7 +41,9 @@ The Go side is the test binary re-run as the CLI, so source edits invalidate
 go test's cache; a replaced oracle does not (use `-count=1`).
 Every run gets a temp HOME and a clean environment. On Windows the oracle ignores
 HOME, so they additionally need `AGHUB_PARITY_REAL_HOME=1` and use the real
-profile: only on a disposable runner (it refuses if agent config already exists).
+profile: only on a disposable runner (it refuses if agent config already exists,
+and removes what the runs added). Sandboxes go under `RUNNER_TEMP` there, outside
+the profile.
 
 ## Memory
 

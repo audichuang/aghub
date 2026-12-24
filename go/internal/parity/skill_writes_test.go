@@ -8,12 +8,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
@@ -62,17 +60,7 @@ func stamp(info fs.FileInfo) string {
 // extended attributes and old write times.
 func tree(s *sandbox) string {
 	var out strings.Builder
-	roots := []string{s.Root}
-	if !strings.HasPrefix(s.Home, s.Root) { // the real profile on Windows
-		roots = append(roots, filepath.Join(s.Home, ".aghub"), filepath.Join(s.Home, ".agents"), filepath.Join(s.Home, ".claude"))
-		for _, d := range agents.All {
-			dir := d.SkillWritePath("", model.GlobalOnly)
-			if strings.HasPrefix(dir, s.Home) && !slices.ContainsFunc(roots, func(root string) bool { return strings.HasPrefix(dir, root+string(filepath.Separator)) }) {
-				roots = append(roots, dir)
-			}
-		}
-	}
-	for _, root := range roots {
+	for _, root := range append([]string{s.Root}, leftovers()...) {
 		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				fmt.Fprintf(&out, "%s unreadable\n", s.normalize(path))
@@ -274,6 +262,12 @@ func lockFor(name, owner, kind, url string) func(*sandbox) {
 
 func TestSkillWrites(t *testing.T) {
 	const from = "add skills --from <ROOT>/src/pk"
+	// What refuses a rename over the lock: its directory's mode on unix, the
+	// file's read-only attribute on Windows.
+	sealed := "state/skills"
+	if runtime.GOOS == "windows" {
+		sealed += "/.skill-lock.json"
+	}
 	cases := []skillWriteCase{
 		{name: "manual add", steps: []skillStep{
 			run("add skills --name alpha --json"),
@@ -352,7 +346,7 @@ func TestSkillWrites(t *testing.T) {
 			run("add skills --from SKILL.md --json"),
 			run("add skills --from ./SKILL.md --json"),
 		}},
-		{name: "from a home path", fixture: put("home/mine/pk/SKILL.md", manifest("pk")), unixOnly: true, steps: []skillStep{
+		{name: "from a home path", fixture: put("home/mine/pk/SKILL.md", manifest("pk")), steps: []skillStep{
 			run("add skills --from ~/mine/pk --json"),
 		}},
 		{name: "from the master itself", fixture: put("home/.aghub/pk/SKILL.md", manifest("pk")), steps: []skillStep{
@@ -411,11 +405,11 @@ func TestSkillWrites(t *testing.T) {
 		}},
 		// The failure after the destructive skillStep: the Master and the link are
 		// written, then the lock cannot be, and both must go.
-		{name: "from rolls back when the lock cannot be written", unixOnly: true, fixture: all(source, lockFor("other", "o/r", "github", "u")), steps: []skillStep{
+		{name: "from rolls back when the lock cannot be written", fixture: all(source, lockFor("other", "o/r", "github", "u")), steps: []skillStep{
 			run("add skills --name seed"),
-			change(skillReadOnly("state/skills", 0o555)),
+			change(skillReadOnly(sealed, 0o555)),
 			run(from + " --json"),
-			change(skillReadOnly("state/skills", 0o755)),
+			change(skillReadOnly(sealed, 0o755)),
 		}},
 		{name: "from rolls back when the slot is taken", fixture: all(source, put("home/.claude/skills/pk/notes", "mine")), steps: []skillStep{
 			run(from + " --json"),
@@ -529,10 +523,10 @@ func TestSkillUpdates(t *testing.T) {
 			run("-p update skills a --json"),
 			run("-a cursor update skills a --json"),
 		}},
-		{name: "linked manifest stays a link", unixOnly: true, fixture: all(put("dotfiles/SKILL.md", manifest("a")), func(s *sandbox) {
+		{name: "linked manifest stays a link", fixture: all(put("dotfiles/SKILL.md", manifest("a")), func(s *sandbox) {
 			s.symlink(filepath.Join(s.Root, "dotfiles", "SKILL.md"), filepath.Join(s.Home, ".claude", "skills", "a", "SKILL.md"))
 		}), steps: []skillStep{run("update skills a -d x --json")}},
-		{name: "read-only manifest is left whole", unixOnly: true, fixture: all(installed(manifest("a")), skillReadOnly(master, 0o444)), steps: []skillStep{
+		{name: "read-only manifest is left whole", fixture: all(installed(manifest("a")), skillReadOnly(master, 0o444)), steps: []skillStep{
 			run("update skills a -d x --json"),
 		}},
 		{name: "read-only folder, writable manifest", unixOnly: true, fixture: all(installed(manifest("a")), skillReadOnly("home/.aghub/a", 0o555)), steps: []skillStep{
@@ -579,8 +573,10 @@ func TestSkillWritesFileMetadata(t *testing.T) {
 // A file where a command needs a folder: mkdir's own error, not "not a directory".
 func TestSkillWritesFileInTheWay(t *testing.T) {
 	const from = "add skills --from <ROOT>/src/pk"
+	// "…/.aghub-mutation.lock/x" puts a directory where the lock file goes.
 	for _, path := range []string{"home/.aghub", "home/.aghub/a", "home/.claude", "home/.claude/skills", "home/.agents", "home/.codex", "state", "state/skills",
-		"app", "proj/.aghub", "proj/.claude/skills", "proj/.agents"} {
+		"app", "proj/.aghub", "proj/.claude/skills", "proj/.agents",
+		"state/skills/.aghub-mutation.lock/x", "proj/.agents/.aghub-mutation.lock/x"} {
 		steps := []skillStep{run("add skills -n a"), run("add skills -n a --json"), run("-v add skills -n a"), run("-a codex add skills -n a"),
 			run(from + " --json"), run("agents disable zed"), run("agents enable zed --json")}
 		if strings.HasPrefix(path, "proj/") {

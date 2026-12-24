@@ -122,7 +122,13 @@ func tempBase(t *testing.T) string {
 	t.Helper()
 	// Not t.TempDir: it puts the test name in the path, and cmd.exe's mklink
 	// splits its arguments on the commas in it.
-	dir, err := os.MkdirTemp("", "parity")
+	parent := ""
+	if runtime.GOOS == "windows" {
+		// %TEMP% is inside the profile, where the project root search of a
+		// sandbox would climb into the real home.
+		parent = os.Getenv("RUNNER_TEMP")
+	}
+	dir, err := os.MkdirTemp(parent, "parity")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +139,47 @@ func tempBase(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return base
+}
+
+// profileBefore is the top level of the real Windows profile before the first
+// run, nil where no run uses it.
+var profileBefore map[string]bool
+
+// agentState is every place under home where an agent keeps its own state.
+func agentState(home string) []string {
+	var out []string
+	for _, dir := range []string{".aghub", ".agents", ".clawdbot", ".moltbot"} {
+		out = append(out, filepath.Join(home, dir))
+	}
+	for _, d := range agents.All {
+		out = append(out, d.DataDir(), d.MCPPath("", model.GlobalOnly), d.SubAgentDir("", model.GlobalOnly))
+		out = append(out, d.SkillReadPaths("", model.GlobalOnly)...)
+	}
+	return slices.DeleteFunc(out, func(p string) bool { return !strings.HasPrefix(p, home) })
+}
+
+// leftovers lists what runs have put into the real profile: agent state, and
+// every new top-level entry (project files written at home, fixtures). It is
+// empty where the home is inside the sandbox.
+func leftovers() []string {
+	if profileBefore == nil {
+		return nil
+	}
+	home := os.Getenv("USERPROFILE")
+	var out []string
+	entries, _ := os.ReadDir(home)
+	for _, e := range entries {
+		if !profileBefore[e.Name()] {
+			out = append(out, filepath.Join(home, e.Name()))
+		}
+	}
+	for _, path := range agentState(home) {
+		if _, err := os.Lstat(path); err == nil {
+			out = append(out, path)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // realProfile returns the Windows profile after checking that no agent state is
@@ -147,22 +194,23 @@ func realProfile(t *testing.T) (string, func()) {
 		os.Unsetenv(key)
 	}
 	home := os.Getenv("USERPROFILE")
-	var candidates []string
-	for _, dir := range []string{".aghub", ".agents", ".clawdbot", ".moltbot"} {
-		candidates = append(candidates, filepath.Join(home, dir))
-	}
-	for _, d := range agents.All {
-		candidates = append(candidates, d.DataDir(), d.MCPPath("", model.GlobalOnly), d.SubAgentDir("", model.GlobalOnly))
-		candidates = append(candidates, d.SkillReadPaths("", model.GlobalOnly)...)
-	}
-	candidates = slices.DeleteFunc(candidates, func(p string) bool { return !strings.HasPrefix(p, home) })
-	for _, path := range candidates {
+	for _, path := range agentState(home) {
 		if _, err := os.Lstat(path); err == nil {
 			t.Fatalf("refusing to use the real profile: %s already exists", path)
 		}
 	}
+	if profileBefore == nil {
+		entries, err := os.ReadDir(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profileBefore = map[string]bool{}
+		for _, e := range entries {
+			profileBefore[e.Name()] = true
+		}
+	}
 	wipe := func() {
-		for _, path := range candidates {
+		for _, path := range leftovers() {
 			os.RemoveAll(path)
 		}
 	}
@@ -227,8 +275,8 @@ func (s *sandbox) exec(bin string, args ...string) result {
 	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}
 }
 
-// normalize replaces the sandbox root, plain and as JSON escapes it. On Windows
-// the temp dir is inside the profile, so the CLI also prints it as ~/….
+// normalize replaces the sandbox root, plain and as JSON escapes it. A temp dir
+// inside the home (Windows without RUNNER_TEMP) is also printed as ~/….
 func (s *sandbox) normalize(out string) string {
 	replace := func(path, with string) {
 		out = strings.ReplaceAll(out, path, with)

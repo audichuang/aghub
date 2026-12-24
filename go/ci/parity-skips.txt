@@ -18,11 +18,7 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 # TestInference's "no keyring" cases are not skips: they are only generated on
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
 windows internal/parity TestUnreadable # the fixtures take away unix file modes
-windows internal/parity TestUpdateSidecarReadOnly # the fixture takes away unix write permission
-windows internal/parity TestInferenceDelete/missing_key_file # the golden holds the unix text of os error 2
-windows internal/parity TestInferenceDelete/claude_read_only # the golden holds the unix text of a mode-bit refusal
-windows internal/parity TestInferenceDelete/codex_unwritable # the golden holds the unix text of a mode-bit refusal
-windows internal/parity TestInferenceDelete/symlinked_configs # making a symlink needs a privilege
+windows internal/parity TestUpdateSidecarReadOnly # the fixture takes away write permission on a folder
 #
 # Reading is denied with mode bits, which Windows does not have.
 windows internal/parity TestSkillCases/unreadable_group_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
@@ -86,18 +82,14 @@ windows internal/keyring TestNativeSharedWithRust # runs in the native keyring s
 darwin internal/keyring TestNativeSharedWithRustMacOS # runs in the native keyring step
 #
 #
-# Skill writes: a failure is provoked with mode bits, which Windows does not
-# have, or the case needs "~" or a file symlink.
-windows internal/parity TestSkillWrites/from_a_home_path # the oracle ignores HOME
-windows internal/parity TestSkillWrites/from_rolls_back_when_the_lock_cannot_be_written # mode bits cannot deny writing
+# Skill writes: a failure is provoked with mode bits on a folder or an unreadable
+# file. The only mode Windows keeps is the read-only attribute of a file.
 windows internal/parity TestSkillWrites/from_a_source_with_an_unreadable_file # mode bits cannot deny reading
-windows internal/parity TestSkillWrites/unwritable_skills_dir # mode bits cannot deny writing
-windows internal/parity TestSkillWrites/unwritable_store # mode bits cannot deny writing
-windows internal/parity TestSkillUpdates/linked_manifest_stays_a_link # file symlinks need a privilege
-windows internal/parity TestSkillUpdates/read-only_manifest_is_left_whole # file modes do not exist
-windows internal/parity TestSkillUpdates/read-only_folder,_writable_manifest # mode bits cannot deny writing
-windows internal/parity TestSkillUpdates/mode_is_kept # file modes do not exist
-windows internal/parity TestAgentToggles/unwritable_data_dir # mode bits cannot deny writing
+windows internal/parity TestSkillWrites/unwritable_skills_dir # the read-only attribute does not stop writes into a folder
+windows internal/parity TestSkillWrites/unwritable_store # the read-only attribute does not stop writes into a folder
+windows internal/parity TestSkillUpdates/read-only_folder,_writable_manifest # the read-only attribute does not stop writes into a folder
+windows internal/parity TestSkillUpdates/mode_is_kept # Windows keeps only the read-only attribute, which the read-only case covers
+windows internal/parity TestAgentToggles/unwritable_data_dir # the read-only attribute does not stop writes into a folder
 windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/nothing_fits # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no file size limit to fake a full disk with

@@ -159,11 +159,16 @@ func world(change func(f *agentFiles)) func(*sandbox) {
 func crlf(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
 
 type deleteCase struct {
-	name     string
-	args     string // "" = --yes on the first provider
-	setup    func(*sandbox)
-	unixOnly bool
+	name      string
+	args      string // "" = --yes on the first provider
+	setup     func(*sandbox)
+	needsMode bool // the failure is a read-only file
 }
+
+// The goldens hold the unix text of these errors.
+var windowsErrors = strings.NewReplacer(
+	"No such file or directory (os error 2)", "The system cannot find the file specified. (os error 2)",
+	"Permission denied (os error 13)", "Access is denied. (os error 5)")
 
 func deleteCases() []deleteCase {
 	codex := func(config string) func(*sandbox) { return world(func(f *agentFiles) { f.codex = config }) }
@@ -241,26 +246,26 @@ func deleteCases() []deleteCase {
 			world(func(f *agentFiles) { f.openCodeAuth = "" })(s)
 			s.Vars["OTHER_KEY"] = "sk-acme"
 		}},
-		{name: "missing key file", unixOnly: true, setup: func(s *sandbox) {
+		{name: "missing key file", setup: func(s *sandbox) {
 			world(nil)(s)
 			if err := os.Remove(filepath.Join(s.Home, ".config", "opencode", "key.txt")); err != nil {
 				s.t.Fatal(err)
 			}
 		}},
-		// Unix only: mode bits and symlinks.
-		{name: "claude read only", unixOnly: true, setup: func(s *sandbox) {
+		// Mode bits are the read-only attribute on Windows.
+		{name: "claude read only", needsMode: true, setup: func(s *sandbox) {
 			world(nil)(s)
 			if err := os.Chmod(filepath.Join(s.Home, ".claude", "settings.json"), 0o400); err != nil {
 				s.t.Fatal(err)
 			}
 		}},
-		{name: "codex unwritable", unixOnly: true, setup: func(s *sandbox) {
+		{name: "codex unwritable", needsMode: true, setup: func(s *sandbox) {
 			world(nil)(s)
 			if err := os.Chmod(filepath.Join(s.Home, ".codex", "config.toml"), 0o400); err != nil {
 				s.t.Fatal(err)
 			}
 		}},
-		{name: "symlinked configs", unixOnly: true, setup: func(s *sandbox) {
+		{name: "symlinked configs", setup: func(s *sandbox) {
 			deleteWorld(s, bothKeys, usualBindings...)
 			for link, content := range map[string]string{
 				filepath.Join(s.Home, ".claude", "settings.json"):             claudeSettings,
@@ -282,18 +287,8 @@ var rootPaths = regexp.MustCompile(`<ROOT>[^ \n"':]*`)
 func inferenceTree(s *sandbox, modes bool) string {
 	s.t.Helper()
 	var b strings.Builder
-	roots := []string{s.Root}
-	if runtime.GOOS == "windows" { // the home is the real profile
-		roots = nil
-		for _, dir := range []string{".claude", ".codex", ".config/opencode"} {
-			roots = append(roots, filepath.Join(s.Home, dir))
-		}
-		for _, name := range []string{"app", "codex", "config", "data", "keys.json"} {
-			roots = append(roots, filepath.Join(s.Root, name))
-		}
-	}
 	files := map[string]string{}
-	for _, root := range roots {
+	for _, root := range append([]string{s.Root}, leftovers()...) {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				if path == root {
@@ -396,10 +391,7 @@ func TestInferenceDelete(t *testing.T) {
 	}
 	for _, c := range deleteCases() {
 		t.Run(c.name, func(t *testing.T) {
-			if c.unixOnly && runtime.GOOS == "windows" {
-				t.Skip("unix only")
-			}
-			if c.unixOnly && os.Getuid() == 0 {
+			if c.needsMode && os.Getuid() == 0 {
 				t.Skip("root ignores file modes")
 			}
 			golden := filepath.Join("testdata", "inference_delete", strings.ReplaceAll(c.name, " ", "_")+".golden")
@@ -418,6 +410,9 @@ func TestInferenceDelete(t *testing.T) {
 			want, err := os.ReadFile(golden)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if runtime.GOOS == "windows" {
+				want = []byte(windowsErrors.Replace(string(want)))
 			}
 			if got != string(want) {
 				t.Errorf("differs from %s\n--- want\n%s\n--- go\n%s", golden, want, got)

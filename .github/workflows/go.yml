@@ -75,6 +75,7 @@ jobs:
               run: |
                   $ErrorActionPreference = 'SilentlyContinue'
                   Add-MpPreference -ExclusionPath $env:TEMP
+                  Add-MpPreference -ExclusionPath $env:RUNNER_TEMP
                   Add-MpPreference -ExclusionPath "${{ github.workspace }}"
                   Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\go-build"
                   exit 0
