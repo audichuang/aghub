@@ -168,7 +168,13 @@ func (v *view) agentCard(id string, updating *ui.Signal[string]) {
 			return t.T("disableAgentTooltip", "name", first.DisplayName)
 		})
 		toggle.Disabled(func() bool { return updating.Get() == id })
-		toggle.OnChange(func() { v.toggleAgent(id, !on.Peek(), on, updating) })
+		toggle.OnChange(func() {
+			// React's switch shows what is saved, not what was asked for, until
+			// the server has answered.
+			wanted := on.Peek()
+			on.Set(!wanted)
+			v.toggleAgent(id, !wanted, on, updating)
+		})
 	})
 }
 
@@ -181,10 +187,10 @@ func (v *view) toggleAgent(id string, disabled bool, on *ui.Signal[bool], updati
 	}, func(err error) {
 		updating.Set("")
 		if err != nil {
-			on.Set(disabled)
 			v.toast(kit.StatusDanger, v.e.T.T("unknownError"), err.Error())
 			return
 		}
+		on.Set(!disabled)
 		v.e.Queries.AgentsToggled(connection)
 	})
 }

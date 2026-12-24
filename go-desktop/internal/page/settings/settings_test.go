@@ -9,6 +9,8 @@ import (
 	"image/draw"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -365,6 +367,40 @@ func TestAgentSwitchGoesBackWhenRefused(t *testing.T) {
 	s.until("switched back on", func() bool { return s.Checked("切換 Codex") })
 }
 
+// While a switch is being saved it shows what is saved, and takes no other
+// press: React's is bound to the server's answer.
+func TestAgentSwitchWaitsForTheServer(t *testing.T) {
+	s := open(t, "agents", stub.Options{}, nil, nil)
+	const route = `PUT agents/disabled {"agents":["windsurf","codex"]}`
+	s.wire.hold = "PUT agents/disabled"
+	s.click("切換 Codex")
+	s.sent(route)
+	codex := s.control("切換 Codex", ui.RoleSwitch)
+	if !codex.Checked || !codex.Disabled {
+		t.Errorf("while saving: checked %v, disabled %v", codex.Checked, codex.Disabled)
+	}
+	_ = s.Click("切換 Codex")
+	s.Advance(100 * time.Millisecond)
+	close(s.wire.ready)
+	s.until("off", func() bool { return !s.Checked("切換 Codex") })
+	if n := len(slices.DeleteFunc(s.wire.requests(), func(r string) bool { return !strings.HasPrefix(r, "PUT") })); n != 1 {
+		t.Errorf("%d writes: %q", n, s.wire.requests())
+	}
+}
+
+// An agent roster that cannot be read is not one with no agents, which is what
+// React shows.
+func TestAgentsThatCannotBeReadSayWhy(t *testing.T) {
+	s := open(t, "agents", stub.Options{Broken: "agents/availability"}, nil, nil)
+	s.shows("status code 500", "重試")
+	if s.HasText("沒有可用的代理") || s.HasText("Claude Code") {
+		t.Errorf("a failure reads as an answer: %q", s.Texts())
+	}
+	s.Stub.Set(stub.Options{Page: "settings"})
+	s.click("重試")
+	s.shows("Claude Code")
+}
+
 func TestAgentSearchAndFilter(t *testing.T) {
 	s := open(t, "agents", stub.Options{}, nil, nil)
 	if err := s.Focus(s.Env.T.T("searchAgents")); err != nil {
@@ -489,9 +525,42 @@ func TestCodeEditorIsSaved(t *testing.T) {
 	})
 }
 
+// React offers an empty menu under HeroUI's untranslated "Select an item".
 func TestNoEditorsShowsAPlaceholder(t *testing.T) {
 	s := open(t, "integrations", stub.Options{Empty: true}, nil, nil)
 	s.shows("不可用")
+	if s.HasText("Select an item") || !slices.ContainsFunc(s.AccessAll(), func(a ui.AccessInfo) bool {
+		return a.Name == "程式碼編輯器" && a.Disabled
+	}) {
+		t.Errorf("a menu with nothing to choose can be opened: %+v", s.AccessAll())
+	}
+}
+
+// React draws nothing under the table's header while they are read, which
+// looks like a table with no rows.
+func TestCredentialsBeingReadSpin(t *testing.T) {
+	recorded := stub.New(stub.Options{Page: "settings"})
+	held := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/credentials" {
+			<-r.Context().Done()
+			return
+		}
+		recorded.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() {
+		held.CloseClientConnections()
+		held.Close()
+	})
+	upstream, err := url.Parse(held.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The delay only keeps Open from waiting for what never answers.
+	s := open(t, "integrations", stub.Options{Upstream: upstream, Delay: time.Nanosecond}, nil, nil)
+	s.shows("名稱", "Loading")
+	if s.HasText("尚無憑證") {
+		t.Errorf("reading shows as none: %q", s.Texts())
+	}
 }
 
 func TestDeleteCanBeDismissedWhilePending(t *testing.T) {
@@ -767,12 +836,16 @@ func TestLogsThatCannotBeReadSayWhy(t *testing.T) {
 	s.shows("沒有找到日誌條目")
 }
 
-// control is the last button of this name.
-func (s session) control(name string) ui.AccessInfo {
+// control is the last button, or element of the role given, of this name.
+func (s session) control(name string, role ...ui.AccessRole) ui.AccessInfo {
 	s.t.Helper()
+	want := ui.RoleButton
+	if len(role) > 0 {
+		want = role[0]
+	}
 	all := s.AccessAll()
 	for i := len(all) - 1; i >= 0; i-- {
-		if all[i].Role == ui.RoleButton && all[i].Name == name {
+		if all[i].Role == want && all[i].Name == name {
 			return all[i]
 		}
 	}
