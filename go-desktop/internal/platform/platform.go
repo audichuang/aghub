@@ -30,29 +30,53 @@ var trayIcon []byte
 
 var window *mygo.Window
 
+// desktop is what this package asks of mygo.App. The tests stand in for it:
+// outside MyGo nothing can activate the app or hand it another launch.
+type desktop interface {
+	SetName(string)
+	RequestSingleInstanceLock() bool
+	OnSecondInstance(func(args []string, workingDir string)) (off func())
+	OnOpenURL(func(url string)) (off func())
+	OnActivate(func(hasVisibleWindows bool)) (off func())
+	RegisterURLScheme(string) error
+	WasOpenedAtLogin() bool
+	SetOpenAtLogin(bool) error
+	PreferredLanguages() []string
+	SetMenu(*mygo.Menu)
+	Quit()
+}
+
+type trayIconClicks interface{ OnClick(func()) (off func()) }
+
+var (
+	goos            = runtime.GOOS
+	app     desktop = mygo.App
+	newTray         = func(o mygo.TrayOptions) (trayIconClicks, error) { return mygo.NewTray(o) }
+)
+
 // Prepare claims the single instance and the deep links; call it on the main
 // goroutine before App.Run. It returns false in a second instance, which has
 // handed its command line over and must exit. link gets what ParseDeepLink says
 // of each URL the app is opened with.
 func Prepare(link func(intent *logic.DeepLinkIntent, errKey string)) bool {
-	mygo.App.SetName(name)
-	if !mygo.App.RequestSingleInstanceLock() {
+	app.SetName(name)
+	if !app.RequestSingleInstanceLock() {
 		return false
 	}
-	mygo.App.OnSecondInstance(func([]string, string) { restore() })
-	mygo.App.OnOpenURL(func(raw string) {
+	app.OnSecondInstance(func([]string, string) { restore() })
+	app.OnOpenURL(func(raw string) {
 		restore()
 		link(logic.ParseDeepLink(raw))
 	})
-	mygo.App.OnActivate(func(visible bool) {
+	app.OnActivate(func(visible bool) {
 		if !visible {
 			restore()
 		}
 	})
 	// At every launch, as the Tauri build. macOS takes the scheme from the
 	// bundle's configuration instead.
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
-		if err := mygo.App.RegisterURLScheme(scheme); err != nil {
+	if goos == "windows" || goos == "linux" {
+		if err := app.RegisterURLScheme(scheme); err != nil {
 			log.Printf("register %s://: %v", scheme, err)
 		}
 	}
@@ -63,29 +87,25 @@ func Prepare(link func(intent *logic.DeepLinkIntent, errKey string)) bool {
 // Windows. minimized is the Tauri build's --minimized, which its Run entry
 // still passes after an upgrade in place.
 func StartHidden(minimized bool) bool {
-	return runtime.GOOS == "windows" && (minimized || mygo.App.WasOpenedAtLogin())
+	return goos == "windows" && (minimized || app.WasOpenedAtLogin())
 }
 
 // SetAutostart turns the login item "on" or "off"; call it instead of Prepare.
 func SetAutostart(value string) error {
-	if runtime.GOOS != "windows" {
+	if goos != "windows" {
 		return errors.New("start at login is a Windows setting")
 	}
 	if value != "on" && value != "off" {
 		return errors.New("-autostart takes on or off")
 	}
-	mygo.App.SetName(name)
-	return mygo.App.SetOpenAtLogin(value == "on")
+	app.SetName(name)
+	return app.SetOpenAtLogin(value == "on")
 }
 
 // Attach gives the main window what its system adds: on Windows the tray, and
 // closing and minimizing into it; on macOS the menu bar, whose page items call
 // navigate with the React route. Call it once the app is ready.
 func Attach(w *mygo.Window, t i18n.Table, navigate func(route string)) {
-	attach(runtime.GOOS, w, t, navigate)
-}
-
-func attach(goos string, w *mygo.Window, t i18n.Table, navigate func(string)) {
 	window = w
 	switch goos {
 	case "windows":
@@ -99,7 +119,7 @@ func attach(goos string, w *mygo.Window, t i18n.Table, navigate func(string)) {
 		w.OnMinimize(w.Hide)
 		addTray()
 	case "darwin":
-		mygo.App.SetMenu(appMenu(t, navigate))
+		app.SetMenu(appMenu(t, navigate))
 	}
 }
 
@@ -116,18 +136,18 @@ func restore() {
 func addTray() {
 	// The system's language, not the app's, as the Tauri build.
 	var locale string
-	if tags := mygo.App.PreferredLanguages(); len(tags) > 0 {
+	if tags := app.PreferredLanguages(); len(tags) > 0 {
 		locale = tags[0]
 	}
 	show, quit := trayText(locale)
-	tray, err := mygo.NewTray(mygo.TrayOptions{
+	tray, err := newTray(mygo.TrayOptions{
 		Icon:    trayIcon,
 		ToolTip: "aghub",
 		// Windows opens it on a right click only.
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{Label: show, Click: func(*mygo.MenuItem, *mygo.Window) { restore() }},
 			mygo.Separator(),
-			{Label: quit, Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+			{Label: quit, Click: func(*mygo.MenuItem, *mygo.Window) { app.Quit() }},
 		}),
 	})
 	if err != nil {
