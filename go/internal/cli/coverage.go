@@ -1,0 +1,62 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/output"
+)
+
+func (a *app) coverageCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "coverage",
+		Short: "Show which agents share a skills directory and which need a per-agent link (read-only)",
+		Args:  cobra.NoArgs,
+		RunE:  a.run(coverage),
+	}
+}
+
+// coverage is a static capability matrix: where each agent's skill link would
+// go at this scope and who else reads that directory.
+func coverage(c *Context, _ []string) error {
+	type row struct {
+		ID         model.AgentType   `json:"id"`
+		Scope      string            `json:"scope"`
+		NeedsLink  bool              `json:"needs_link"`
+		Supported  bool              `json:"supported"`
+		SharedWith []model.AgentType `json:"shared_with"`
+	}
+	var rows []row
+	table := [][]string{{"AGENT", "SUPPORTED", "REFERRER DIR", "SHARES WITH"}}
+	for _, d := range agents.All {
+		dir := d.SkillWritePath(c.Scope.ProjectRoot(), c.Scope.Kind())
+		supported := dir != ""
+		shared := []model.AgentType{}
+		if supported {
+			shared = agents.SharedWith(d.ID, dir, c.Scope.ProjectRoot(), c.Scope.Kind())
+		}
+		rows = append(rows, row{d.ID, c.Scope.Label(), supported, supported, shared})
+
+		yes, shares := "yes", "-"
+		if !supported {
+			yes, dir = "no", "-"
+		}
+		if len(shared) > 0 {
+			names := make([]string, len(shared))
+			for i, id := range shared {
+				names[i] = string(id)
+			}
+			shares = strings.Join(names, ", ")
+		}
+		table = append(table, []string{string(d.ID), yes, dir, shares})
+	}
+	if c.JSON {
+		return output.JSON(c.Stdout, rows)
+	}
+	_, err := fmt.Fprintln(c.Stdout, output.Table(table))
+	return err
+}
