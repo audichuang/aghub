@@ -188,6 +188,23 @@ func (h harness) has(texts ...string) {
 	}
 }
 
+// described checks what the check box named name tells of its state.
+func (h harness) described(name string, texts ...string) {
+	h.t.Helper()
+	for _, a := range h.AccessAll() {
+		if a.Name != name || a.Role != ui.RoleCheckBox {
+			continue
+		}
+		for _, text := range texts {
+			if !strings.Contains(a.Description, text) {
+				h.t.Errorf("%s says %q, not %q", name, a.Description, text)
+			}
+		}
+		return
+	}
+	h.t.Errorf("no check box %q", name)
+}
+
 func (h harness) lacks(texts ...string) {
 	h.t.Helper()
 	for _, text := range texts {
@@ -585,6 +602,8 @@ func TestManageAgents(t *testing.T) {
 	h.click(h.tr("applyChanges"))
 	h.shows("permission denied")
 	h.has(h.tr("agentChangesFailed", "success", 0, "failed", 1))
+	h.described("Claude Code", h.tr("unknownError"), "permission denied")
+	h.described("Codex", h.tr("alreadyAdded"))
 	request := `POST mcps/reconcile {"source":{"agent":"codex","scope":"global","project_root":null,"name":"context7"},"added":["claude"],"removed":null,"confirm":true}`
 	wantSent(t, b.sent(), request)
 	b.script(func(string) (int, string) { return 200, `{"success_count":1,"failed_count":0,"results":[]}` })
