@@ -46,8 +46,10 @@ func parseGitURL(input string) (gitURL, error) {
 			}
 		}
 	}
+	// gix takes any one character before ':' as a Windows drive, not only a letter.
+	_, first := utf8.DecodeRuneInString(input)
 	if colon >= 0 && !strings.Contains(input[:colon], "/") &&
-		!(runtime.GOOS == "windows" && colon == 1 && isAlpha(input[0])) {
+		!(runtime.GOOS == "windows" && colon > 0 && colon == first) {
 		return parseSCP(input[:colon], input[colon+1:])
 	}
 	if input == "" {

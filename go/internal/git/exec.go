@@ -43,8 +43,14 @@ func remoteFor(url string) remote {
 		} else if g, err := parseGitURL(url); err == nil && g.alternative && g.isFile() && !filepath.IsAbs(url) {
 			// ls-remote runs in another directory. Not filepath.Join: it would
 			// resolve ".." without following symlinks.
-			if cwd, err := os.Getwd(); err == nil {
-				url = cwd + string(filepath.Separator) + url
+			// As Path::join: a drive of its own stays, and a rooted Windows
+			// path takes only the drive of the working directory.
+			if cwd, err := os.Getwd(); err == nil && filepath.VolumeName(url) == "" {
+				if os.IsPathSeparator(url[0]) {
+					url = filepath.VolumeName(cwd) + url
+				} else {
+					url = cwd + string(filepath.Separator) + url
+				}
 			}
 		}
 		return remote{url: url}

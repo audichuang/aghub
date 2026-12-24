@@ -59,10 +59,14 @@ func TestResolveRemoteSource(t *testing.T) {
 		{" bob@host:o/r ", "o/r", "bob@host:o/r", SourceGit},
 		{"HOST:/", "HOST:/", "host:/", SourceGit},
 	} {
-		if runtime.GOOS == "windows" && c.in == "c:o/r" {
-			continue // a drive letter there
-		}
 		r, err := ResolveRemoteSource(c.in)
+		// Both start with a drive there, so they are local paths.
+		if runtime.GOOS == "windows" && (c.in == "c:o/r" || c.in == "u:@host:o/r") {
+			if err == nil || !strings.HasPrefix(err.Error(), "Invalid GitHub shorthand '") {
+				t.Errorf("%q: %v", c.in, err)
+			}
+			continue
+		}
 		if err != nil {
 			t.Errorf("%q: %v", c.in, err)
 			continue
@@ -70,6 +74,15 @@ func TestResolveRemoteSource(t *testing.T) {
 		if r.Source != c.source || r.SourceURL != c.url || r.CloneURL != c.url || r.SourceType != c.kind {
 			t.Errorf("%q = %q %q %q, want %q %q %q", c.in, r.Source, r.SourceURL, r.SourceType, c.source, c.url, c.kind)
 		}
+	}
+}
+
+// gix calls "1:" a drive on Windows and std::path does not, so this is shorthand
+// there and nowhere else.
+func TestNonLetterDrive(t *testing.T) {
+	r, err := ResolveRemoteSource("1:o/r")
+	if windows := runtime.GOOS == "windows"; err != nil || (r.Source == "1:o/r" && r.SourceType == SourceGithub) != windows {
+		t.Error(r, err)
 	}
 }
 

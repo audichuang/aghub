@@ -247,7 +247,12 @@ func TestRemoteForKeepsSecretsOutOfArgv(t *testing.T) {
 		}
 	}
 	for _, in := range []string{"https://host/o/r", "ssh://git@host/o/r", "git@host:o/r", "file:///tmp/r", "/tmp/a@b:c"} {
-		if r := remoteFor(in); r.url != in || r.env != nil {
+		want := in
+		if runtime.GOOS == "windows" && strings.HasPrefix(in, "/") {
+			// Rooted but drive-relative there; ls-remote runs in another directory.
+			want = filepath.VolumeName(must(os.Getwd())) + in
+		}
+		if r := remoteFor(in); r.url != want || r.env != nil {
 			t.Errorf("%q rewritten to %q", in, r.url)
 		}
 	}
