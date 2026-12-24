@@ -5,8 +5,12 @@ package logic
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -339,5 +343,30 @@ func TestSettleInstalls(t *testing.T) {
 	}
 	if len(got) != 2 || pending[0].Status == "error" {
 		t.Errorf("%+v from %+v", got, pending)
+	}
+}
+
+// The body is what api.mcps.create sends for a deep link: the link's own
+// transport, not the typed reading of it the dialog shows.
+func TestADeepLinkedServerIsPostedAsTheLinkHasIt(t *testing.T) {
+	const payload = `{"name":"n","transport":{"type":"stdio","command":"c","timeout":1.5,"extra":true}}`
+	intent, key := ParseDeepLink("aghub://import?type=mcp&payload=" + base64.RawURLEncoding.EncodeToString([]byte(payload)))
+	if intent == nil {
+		t.Fatal(key)
+	}
+	var body []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		io.WriteString(w, `{}`)
+	}))
+	defer server.Close()
+	_, _ = api.New(server.URL+"/api/v1").CreateLinkedMcp(context.Background(), "claude", "global", intent.Request(), "")
+
+	const want = `{"name":"n","transport":{"command":"c","extra":true,"timeout":1.5,"type":"stdio"},"timeout":null}`
+	if string(body) != want {
+		t.Errorf("posted %s, want %s", body, want)
+	}
+	if shown := intent.TransportDto(); shown.Command != "c" || shown.Timeout != nil {
+		t.Errorf("shown %+v", shown)
 	}
 }

@@ -83,12 +83,38 @@ export async function cases(real, record, encode) {
 		mcp(b64({ name: "n", transport: { type: "streamable_http", url: "u" }, timeout: null })),
 		mcp(b64("[1]")),
 		mcp("%%%"),
+		// What is passed on must be what the link has, not a typed copy of it.
+		mcp(b64({ name: "n", transport: { type: "stdio", command: "c" } })),
+		mcp(b64({ name: "n", transport: { type: "stdio", command: "c", args: [], timeout: 1.5, extra: { a: [1, null] } }, timeout: 2.5 })),
+		mcp(b64({ name: "n", transport: { type: "stdio", command: "c", env: "", timeout: "soon" } })),
+		mcp(b64({ name: "n", transport: { type: "stdio", command: "c", env: ["a"] } })),
+		mcp(b64({ name: "n", transport: { type: "stdio", command: "c", env: [1] } })),
+		mcp(b64({ name: "n", transport: { type: "sse", url: "u", headers: 0, command: 7 } })),
+		mcp(b64({ name: "n", transport: { type: "sse", url: "u", headers: true } })),
+		mcp(b64({ name: "n", transport: ["stdio"] })),
+		"aghub://a:b:1/x",
+		"aghub://[x]/?type=skill",
+		"aghub://imp%6Frt?type=skill&source=a&name=b",
 	]) {
 		run("deep-link.parseDeepLink", [url]);
 	}
 
+	for (const value of ["ß", "ﬁx", "İSTANBUL", "ǆA", "aΟΔΟΣ", "ΟΔΟΣ", "𐐨BC", "ŉa"]) {
+		run("mcp-utils.capitalize", [value]);
+	}
+
+	const sidebar = real["lib/sidebar-navigation"];
+	for (const items of [undefined, [], [{ id: "plugins", visible: false }, { id: "nope", visible: true }, { id: "plugins", visible: true }, { id: "mcp" }]]) {
+		record("sidebar-navigation.resolveSidebarItems", encode([items ?? null]), () => ({
+			// The icon is drawing.
+			out: encode(sidebar.resolveSidebarItems(items).map(({ icon, ...item }) => item)),
+		}));
+	}
+
 	const identity = (key) => key;
-	for (const value of ["", "  ", "http://a", "https://a.b/c?d", " https://a ", "http:a", "http:///x", "http:\\\\x", "http://", "http://a b", "http://a:99999", "http://a:80", "http://[::1]:8", "http://u:p@h", "ftp://x", "localhost:8080", "example.com", "//x", "foo:", "http://%41"]) {
+	for (const value of ["", "  ", "http://a", "https://a.b/c?d", " https://a ", "http:a", "http:///x", "http:\\\\x", "http://", "http://a b", "http://a:99999", "http://a:80", "http://[::1]:8", "http://u:p@h", "ftp://x", "localhost:8080", "example.com", "//x", "foo:", "http://%41",
+		"http://1.2.3.999", "http://1.2.3.4", "http://1.2.3.4.", "http://1.2.3.4.5", "http://999", "http://4294967295", "http://4294967296", "http://127.1", "http://0x7f.1", "http://0x", "http://09", "http://1.2.08", "http://a.09", "http://1.a", "http://a.0x1g", "http://256.1.1.1", "http://1..2", "http://.1", "http://a..",
+		"http://[::1]", "http://[zz]", "http://[::1", "http://[::1]a", "http://[1.2.3.4]", "http://[fe80::1%25en0]", "http://a:b:1", "http://a%2Fb", "http://a%20b", "http://a%zz", "http://%ff", "http://a\u0001b", "http://a\u007fb", "http://a[", "http://u@", "http://:80", "ftp://999.999.999.999", "ws://a b", "wss://a:443", "ftp://ok:21"]) {
 		run("form-utils.validateHttpUrl", [value, identity], [value]);
 	}
 	for (const value of ["", " ", "0", "00", "1", "007", " 1", "1.5", "-1", "１", "99999999999999999999"]) {

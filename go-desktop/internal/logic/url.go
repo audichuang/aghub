@@ -4,6 +4,8 @@ package logic
 // reads many strings differently.
 
 import (
+	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -15,6 +17,9 @@ type webURL struct {
 }
 
 var schemePattern = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*):((?s).*)$`)
+
+// The schemes whose host is a domain or an address, with their default port.
+var specialPorts = map[string]string{"ftp": "21", "http": "80", "https": "443", "ws": "80", "wss": "443"}
 
 // parseURL reports false where `new URL(raw)` would throw.
 func parseURL(raw string) (u webURL, ok bool) {
@@ -28,7 +33,7 @@ func parseURL(raw string) (u webURL, ok bool) {
 	rest, fragment, _ := strings.Cut(m[2], "#")
 	rest, query, _ := strings.Cut(rest, "?")
 	u.query, u.fragment = query, fragment
-	special := u.scheme == "http" || u.scheme == "https"
+	defaultPort, special := specialPorts[u.scheme]
 	if special {
 		rest = strings.ReplaceAll(rest, "\\", "/")
 		rest = "//" + strings.TrimLeft(rest, "/")
@@ -41,37 +46,113 @@ func parseURL(raw string) (u webURL, ok bool) {
 	if i := strings.IndexByte(authority, '/'); i >= 0 {
 		authority, u.path = authority[:i], authority[i:]
 	}
-	if i := strings.LastIndexByte(authority, '@'); i >= 0 {
-		u.userinfo, authority = authority[:i], authority[i+1:]
+	at := strings.LastIndexByte(authority, '@')
+	if at >= 0 {
+		u.userinfo, authority = authority[:at], authority[at+1:]
 	}
 	u.host = authority
-	if i := strings.LastIndexByte(authority, ':'); i >= 0 && i > strings.LastIndexByte(authority, ']') {
-		u.host, u.port = authority[:i], authority[i+1:]
+	colon := strings.LastIndexByte(authority, ':')
+	if colon > strings.LastIndexByte(authority, ']') {
+		u.host, u.port = authority[:colon], authority[colon+1:]
 		if u.port != "" {
-			if _, err := strconv.ParseUint(u.port, 10, 16); err != nil {
+			n, err := strconv.ParseUint(u.port, 10, 16)
+			if err != nil {
 				return u, false
 			}
+			u.port = strconv.FormatUint(n, 10)
 		}
 	}
-	if special {
+	// Credentials or a port need somebody to give them to.
+	if u.host == "" && (at >= 0 || colon >= 0) {
+		return u, false
+	}
+	switch {
+	case strings.HasPrefix(u.host, "["):
+		inner, closed := strings.CutSuffix(u.host[1:], "]")
+		addr, err := netip.ParseAddr(inner)
+		if !closed || err != nil || !addr.Is6() || addr.Zone() != "" {
+			return u, false
+		}
+		// shortcut: an IPv4-mapped address keeps its dotted tail, which
+		// WHATWG writes in hex; convert when something compares such hosts.
+		u.host = "[" + addr.String() + "]"
+	case special:
 		if decoded, err := url.PathUnescape(u.host); err == nil {
 			u.host = decoded
 		}
-	}
-	forbidden := " <>^|[]"
-	if strings.HasPrefix(u.host, "[") && strings.HasSuffix(u.host, "]") {
-		forbidden = " <>^|"
-	}
-	if strings.ContainsAny(u.host, forbidden) || special && (u.host == "" || strings.Contains(u.host, "%")) {
+		// shortcut: no IDNA, so a non-ASCII host stays as written; add
+		// x/net/idna when one has to equal its punycode form.
+		u.host = strings.ToLower(u.host)
+		if u.host == "" || strings.ContainsFunc(u.host, forbiddenInDomain) {
+			return u, false
+		}
+		var valid bool
+		if u.host, valid = ipv4Host(u.host); !valid {
+			return u, false
+		}
+	case strings.ContainsAny(u.host, "\x00 :<>[]^|\\"):
 		return u, false
 	}
-	if special {
-		u.host = strings.ToLower(u.host)
-		if u.scheme == "http" && u.port == "80" || u.scheme == "https" && u.port == "443" {
-			u.port = ""
-		}
+	if special && u.port == defaultPort {
+		u.port = ""
 	}
 	return u, true
+}
+
+func forbiddenInDomain(r rune) bool {
+	return r <= ' ' || r == 0x7F || r == 0xFFFD || strings.ContainsRune(`#%/:<>?@[\]^|`, r)
+}
+
+// ipv4Number reads one part of an address: decimal, 0x hex or 0-led octal.
+func ipv4Number(s string) (uint64, bool) {
+	base := 10
+	switch {
+	case s == "":
+		return 0, false
+	case len(s) >= 2 && (s[:2] == "0x" || s[:2] == "0X"):
+		if s, base = s[2:], 16; s == "" {
+			return 0, true
+		}
+	case len(s) >= 2 && s[0] == '0':
+		s, base = s[1:], 8
+	}
+	n, err := strconv.ParseUint(s, base, 64)
+	return n, err == nil
+}
+
+// ipv4Host is WHATWG's rule that a host ending in a number is an IPv4 address:
+// it is rewritten dotted, or the URL is invalid (1.2.3.999).
+func ipv4Host(host string) (string, bool) {
+	parts := strings.Split(host, ".")
+	if len(parts) > 1 && parts[len(parts)-1] == "" {
+		parts = parts[:len(parts)-1]
+	}
+	last := parts[len(parts)-1]
+	digits := last != "" && strings.Trim(last, "0123456789") == ""
+	if _, number := ipv4Number(last); !digits && !number {
+		return host, true
+	}
+	if len(parts) > 4 {
+		return "", false
+	}
+	var addr uint64
+	for i, part := range parts {
+		n, ok := ipv4Number(part)
+		switch {
+		case !ok:
+			return "", false
+		case i < len(parts)-1:
+			if n > 255 {
+				return "", false
+			}
+			addr |= n << (8 * (3 - i))
+		case n >= 1<<(8*(5-len(parts))):
+			return "", false
+		default:
+			addr |= n
+		}
+	}
+	return fmt.Sprintf("%d.%d.%d.%d", byte(addr>>24), byte(addr>>16), byte(addr>>8), byte(addr)), true
 }
 
 // formDecode is URLSearchParams' decoding: a broken escape stays as written.

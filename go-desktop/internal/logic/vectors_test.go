@@ -121,17 +121,13 @@ var answers = map[string]any{
 		if intent == nil {
 			return map[string]any{"ok": false, "error": key}
 		}
-		out := without(intent, "")
-		// The link may leave args out; the Go transport then sends [].
-		if t := intent.Transport; t != nil && t.Args == nil {
-			delete(out.(map[string]any)["transport"].(map[string]any), "args")
-		}
-		return map[string]any{"ok": true, "intent": out}
+		return map[string]any{"ok": true, "intent": intent}
 	},
-	"deep-link.formatTransportSummary":  TransportSummary,
-	"form-utils.getKeyPairErrorMessage": func(e []KeyPairError) any { return orNil(KeyPairErrorMessage(e)) },
-	"form-utils.validateKeyPairs":       ValidateKeyPairs,
-	"form-utils.validateHttpUrl":        func(v string) any { return valid(ValidateHTTPURL(v)) },
+	"deep-link.formatTransportSummary":       TransportSummary,
+	"sidebar-navigation.resolveSidebarItems": ResolveSidebarItems,
+	"form-utils.getKeyPairErrorMessage":      func(e []KeyPairError) any { return orNil(KeyPairErrorMessage(e)) },
+	"form-utils.validateKeyPairs":            ValidateKeyPairs,
+	"form-utils.validateHttpUrl":             func(v string) any { return valid(ValidateHTTPURL(v)) },
 	"form-utils.validatePositiveInteger": func(v string) any {
 		return valid(ValidatePositiveInteger(v))
 	},

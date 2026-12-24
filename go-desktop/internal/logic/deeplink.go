@@ -5,6 +5,7 @@ package logic
 import (
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"strings"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
@@ -13,15 +14,16 @@ import (
 // DeepLinkIntent is what an aghub://import link asks for: Kind is
 // skill-market-install or mcp-config-install.
 type DeepLinkIntent struct {
-	Kind        string            `json:"kind"`
-	RawURL      string            `json:"rawUrl"`
-	Source      string            `json:"source,omitzero"`
-	Name        string            `json:"name"`
-	Title       string            `json:"title,omitzero"`
-	Author      string            `json:"author,omitzero"`
-	Description string            `json:"description,omitzero"`
-	Transport   *api.TransportDto `json:"transport,omitzero"`
-	Timeout     *float64          `json:"timeout,omitzero"`
+	Kind        string `json:"kind"`
+	RawURL      string `json:"rawUrl"`
+	Source      string `json:"source,omitzero"`
+	Name        string `json:"name"`
+	Title       string `json:"title,omitzero"`
+	Author      string `json:"author,omitzero"`
+	Description string `json:"description,omitzero"`
+	// Transport is the object of the link, unknown members included.
+	Transport map[string]any `json:"transport,omitzero"`
+	Timeout   *float64       `json:"timeout,omitzero"`
 }
 
 // ParseDeepLink returns the intent, or the translation key of why there is none.
@@ -79,8 +81,8 @@ func parseMcpPayload(payload string) (*DeepLinkIntent, bool) {
 	if !ok {
 		return nil, false
 	}
-	transport, ok := transportOf(parsed["transport"])
-	if !ok {
+	transport, ok := parsed["transport"].(map[string]any)
+	if _, valid := transportOf(transport); !ok || !valid {
 		return nil, false
 	}
 	intent := &DeepLinkIntent{Kind: "mcp-config-install", Name: name, Transport: transport}
@@ -94,11 +96,21 @@ func parseMcpPayload(payload string) (*DeepLinkIntent, bool) {
 	return intent, true
 }
 
-// stringMap accepts what is absent and an object of strings.
+// stringMap is isStringMap, which lets anything falsy through and takes an
+// array of strings for a map; only an object is one to show.
 func stringMap(v any) (*map[string]string, bool) {
 	switch m := v.(type) {
 	case nil:
 		return nil, true
+	case bool:
+		return nil, !m
+	case float64:
+		return nil, m == 0
+	case string:
+		return nil, m == ""
+	case []any:
+		_, ok := stringList(m)
+		return nil, ok
 	case map[string]any:
 		out := map[string]string{}
 		for k, entry := range m {
@@ -113,48 +125,62 @@ func stringMap(v any) (*map[string]string, bool) {
 	return nil, false
 }
 
-func transportOf(v any) (*api.TransportDto, bool) {
-	m, ok := v.(map[string]any)
+func stringList(v any) ([]string, bool) {
+	list, ok := v.([]any)
 	if !ok {
 		return nil, false
 	}
-	t := &api.TransportDto{}
+	out := make([]string, len(list))
+	for i, entry := range list {
+		if out[i], ok = entry.(string); !ok {
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+// transportOf checks a transport as the TypeScript does and types what the
+// dialog shows of it; a member of another shape is only passed on.
+func transportOf(m map[string]any) (api.TransportDto, bool) {
+	t := api.TransportDto{}
 	t.Type, _ = m["type"].(string)
-	if n, ok := m["timeout"].(float64); ok {
+	if n, ok := m["timeout"].(float64); ok && n == math.Trunc(n) {
 		seconds := int64(n)
 		t.Timeout = &seconds
 	}
+	var ok bool
 	switch t.Type {
 	case "stdio":
-		t.Command, ok = m["command"].(string)
-		if !ok {
-			return nil, false
+		if t.Command, ok = m["command"].(string); !ok {
+			return t, false
 		}
 		if args, present := m["args"]; present {
-			list, ok := args.([]any)
-			if !ok {
-				return nil, false
-			}
-			t.Args = []string{}
-			for _, a := range list {
-				s, ok := a.(string)
-				if !ok {
-					return nil, false
-				}
-				t.Args = append(t.Args, s)
+			if t.Args, ok = stringList(args); !ok {
+				return t, false
 			}
 		}
 		t.Env, ok = stringMap(m["env"])
 		return t, ok
 	case "sse", "streamable_http":
-		t.URL, ok = m["url"].(string)
-		if !ok {
-			return nil, false
+		if t.URL, ok = m["url"].(string); !ok {
+			return t, false
 		}
 		t.Headers, ok = stringMap(m["headers"])
 		return t, ok
 	}
-	return nil, false
+	return t, false
+}
+
+// TransportDto is the transport as the dialog reads it.
+func (i *DeepLinkIntent) TransportDto() api.TransportDto {
+	t, _ := transportOf(i.Transport)
+	return t
+}
+
+// Request is what the dialog posts for each agent: the link's transport object
+// untouched, not the typed reading of it.
+func (i *DeepLinkIntent) Request() api.LinkedMcpRequest {
+	return api.LinkedMcpRequest{Name: i.Name, Transport: i.Transport, Timeout: i.Timeout}
 }
 
 // TransportSummary is a transport in one line.

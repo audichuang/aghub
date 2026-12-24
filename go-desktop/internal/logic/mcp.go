@@ -9,9 +9,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // ParseArgs splits a command line into arguments, honouring quotes.
@@ -112,8 +113,15 @@ func TransportFromForm(kind string, f TransportForm) api.TransportDto {
 // Capitalize upper-cases the first letter and lower-cases the rest; it is also
 // the name of an agent the server does not describe.
 func Capitalize(s string) string {
-	for i, r := range s {
-		return string(unicode.ToUpper(r)) + strings.ToLower(s[i+len(string(r)):])
+	for _, r := range s {
+		first := string(r)
+		rest := s[len(first):]
+		// JavaScript maps in full (ß to SS), and charAt(0) of a letter beyond
+		// the BMP is half of it, which has no upper case.
+		if r <= 0xFFFF {
+			first = cases.Upper(language.Und).String(first)
+		}
+		return first + cases.Lower(language.Und).String(rest)
 	}
 	return ""
 }

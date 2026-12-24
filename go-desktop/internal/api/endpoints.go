@@ -287,6 +287,19 @@ func (c *Client) CreateMcp(ctx context.Context, agent, scope string, body Create
 	return fetch[McpResponse](ctx, c, request{method: "POST", path: "agents/" + esc(agent) + "/mcps", query: scoped(scope, root), body: body})
 }
 
+// LinkedMcpRequest is CreateMcpRequest as a deep link fills it: the frontend
+// posts the link's transport object as it came, a fraction of a second or an
+// unknown member included, and lets the server judge it.
+type LinkedMcpRequest struct {
+	Name      string         `json:"name"`
+	Transport map[string]any `json:"transport"`
+	Timeout   *float64       `json:"timeout"`
+}
+
+func (c *Client) CreateLinkedMcp(ctx context.Context, agent, scope string, body LinkedMcpRequest, root string) (McpResponse, error) {
+	return fetch[McpResponse](ctx, c, request{method: "POST", path: "agents/" + esc(agent) + "/mcps", query: scoped(scope, root), body: body})
+}
+
 // CreateMcpBatch installs one server for several agents, refused as a whole
 // before any write when one cannot take it.
 func (c *Client) CreateMcpBatch(ctx context.Context, scope string, body BatchCreateMcpRequest, root string) (AgentBatchResponse, error) {
