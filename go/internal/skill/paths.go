@@ -111,6 +111,9 @@ func lossy(s string) string {
 // readDir lists dir in the order the filesystem returns it, as Rust does; the
 // order decides which of two same-named skills discovery keeps.
 func readDir(dir string) ([]os.DirEntry, error) {
+	if err := findable(dir); err != nil {
+		return nil, err
+	}
 	f, err := os.Open(dir)
 	if err != nil {
 		return nil, err

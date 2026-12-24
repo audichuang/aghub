@@ -76,7 +76,8 @@ func TestOracleHash(t *testing.T) {
 					b.WriteRune(c)
 				}
 			}
-			if s := b.String(); s != "" && s != "." && s != ".." && len(s) < 200 {
+			// NTFS reads ':' as a stream suffix, not a name: TestOracleHashOddName.
+			if s := b.String(); s != "" && s != "." && s != ".." && len(s) < 200 && (runtime.GOOS != "windows" || !strings.Contains(s, ":")) {
 				// The filesystem refuses some names; O_EXCL skips its aliases.
 				if f, err := os.OpenFile(filepath.Join(source, s), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
 					f.Write([]byte{byte(made)})
@@ -101,6 +102,35 @@ func TestOracleHash(t *testing.T) {
 		if rust != got {
 			t.Errorf("round %d: hashes differ", round)
 		}
+	}
+}
+
+// On NTFS " :s" leaves a file named " ", which neither build can hash; elsewhere
+// it is an ordinary name.
+func TestOracleHashOddName(t *testing.T) {
+	run := oracle(t)
+	source := filepath.Join(t.TempDir(), "odd")
+	put(t, filepath.Join(source, "SKILL.md"), md("odd"))
+	put(t, filepath.Join(source, " :s"), "stream")
+	out, rustErr := run("add", "skill", "--from", source)
+	got, err := FolderHash(source)
+	if (rustErr != nil) != (err != nil) {
+		t.Fatalf("rust %v %s; go %q %v", rustErr, out, got, err)
+	}
+	if err != nil {
+		if !strings.Contains(string(out), err.Error()) {
+			t.Errorf("rust %s; go %v", out, err)
+		}
+		return
+	}
+	var lockFile struct {
+		Skills map[string]struct{ ContentHash string }
+	}
+	data, err := os.ReadFile(lock.GlobalPath())
+	must(t, err)
+	must(t, json.Unmarshal(data, &lockFile))
+	if rust := lockFile.Skills["odd"].ContentHash; rust != got {
+		t.Errorf("rust %s, go %s", rust, got)
 	}
 }
 
