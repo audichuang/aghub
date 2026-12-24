@@ -11,10 +11,60 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
 )
 
 // A fake desktop: nothing is shown or registered.
 func TestMain(m *testing.M) { os.Exit(apptest.Run(m)) }
+
+// fakeApp records what the package asks of the app and keeps its listeners.
+type fakeApp struct {
+	running, atLogin, openAtLogin bool
+	quits                         int
+	languages, schemes            []string
+	menu                          *mygo.Menu
+	second                        func([]string, string)
+	openURL                       func(string)
+	activate                      func(bool)
+}
+
+func (a *fakeApp) SetName(string)                  {}
+func (a *fakeApp) RequestSingleInstanceLock() bool { return !a.running }
+func (a *fakeApp) OnSecondInstance(fn func([]string, string)) func() {
+	a.second = fn
+	return nil
+}
+func (a *fakeApp) OnOpenURL(fn func(string)) func() { a.openURL = fn; return nil }
+func (a *fakeApp) OnActivate(fn func(bool)) func()  { a.activate = fn; return nil }
+func (a *fakeApp) RegisterURLScheme(s string) error {
+	a.schemes = append(a.schemes, s)
+	return nil
+}
+func (a *fakeApp) WasOpenedAtLogin() bool       { return a.atLogin }
+func (a *fakeApp) SetOpenAtLogin(on bool) error { a.openAtLogin = on; return nil }
+func (a *fakeApp) PreferredLanguages() []string { return a.languages }
+func (a *fakeApp) SetMenu(m *mygo.Menu)         { a.menu = m }
+func (a *fakeApp) Quit()                        { a.quits++ }
+
+type fakeTray struct {
+	options []mygo.TrayOptions
+	click   func()
+}
+
+func (f *fakeTray) OnClick(fn func()) func() { f.click = fn; return nil }
+
+// standIn has the package run as on system, against a fake app and tray.
+func standIn(t *testing.T, system string) (*fakeApp, *fakeTray) {
+	a, tray := &fakeApp{}, &fakeTray{}
+	oldGOOS, oldApp, oldTray := goos, app, newTray
+	goos, app = system, a
+	newTray = func(o mygo.TrayOptions) (trayIconClicks, error) {
+		tray.options = append(tray.options, o)
+		return tray, nil
+	}
+	t.Cleanup(func() { goos, app, newTray, window = oldGOOS, oldApp, oldTray, nil })
+	return a, tray
+}
 
 func newWindow(t *testing.T) *mygo.Window {
 	w := mygo.NewWindow(mygo.WindowOptions{Content: ui.View(func() {})})
@@ -22,9 +72,126 @@ func newWindow(t *testing.T) *mygo.Window {
 	return w
 }
 
-func TestWindowsKeepsTheWindowInTheTray(t *testing.T) {
+func TestSecondInstanceExits(t *testing.T) {
+	a, _ := standIn(t, "windows")
+	a.running = true
+	if Prepare(nil) {
+		t.Error("a second instance goes on")
+	}
+	if len(a.schemes) != 0 {
+		t.Errorf("a second instance registered %q", a.schemes)
+	}
+}
+
+func TestLaunchesBringTheWindowBack(t *testing.T) {
+	a, _ := standIn(t, "windows")
+	var links []string
+	if !Prepare(func(intent *logic.DeepLinkIntent, _ string) { links = append(links, intent.Name) }) {
+		t.Fatal("the first instance exits")
+	}
 	w := newWindow(t)
-	attach("windows", w, i18n.Load("en"), nil)
+	Attach(w, i18n.Load("en"), nil)
+	for from, launch := range map[string]func(){
+		"a second start": func() { a.second(nil, "") },
+		"a link":         func() { a.openURL("aghub://import?type=skill&source=owner/repo&name=probe") },
+		"the Dock":       func() { a.activate(false) },
+	} {
+		w.Hide()
+		if launch(); !w.IsVisible() {
+			t.Errorf("%s leaves the window hidden", from)
+		}
+	}
+	if want := []string{"probe"}; !slices.Equal(links, want) {
+		t.Errorf("links %q, want %q", links, want)
+	}
+	w.Hide()
+	// The Dock with a window already up is the system's to handle.
+	if a.activate(true); w.IsVisible() {
+		t.Error("activation with a visible window shows the hidden one")
+	}
+}
+
+func TestURLScheme(t *testing.T) {
+	for system, want := range map[string][]string{"windows": {"aghub"}, "linux": {"aghub"}, "darwin": nil} {
+		a, _ := standIn(t, system)
+		Prepare(nil)
+		if !slices.Equal(a.schemes, want) {
+			t.Errorf("%s registers %q, want %q", system, a.schemes, want)
+		}
+	}
+}
+
+func TestStartHidden(t *testing.T) {
+	for _, c := range []struct {
+		system             string
+		minimized, atLogin bool
+		want               bool
+	}{
+		{"windows", false, false, false},
+		{"windows", true, false, true},
+		{"windows", false, true, true},
+		{"darwin", true, true, false},
+		{"linux", true, true, false},
+	} {
+		a, _ := standIn(t, c.system)
+		a.atLogin = c.atLogin
+		if got := StartHidden(c.minimized); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}
+
+func TestAutostart(t *testing.T) {
+	a, _ := standIn(t, "windows")
+	for _, c := range []struct {
+		value string
+		on    bool
+	}{{"on", true}, {"off", false}} {
+		if err := SetAutostart(c.value); err != nil || a.openAtLogin != c.on {
+			t.Errorf("%q: on %v, %v", c.value, a.openAtLogin, err)
+		}
+	}
+	a.openAtLogin = true
+	if err := SetAutostart("yes"); err == nil || !a.openAtLogin {
+		t.Errorf("\"yes\": on %v, %v", a.openAtLogin, err)
+	}
+	a, _ = standIn(t, "darwin")
+	if err := SetAutostart("on"); err == nil || a.openAtLogin {
+		t.Errorf("darwin: on %v, %v", a.openAtLogin, err)
+	}
+}
+
+func TestTray(t *testing.T) {
+	a, tray := standIn(t, "windows")
+	a.languages = []string{"zh-TW", "en-US"}
+	w := newWindow(t)
+	Attach(w, i18n.Load("en"), nil)
+	if len(tray.options) != 1 || tray.options[0].ToolTip != "aghub" || len(tray.options[0].Icon) == 0 {
+		t.Fatalf("tray %+v", tray.options)
+	}
+	items := tray.options[0].Menu.Items()
+	if len(items) != 3 || items[0].Label != "顯示 aghub" || items[2].Label != "退出 aghub" {
+		t.Fatalf("menu of %d items", len(items))
+	}
+	w.Hide()
+	if items[0].Click(items[0], nil); !w.IsVisible() {
+		t.Error("Show leaves the window hidden")
+	}
+	w.Hide()
+	tray.click()
+	tray.click()
+	if !w.IsVisible() {
+		t.Error("a double click leaves the window hidden")
+	}
+	if items[2].Click(items[2], nil); a.quits != 1 {
+		t.Errorf("Quit quit %d times", a.quits)
+	}
+}
+
+func TestWindowsKeepsTheWindowInTheTray(t *testing.T) {
+	standIn(t, "windows")
+	w := newWindow(t)
+	Attach(w, i18n.Load("en"), nil)
 
 	w.Close()
 	if w.IsDestroyed() || w.IsVisible() {
@@ -44,21 +211,42 @@ func TestWindowsKeepsTheWindowInTheTray(t *testing.T) {
 	}
 }
 
-func TestElsewhereCloseCloses(t *testing.T) {
+func TestQuitClosesTheWindow(t *testing.T) {
+	standIn(t, "windows")
 	w := newWindow(t)
-	attach("linux", w, i18n.Load("en"), nil)
+	Attach(w, i18n.Load("en"), nil)
+	// The windows hear of the quit; the tests' app stays.
+	off := mygo.App.OnWillQuit(func(e *mygo.QuitEvent) { e.PreventDefault() })
+	defer off()
+	mygo.App.Quit()
+	done := make(chan struct{}) // Quit only posts
+	mygo.App.WhenReady(func() { close(done) })
+	<-done
+	if !w.IsDestroyed() {
+		t.Error("the window refused to close for a quit")
+	}
+}
+
+func TestElsewhereCloseCloses(t *testing.T) {
+	_, tray := standIn(t, "linux")
+	w := newWindow(t)
+	Attach(w, i18n.Load("en"), nil)
 	w.Close()
 	if !w.IsDestroyed() {
 		t.Error("the window outlived its close")
 	}
+	if len(tray.options) != 0 {
+		t.Error("a tray outside Windows")
+	}
 }
 
 func TestMacMenu(t *testing.T) {
+	a, _ := standIn(t, "darwin")
 	var went []string
-	attach("darwin", newWindow(t), i18n.Load("en"), func(route string) { went = append(went, route) })
+	Attach(newWindow(t), i18n.Load("en"), func(route string) { went = append(went, route) })
 	var labels []string
 	var chosen []*mygo.MenuItem
-	for _, top := range mygo.App.Menu().Items() {
+	for _, top := range a.menu.Items() {
 		labels = append(labels, top.Label)
 		for _, item := range top.Submenu {
 			if item.Click != nil {
