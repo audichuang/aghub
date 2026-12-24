@@ -1,0 +1,17 @@
+{
+  "name": "github",
+  "enabled": true,
+  "transport": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+      "-y",
+      "@modelcontextprotocol/server-github"
+    ],
+    "env": {},
+    "timeout": null
+  },
+  "timeout": null,
+  "source": "global",
+  "agent": "claude"
+}
