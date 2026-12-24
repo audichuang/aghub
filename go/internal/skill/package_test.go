@@ -29,9 +29,8 @@ func writeZip(t *testing.T, entries ...string) string {
 
 func entryNames(t *testing.T, path string) []string {
 	t.Helper()
-	entries, closer, err := openArchive(path)
+	entries, err := openArchive(path)
 	must(t, err)
-	defer closer.Close()
 	var names []string
 	for _, e := range entries {
 		names = append(names, e.name)

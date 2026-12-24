@@ -2,8 +2,6 @@ package skill
 
 import (
 	"archive/zip"
-	"compress/bzip2"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -164,39 +162,30 @@ func decodeName(raw string) string {
 
 type archiveEntry struct {
 	name string // decoded
-	file *zip.File
+	file *zipFile
 }
 
-// openArchive lists the entries of path. Entries with identical raw names
-// collapse as in the Rust zip crate: the last one, at the first one's position.
-func openArchive(path string) ([]archiveEntry, io.Closer, error) {
+// openArchive lists the entries of path.
+// shortcut: the whole package is read into memory; a skill package is small.
+func openArchive(path string) ([]archiveEntry, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, nil, ioError(err)
+		return nil, ioError(err)
 	}
-	info, err := f.Stat()
+	defer f.Close()
+	data, err := io.ReadAll(f)
 	if err != nil {
-		f.Close()
-		return nil, nil, ioError(err)
+		return nil, failf(ErrZip, "i/o error: %s", lock.IOError(err).Msg)
 	}
-	r, err := zip.NewReader(f, info.Size())
-	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		f.Close()
-		return nil, nil, zipError(err)
+	files, zipErr := readZip(data)
+	if zipErr != nil {
+		return nil, zipErr
 	}
-	r.RegisterDecompressor(12, func(in io.Reader) io.ReadCloser { return io.NopCloser(bzip2.NewReader(in)) })
-	var entries []archiveEntry
-	index := map[string]int{}
-	for _, file := range r.File {
-		entry := archiveEntry{decodeName(file.Name), file}
-		if i, ok := index[file.Name]; ok {
-			entries[i] = entry
-			continue
-		}
-		index[file.Name] = len(entries)
-		entries = append(entries, entry)
+	entries := make([]archiveEntry, len(files))
+	for i, file := range files {
+		entries[i] = archiveEntry{decodeName(file.name), file}
 	}
-	return entries, f, nil
+	return entries, nil
 }
 
 // mangledName turns an entry name into a relative path that cannot leave the
@@ -279,16 +268,18 @@ func Unpack(skillFile, outputDir string) error {
 	if err := lock.MkdirAll(outputDir); err != nil {
 		return ioError(err)
 	}
-	entries, closer, err := openArchive(skillFile)
+	entries, err := openArchive(skillFile)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
 
 	// Refuse before writing anything: two entries landing on one path would let
 	// the second silently overwrite the first.
 	seen := map[string]bool{}
 	for _, e := range entries {
+		if _, err := e.file.open(); err != nil {
+			return err
+		}
 		rel := mangledName(e.name, runtime.GOOS == "windows")
 		if seen[rel] {
 			return failf(ErrInvalidFormat, "two archive entries extract to the same path: %s", filepath.FromSlash(rel))
@@ -315,18 +306,17 @@ func Unpack(skillFile, outputDir string) error {
 	return nil
 }
 
-func extract(file *zip.File, out string) error {
-	in, err := file.Open()
-	if err != nil {
-		return zipError(err)
+func extract(file *zipFile, out string) error {
+	in, zipErr := file.open()
+	if zipErr != nil {
+		return zipErr
 	}
-	defer in.Close()
 	f, err := os.Create(out)
 	if err != nil {
 		return ioError(err)
 	}
 	defer f.Close()
-	if _, err := io.Copy(f, in); err != nil {
+	if _, err := io.Copy(f, file.checked(in)); err != nil {
 		return ioError(err)
 	}
 	if err := f.Close(); err != nil {
@@ -342,22 +332,18 @@ func isSkillMD(name string) bool {
 // findArchiveSkillMD returns the text and name of the first SKILL.md entry.
 func findArchiveSkillMD(path string, entries []archiveEntry) (content, name string, err error) {
 	for _, e := range entries {
+		in, zipErr := e.file.open()
+		if zipErr != nil {
+			return "", "", zipErr
+		}
 		if !isSkillMD(e.name) {
 			continue
 		}
-		in, err := e.file.Open()
-		if err != nil {
-			return "", "", zipError(err)
-		}
-		defer in.Close()
-		data, err := io.ReadAll(in)
+		content, err := e.file.text(in)
 		if err != nil {
 			return "", "", ioError(err)
 		}
-		if !utf8.Valid(data) {
-			return "", "", failf(ErrIO, "stream did not contain valid UTF-8")
-		}
-		return string(data), e.name, nil
+		return content, e.name, nil
 	}
 	return "", "", &Error{Kind: ErrMissingSkillMD, Detail: path}
 }
@@ -367,11 +353,10 @@ func ReadSkillMD(skillFile string) (string, error) {
 	if !exists(skillFile) {
 		return "", failf(ErrNotFound, "Skill file not found: %s", skillFile)
 	}
-	entries, closer, err := openArchive(skillFile)
+	entries, err := openArchive(skillFile)
 	if err != nil {
 		return "", err
 	}
-	defer closer.Close()
 	content, _, err := findArchiveSkillMD(skillFile, entries)
 	return content, err
 }
@@ -381,11 +366,10 @@ func ParseSkillFile(path string) (Skill, error) {
 	if !exists(path) {
 		return Skill{}, failf(ErrNotFound, "Skill file not found: %s", path)
 	}
-	entries, closer, err := openArchive(path)
+	entries, err := openArchive(path)
 	if err != nil {
 		return Skill{}, err
 	}
-	defer closer.Close()
 	content, name, err := findArchiveSkillMD(path, entries)
 	if err != nil {
 		return Skill{}, err
@@ -401,6 +385,9 @@ func ParseSkillFile(path string) (Skill, error) {
 		prefix += "/"
 	}
 	for _, e := range entries {
+		if _, err := e.file.open(); err != nil {
+			return Skill{}, err
+		}
 		rel, ok := strings.CutPrefix(e.name, prefix)
 		if !ok || strings.HasSuffix(e.name, "/") {
 			continue
