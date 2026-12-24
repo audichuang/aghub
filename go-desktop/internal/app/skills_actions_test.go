@@ -58,6 +58,38 @@ func TestApplyUpdate(t *testing.T) {
 	a.sees(zh.T("skillSyncedSuccessfully"))
 }
 
+// A skill the last check did not answer for has a button that checks again.
+func TestCheckForUpdates(t *testing.T) {
+	a := openActions(t, nil, answer("GET", "skills/check-updates", `{"results":[]}`))
+	a.quiet()
+	a.net.Set(refuse("GET", "skills/check-updates", "offline"))
+	a.button(zh.T("checkForSkillUpdates"))
+	a.sees(zh.T("skillUpdateCheckError"), "offline")
+	a.quiet()
+	a.net.Set()
+	a.button(zh.T("checkForSkillUpdates"))
+	a.sees(zh.T("apply"))
+}
+
+func TestLocationsShowMore(t *testing.T) {
+	var installs []string
+	for _, dir := range []string{"a", "b", "c", "d"} {
+		installs = append(installs, `{"name":"pdf","source":"global","agent":"claude","source_path":"/Users/demo/`+dir+`/pdf/SKILL.md","enabled":true,"tools":[]}`)
+	}
+	a := openActions(t, nil, answer("GET", "agents/all/skills", "["+strings.Join(installs, ",")+"]"))
+	a.quiet()
+	const last = "/Users/demo/d/pdf"
+	if a.HasText(last) {
+		t.Fatal("all four locations show at first")
+	}
+	a.press(zh.T("showMore", "count", 2))
+	a.sees(last)
+	a.press(zh.T("showLess"))
+	if a.HasText(last) {
+		t.Error("the fourth location still shows")
+	}
+}
+
 func TestApplyUpdateRefused(t *testing.T) {
 	a := openActions(t, nil, ok("POST", "skills/apply-update", "apply-update-refused"))
 	a.button(zh.T("apply"))
