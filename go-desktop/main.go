@@ -18,7 +18,6 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/app"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
-	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
@@ -30,6 +29,33 @@ func main() {
 	autostart := flag.String("autostart", "", "turn start at login \"on\" or \"off\" and exit (Windows)")
 	flag.Parse()
 
+	if *autostart != "" {
+		if err := platform.SetAutostart(*autostart); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	prefs, prefsErr := store.OpenDefault()
+	if prefsErr != nil {
+		prefs = store.Open("") // the defaults
+	}
+	logs, logsErr := prefs.LogConfig()
+	var links platform.Links
+	if !platform.Prepare(logs, links.Receive) {
+		return
+	}
+	if prefsErr == nil {
+		var theme mygo.ThemeSource
+		var stored string
+		theme, stored, prefsErr = platform.Preferences(prefs)
+		mygo.Theme.SetSource(theme)
+		if *lang == "" {
+			*lang = stored
+		}
+	}
+	if err := errors.Join(prefsErr, logsErr); err != nil {
+		slog.Warn("preferences not applied", "error", err)
+	}
 	// Without declared languages MyGo reports "en" on every system. The list
 	// also decides which Chinese glyphs the system's fonts draw.
 	languages := []string{"en", "zh-Hant", "zh-Hans"}
@@ -37,36 +63,6 @@ func main() {
 		languages = []string{i18n.Language(*lang)}
 	}
 	mygo.App.SetLanguages(languages...)
-
-	if *autostart != "" {
-		if err := platform.SetAutostart(*autostart); err != nil {
-			log.Fatal(err)
-		}
-		return
-	}
-	// Only read here: the file belongs to the installed app too.
-	prefs, prefsErr := store.OpenDefault()
-	if prefsErr != nil {
-		prefs = store.Open("") // the defaults
-	}
-	logs, logsErr := prefs.LogConfig()
-	// The import dialog is not ported: a link only brings the window back.
-	first := platform.Prepare(logs, func(intent *logic.DeepLinkIntent, errKey string) {
-		if intent == nil {
-			slog.Warn("deep link: " + errKey)
-			return
-		}
-		// Not the URL: an MCP link can carry secrets.
-		log.Printf("deep link: %s %q", intent.Kind, intent.Name)
-	})
-	if !first {
-		return
-	}
-	theme, themeErr := prefs.Theme()
-	mygo.Theme.SetSource(mygo.ThemeSource(theme))
-	if err := errors.Join(prefsErr, logsErr, themeErr); err != nil {
-		slog.Warn("preferences not applied", "error", err)
-	}
 
 	mygo.App.WhenReady(func() {
 		var model *app.Model
@@ -85,8 +81,10 @@ func main() {
 				if *lang == "" {
 					*lang = ui.Current().Locale()
 				}
+				table := i18n.Load(*lang)
+				links.Ready(ui.Current(), table)
 				if model == nil {
-					model = app.New(api.New(*base), i18n.Load(*lang), "")
+					model = app.New(api.New(*base), table, "")
 				}
 				model.View()
 			}),
