@@ -134,7 +134,8 @@ func Prune(scope model.WriteScope) ([]string, error) {
 		removed, err = lock.RetainLocalSkills(disk, scope.ProjectRoot)
 	}
 	if err != nil {
-		return nil, PruneError{"failed to write lock", model.IOMessage(err)}
+		// The lock package words its own refusals; model.IOMessage would keep only the errno.
+		return nil, PruneError{"failed to write lock", lock.IOError(err).Msg}
 	}
 	return append([]string{}, removed...), nil
 }
