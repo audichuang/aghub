@@ -48,3 +48,37 @@ artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL�
 - Windows 11 客戶端外觀（圓角、貼齊版面配置）、拖曳標題列、Win+D、登出與關機、螢幕閱讀器。
 - 從真的 Tauri 安裝版原地升級（開機啟動項目是腳本自己寫的），以及以系統管理員身分寫進 HKLM 的項目（沒處理）。
 - 接真 aghub-api 的行為。
+
+## 端到端測試（`go-desktop-e2e.yml`、`ci/e2e/`）
+
+真的 `aghub.exe` 對上這個 repo 建出的 `aghub-api`（Windows x64），用滑鼠與鍵盤操作：UI Automation 只用來找位置與讀畫面，
+每一步之後比對畫面、磁碟（連結目標、lock、設定檔）與發行版 `aghub-cli` 2.44.3 的回報。每個情境一個全新的家目錄：Rust
+不看 `USERPROFILE`，所以 `run.ps1` 改寫 runner 帳號的 `ProfileList\<SID>\ProfileImagePath`，跑完改回；它另外把測試憑證放進
+`LocalMachine\Root`。因此只准在丟棄式的 CI runner 上跑。技能來源是 loopback 的 HTTPS git 伺服器（`e2e/gitserver`），
+其他對外請求指向沒人聽的 proxy。
+
+`AGHUB_E2E_API` 指到後端執行檔，之後換成 Go 伺服器只改這個值。
+
+輸出（artifact `go-desktop-e2e-<os>-<shard>`，留 14 天）：每一步一張編號截圖、`e2e.txt`、app 與後端的 log；失敗的情境另有
+`fail-<名稱>/`（截圖、UI Automation 樹、家目錄清單、app log、假 claude 的呼叫紀錄）。
+
+### 加一個情境
+
+在 `e2e/scenarios/*.ps1` 加一段，不用改別處：
+
+```powershell
+Scenario 'my-page-does-x' {
+    New-Granted 'alpha-notes'                 # 先鋪磁碟
+    Boot                                      # 起後端與 app
+    Step 'what it does' {
+        Press 'Skills' -Type Button           # 名稱寫英文，依本輪語言自動換
+        Fill 'Search skills...' 'alpha'
+        Expect 'alpha-notes'                  # 畫面
+        Expect-File '.aghub/alpha-notes/SKILL.md' 'name: alpha-notes'
+        Expect-Cli claude skills 'alpha-notes'
+    }
+}
+```
+
+要等 `Not ported yet` 的頁面接上才能跑的情境加 `-Wired`：它改用 `e2e/wiring/overlay.sh` 編出的 `aghub-wired.exe`
+（只存在於 CI）。頁面接進 app 後 overlay 自己停用，情境不用改。
