@@ -39,12 +39,13 @@ func Load(d *agents.Descriptor, root string, scope model.ResourceScope) ([]model
 // within reports whether dir, or its closest existing ancestor, resolves to a
 // place inside root.
 func within(dir, root string) bool {
-	real, err := filepath.EvalSymlinks(root)
+	// Not EvalSymlinks: it does not follow Windows junctions.
+	real, err := paths.Canonicalize(root)
 	if err != nil {
 		return false
 	}
 	for probe := dir; ; probe = filepath.Dir(probe) {
-		resolved, err := filepath.EvalSymlinks(probe)
+		resolved, err := paths.Canonicalize(probe)
 		if err == nil {
 			rel, err := filepath.Rel(real, resolved)
 			return err == nil && filepath.IsLocal(rel)

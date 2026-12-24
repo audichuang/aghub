@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -74,6 +76,11 @@ func (s Store) open() (*conn, error) {
 	single, err := pool.Conn(context.Background()) // the pragmas are per connection
 	if err != nil {
 		pool.Close()
+		// sqlx reports the extended code, which this driver only enables once
+		// the open succeeded: SQLITE_CANTOPEN_ISDIR, a Windows-only answer.
+		if info, statErr := os.Stat(path); runtime.GOOS == "windows" && statErr == nil && info.IsDir() {
+			return nil, errors.New("database error: error returned from database: (code: 526) unable to open database file")
+		}
 		return nil, dbError(err)
 	}
 	c := &conn{pool: pool, Conn: single, log: s.Warn, verbose: s.Verbose}

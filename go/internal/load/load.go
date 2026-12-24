@@ -13,7 +13,6 @@ import (
 
 	"errors"
 	"io/fs"
-	"os"
 	"slices"
 	"unicode/utf8"
 )
@@ -189,7 +188,7 @@ func supports(d *agents.Descriptor, scope model.ResourceScope) (mcp, skill, sub 
 func config(d *agents.Descriptor, root string, scope model.ResourceScope) (r Resources, err error) {
 	mcp, skill, sub := supports(d, scope)
 	if path := d.MCPPath(root, scope); mcp && path != "" && d.MCP != nil {
-		content, err := os.ReadFile(path)
+		content, err := paths.ReadFile(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:

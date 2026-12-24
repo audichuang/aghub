@@ -39,7 +39,7 @@ func SettingsPath() (string, error) {
 
 // readText is fs::read_to_string.
 func readText(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadFile(path)
 	if err != nil {
 		return nil, osError(err)
 	}

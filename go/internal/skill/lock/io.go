@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 const (
@@ -103,7 +105,7 @@ func projectDir(root string) string {
 }
 
 func readText(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
