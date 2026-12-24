@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -141,7 +142,7 @@ func (m *Model) detailCard(g group) {
 			}
 			m.usageLine(g.Name)
 		})
-		m.actions(g.Name)
+		m.actions(g)
 		ui.Column().Style(s.Gap(kit.Space6), s.Align(s.Stretch)).Children(func() {
 			if len(skill.Tools) > 0 {
 				kit.Section(fmt.Sprintf("%s (%d)", m.t.T("tools"), len(skill.Tools)), func() {
@@ -158,9 +159,10 @@ func (m *Model) detailCard(g group) {
 				s.PaddingTop(kit.Space4), s.Gap(kit.Space3), s.Wrap(true),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.Separator),
 			).Children(func() {
-				// Both open dialogs that are not ported.
-				kit.Button(kit.Secondary, kit.ButtonMd, "Plus", m.t.T("transfer"), nil)
-				kit.Button(kit.Primary, kit.ButtonMd, "Cog6Tooth", m.t.T("manageAgents"), nil)
+				kit.Button(kit.Secondary, kit.ButtonMd, "Plus", m.t.T("transfer"), func() { m.dialogs.Transfer(g, m.scope.path) })
+				kit.Button(kit.Primary, kit.ButtonMd, "Cog6Tooth", m.t.T("manageAgents"), func() {
+					m.dialogs.ManageAgents(m.groupNamed(g.Name), m.scope.path)
+				})
 			})
 		})
 	})
@@ -186,17 +188,24 @@ func (m *Model) usageLine(name string) {
 	})
 }
 
-func (m *Model) actions(name string) {
+func (m *Model) actions(g group) {
+	name := g.Name
 	ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
-		// Searching skills.sh, tags and delete are not ported.
-		kit.IconButton("MagnifyingGlass", 20, 44, kit.Muted, m.t.T("searchOnSkillsSh"), nil)
+		// As React, a name too short to search for leaves the button dead.
+		query := strings.TrimSpace(name)
+		search := kit.IconButton("MagnifyingGlass", 20, 44, kit.Muted, m.t.T("searchOnSkillsSh"), func() {
+			m.env.Go("/skills-sh/search?" + url.Values{"q": {query}}.Encode())
+		})
+		if len([]rune(query)) < 2 {
+			search.Disabled(true)
+		}
 		star, color, label := "StarOutline", kit.Muted, m.t.T("starSkill")
 		if m.starred[name] {
 			star, color, label = "Star", kit.Warning, m.t.T("unstarSkill")
 		}
 		kit.IconButton(star, 20, 44, color, label, func() { m.toggleStar(name) })
-		kit.IconButton("Tag", 20, 44, kit.Muted, m.t.T("manageTags"), nil)
-		kit.IconButton("Trash", 16, 44, kit.Muted, m.t.T("deleteSkill"), nil)
+		kit.IconButton("Tag", 20, 44, kit.Muted, m.t.T("manageTags"), func() { m.dialogs.Tags([]string{name}) })
+		kit.IconButton("Trash", 16, 44, kit.Muted, m.t.T("deleteSkill"), func() { m.dialogs.Delete(g, m.scope.path) })
 	})
 }
 
@@ -212,7 +221,7 @@ func (m *Model) locationSection(g group) {
 	kit.Section(fmt.Sprintf("%s (%d)", m.t.T("locations"), len(all)), func() {
 		ui.Column().Style(s.Gap(kit.Space1_5), s.Align(s.Stretch)).Children(func() {
 			for _, l := range shown {
-				m.locationRow(l)
+				m.locationRow(g.Name, l)
 			}
 			if len(all) > 3 {
 				icon, label := "ChevronDown", m.t.T("showMore", "count", len(all)-2)
@@ -232,7 +241,7 @@ func (m *Model) locationSection(g group) {
 	})
 }
 
-func (m *Model) locationRow(l logic.LocationGroup) {
+func (m *Model) locationRow(skill string, l logic.LocationGroup) {
 	var names []string
 	for _, x := range l.Installations {
 		names = append(names, m.agents.Name(x.Agent))
@@ -251,7 +260,7 @@ func (m *Model) locationRow(l logic.LocationGroup) {
 			kit.Text(strings.Join(names, ", "), 11, 16.5, kit.Muted).Style(s.MarginTop(kit.Space0_5))
 		})
 		ui.Row().Style(s.Gap(kit.Space1), s.NoShrink(true)).Children(func() {
-			kit.IconButton("Trash", 16, 32, kit.Muted, m.t.T("delete"), nil)
+			kit.IconButton("Trash", 16, 32, kit.Muted, m.t.T("delete"), func() { m.dialogs.DeleteLocation(skill, l, m.scope.path) })
 			// Which editor to open is a preference of the React app's store.
 			kit.IconButton("CodeBracket", 16, 32, kit.Muted, m.t.T("editInEditor"), nil)
 			kit.IconButton("Folder", 16, 32, kit.Muted, m.t.T("openFolder"), func() {
