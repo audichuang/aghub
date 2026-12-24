@@ -52,8 +52,9 @@ type entry struct {
 	retry func(int, error) bool
 	gc    time.Duration
 
-	observers, enabled int
-	idleSince          time.Time
+	observers int
+	enabled   []time.Duration // the stale time of each enabled observer
+	idleSince time.Time
 
 	data        any
 	hasData     bool
@@ -78,6 +79,8 @@ type Client struct {
 	changed func()
 	ctx     context.Context
 	cancel  context.CancelFunc
+	offline bool
+	prefs   sync.Mutex // one preference change at a time
 
 	// Tests replace these.
 	now   func() time.Time
@@ -222,6 +225,7 @@ func stateOf[T any](e *entry) State[T] {
 type Observer[T any] struct {
 	c      *Client
 	e      *entry
+	stale  time.Duration
 	on     bool
 	closed bool
 }
@@ -233,12 +237,12 @@ func Observe[T any](c *Client, o Options[T]) *Observer[T] {
 	e := build(c, o)
 	e.observers++
 	if !o.Disabled {
-		e.enabled++
+		e.enabled = append(e.enabled, o.StaleTime)
 		if c.stale(e, o.StaleTime) {
 			c.start(e, false)
 		}
 	}
-	return &Observer[T]{c: c, e: e, on: !o.Disabled}
+	return &Observer[T]{c: c, e: e, stale: o.StaleTime, on: !o.Disabled}
 }
 
 func (o *Observer[T]) State() State[T] {
@@ -264,7 +268,8 @@ func (o *Observer[T]) Close() {
 	o.closed = true
 	o.e.observers--
 	if o.on {
-		o.e.enabled--
+		i := slices.Index(o.e.enabled, o.stale)
+		o.e.enabled = slices.Delete(o.e.enabled, i, i+1)
 	}
 	if o.e.observers == 0 {
 		o.e.idleSince = c.now()
@@ -285,7 +290,7 @@ func (c *Client) Invalidate(prefix Key, refetch bool) {
 	c.mu.Lock()
 	c.each(prefix, func(e *entry) {
 		e.invalidated = true
-		if refetch && e.enabled > 0 {
+		if refetch && len(e.enabled) > 0 {
 			c.start(e, true)
 		}
 	})
@@ -298,10 +303,28 @@ func (c *Client) Refetch(prefix Key) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.each(prefix, func(e *entry) {
-		if e.enabled > 0 {
+		if len(e.enabled) > 0 {
 			c.start(e, true)
 		}
 	})
+}
+
+// SetOnline tells whether this machine has a network, which it is taken to have
+// until told otherwise. Coming back refetches what is stale on screen. Unlike
+// react-query it holds no request back while offline: the server is local.
+func (c *Client) SetOnline(online bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	back := online && c.offline
+	c.offline = !online
+	if !back {
+		return
+	}
+	for _, e := range c.entries {
+		if len(e.enabled) > 0 && c.stale(e, slices.Min(e.enabled)) {
+			c.start(e, false)
+		}
+	}
 }
 
 // Edit changes cached data ahead of a write, dropping a request in flight that
@@ -361,13 +384,13 @@ func (c *Client) afterWrite(e *entry) <-chan struct{} {
 }
 
 // RefetchAfterWrite refreshes every answer of the family a screen shows: one
-// being observed, or a held back one already showing an answer. The returned
-// channel closes when all have answered.
+// being observed, or, when online, a held back one already showing an answer.
+// The returned channel closes when all have answered.
 func (c *Client) RefetchAfterWrite(prefix Key) <-chan struct{} {
 	c.mu.Lock()
 	var drains []<-chan struct{}
 	c.each(prefix, func(e *entry) {
-		if e.enabled > 0 || (e.observers > 0 && e.hasData) {
+		if len(e.enabled) > 0 || (e.observers > 0 && e.hasData && !c.offline) {
 			drains = append(drains, c.afterWrite(e))
 		}
 	})
