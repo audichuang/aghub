@@ -27,16 +27,48 @@ type Installed struct {
 // and records it in the scope's lock as a local source, rolling its own writes
 // back on failure. installName, when set, renames it.
 func (m Mutation) InstallLocal(from string, targets []model.AgentType, installName *string) (Installed, error) {
-	return m.installLocal(from, targets, installName, false)
+	return m.installLocal(from, targets, installName, CopyLock{}, false)
 }
 
 // CopyLocal grants target the skill at from within one scope: the recorded
 // owner stays as it is, so the lock is neither compared nor written.
 func (m Mutation) CopyLocal(from string, target model.AgentType) (Installed, error) {
-	return m.installLocal(from, []model.AgentType{target}, nil, true)
+	return m.installLocal(from, []model.AgentType{target}, nil, CopyLock{NoWrite: true}, true)
 }
 
-func (m Mutation) installLocal(from string, targets []model.AgentType, installName *string, keepLock bool) (Installed, error) {
+// CopyLock is what a copy between two scopes does with the destination's lock.
+// The zero value records the copied folder as a local source.
+type CopyLock struct {
+	Source               *skill.LockSource // the source scope's owner
+	SkillPath, RefCommit *string
+	Hash                 string // the stored hash that goes with Source
+	// NoWrite leaves the copy untracked. A destination entry naming another
+	// owner still refuses it.
+	NoWrite bool
+	// Refusal is why the destination cannot take Source.
+	Refusal error
+}
+
+// CopyAcross grants target the skill at from, which another scope holds.
+func (m Mutation) CopyAcross(from string, target model.AgentType, record CopyLock) (Installed, error) {
+	return m.installLocal(from, []model.AgentType{target}, nil, record, false)
+}
+
+// LockScopes takes the mutation locks of several scopes at once, in the order
+// that cannot deadlock.
+func LockScopes(op string, scopes ...model.WriteScope) (release func(), err error) {
+	var all []lock.Scope
+	for _, s := range scopes {
+		all = append(all, lockScope(s))
+	}
+	held, err := lock.Acquire(op, all...)
+	if err != nil {
+		return nil, ioFailure(err)
+	}
+	return held.Release, nil
+}
+
+func (m Mutation) installLocal(from string, targets []model.AgentType, installName *string, record CopyLock, keepOwner bool) (Installed, error) {
 	var none Installed
 	// A target whose config exists but does not parse refuses the install.
 	for _, agent := range targets {
@@ -62,8 +94,15 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 	}
 	defer held.Release()
 
+	if record.Refusal != nil {
+		return none, record.Refusal
+	}
+
 	shown := strings.ToValidUTF8(expanded, "\uFFFD")
 	source := skill.LockSource{Source: shown, SourceType: "local", SourceURL: shown}
+	if record.Source != nil {
+		source = *record.Source
+	}
 	store := MasterStoreDir(m.Scope)
 	master := ""
 	if store != "" {
@@ -88,7 +127,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 	}
 
 	adopts, err := Adoption{Name: name, SourceRoot: sourceRoot, Scope: m.Scope, Source: source,
-		AlreadyInstalled: allLinked(targets), KeepOwner: keepLock}.Guard()
+		AlreadyInstalled: allLinked(targets), KeepOwner: keepOwner}.Guard()
 	if err != nil {
 		return none, err
 	}
@@ -99,7 +138,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 	if exists && installName != nil && name != parsed.Name {
 		return none, model.ResourceExists("skill", name)
 	}
-	if !keepLock && (!exists || adopts) {
+	if !record.NoWrite && (!exists || adopts) {
 		// Before any write: an unreadable lock must not leave an untracked skill.
 		if err := lock.EnsureWritable(m.Scope.ProjectRoot == "", m.Scope.ProjectRoot); err != nil {
 			return none, ioFailure(err)
@@ -132,7 +171,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 	}
 
 	covered := slices.ContainsFunc(done.Results, func(r AgentResult) bool { return r.Error == "" })
-	wroteLock := !keepLock && (done.CreatedMaster || adopts && covered)
+	wroteLock := !record.NoWrite && (done.CreatedMaster || adopts && covered)
 	if wroteLock {
 		if err := ensureLinkFree(name, master); err != nil {
 			return none, err
@@ -141,10 +180,16 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 		if renamed {
 			hashed = master
 		}
-		if m.Scope.ProjectRoot == "" {
-			_, err = skill.WriteGlobalInstallLock(name, source, nil, hashed, nil)
-		} else {
-			_, err = skill.WriteProjectInstallLock(name, source, nil, hashed, m.Scope.ProjectRoot, nil)
+		hash := record.Hash
+		if hash == "" {
+			hash, err = skill.FolderHash(hashed)
+		}
+		switch {
+		case err != nil:
+		case m.Scope.ProjectRoot == "":
+			_, err = skill.WriteGlobalInstallLockHashed(name, source, record.SkillPath, hash, record.RefCommit)
+		default:
+			_, err = skill.WriteProjectInstallLockHashed(name, source, record.SkillPath, hash, m.Scope.ProjectRoot, record.RefCommit)
 		}
 		if err != nil {
 			undo(done.CreatedMaster)

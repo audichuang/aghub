@@ -15,6 +15,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skills"
+	"github.com/audichuang/aghub/go/internal/update"
 )
 
 // loadSourceSkill is the skill a transfer or reconcile starts from, as the
@@ -57,8 +58,24 @@ func ensureSkillSlot(t manage.Target) error {
 	return nil
 }
 
-// transferSkill assumes destinations in the source's scope, as the CLI builds
-// them. Rust's lock-owner carry between scopes (API only) is not ported.
+// copySkill copies the skill at root to one target. Within a scope the lock is
+// neither read nor written; across scopes its entry rides along, read with both
+// scopes locked.
+func copySkill(c *Context, name, sourceRoot, root string, target manage.Target) (skills.Installed, error) {
+	m := skillMutation(c, target.Root)
+	if sourceRoot == target.Root || sourceRoot != "" && target.Root != "" &&
+		paths.ResolveExisting(sourceRoot) == paths.ResolveExisting(target.Root) {
+		return m.CopyLocal(root, target.Agent)
+	}
+	from := model.WriteScope{ProjectRoot: sourceRoot}
+	release, err := skills.LockScopes("transfer skill", from, m.Scope)
+	if err != nil {
+		return skills.Installed{}, err
+	}
+	defer release()
+	return m.CopyAcross(root, target.Agent, update.CarryLock(name, from, m.Scope))
+}
+
 func transferSkill(c *Context, source manage.Locator, destinations []manage.Target) (manage.BatchView, error) {
 	var none manage.BatchView
 	s, err := loadSourceSkill(c, source)
@@ -78,7 +95,7 @@ func transferSkill(c *Context, source manage.Locator, destinations []manage.Targ
 	results, failures := batch.Run(manage.CopyPlans(destinations),
 		func(p manage.Plan) error { return ensureSkillSlot(p.Target) },
 		func(p manage.Plan) (bool, error) {
-			added, err := skillMutation(c, p.Target.Root).CopyLocal(root, p.Target.Agent)
+			added, err := copySkill(c, s.Name, source.Root, root, p.Target)
 			manage.LogOutcome(log, "skill", s.Name, p, err)
 			return added.AlreadyInstalled, err
 		})
@@ -265,7 +282,7 @@ func (p *skillPlan) copyRow(row manage.Plan) (bool, error) {
 		return false, err
 	}
 	defer release()
-	added, err := m.CopyLocal(p.root, row.Target.Agent)
+	added, err := copySkill(p.c, p.name, p.source.Root, p.root, row.Target)
 	if err != nil {
 		return false, err
 	}

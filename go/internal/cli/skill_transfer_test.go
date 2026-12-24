@@ -806,8 +806,8 @@ func TestSkillRootKeepsAMissingFolder(t *testing.T) {
 	}
 }
 
-// The rest of the transfer tests stay in one scope. Rust also carries the lock
-// owner between two scopes, which only its API can ask for.
+// The rest of the transfer tests stay in one scope; skill_carry_test.go has the
+// copies between two.
 
 func transfer(t *testing.T, name string, targets ...string) answer {
 	t.Helper()
