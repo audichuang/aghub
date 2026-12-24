@@ -29,6 +29,7 @@ fi
 
 mkdir -p "$dest"
 case "$asset" in
-*.zip) unzip -o -q "$download/$asset" -d "$dest" ;;
+# Git Bash on the Windows runners has no unzip, and its tar cannot read zip.
+*.zip) 7z x -y -bso0 -bsp0 -o"$dest" "$download/$asset" ;;
 *) tar -xzf "$download/$asset" -C "$dest" ;;
 esac
