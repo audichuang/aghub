@@ -4,14 +4,11 @@ package skills
 // which stay for another reader, and whether that takes anything away.
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
@@ -305,55 +302,6 @@ func gitUndecidedHint(path string) string {
 		"fix git for that repository and delete again, or remove the directory yourself"
 }
 
-type gitAnswer int
-
-const (
-	gitUntracked gitAnswer = iota
-	gitTracks
-	gitCannotTell
-)
-
-const gitProbeTimeout = 10 * time.Second
-
-// removalGitState asks git whether path is authored in a repository. No .git
-// above it answers without running git, so a missing binary refuses nothing.
-func removalGitState(path string) gitAnswer {
-	parent := parentDir(path)
-	inRepo := false
-	for dir := parent; dir != ""; {
-		if inRepo = paths.Exists(paths.Join(dir, ".git")); inRepo {
-			break
-		}
-		up := parentDir(dir)
-		if up == dir {
-			break
-		}
-		dir = up
-	}
-	if !inRepo {
-		return gitUntracked
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), gitProbeTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", parent, "ls-files", "--error-unmatch", "--", path)
-	// git hooks set GIT_DIR; inherited, it would answer for another repository.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
-		key, _, _ := strings.Cut(entry, "=")
-		return slices.ContainsFunc([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"},
-			func(name string) bool { return strings.EqualFold(name, key) })
-	})
-	err := cmd.Run()
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
-		return gitTracks
-	// Exactly 1 is "no pathspec matched", the definite negative.
-	case ctx.Err() == nil && errors.As(err, &exit) && exit.ExitCode() == 1:
-		return gitUntracked
-	}
-	return gitCannotTell
-}
-
 // ── why one agent's delete keeps a directory ────────────────────────────────
 
 type keepKind int
@@ -388,10 +336,10 @@ func (r Remover) sharedSlotGitKeep(dir string) keepKind {
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		return keepNone
 	}
-	switch removalGitState(dir) {
-	case gitTracks:
+	switch gitTracked(dir) {
+	case gitYes:
 		return keepGitTracked
-	case gitCannotTell:
+	case gitUndecided:
 		return keepGitUnknown
 	}
 	return keepNone

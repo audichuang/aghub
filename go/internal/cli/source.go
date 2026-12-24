@@ -16,7 +16,7 @@ import (
 
 func (a *app) sourceCmd() *cobra.Command {
 	leaf := func(use, short string, args int) *cobra.Command {
-		return &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(args), RunE: a.run(stub)}
+		return &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(args)}
 	}
 	ref := func(cmd *cobra.Command, usage string) {
 		cmd.Flags().String("ref", "", usage)

@@ -391,7 +391,7 @@ func claudeCopy(t *testing.T, name string) string {
 	return root
 }
 
-func scoped(root string, ids ...model.AgentType) ScopeRemoval {
+func scopedRemover(root string, ids ...model.AgentType) ScopeRemoval {
 	return ScopeRemoval{Remover: removerFor(root), Agents: ids}
 }
 
@@ -410,7 +410,7 @@ func TestAcrossScopesRemovesEach(t *testing.T) {
 	isolate(t)
 	a, b := claudeCopy(t, "x"), claudeCopy(t, "x")
 	for _, dryRun := range []bool{true, false} {
-		got, err := RemoveAcrossScopes("x", []ScopeRemoval{scoped(a, model.Claude), scoped(b, model.Claude)}, dryRun, noPlugins)
+		got, err := RemoveAcrossScopes("x", []ScopeRemoval{scopedRemover(a, model.Claude), scopedRemover(b, model.Claude)}, dryRun, noPlugins)
 		want := "removed removed removed"
 		if dryRun {
 			want = "preview preview preview"
@@ -422,7 +422,7 @@ func TestAcrossScopesRemovesEach(t *testing.T) {
 			t.Errorf("dry=%t: %s%s", dryRun, tree(t, a), tree(t, b))
 		}
 	}
-	got, err := RemoveAcrossScopes("x", []ScopeRemoval{scoped(a, model.Claude), scoped(b, model.Claude)}, false, noPlugins)
+	got, err := RemoveAcrossScopes("x", []ScopeRemoval{scopedRemover(a, model.Claude), scopedRemover(b, model.Claude)}, false, noPlugins)
 	if err != nil || outcomes(got) != "absent absent absent" {
 		t.Errorf("%+v %v", got, err)
 	}
@@ -433,7 +433,7 @@ func TestAcrossScopesStopsAtTheFirstPartial(t *testing.T) {
 	a, b := tempDir(t), claudeCopy(t, "shared-skill")
 	held(t, a, "shared-skill", "claude", "agents")
 	got, err := RemoveAcrossScopes("shared-skill",
-		[]ScopeRemoval{scoped(a, model.Claude, model.Cursor), scoped(b, model.Claude)}, false, noPlugins)
+		[]ScopeRemoval{scopedRemover(a, model.Claude, model.Cursor), scopedRemover(b, model.Claude)}, false, noPlugins)
 	if err != nil || outcomes(got) != "partial partial" || !slices.Contains(got.Holders.All, "opencode") {
 		t.Errorf("%+v %v", got, err)
 	}
@@ -445,27 +445,27 @@ func TestAcrossScopesStopsAtTheFirstPartial(t *testing.T) {
 func TestAcrossScopesRefusal(t *testing.T) {
 	isolate(t)
 	empty := tempDir(t)
-	refusing := scoped(tempDir(t), model.Zed)
+	refusing := scopedRemover(tempDir(t), model.Zed)
 	if refusing.Remover.holdsSkills(model.Zed) {
 		t.Fatal("zed must have no project skills")
 	}
-	_, err := RemoveAcrossScopes("x", []ScopeRemoval{scoped(empty, model.Claude), refusing}, false, noPlugins)
+	_, err := RemoveAcrossScopes("x", []ScopeRemoval{scopedRemover(empty, model.Claude), refusing}, false, noPlugins)
 	if err == nil || wireCode(err) != model.CodeUnsupportedOperation {
 		t.Errorf("before any write the refusal is the answer: %v", err)
 	}
 	copied := claudeCopy(t, "x")
-	got, err := RemoveAcrossScopes("x", []ScopeRemoval{scoped(copied, model.Claude), refusing}, false, noPlugins)
+	got, err := RemoveAcrossScopes("x", []ScopeRemoval{scopedRemover(copied, model.Claude), refusing}, false, noPlugins)
 	if err != nil || outcomes(got) != "partial removed " || there(slot(copied, "claude", "x")) {
 		t.Errorf("%+v %v", got, err)
 	}
 	// Dropping a lock entry alone is a write too.
 	locked := tempDir(t)
 	write(t, filepath.Join(locked, "skills-lock.json"), lockOf("1", "foo"))
-	got, err = RemoveAcrossScopes("foo", []ScopeRemoval{scoped(locked, model.Claude), refusing}, false, noPlugins)
+	got, err = RemoveAcrossScopes("foo", []ScopeRemoval{scopedRemover(locked, model.Claude), refusing}, false, noPlugins)
 	if err != nil || outcomes(got) != "partial absent " || strings.Contains(content(t, filepath.Join(locked, "skills-lock.json")), "foo") {
 		t.Errorf("%+v %v", got, err)
 	}
-	for _, targets := range [][]ScopeRemoval{nil, {scoped(empty)}} {
+	for _, targets := range [][]ScopeRemoval{nil, {scopedRemover(empty)}} {
 		if _, err := RemoveAcrossScopes("x", targets, false, noPlugins); err == nil || wireCode(err) != model.CodeInvalidConfig {
 			t.Error(err)
 		}
@@ -476,13 +476,13 @@ func TestAcrossScopesPreviewStopsWhereTheCommitWould(t *testing.T) {
 	isolate(t)
 	a, b := tempDir(t), claudeCopy(t, "notebooklm")
 	sharedFixture(t, a)
-	refusing := scoped(a, model.Claude, model.OpenCode)
+	refusing := scopedRemover(a, model.Claude, model.OpenCode)
 	before := tree(t, a) + tree(t, b)
-	got, err := RemoveAcrossScopes("notebooklm", []ScopeRemoval{scoped(b, model.Claude), refusing, scoped(b, model.Claude)}, true, noPlugins)
+	got, err := RemoveAcrossScopes("notebooklm", []ScopeRemoval{scopedRemover(b, model.Claude), refusing, scopedRemover(b, model.Claude)}, true, noPlugins)
 	if err != nil || got.Outcome != removalPartial || len(got.Scopes) != 2 || got.Scopes[0].Outcome != removalPreview || got.Scopes[1].Err != nil {
 		t.Errorf("%+v %v", got, err)
 	}
-	got, err = RemoveAcrossScopes("notebooklm", []ScopeRemoval{refusing, scoped(b, model.Claude)}, true, noPlugins)
+	got, err = RemoveAcrossScopes("notebooklm", []ScopeRemoval{refusing, scopedRemover(b, model.Claude)}, true, noPlugins)
 	if err != nil || got.Outcome != removalKept || len(got.Scopes) != 1 {
 		t.Errorf("%+v %v", got, err)
 	}

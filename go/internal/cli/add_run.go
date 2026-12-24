@@ -18,22 +18,14 @@ import (
 )
 
 // skillCommands is the skills half of the write commands, by command path
-// ("add", "transfer skill"). The skills port registers them from its own file;
-// an absent one is not ported yet.
+// ("add", "transfer skill").
 var skillCommands = map[string]func(c *Context, cmd *cobra.Command, args []string) error{}
-
-func runSkillCommand(c *Context, cmd *cobra.Command, args []string) error {
-	if h := skillCommands[c.Path]; h != nil {
-		return h(c, cmd, args)
-	}
-	return stub(c, args)
-}
 
 // write is the RunE of a command on `<RESOURCE>`.
 func (a *app) write(cmd *cobra.Command, h handler) {
 	cmd.RunE = a.run(func(c *Context, args []string) error {
 		if resourceNames[args[0]] == resSkills {
-			return runSkillCommand(c, cmd, args)
+			return skillCommands[c.Path](c, cmd, args)
 		}
 		return h(c, args)
 	})
