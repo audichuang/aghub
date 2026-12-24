@@ -296,7 +296,11 @@ func reviewSkill(t i18n.Table, x *review) {
 			if name == "" {
 				name = x.intent.Name
 			}
-			kit.Line(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
+			title := kit.Line(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
+			// The link's title may call the skill it installs something else.
+			if name != x.intent.Name {
+				title.Tooltip(x.intent.Name)
+			}
 			ui.Row().Style(s.Gap(kit.Space1_5), s.Align(s.Center)).Children(func() {
 				icon := "GlobeAlt"
 				if strings.HasPrefix(x.intent.Source, "github/") {
@@ -307,10 +311,6 @@ func reviewSkill(t i18n.Table, x *review) {
 					Tooltip(x.intent.Source)
 			})
 		})
-		// The name installed, when the link's title calls it something else.
-		if x.intent.Title != "" && x.intent.Title != x.intent.Name {
-			kit.Text(x.intent.Name, kit.TextXS, kit.LineXS, kit.Muted).Style(s.Font("monospace"))
-		}
 		if x.intent.Description != "" {
 			kit.Text(x.intent.Description, kit.TextSm, kit.LineSm, kit.Muted)
 		}

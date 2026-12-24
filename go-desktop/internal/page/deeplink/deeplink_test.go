@@ -122,6 +122,13 @@ const (
 func TestSkillImport(t *testing.T) {
 	h := open(t, skillLink)
 	h.see(t, "確認匯入", "PDF Processing", "anthropics/skills", "作者: Anthropic")
+	for _, a := range h.AccessAll() {
+		if a.Name == "PDF Processing" {
+			h.MoveTo(a.Bounds.Center())
+		}
+	}
+	h.Advance(2 * time.Second)
+	h.see(t, "pdf") // the name installed, which the link's title hides
 	h.click(t, "安裝")
 	if sent := h.b.lines(); len(sent) != 0 {
 		t.Fatalf("installed with no agent chosen: %q", sent)
