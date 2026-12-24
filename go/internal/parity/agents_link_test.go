@@ -116,13 +116,47 @@ func TestAgentsFileReadOnlyTarget(t *testing.T) {
 	}
 }
 
+// Rust needs to write its temporary file beside agents.json, link or not.
+func TestAgentsFileReadOnlyDataDir(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("unix only: mode bits, which root ignores")
+	}
+	const old = `{"enabled":["claude","codex"]}`
+	for _, args := range []string{"agents disable codex", "agents enable cursor", "agents disable all --json"} {
+		t.Run(args, func(t *testing.T) {
+			base := tempBase(t)
+			one := func(name, bin string) result {
+				s := newSandbox(t, base, name)
+				dir, file := s.Vars["AGHUB_DATA_DIR"], filepath.Join(s.Root, "dotfiles", "a.json")
+				s.write(file, old)
+				s.symlink("../dotfiles/a.json", filepath.Join(dir, "agents.json"))
+				if err := os.Chmod(dir, 0o555); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(dir, 0o755) })
+				r := s.exec(bin, line(args)...)
+				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+				if text, err := os.ReadFile(file); err != nil || string(text) != old {
+					t.Errorf("%s: target is %q, %v", name, text, err)
+				}
+				return r
+			}
+			want, got := one("o", oracleBin), one("g", goBin)
+			if got != want || got.code != 1 {
+				t.Errorf("got %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("unix only: mode bits and symlinks")
 	}
 	const old = `{"enabled":["claude"]}`
-	for _, linked := range []bool{true, false} {
-		t.Run(map[bool]string{true: "symlinked", false: "private"}[linked], func(t *testing.T) {
+	for name, mode := range map[string]os.FileMode{"symlinked": 0o600, "private": 0o600, "read only": 0o444} {
+		t.Run(name, func(t *testing.T) {
+			linked := name == "symlinked"
 			base := tempBase(t)
 			one := func(name, bin string) (result, os.FileInfo, string) {
 				s := newSandbox(t, base, name)
@@ -132,7 +166,7 @@ func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 					file = filepath.Join(s.Root, "dotfiles", "agents.json")
 				}
 				s.write(file, old)
-				if err := os.Chmod(file, 0o600); err != nil {
+				if err := os.Chmod(file, mode); err != nil {
 					t.Fatal(err)
 				}
 				if linked {
@@ -155,13 +189,13 @@ func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 			if got != want || got.code != 0 {
 				t.Errorf("got %+v\nwant %+v", got, want)
 			}
-			if !rustInfo.Mode().IsRegular() || rustInfo.Mode() == 0o600 || linked != (rustFile == old) {
+			if !rustInfo.Mode().IsRegular() || rustInfo.Mode() == mode || linked != (rustFile == old) {
 				t.Errorf("the oracle no longer resets the file: %v %s", rustInfo.Mode(), rustFile)
 			}
 			if linked != (info.Mode()&os.ModeSymlink != 0) || file == old {
 				t.Errorf("go: %v %s", info.Mode(), file)
 			}
-			if target, err := os.Stat(filepath.Join(base, "g", "app", "agents.json")); err != nil || target.Mode() != 0o600 {
+			if target, err := os.Stat(filepath.Join(base, "g", "app", "agents.json")); err != nil || target.Mode() != mode {
 				t.Errorf("go: mode %v %v", target, err)
 			}
 		})
