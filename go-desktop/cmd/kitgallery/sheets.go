@@ -100,6 +100,19 @@ func sheets() []sheet {
 	add("menu-sections", sectionMenu(connections()), func(tt *ui.Tester) error { return tt.Click("More") })
 	add("menu-add", sectionMenu(addMenu()), func(tt *ui.Tester) error { return tt.Click("More") })
 	add("select-action", selectAction, func(tt *ui.Tester) error { return tt.Click("Credential") })
+	add("accordions", accordions, nil, forced{how: focus, name: "anthropics/skills", nth: 1})
+	add("lists", lists, nil,
+		forced{how: hover, name: "Codex", nth: 1},
+		forced{how: focus, name: "Codex", nth: 3},
+	)
+	preset := func(loading bool) func() {
+		return func() { at(24, 24, 420, func() { presetSelect("none", loading) }) }
+	}
+	add("select-search", preset(false), openPreset(""))
+	add("select-none", preset(false), openPreset("zz"))
+	add("select-loading", preset(true), openPreset(""))
+	add("select-narrow", narrowSelect, func(tt *ui.Tester) error { return tt.Click("Transport") })
+	add("confirm-warning", pluginConfirm, nil)
 	return all
 }
 
