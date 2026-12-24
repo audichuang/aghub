@@ -358,6 +358,52 @@ func TestTestAndReinstall(t *testing.T) {
 	h.see(t, "測試失敗：boom")
 }
 
+func TestConnectionListLoadingAndFailure(t *testing.T) {
+	h := open(t, &Fake{}, nil)
+	if err := h.Env.Store.Set("connections", "not a list"); err != nil {
+		t.Fatal(err)
+	}
+	h.Env.Switch(local) // reads everything anew
+	h.Env.Serve(h.Env.API)
+	h.settle()
+
+	// A failed read is asked for again after a second, loading until then.
+	loading := func() {
+		t.Helper()
+		if !slices.ContainsFunc(h.AccessAll(), func(a ui.AccessInfo) bool { return a.Name == "Loading" }) ||
+			h.HasText("尚無遠端連線。") || h.HasText("重試") {
+			t.Errorf("not loading: %q", h.Texts())
+		}
+	}
+	failed := func() {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); !h.HasText("重試") && time.Now().Before(deadline); {
+			h.settle()
+		}
+		h.see(t, "發生錯誤", "重試")
+		reason := func(s string) bool { return strings.Contains(s, `preference "connections"`) }
+		if !slices.ContainsFunc(h.Texts(), reason) || h.HasText("尚無遠端連線。") {
+			t.Errorf("no reason, or shown as empty: %q", h.Texts())
+		}
+	}
+	h.manage(t)
+	loading()
+	failed()
+
+	h.click(t, "重試")
+	loading()
+	failed()
+
+	if err := h.Env.Store.Set("connections", []logic.Connection{h.vm}); err != nil {
+		t.Fatal(err)
+	}
+	h.click(t, "重試")
+	h.see(t, vmName, "devbox")
+	if h.HasText("重試") {
+		t.Errorf("the error stays: %q", h.Texts())
+	}
+}
+
 func TestAliasReadFailureCanBeRetried(t *testing.T) {
 	fake := &Fake{Err: map[string]error{"list_ssh_config_hosts": errors.New("permission denied")}}
 	h := open(t, fake, nil)
