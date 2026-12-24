@@ -2,12 +2,10 @@ package app
 
 import (
 	"fmt"
-	"math"
 	"path"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
@@ -19,6 +17,8 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
 func compareNames(a, b string) int { return collate.New(language.Und).CompareString(a, b) }
@@ -34,7 +34,7 @@ func (m *Model) activePath() string {
 	if !ok {
 		return ""
 	}
-	return g.Items[0].SourcePath
+	return deref(g.Items[0].SourcePath)
 }
 
 // panel is the right-hand side: the detail of the active skill, or the empty
@@ -122,8 +122,8 @@ func (m *Model) detail(g group) {
 			}
 			if m.treeErr != nil {
 				m.readFailed(m.t.T("skillFiles"), m.treeErr)
-			} else if m.tree != nil && supplementary(*m.tree) {
-				kit.Accordion(m.t.T("skillFiles"), m.t.T("skillFilesDescription", "count", countNodes(*m.tree)), m.showFiles, func() {
+			} else if m.tree != nil && logic.HasSupplementarySkillFiles(*m.tree) {
+				kit.Accordion(m.t.T("skillFiles"), m.t.T("skillFilesDescription", "count", logic.CountTreeNodes(*m.tree)), m.showFiles, func() {
 					m.treeRows(*m.tree, 1)
 				})
 			}
@@ -136,8 +136,8 @@ func (m *Model) detailCard(g group) {
 	kit.Card().Style(s.Padding(kit.Space4), s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Align(s.Start)).Children(func() {
 			kit.Text(g.Name, kit.TextXl, kit.LineXl, kit.Foreground).Style(s.FontWeight(s.Semibold)).Selectable()
-			if skill.Description != "" {
-				kit.Text(skill.Description, kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginTop(kit.Space2)).Selectable()
+			if d := deref(skill.Description); d != "" {
+				kit.Text(d, kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginTop(kit.Space2)).Selectable()
 			}
 			m.usageLine(g.Name)
 		})
@@ -167,7 +167,7 @@ func (m *Model) detailCard(g group) {
 }
 
 func (m *Model) usageLine(name string) {
-	i := slices.IndexFunc(m.usage, func(u api.Usage) bool { return u.Name == name })
+	i := slices.IndexFunc(m.usage, func(u api.SkillUsageResponse) bool { return u.Name == name })
 	if i < 0 {
 		return
 	}
@@ -178,9 +178,9 @@ func (m *Model) usageLine(name string) {
 		} else {
 			kit.TextChip(kit.Default.Alpha(.5), m.t.T("skillUsageUsed", "count", u.UsageCount))
 		}
-		if u.LastUsedAt != 0 {
+		if u.LastUsedAt != nil && *u.LastUsedAt != 0 {
 			// As toLocaleDateString: the system's locale, not the app's language.
-			day := i18n.FormatDate(ui.Current().Locale(), time.UnixMilli(u.LastUsedAt), i18n.DateOptions{})
+			day := i18n.FormatDate(ui.Current().Locale(), time.UnixMilli(*u.LastUsedAt), i18n.DateOptions{})
 			kit.Line(day, kit.TextXS, kit.LineXS, kit.Muted)
 		}
 	})
@@ -194,50 +194,14 @@ func (m *Model) actions(name string) {
 		if m.starred[name] {
 			star, color, label = "Star", kit.Warning, m.t.T("unstarSkill")
 		}
-		kit.IconButton(star, 20, 44, color, label, func() {
-			m.starred[name] = !m.starred[name]
-			m.changed()
-		})
+		kit.IconButton(star, 20, 44, color, label, func() { m.toggleStar(name) })
 		kit.IconButton("Tag", 20, 44, kit.Muted, m.t.T("manageTags"), nil)
 		kit.IconButton("Trash", 16, 44, kit.Muted, m.t.T("deleteSkill"), nil)
 	})
 }
 
-type location struct {
-	path, canonical string
-	agents          []string // ids, in the order of the agents list
-}
-
-// locations groups the rows of a skill by the directory they were read from.
-func locations(items []api.Skill, agents []api.Agent) []location {
-	order := func(id string) int {
-		return slices.IndexFunc(agents, func(a api.Agent) bool { return a.ID == id })
-	}
-	at := map[string]int{}
-	var out []location
-	for _, it := range items {
-		if it.SourcePath == "" || it.Agent == "" || it.Source == "" {
-			continue
-		}
-		i, ok := at[it.SourcePath]
-		if !ok {
-			i = len(out)
-			at[it.SourcePath] = i
-			out = append(out, location{path: it.SourcePath, canonical: it.CanonicalPath})
-		}
-		if !slices.Contains(out[i].agents, it.Agent) {
-			out[i].agents = append(out[i].agents, it.Agent)
-		}
-	}
-	for _, l := range out {
-		slices.SortStableFunc(l.agents, func(a, b string) int { return order(a) - order(b) })
-	}
-	slices.SortFunc(out, func(a, b location) int { return compareNames(a.path, b.path) })
-	return out
-}
-
 func (m *Model) locationSection(g group) {
-	all := locations(g.Items, m.agents)
+	all := logic.BuildLocationGroups(g.Items, agentIDs(m.agents))
 	if len(all) == 0 {
 		return
 	}
@@ -268,18 +232,20 @@ func (m *Model) locationSection(g group) {
 	})
 }
 
-func (m *Model) locationRow(l location) {
-	names := make([]string, len(l.agents))
-	for i, id := range l.agents {
-		names[i] = m.agentName(id)
+func (m *Model) locationRow(l logic.LocationGroup) {
+	var names []string
+	for _, x := range l.Installations {
+		names = append(names, m.agents.Name(x.Agent))
 	}
+	names = slices.Compact(names)
+	canonical := deref(l.CanonicalPath)
 	kit.Well().Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Start)).Children(func() {
 			ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
-				kit.Text(path.Dir(l.path), kit.TextXS, kit.LineXS, kit.Foreground).
-					Style(s.Font("monospace"), s.Shrink(1)).Tooltip(l.path)
-				if l.canonical != "" {
-					kit.IconButton("Link", 12, 24, kit.Muted, m.t.T("symlink"), nil).Tooltip(m.t.T("symlink") + "\n" + path.Dir(l.canonical))
+				kit.Text(path.Dir(l.SourcePath), kit.TextXS, kit.LineXS, kit.Foreground).
+					Style(s.Font("monospace"), s.Shrink(1)).Tooltip(l.SourcePath)
+				if canonical != "" {
+					kit.IconButton("Link", 12, 24, kit.Muted, m.t.T("symlink"), nil).Tooltip(m.t.T("symlink") + "\n" + path.Dir(canonical))
 				}
 			})
 			kit.Text(strings.Join(names, ", "), 11, 16.5, kit.Muted).Style(s.MarginTop(kit.Space0_5))
@@ -289,24 +255,21 @@ func (m *Model) locationRow(l location) {
 			// Which editor to open is a preference of the React app's store.
 			kit.IconButton("CodeBracket", 16, 32, kit.Muted, m.t.T("editInEditor"), nil)
 			kit.IconButton("Folder", 16, 32, kit.Muted, m.t.T("openFolder"), func() {
-				m.openFolder(l.path)
+				m.openFolder(l.SourcePath)
 			})
 		})
 	})
 }
 
 func (m *Model) sourceSection(g group) {
-	i := slices.IndexFunc(m.lock, func(e api.LockEntry) bool { return e.Name == g.Name })
+	i := slices.IndexFunc(m.lock, func(e lockEntry) bool { return e.Name == g.Name })
 	if i < 0 {
 		return
 	}
 	entry := m.lock[i]
-	hash := entry.ContentHash
-	if hash == "" {
-		hash = entry.SkillFolderHash
-	}
-	var update api.Update
-	if j := slices.IndexFunc(m.updates, func(u api.Update) bool { return u.Name == g.Name }); j >= 0 {
+	hash := entry.Hash
+	var update api.SkillUpdateResponse
+	if j := slices.IndexFunc(m.updates, func(u api.SkillUpdateResponse) bool { return u.Name == g.Name }); j >= 0 {
 		update = m.updates[j]
 	}
 	kit.Section(m.t.T("installedFrom"), func() {
@@ -328,7 +291,7 @@ func (m *Model) sourceSection(g group) {
 					if entry.SourceURL == "" {
 						return
 					}
-					m.badge(update.Status, update.Reason)
+					page.StatusBadge(m.t, update.Status, update.Reason)
 					if update.Status == "updateAvailable" {
 						// Applying mutates the skill: not ported.
 						kit.Button(kit.Secondary, kit.ButtonXS, "ArrowPath", m.t.T("apply"), nil)
@@ -361,24 +324,10 @@ func (m *Model) openURL(c *ui.Context, link string) {
 	})
 }
 
-func supplementary(n api.TreeNode) bool {
-	return slices.ContainsFunc(n.Children, func(c api.TreeNode) bool {
-		return c.Name != "SKILL.md" || supplementary(c)
-	})
-}
-
-func countNodes(n api.TreeNode) int {
-	total := len(n.Children)
-	for _, c := range n.Children {
-		total += countNodes(c)
-	}
-	return total
-}
-
-func (m *Model) treeRows(n api.TreeNode, depth int) {
+func (m *Model) treeRows(n api.SkillTreeNodeResponse, depth int) {
 	for _, child := range n.Children {
 		ui.Row().Style(s.Padding(kit.Space1_5, kit.Space2), s.PaddingLeft(float32(depth)*kit.Space4+kit.Space2), s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
-			if child.Kind == "directory" {
+			if child.Kind == api.SkillTreeNodeKindDirectory {
 				kit.Icon("Folder", 16, kit.Accent)
 			} else {
 				kit.Icon("Document", 16, kit.Muted)
@@ -389,83 +338,32 @@ func (m *Model) treeRows(n api.TreeNode, depth int) {
 	}
 }
 
-// cost estimates what one agent's listing costs at every turn, as
-// src/lib/skill-context-cost.ts does. It is for the picked agent, or the only
-// one with skills.
-type cost struct {
-	agent                          string
-	chars, tokens, budget, demoted int
+// listingCost is what one agent's listing costs at every turn.
+type listingCost struct {
+	logic.ContextCost
+	agent string
 }
 
-const (
-	maxDescriptionChars = 1536
-	listingBudget       = 8000 // 1% of a 200k window, at 4 bytes a token
-)
-
-func (m *Model) cost(rows []agentCount, selected string) (cost, bool) {
+// cost is for the picked agent, or the only one with skills.
+func (m *Model) cost(rows []agentCount, selected string) (listingCost, bool) {
 	agent := selected
 	if agent == "" && len(rows) == 1 {
 		agent = rows[0].id
 	}
 	if agent == "" {
-		return cost{}, false
+		return listingCost{}, false
 	}
-	var skills []api.Skill
+	var skills []logic.CostInput
 	for _, sk := range m.skills {
-		if sk.Agent == agent {
-			skills = append(skills, sk)
+		if deref(sk.Agent) == agent {
+			skills = append(skills, logic.CostInput{Name: sk.Name, Description: deref(sk.Description)})
 		}
 	}
-	c := estimate(skills)
-	c.agent = agent
-	return c, c.chars > 0
+	c := logic.EstimateSkillContextCost(skills, 0)
+	return listingCost{c, agent}, c.TotalChars > 0
 }
 
-// estimate counts each name once. Lengths are JavaScript's: UTF-16 units.
-func estimate(skills []api.Skill) cost {
-	seen := map[string]bool{}
-	var lines []string
-	var savings []int
-	chars := 0
-	for _, sk := range skills {
-		if seen[sk.Name] {
-			continue
-		}
-		seen[sk.Name] = true
-		desc := utf16.Encode([]rune(sk.Description))
-		desc = desc[:min(len(desc), maxDescriptionChars)]
-		name := len(utf16.Encode([]rune(sk.Name)))
-		chars += name + 4 + len(desc)
-		savings = append(savings, len(desc)+2)
-		lines = append(lines, "- "+sk.Name+": "+string(utf16.Decode(desc)))
-	}
-	if len(lines) == 0 {
-		return cost{}
-	}
-	c := cost{chars: chars + len(lines) - 1, budget: listingBudget}
-	c.tokens = estimateTokens(strings.Join(lines, "\n"))
-	slices.SortFunc(savings, func(a, b int) int { return b - a })
-	for freed := 0; c.demoted < len(savings) && freed < c.chars-c.budget; c.demoted++ {
-		freed += savings[c.demoted]
-	}
-	return c
-}
-
-// estimateTokens buckets CJK apart: Han characters run about a token each.
-func estimateTokens(text string) int {
-	cjk, all := 0, 0
-	for _, r := range text {
-		all++
-		switch {
-		case r >= 0x3000 && r <= 0x30FF, r >= 0x3400 && r <= 0x4DBF, r >= 0x4E00 && r <= 0x9FFF,
-			r >= 0xF900 && r <= 0xFAFF, r >= 0xFF00 && r <= 0xFFEF:
-			cjk++
-		}
-	}
-	return int(math.Ceil(float64(cjk)/1.03 + float64(all-cjk)/4.75))
-}
-
-func (m *Model) costLine(c cost) {
+func (m *Model) costLine(c listingCost) {
 	num := message.NewPrinter(language.English)
 	f := func(n int) string { return num.Sprint(n) }
 	key, tip := "skillContextCostNoBudget", "skillContextCostTooltipNoBudget"
@@ -474,11 +372,11 @@ func (m *Model) costLine(c cost) {
 	// Only Claude Code's budget arithmetic is known.
 	if c.agent == "claude" {
 		key, tip = "skillContextCost", "skillContextCostTooltip"
-		if c.demoted > 0 {
+		if c.MinDemotedSkills > 0 {
 			color = kit.Warning
-			over = " · " + m.t.T("skillContextOverBudget", "count", c.demoted)
+			over = " · " + m.t.T("skillContextOverBudget", "count", c.MinDemotedSkills)
 		}
 	}
-	line := m.t.T(key, "tokens", f(c.tokens), "chars", f(c.chars), "budget", f(c.budget))
+	line := m.t.T(key, "tokens", f(c.TotalTokens), "chars", f(c.TotalChars), "budget", f(c.BudgetChars))
 	kit.Text(line+over, kit.TextXS, kit.LineXS, color).Tooltip(m.t.T(tip))
 }
