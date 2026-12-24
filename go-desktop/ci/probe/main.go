@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"log"
+	"runtime"
 	"slices"
 
 	mygo "github.com/egoist/mygo"
@@ -13,6 +14,8 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hant"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/audichuang/aghub/go-desktop/internal/platform"
 )
 
 // The Han fonts Windows and macOS ship.
@@ -28,7 +31,9 @@ func main() {
 	mygo.App.WhenReady(func() {
 		fmt.Println("preferred languages:", mygo.App.PreferredLanguages())
 		fmt.Println("app locale, as main.go declares:", mygo.App.Locale())
-		report()
+		installed := hanFonts()
+		report(installed)
+		untagged()
 		mygo.App.Quit()
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -36,29 +41,76 @@ func main() {
 	}
 }
 
-func report() {
-
-	var installed []string
+func hanFonts() (installed []string) {
 	for _, f := range ui.FontFamilies() {
 		if slices.Contains(candidates, f.Name) {
 			installed = append(installed, f.Name)
 		}
 	}
 	fmt.Println("installed Han fonts:", installed)
+	return installed
+}
+
+// closest names the fonts that draw text most like got, and how many pixels
+// they differ in. Several names can be one face; 0 pixels off means that glyph.
+func closest(got []byte, installed []string, draw func(family string) []byte) (best []string, off int) {
+	off = 1 << 30
+	for _, family := range installed {
+		n := differing(got, draw(family))
+		if n < off {
+			best, off = nil, n
+		}
+		if n == off {
+			best = append(best, family)
+		}
+	}
+	return best, off
+}
+
+// untagged draws text without a language in a window of an English system,
+// with and without what the app does about it, and names the language whose
+// drawing that is (the table above says which font that language takes). Text
+// is not compared to a font set by name, whose line metrics move the glyphs.
+// On Windows it fails unless the app's way is a Chinese one.
+func untagged() {
+	wrong := false
+	for _, r := range "技能來源直骨，。" {
+		window := func(lang string, tag bool) []byte {
+			tt := ui.NewTester(func() {
+				if tag {
+					platform.TagChinese(ui.Current())
+				}
+				ui.Text(string(r)).Style(s.FontSize(48)).Lang(lang)
+			}, 72, 72)
+			defer tt.Close()
+			tt.SetLocale("en-US")
+			tt.Frame()
+			return bytes.Clone(tt.Image().Pix)
+		}
+		for _, tag := range []bool{false, true} {
+			got := window("", tag)
+			var same []string
+			for _, lang := range []string{"zh-Hant", "zh-Hans", "ja-JP", "ko-KR"} {
+				if differing(got, window(lang, false)) == 0 {
+					same = append(same, lang)
+				}
+			}
+			fmt.Printf("untagged, TagChinese %-5v %c drawn as %v\n", tag, r, same)
+			wrong = wrong || tag && !slices.Contains(same, "zh-Hant")
+		}
+	}
+	if wrong && runtime.GOOS == "windows" {
+		log.Fatal("untagged Chinese is not drawn in a Chinese font")
+	}
+}
+
+func report(installed []string) {
 	for _, lang := range []string{"en-US", "zh-Hant", "zh-Hans"} {
 		for _, r := range "技能來源直骨，。" {
 			got := draw(string(r), ui.Font{Size: 48, Lang: lang})
-			// Several names can be one face; 0 pixels off means that glyph.
-			best, off := []string(nil), 1<<30
-			for _, family := range installed {
-				n := differing(got, draw(string(r), ui.Font{Size: 48, Lang: lang, Family: family}))
-				if n < off {
-					best, off = nil, n
-				}
-				if n == off {
-					best = append(best, family)
-				}
-			}
+			best, off := closest(got, installed, func(family string) []byte {
+				return draw(string(r), ui.Font{Size: 48, Lang: lang, Family: family})
+			})
 			fmt.Printf("lang %-8s %c closest to %v, %d pixels off\n", lang, r, best, off)
 		}
 	}
