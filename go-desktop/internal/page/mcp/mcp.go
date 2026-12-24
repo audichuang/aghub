@@ -99,9 +99,11 @@ func (v *view) failed() {
 	})
 }
 
-// groups are the servers of the usable agents, merged by what they run.
+// groups are all the servers, merged by what they run. As in React, a write to a
+// group reaches every copy, those of disabled or unavailable agents included;
+// only the list and the agent chips leave those out.
 func (v *view) groups() []page.McpGroup {
-	return page.GroupMcps(v.mcps.State().Data, v.e.Agents().Usable)
+	return page.GroupMcps(v.mcps.State().Data, func(string) bool { return true })
 }
 
 func (v *view) group(key string) (page.McpGroup, bool) {
@@ -285,14 +287,8 @@ func (v *view) actions() {
 
 // shown are the groups the list shows, in Fuse's order with the starred first.
 func (v *view) shown() []page.McpGroup {
-	return page.ShownMcps(rank(v.groups(), v.search.Get()), "", v.stars.State().Data)
-}
-
-func (v *view) list() {
-	c := ui.Current()
-	page.McpList(v.e.T, v.e.Agents(), v.shown(), v.stars.State().Data,
-		func(key string) bool { return slices.Contains(v.marked(), key) },
-		func(key string, ordered []string) { v.click(key, ordered, c.Modifiers()) })
+	listed := page.GroupMcps(v.mcps.State().Data, v.e.Agents().Usable)
+	return page.ShownMcps(rank(listed, v.search.Get()), "", v.stars.State().Data)
 }
 
 // click is use-multi-select.ts over the page's two modes.

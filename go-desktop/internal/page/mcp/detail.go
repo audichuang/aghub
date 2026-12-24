@@ -83,7 +83,7 @@ func (v *view) detail(key string) {
 		}
 		items, _ := json.Marshal(g.Items)
 		a := v.e.Agents()
-		return fmt.Sprint(string(items), slices.Contains(v.stars.State().Data, key), copied.Get() > 0, showHeaders.Get(), showEnv.Get(), len(a.Info))
+		return fmt.Sprint(string(items), len(v.visible(g)), slices.Contains(v.stars.State().Data, key), copied.Get() > 0, showHeaders.Get(), showEnv.Get(), len(a.Info))
 	}
 	ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Padding(kit.Space6), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
@@ -137,13 +137,25 @@ func sectionTitle(text string) ui.Element {
 		Style(s.FontWeight(s.Medium), s.LetterSpacing(0.6)).Role(ui.RoleHeading)
 }
 
+// visible are the group's servers of usable agents.
+func (v *view) visible(g page.McpGroup) []api.McpResponse {
+	a := v.e.Agents()
+	return slices.DeleteFunc(slices.Clone(g.Items), func(m api.McpResponse) bool {
+		return deref(m.Agent) != "" && !a.Usable(*m.Agent)
+	})
+}
+
 // agentChips is one chip per agent that runs the server.
 func (v *view) agentChips(g page.McpGroup) {
 	t := v.e.T
+	items := v.visible(g)
+	if len(items) == 0 {
+		return
+	}
 	by := map[string][]api.McpResponse{}
 	var ids []string
 	names := map[string]bool{}
-	for _, m := range g.Items {
+	for _, m := range items {
 		id := deref(m.Agent)
 		if _, ok := by[id]; !ok {
 			ids = append(ids, id)
@@ -250,6 +262,7 @@ func (v *view) transport(g page.McpGroup, showHeaders, showEnv *ui.Signal[bool])
 			}
 			labeled(t.T("url"), kit.Space1, func() { code(string(url)).Style(s.Radius(kit.RadiusSm)) })
 		}
+		// React has a row for the timeout even without one, gap and all.
 		timeout := first.Timeout
 		if timeout == nil {
 			timeout = tr.Timeout
@@ -258,6 +271,8 @@ func (v *view) transport(g page.McpGroup, showHeaders, showEnv *ui.Signal[bool])
 			labeled(t.T("timeout"), kit.Space1, func() {
 				kit.Text(t.T("timeoutSeconds", "seconds", *timeout), kit.TextSm, kit.LineSm, kit.Foreground).Selectable()
 			})
+		} else {
+			ui.Box()
 		}
 	})
 	values, show, title := tr.Env, showEnv, "envCount"
@@ -314,8 +329,8 @@ func (v *view) deleteDialog(group func() page.McpGroup) (show func()) {
 				scope := sourceScope(item.Source)
 				var agents []string
 				for _, other := range items {
-					if sourceScope(other.Source) == scope {
-						agents = append(agents, orDefault(other.Agent, "default"))
+					if sourceScope(other.Source) == scope && deref(other.Agent) != "" {
+						agents = append(agents, *other.Agent)
 					}
 				}
 				wg.Go(func() {

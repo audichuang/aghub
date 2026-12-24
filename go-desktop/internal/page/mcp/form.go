@@ -17,7 +17,6 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
-	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
 var transportKinds = []string{"stdio", "sse", "streamable_http"}
@@ -272,8 +271,8 @@ func (v *view) failures(results []api.AgentOpResultResponse) (message string, fa
 	return message + t.T("batchCreateFailedOn", "failures", strings.Join(reasons, "; ")), failed
 }
 
-// agentPicker is the AgentSelector of the agents that take servers, with its
-// message.
+// agentPicker is page.AgentSelector of the agents that take servers, with the
+// "secondary" tags the shared one cannot draw.
 func (v *view) agentPicker(label string, chosen *ui.Signal[[]string], message func() string) {
 	t := v.e.T
 	type state struct {
@@ -281,8 +280,25 @@ func (v *view) agentPicker(label string, chosen *ui.Signal[[]string], message fu
 		text   string
 	}
 	ui.DynamicOn(func() state { return state{len(v.capable()), message()} }, func(now state) {
-		page.AgentSelector(t, v.capable(), chosen, page.AgentSelectorOptions{
-			Label: label, Empty: t.T("noTargetAgents"), Secondary: true, Error: now.text,
+		ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
+			agents := v.capable()
+			if len(agents) == 0 {
+				kit.Label(label)
+				kit.Text(t.T("noTargetAgents"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium))
+				return
+			}
+			options := make([]kit.Option, len(agents))
+			for i, a := range agents {
+				options[i] = kit.Option{ID: a.ID, Label: a.DisplayName}
+			}
+			// HeroUI's tag group keeps its label 4px off the tags.
+			ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
+				kit.Label(label)
+				kit.FilledTagGroup(label, options, chosen, now.text != "")
+			})
+			if now.text != "" {
+				kit.ErrorText(now.text)
+			}
 		})
 	})
 }
@@ -345,7 +361,9 @@ func (v *view) createPanel() {
 				})
 				v.advancedFields(f)
 				ui.Row().Style(
-					s.Position(s.Sticky), s.Bottom(0), s.MarginTop(-kit.Space4), s.PaddingY(kit.Space3), s.Gap(kit.Space2), s.Justify(s.End),
+					// CSS keeps a sticky row inside the scroller's padding; MyGo
+					// measures from its edge.
+					s.Position(s.Sticky), s.Bottom(kit.Space6), s.MarginTop(-kit.Space4), s.PaddingY(kit.Space3), s.Gap(kit.Space2), s.Justify(s.End),
 					s.Background(kit.Surface),
 				).Children(func() {
 					kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { v.done("") })
