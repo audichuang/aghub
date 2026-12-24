@@ -8,9 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
@@ -155,6 +157,10 @@ func TestOracleFrontmatter(t *testing.T) {
 		"plain", "1.50", "7", "-0", "+12", "0x1F", "0o17", "0b11", "007", "1e3", "1.", ".5", "1_000", ".inf", "-.Inf", ".NaN",
 		"inf", "nan", "true", "False", "yes", "off", "null", "~", "", "2026-01-02", "'quoted'", "\"dq \\u00e9\"", "[a, b]", "{k: v, n: 1}",
 		"[]", "!!str 5", "!!int 5", "!custom x", "|\n  block\n  text", ">\n  folded\n  text", "a # comment", "&x anchored", "中文",
+		"! ", "! foo", "! 5", "! 'q'", "! [a, ! b]", "! {a: 1}", "{! a: b}", "[! a: b]", "{a: ! }", "[&x ! y, *x]", "! &x z", "&x ! z",
+		"&x ! {k: v}", "! &x [k]", "\n  ! k: v", "\n  &a ! k: v", "!\n  k: v", "!\n  ! k: v", "&a !\n  k: ! v", "&a # c\n  !\n  k: v",
+		"&a\n  ! k: v", "!\n  - ! a\n  - !\n    - b", "&k\n  - ! a", "[!foo!bar x]", "[!a%20b x]", "[!<!v> x]", "[!<foo> x]", "[!é x]", "[!a.b/c x, !!str y]",
+		"[!a#b x]", "[!!set {a}]", "\n  ? ! \n  : ! ", "{! : ! }", "!!null", "[!!foo x]", "[!<!!foo> x]", "!<!!bool> x", "&a !<!!int> x", "[!<!> x]",
 		"18446744073709551616", "123456789012345678", "1e400", "0.1000000000000000055", "1e21",
 	}
 	for i, value := range values {
@@ -207,5 +213,76 @@ func TestOracleFrontmatter(t *testing.T) {
 					parsed.Name, parsed.Description, text(parsed.Version), text(parsed.Author))
 			}
 		}
+	}
+}
+
+// Broken and odd YAML gets the same verdict, message and version text.
+func TestOracleYAML(t *testing.T) {
+	run := oracle(t)
+	seeds := []string{
+		"x: [a, b]\ny: {c: d}\n", "x: 'a b'\ny: \"q\\n\"\n", "x: &a !t v\ny: *a\n", "x:\n  - a\n  - b: c\n    d: e\n",
+		"x: |-\n  t\n  u\ny: >+\n  k\n", "? k\n: v\n# c\nz: 1 # d\n", "%YAML 1.1\nx: !!str a\n", "%TAG !e! tag:x,2:\nx: !e!foo a\n",
+		"x: \"\\x41\\u00e9\\U0001F600 \\\n  b\\ty\n\n  c\"\n", "x: !<tag:y%C3%A9> v\ny: !a%20b [1, 2]\n",
+		"x: |2-\n   t\n\n    u\n\n# c\ny: >\n  a\n  b\n\n   c\n  d\n", "x: [a: b, ? c : d, {e, f: }, ]\n", "- a\n-\n  - b\n- ? c\n",
+		"x: a\u0085y: b\u2028z: c\r\nw: d\re: 中文\n", "x: plain\n  more\n\n  text # c\ny:\n- a\n- b\n", "x: &a {k: [*a]}\n",
+		"...\n", "x: 1.5\ny: 0x1F\nz: ~\n", "x: !!int 5\ny: !!float 1\nz: !!bool true\n",
+	}
+	const alphabet = "[]{}:,-?!&*#|>'\"%@`\t\n \\ab1.~"
+	r := rand.New(rand.NewPCG(5, 6))
+	// Input is decoded in steps, so a control character beats an earlier error only within one.
+	long := []string{"x: @\n#" + strings.Repeat("y", 1000) + "\a", "x: @\n#" + strings.Repeat("y", 20000) + "\a", "x:\n" + strings.Repeat("é", 9000) + "\a"}
+	dir := t.TempDir()
+	described := 0
+	for i := range 800 {
+		name := "s" + strconv.Itoa(i)
+		source := filepath.Join(dir, name)
+		text := []byte(seeds[r.IntN(len(seeds))])
+		if r.IntN(3) == 0 {
+			text = append(text, seeds[r.IntN(len(seeds))]...)
+		}
+		for range 1 + r.IntN(3) {
+			at, c := r.IntN(len(text)), alphabet[r.IntN(len(alphabet))]
+			switch r.IntN(3) {
+			case 0:
+				text[at] = c
+			case 1:
+				text = slices.Insert(text, at, c)
+			case 2:
+				text = slices.Delete(text, at, at+1)
+			}
+		}
+		if i < len(long) {
+			text = []byte(long[i])
+		}
+		if !utf8.Valid(text) || strings.Contains(string(text), "---") {
+			continue
+		}
+		content := "---\nname: " + name + "\ndescription: d\n" + string(text) + "\n---\n"
+		if r.IntN(2) == 0 {
+			content = "---\nname: " + name + "\ndescription: d\nversion:\n  " + strings.ReplaceAll(string(text), "\n", "\n  ") + "\n---\n"
+		}
+		put(t, filepath.Join(source, "SKILL.md"), content)
+		out, _ := run("add", "skill", "--from", source)
+		parsed, err := ParseSkillMD(content)
+		if err != nil {
+			if !strings.Contains(string(out), err.Error()) {
+				t.Errorf("%q:\nrust %s\ngo   %v", content, out, err)
+			}
+			continue
+		}
+		if strings.Contains(string(out), "Failed to parse skill") {
+			t.Errorf("%q: go accepts, rust: %s", content, out)
+		}
+		out, _ = run("--json", "describe", "skills", name)
+		var view struct{ Version *string }
+		if err := json.Unmarshal(out, &view); err != nil {
+			t.Errorf("%q: %s", content, out)
+		} else if (view.Version == nil) != (parsed.Version == nil) || view.Version != nil && *view.Version != *parsed.Version {
+			t.Errorf("%q:\nrust %s\ngo   %v", content, out, parsed.Version)
+		}
+		described++
+	}
+	if described == 0 {
+		t.Error("no case was accepted")
 	}
 }

@@ -4,6 +4,7 @@ package skill
 // drives (unicode on, unlimited width). go-yaml's encoder picks other quoting.
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -119,11 +120,28 @@ func splitTag(v any) (string, any) {
 	return "", v
 }
 
+// tagText writes a tag as libyaml does: "!" plus the escaped suffix, and the
+// verbatim form for a lone "!", which has no suffix.
+func tagText(tag string) string {
+	var out strings.Builder
+	for _, c := range []byte(strings.TrimPrefix(tag, "!")) {
+		if c >= '0' && c <= '9' || c|0x20 >= 'a' && c|0x20 <= 'z' || strings.IndexByte("-_;/?:@&=+$,.~*'()[]", c) >= 0 {
+			out.WriteByte(c)
+		} else {
+			fmt.Fprintf(&out, "%%%02X", c)
+		}
+	}
+	if tag == "!" {
+		return "!<%21>"
+	}
+	return "!" + out.String()
+}
+
 func (e *yamlEmitter) node(v any, inMapping, simpleKey bool) {
 	tag, v := splitTag(v)
 	writeTag := func() {
 		if tag != "" {
-			e.indicator(tag, true, false, false)
+			e.indicator(tagText(tag), true, false, false)
 		}
 	}
 	switch v := v.(type) {

@@ -1,23 +1,18 @@
 package skill
 
-// serde_yaml 0.9 (over unsafe-libyaml) on top of go-yaml's node tree: the same
-// typing, limits and error messages. go-yaml is also a libyaml port, but keeps
-// the column and context of a syntax error private, hence the reflect reads;
-// TestYAMLErrors fails if an upgrade renames those fields.
+// serde_yaml 0.9: the same typing, limits and error messages, over the events of
+// the libyaml port in yamlparse.go.
 
 import (
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"math/big"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
-
-	"go.yaml.in/yaml/v3"
+	"unicode/utf8"
 )
 
 // A decoded value is nil, bool, int64 (negative integers), uint64, float64,
@@ -61,149 +56,120 @@ func (p yamlPath) key(name string) yamlPath {
 	return yamlPath{text: p.String() + "." + name}
 }
 
-type yamlBuilder struct{ jumps, events int }
+type yamlBuilder struct {
+	events []yamlEvent
+	err    error // what ended the events early
+	jumps  int
+}
 
 // decodeYAML is serde_yaml::from_str::<Value>.
 func decodeYAML(text string) (any, error) {
-	dec := yaml.NewDecoder(strings.NewReader(text))
-	var doc, second yaml.Node
-	if err := dec.Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
-		return nil, syntaxError(dec, err)
+	events, loadErr, more := loadYAML(text)
+	if len(events) == 0 && loadErr == nil {
+		return nil, nil
 	}
-	var v any
-	if len(doc.Content) > 0 {
-		b := &yamlBuilder{events: countEvents(doc.Content[0])}
-		var err error
-		if v, err = b.build(doc.Content[0], yamlPath{root: true}, 128, false); err != nil {
-			return nil, err
-		}
-	}
-	if err := dec.Decode(&second); !errors.Is(err, io.EOF) {
+	b := &yamlBuilder{events: events, err: loadErr}
+	pos := 0
+	v, err := b.build(&pos, yamlPath{root: true}, 128, false)
+	switch {
+	case err != nil:
+		return nil, invalidYAML(err.Error())
+	case loadErr != nil:
+		return nil, invalidYAML(loadErr.Error())
+	case more:
 		return nil, invalidYAML("deserializing from YAML containing more than one document is not supported")
 	}
 	return v, nil
 }
 
-func countEvents(n *yaml.Node) int {
-	count := 1
-	if n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode {
-		count = 2
-		for _, child := range n.Content {
-			count += countEvents(child)
-		}
-	}
-	return count
-}
-
-// markText is libyaml's zero-based mark as serde_yaml appends it.
-func markText(line, column int) string {
-	if line == 0 && column == 0 {
-		return ""
-	}
-	return fmt.Sprintf(" at line %d column %d", line+1, column+1)
-}
-
-func syntaxError(dec *yaml.Decoder, err error) error {
-	outer := reflect.ValueOf(dec).Elem().FieldByName("parser").Elem()
-	p := outer.FieldByName("parser")
-	mark := func(v reflect.Value) (int, int) {
-		return int(v.FieldByName("line").Int()), int(v.FieldByName("column").Int())
-	}
-	if p.FieldByName("error").Int() == 0 { // the composer, not the parser
-		if strings.Contains(err.Error(), "unknown anchor") {
-			return invalidYAML("unknown anchor" + markText(mark(outer.FieldByName("event").FieldByName("start_mark"))))
-		}
-		return invalidYAML(strings.TrimPrefix(err.Error(), "yaml: "))
-	}
-	// go-yaml's one typo against libyaml.
-	message := strings.Replace(p.FieldByName("problem").String(), "hexdecimal", "hexadecimal", 1)
-	line, column := mark(p.FieldByName("problem_mark"))
-	if at := markText(line, column); at != "" {
-		message += at
-	} else if offset := p.FieldByName("problem_offset").Int(); offset != 0 {
-		message += " at position " + strconv.FormatInt(offset, 10)
-	}
-	if context := p.FieldByName("context").String(); context != "" {
-		message += ", " + context
-		if l, c := mark(p.FieldByName("context_mark")); l != line || c != column {
-			message += markText(l, c)
-		}
-	}
-	return invalidYAML(message)
-}
-
-func nodeError(n *yaml.Node, path yamlPath, message string) error {
+func nodeError(ev yamlEvent, path yamlPath, message string) error {
 	if path.text != "" {
 		message = path.text + ": " + message
 	}
-	return invalidYAML(message + markText(n.Line-1, n.Column-1))
+	return errors.New(message + ev.mark.String())
 }
 
-// build deserializes n. depth is how many more collections may nest; tagged
-// means n's own local tag has already been consumed.
-func (b *yamlBuilder) build(n *yaml.Node, path yamlPath, depth int, tagged bool) (any, error) {
-	if n.Kind == yaml.AliasNode {
-		if b.jumps++; b.jumps > b.events*100 {
-			return nil, invalidYAML("repetition limit exceeded")
+// ended reports whether the next event is kind, and consumes it if so.
+func (b *yamlBuilder) ended(pos *int, kind yamlEventKind) (bool, error) {
+	if *pos >= len(b.events) {
+		return false, b.err
+	}
+	if b.events[*pos].kind != kind {
+		return false, nil
+	}
+	*pos++
+	return true, nil
+}
+
+// build deserializes the node at *pos and moves past it. depth is how many more
+// collections may nest; tagged means the node's own local tag has already been
+// consumed.
+func (b *yamlBuilder) build(pos *int, path yamlPath, depth int, tagged bool) (any, error) {
+	if *pos >= len(b.events) {
+		return nil, b.err
+	}
+	ev := b.events[*pos]
+	*pos++
+	if ev.kind == evAlias {
+		if b.jumps++; b.jumps > len(b.events)*100 {
+			return nil, errors.New("repetition limit exceeded")
 		}
 		path.root = false
-		return b.build(n.Alias, path, depth, false)
+		return b.build(&ev.target, path, depth, false)
 	}
-	tag := ""
-	if n.Style&yaml.TaggedStyle != 0 {
-		tag = n.Tag
-	}
-	local := strings.HasPrefix(tag, "!") && !strings.HasPrefix(tag, "!!")
-	if local && !tagged {
-		v, err := b.build(n, path, depth, true)
+	if strings.HasPrefix(ev.tag, "!") && utf8.ValidString(ev.tag) && !tagged {
+		*pos--
+		v, err := b.build(pos, path, depth, true)
+		tag := ev.tag
 		if tag != "!" {
 			tag = tag[1:]
 		}
 		return yamlTag{tag, v}, err
 	}
-	if n.Kind == yaml.ScalarNode {
-		return buildScalar(n, path, tag, local)
+	if ev.kind == evScalar {
+		return buildScalar(ev, path, tagged)
 	}
 	if depth == 0 {
-		return nil, invalidYAML("recursion limit exceeded" + markText(n.Line-1, n.Column-1))
+		return nil, errors.New("recursion limit exceeded" + ev.mark.String())
 	}
-	if n.Kind == yaml.SequenceNode {
+	if ev.kind == evSequenceStart {
 		list := []any{}
-		for i, child := range n.Content {
-			v, err := b.build(child, yamlPath{text: path.String() + "[" + strconv.Itoa(i) + "]"}, depth-1, false)
+		for {
+			if end, err := b.ended(pos, evSequenceEnd); end || err != nil {
+				return list, err
+			}
+			v, err := b.build(pos, yamlPath{text: path.String() + "[" + strconv.Itoa(len(list)) + "]"}, depth-1, false)
 			if err != nil {
 				return nil, err
 			}
 			list = append(list, v)
 		}
-		return list, nil
 	}
 	m := &yamlMap{}
 	seen := map[string]bool{}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		key, err := b.build(n.Content[i], path, depth-1, false)
+	for {
+		if end, err := b.ended(pos, evMappingEnd); end || err != nil {
+			return m, err
+		}
+		name := "?"
+		if first := b.events[*pos]; first.kind == evScalar {
+			name = first.value
+		}
+		key, err := b.build(pos, path, depth-1, false)
 		if err != nil {
 			return nil, err
 		}
-		if id := identity(key); seen[id] {
-			return nil, nodeError(n, path, "duplicate entry "+describeKey(key))
-		} else {
-			seen[id] = true
+		id := identity(key)
+		if seen[id] {
+			return nil, nodeError(ev, path, "duplicate entry "+describeKey(key))
 		}
-		name := "?"
-		if n.Content[i].Kind == yaml.ScalarNode {
-			name = n.Content[i].Value
-		}
-		value, err := b.build(n.Content[i+1], path.key(name), depth-1, false)
+		seen[id] = true
+		value, err := b.build(pos, path.key(name), depth-1, false)
 		if err != nil {
 			return nil, err
 		}
 		m.keys, m.values = append(m.keys, key), append(m.values, value)
 	}
-	return m, nil
 }
 
 // identity is equal for two values exactly when serde_yaml calls them equal.
@@ -278,41 +244,45 @@ func rustQuote(s string) string {
 	return out.String()
 }
 
-func buildScalar(n *yaml.Node, path yamlPath, tag string, local bool) (any, error) {
-	const notPlain = yaml.SingleQuotedStyle | yaml.DoubleQuotedStyle | yaml.LiteralStyle | yaml.FoldedStyle
+func buildScalar(ev yamlEvent, path yamlPath, tagConsumed bool) (any, error) {
 	wrong := func(expected string) (any, error) {
-		return nil, nodeError(n, path, "invalid value: string "+rustQuote(n.Value)+", expected "+expected)
+		return nil, nodeError(ev, path, "invalid value: string "+rustQuote(ev.value)+", expected "+expected)
+	}
+	const core = "tag:yaml.org,2002:"
+	tag := ""
+	if ev.tagged && !tagConsumed {
+		tag = ev.tag
 	}
 	var v any
 	switch {
-	case tag == "!!bool":
-		b, ok := parseBool(n.Value)
+	case tag == core+"bool":
+		b, ok := parseBool(ev.value)
 		if !ok {
 			return wrong("a boolean")
 		}
 		return b, nil
-	case tag == "!!int":
-		if v = parseInt(n.Value); v == nil {
+	case tag == core+"int":
+		if v = parseInt(ev.value); v == nil {
 			return wrong("an integer")
 		}
-	case tag == "!!float":
-		f, ok := parseFloat(n.Value)
+	case tag == core+"float":
+		f, ok := parseFloat(ev.value)
 		if !ok {
 			return wrong("a float")
 		}
 		return f, nil
-	case tag == "!!null":
-		if !isNullWord(n.Value) {
+	case tag == core+"null":
+		if !isNullWord(ev.value) {
 			return wrong("null")
 		}
 		return nil, nil
-	case (tag == "" || local) && n.Style&notPlain == 0:
-		v = infer(n.Value)
+	case ev.plain && (!ev.tagged || tagConsumed || strings.HasPrefix(tag, "!")):
+		v = infer(ev.value)
 	default:
-		return n.Value, nil
+		return ev.value, nil
 	}
 	if huge, ok := v.(hugeInt); ok {
-		return nil, nodeError(n, path, "invalid type: integer `"+huge.text+"` as "+huge.kind+", expected any YAML value")
+		return nil, nodeError(ev, path, "invalid type: integer `"+huge.text+"` as "+huge.kind+", expected any YAML value")
 	}
 	return v, nil
 }

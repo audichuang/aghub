@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +25,8 @@ func TestYAMLVersion(t *testing.T) {
 		"version: []":                               "[]",
 		"version: {x: {}}":                          "x: {}",
 		"version: 1e3":                              "1000",
+		"version: ! ":                               "!<%21> null",
+		"version: [! a, !b%20c [], a? b]":           "- !<%21> a\n- !b%20c []\n- a? b",
 		"version: -0.0":                             "-0",
 	} {
 		s, err := ParseSkillMD(yamlHead + lines + "\n---\n")
@@ -53,7 +56,10 @@ func TestYAMLErrors(t *testing.T) {
 		"version: !!int no":                "version: invalid value: string \"no\", expected an integer at line 4 column 10",
 		"x: \"\\u12\"":                     "did not find expected hexadecimal number at line 4 column 7, while parsing a quoted scalar at line 4 column 4",
 		"x: 1\n...\ny: 2":                  "deserializing from YAML containing more than one document is not supported",
-		"x: a\u0007b":                      "control characters are not allowed at position 28",
+		"x: 1\nx: 2\ny: [":                 "duplicate entry with key \"x\" at line 2 column 1",
+		"x: @\n#" + strings.Repeat("y", 1000) + "\a":  "control characters are not allowed at position 1030",
+		"x: @\n#" + strings.Repeat("y", 20000) + "\a": "found character that cannot start any token at line 4 column 4, while scanning for the next token",
+		"x: a\u0007b": "control characters are not allowed at position 28",
 	} {
 		want = "Parse error: Invalid YAML in frontmatter: " + want
 		if _, err := ParseSkillMD(yamlHead + lines + "\n---\n"); err == nil || err.Error() != want {
