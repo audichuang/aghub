@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -36,11 +37,20 @@ type logPage struct {
 	Total   int
 }
 
+// reason drops the operation and path os errors repeat after a message that
+// names them already.
+func reason(err error) error {
+	if p, ok := errors.AsType[*fs.PathError](err); ok {
+		return p.Err
+	}
+	return err
+}
+
 // logFiles lists the .log files of dir in order.
 func logFiles(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir) // sorted by name
 	if err != nil {
-		return nil, fmt.Errorf("failed to read log directory '%s': %w", dir, err)
+		return nil, fmt.Errorf("failed to read log directory '%s': %w", dir, reason(err))
 	}
 	var out []string
 	for _, e := range entries {
@@ -160,7 +170,7 @@ func clearLogs(dir string) (int, error) {
 		} else if cleared > 1 {
 			partial = fmt.Sprintf("%d log files cleared before failure; ", cleared)
 		}
-		return 0, fmt.Errorf("%sfailed to clear log file '%s': %w", partial, path, err)
+		return 0, fmt.Errorf("%sfailed to clear log file '%s': %w", partial, path, reason(err))
 	}
 	return len(files), nil
 }

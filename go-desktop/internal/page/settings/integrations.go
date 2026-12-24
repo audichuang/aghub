@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -60,9 +61,11 @@ func (v *view) editorCard(editors *page.Query[[]api.ToolInfoDto], preferences *p
 			}
 			ui.DynamicOn(key, func(key string) {
 				if key == "\x00" {
-					v.failed(t.T("codeEditorsLoadError"), func() {
-						editors.Refetch()
-						preferences.Refetch()
+					ui.Column().Style(s.Grow(3), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
+						v.failed(t.T("codeEditorsLoadError"), func() {
+							editors.Refetch()
+							preferences.Refetch()
+						})
 					})
 					return
 				}
@@ -131,7 +134,7 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 			})
 			kit.Button(kit.Primary, kit.ButtonMd, "", t.T("createCredential"), func() { creating.Set(true) })
 		})
-		ui.Column().Style(s.Padding(0, kit.Space4, kit.Space4, kit.Space4), s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Padding(kit.Space3, kit.Space4, kit.Space4, kit.Space4), s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
 			// Over the rows of an earlier read too, which would pass for
 			// current otherwise.
 			message := func() string {
@@ -147,8 +150,8 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 			})
 			columns := []kit.Column{
 				{Title: t.T("credentialName")},
-				{Title: t.T("credentialType"), Width: 240},
-				{Width: 72, HideTitle: true},
+				{Title: t.T("credentialType"), Width: 76},
+				{Width: 68, HideTitle: true},
 			}
 			kit.Table(t.T("credentials"), columns,
 				func() []api.CredentialResponse { return credentials.State().Data },
@@ -201,7 +204,7 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 			v.run(func(ctx context.Context) error { return v.e.API.DeleteCredential(ctx, id) }, func(err error) {
 				pending.Set(false)
 				if err != nil {
-					v.toast(kit.StatusDanger, t.T("credentialDeleteFailed"), err.Error())
+					v.failure(cmp.Or(err.Error(), t.T("credentialDeleteFailed")))
 					return
 				}
 				v.e.Queries.CredentialsChanged()
@@ -254,7 +257,7 @@ func (v *view) createCredential(open *ui.Signal[bool]) {
 			pending.Set(false)
 			if err != nil {
 				// What was typed stays for another try.
-				v.toast(kit.StatusDanger, t.T("credentialCreateError"), err.Error())
+				v.failure(cmp.Or(err.Error(), t.T("credentialCreateError")))
 				return
 			}
 			v.e.Queries.CredentialsChanged()
@@ -265,12 +268,14 @@ func (v *view) createCredential(open *ui.Signal[bool]) {
 	}
 
 	kit.Modal(open, kit.ModalOptions{Title: t.T("createCredential"), Close: t.T("menu.close")}, func() {
-		kit.Form(func() {
+		form := kit.Form(func() {
 			kit.Field(t.T("credentialName"), kit.FieldOptions{Required: true, Error: nameError}, func() ui.Element {
 				return kit.Input(name, true).Placeholder(t.T("credentialNamePlaceholder")).AutoFocus()
 			})
 			v.tokenField(token, tokenError)
 		}, submit)
+		// The dialog body's p-2 and the fieldset's gap.
+		form.Style(s.Padding(kit.Space2, kit.Space1), s.Gap(kit.Space6))
 	}, func() {
 		kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) })
 		kit.Button(kit.Primary, kit.ButtonMd, "", t.T("create"), submit).Disabled(pending.Get)

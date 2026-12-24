@@ -338,19 +338,32 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 		v.success(t.T("logConfigSaved"))
 	}
 	kit.Modal(open, kit.ModalOptions{Title: t.T("logRotationSettings"), Width: 400}, func() {
-		ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Gap(kit.Space3), s.PaddingTop(kit.Space1), s.Align(s.Stretch)).Children(func() {
 			ui.DynamicOn(problem.Get, func(message string) {
 				if message != "" {
 					v.failed(message, load)
 					return
 				}
 				field := func(label string, value *ui.Signal[string], most int) {
-					kit.Field(label, kit.FieldOptions{Error: func() string {
-						if _, ok := number(value.Get(), most); !ok {
-							return fmt.Sprintf("1 – %d", most)
-						}
-						return ""
-					}}, func() ui.Element { return kit.Input(value, false).Keyboard(ui.KeyboardNumber).Element })
+					// React's own input here, a bordered box rather than HeroUI's field.
+					invalid := func() bool {
+						_, ok := number(value.Get(), most)
+						return !ok
+					}
+					ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
+						name := kit.Text(label, kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium))
+						in := ui.TextInputBase(value).Keyboard(ui.KeyboardNumber)
+						in.LabelledBy(name).Invalid(invalid)
+						in.FocusRing(false).Style(
+							s.Height(34), s.SingleLine(true), s.PaddingX(kit.Space3), s.PaddingY(kit.Space1_5), s.Radius(4),
+							s.FontSize(kit.TextSm), s.FixedLineHeight(kit.LineSm), s.TextColor(kit.Foreground),
+							s.BorderWidth(1), s.BorderColor(kit.Border), s.Focused(s.BorderColor(kit.Accent)),
+							s.When(invalid, s.BorderColor(kit.Danger)),
+						)
+						ui.Show(invalid, func() {
+							in.ErrorMessage(kit.Text(fmt.Sprintf("1 – %d", most), kit.TextXS, kit.LineXS, kit.Danger))
+						})
+					})
 				}
 				field(t.T("maxFileSizeMb"), size, 100)
 				field(t.T("maxArchives"), keep, 20)
