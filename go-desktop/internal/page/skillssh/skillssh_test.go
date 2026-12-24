@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/audichuang/aghub/go-desktop/internal/api/query"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page/pagetest"
 	"github.com/audichuang/aghub/go-desktop/internal/page/skillssh"
@@ -174,6 +175,24 @@ func TestMarket(t *testing.T) {
 	until(t, p, has(p, longSkill))
 	got := s.lines("GET skills-market/search")
 	if want := []string{"GET skills-market/search?limit=100&q=pdf+%E8%A1%A8"}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+}
+
+// A skill only a project's lock file names is installed too.
+func TestProjectLockMarksInstalled(t *testing.T) {
+	p, s := open(t, "/skills-sh", stub.Options{}, withProject)
+	until(t, p, func() bool { return count(p, "已安裝") == 3 })
+	s.set(func(s *spy) {
+		s.answer = func(r *http.Request) (int, string, bool) {
+			return 200, `{"version":1,"skills":[{"name":"pptx","source":"anthropics/skills","sourceType":"github","computedHash":"ab"}]}`,
+				r.URL.Path == "/api/v1/skills/lock/project"
+		}
+	})
+	p.Env.Queries.Invalidate(query.Key{"skills", "lock", "project"}, true)
+	until(t, p, func() bool { return count(p, "已安裝") == 4 })
+	want := []string{"GET skills/lock/project?project_path=%2FUsers%2Fdemo%2Fdemo-app"}
+	if got := s.lines("GET skills/lock/project"); !slices.Equal(got, want) {
 		t.Errorf("sent %q, want %q", got, want)
 	}
 }
