@@ -13,29 +13,49 @@ const dir = path.join(desktop, "src/generated/dto");
 const aliases = new Map();
 for (const file of readdirSync(dir).sort()) {
 	if (file === "index.ts" || file === "limits.ts") continue;
-	const source = ts.createSourceFile(file, readFileSync(path.join(dir, file), "utf8"), ts.ScriptTarget.Latest, true);
+	const source = ts.createSourceFile(
+		file,
+		readFileSync(path.join(dir, file), "utf8"),
+		ts.ScriptTarget.Latest,
+		true,
+	);
 	for (const node of source.statements) {
-		if (ts.isTypeAliasDeclaration(node)) aliases.set(node.name.text, node.type);
+		if (ts.isTypeAliasDeclaration(node))
+			aliases.set(node.name.text, node.type);
 	}
 }
 
-const initialisms = { id: "ID", ids: "IDs", url: "URL", api: "API", mcp: "MCP", cli: "CLI", os: "OS" };
+const initialisms = {
+	id: "ID",
+	ids: "IDs",
+	url: "URL",
+	api: "API",
+	mcp: "MCP",
+	cli: "CLI",
+	os: "OS",
+};
 const goName = (name) =>
 	name
 		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
 		.split(/[_-]/)
-		.map((w) => initialisms[w.toLowerCase()] ?? w[0].toUpperCase() + w.slice(1))
+		.map(
+			(w) =>
+				initialisms[w.toLowerCase()] ?? w[0].toUpperCase() + w.slice(1),
+		)
 		.join("");
 
 const unparen = (t) => (ts.isParenthesizedTypeNode(t) ? unparen(t.type) : t);
-const isNull = (t) => ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword;
-const isStringLiteral = (t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal);
+const isNull = (t) =>
+	ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword;
+const isStringLiteral = (t) =>
+	ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal);
 
 function goType(node) {
 	const t = unparen(node);
 	if (ts.isUnionTypeNode(t)) {
 		const rest = t.types.filter((m) => !isNull(m));
-		if (rest.every(isStringLiteral)) return rest.length < t.types.length ? "*string" : "string";
+		if (rest.every(isStringLiteral))
+			return rest.length < t.types.length ? "*string" : "string";
 		if (rest.length === 1) return "*" + goType(rest[0]);
 		throw new Error("unsupported union: " + t.getText());
 	}
@@ -43,7 +63,8 @@ function goType(node) {
 	if (t.kind === ts.SyntaxKind.NumberKeyword) return "int64";
 	if (t.kind === ts.SyntaxKind.BooleanKeyword) return "bool";
 	if (t.kind === ts.SyntaxKind.UnknownKeyword) return "any";
-	if (ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)) return "string";
+	if (ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal))
+		return "string";
 	if (ts.isTypeReferenceNode(t)) {
 		const name = t.typeName.getText();
 		return name === "Array" ? "[]" + goType(t.typeArguments[0]) : name;
@@ -59,7 +80,9 @@ function variants(node) {
 	if (ts.isTypeLiteralNode(t)) return [t.members];
 	if (ts.isUnionTypeNode(t)) return t.types.flatMap(variants);
 	if (ts.isIntersectionTypeNode(t)) {
-		return t.types.map(variants).reduce((a, b) => a.flatMap((x) => b.map((y) => [...x, ...y])));
+		return t.types
+			.map(variants)
+			.reduce((a, b) => a.flatMap((x) => b.map((y) => [...x, ...y])));
 	}
 	throw new Error("unsupported struct: " + t.getText());
 }
@@ -76,7 +99,8 @@ for (const [name, node] of [...aliases].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	const t = unparen(node);
 	if (ts.isUnionTypeNode(t) && t.types.every(isStringLiteral)) {
 		out += `\ntype ${name} string\n\nconst (\n`;
-		for (const m of t.types) out += `${name}${goName(m.literal.text)} ${name} = "${m.literal.text}"\n`;
+		for (const m of t.types)
+			out += `${name}${goName(m.literal.text)} ${name} = "${m.literal.text}"\n`;
 		out += ")\n";
 		continue;
 	}
@@ -85,7 +109,11 @@ for (const [name, node] of [...aliases].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	for (const members of all) {
 		for (const m of members) {
 			const key = m.name.text;
-			const seen = fields.get(key) ?? { type: m.type, optional: !!m.questionToken, count: 0 };
+			const seen = fields.get(key) ?? {
+				type: m.type,
+				optional: !!m.questionToken,
+				count: 0,
+			};
 			seen.count++;
 			fields.set(key, seen);
 		}
