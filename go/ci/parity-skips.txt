@@ -48,6 +48,7 @@ darwin internal/keyring TestNativeSharedWithRustMacOS # runs in the native keyri
 # The only mode Windows keeps is the read-only attribute of a file; what a test
 # denies by mode elsewhere it denies by an ACL entry there.
 windows internal/parity TestSkillUpdates/mode_is_kept # Windows keeps only the read-only attribute, which the read-only case covers
+windows internal/parity TestInferenceDeleteDiskFull # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
 windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
 windows internal/parity TestSkillWritesDiskFull/nothing_fits # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
 windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no per-process file size limit on Windows; go-windows-failures.yml fills a real volume
