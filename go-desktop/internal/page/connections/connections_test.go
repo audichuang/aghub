@@ -475,6 +475,14 @@ func TestDirectoryPicker(t *testing.T) {
 		t.Error("the dialog is not as high as the React app's 512")
 	}
 
+	// Reading again leaves what is typed and not sent yet.
+	h.fill(t, "專案路徑", "/typed/not/sent")
+	h.click(t, "重新整理資料夾")
+	h.see(t, "/typed/not/sent", "專案資料夾")
+	if n := count(h.fake.Calls(), "list_remote_directories"); n != 2 {
+		t.Errorf("%d listings asked for, not 2", n)
+	}
+
 	h.click(t, "專案資料夾")
 	h.called(t, "list_remote_directories "+h.vm.ID+" /home/deploy/專案資料夾")
 	h.see(t, "這裡沒有資料夾")
