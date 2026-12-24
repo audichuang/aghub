@@ -139,6 +139,35 @@ function TypeInSearch($hwnd, [string]$run) {
         Check ($value -ceq $text) "$run typed '$text', the field holds '$value'"
         WindowShot "$run-typed-$(if ($text -eq 'doc') { 'latin' } else { 'chinese' })" $hwnd
     }
+    # For the font check: Japanese and Chinese fonts draw these differently.
+    # Tab takes the blinking caret out of the picture.
+    [Windows.Forms.SendKeys]::SendWait('^a')
+    [Windows.Forms.SendKeys]::SendWait('直骨，。')
+    [Windows.Forms.SendKeys]::SendWait('{TAB}')
+    Start-Sleep -Seconds 1
+    $rect = [Win.Api+RECT]::new()
+    $rect.Left = [int]$box.X
+    $rect.Top = [int]$box.Y
+    $rect.Right = [int]($box.X + $box.Width)
+    $rect.Bottom = [int]($box.Y + $box.Height)
+    Shot "$run-han" $rect
+}
+
+# How many pixels two runs' pictures of the search field differ in.
+function HanDifference([string]$a, [string]$b) {
+    $x = [Drawing.Bitmap]::new((Join-Path $Out "$a-han.png"))
+    $y = [Drawing.Bitmap]::new((Join-Path $Out "$b-han.png"))
+    $n = if ($x.Size -eq $y.Size) { 0 } else { $x.Width * $x.Height }
+    if ($n -eq 0) {
+        foreach ($i in 0..($x.Width - 1)) {
+            foreach ($j in 0..($x.Height - 1)) {
+                if ($x.GetPixel($i, $j) -ne $y.GetPixel($i, $j)) { $n++ }
+            }
+        }
+    }
+    $x.Dispose()
+    $y.Dispose()
+    $n
 }
 
 $exe = Join-Path $Bin 'aghub.exe'
@@ -451,11 +480,11 @@ function StoredPreferences {
     }
 }
 
-function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [switch]$type, [switch]$maximize) {
+function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [switch]$type, [switch]$maximize, [string]$name = 'aghub.exe') {
     # Every picture starts from the default size and position.
     Remove-Item $stateFile -ErrorAction SilentlyContinue
     $start = @{
-        FilePath               = Join-Path $Bin 'aghub.exe'
+        FilePath               = Join-Path $Bin $name
         PassThru               = $true
         RedirectStandardOutput = Join-Path $Out "$run.stdout.log"
         RedirectStandardError  = Join-Path $Out "$run.stderr.log"
@@ -547,6 +576,12 @@ try {
     Run '100-light' @('-lang', 'zh-Hant') 'button' 96 -type -maximize
     # No -lang: what the system's languages give.
     Run '100-default-lang' @() 'WM_CLOSE' 96 -type
+    # The same exe built without platform.TagChinese: the comparison must see it.
+    Run '100-untagged' @() 'WM_CLOSE' 96 -type -name 'aghub-untagged.exe'
+    $off = HanDifference '100-default-lang' '100-light'
+    Check ($off -eq 0) "untagged Chinese in the exe is drawn as in a zh-Hant window: $off pixels off"
+    $off = HanDifference '100-untagged' '100-light'
+    Check ($off -gt 0) "without TagChinese the exe draws it in another font: $off pixels off"
     Theme 0
     Run '100-dark' @('-lang', 'zh-Hant') 'WM_CLOSE' 96 -type
 

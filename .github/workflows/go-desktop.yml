@@ -68,6 +68,11 @@ jobs:
               run: |
                   go build -ldflags "-H=windowsgui" -o bin/aghub.exe .
                   go build -o bin/stubapi.exe ./cmd/stubapi
+                  # For the smoke test's font check to prove it can fail.
+                  sed '/platform\.TagChinese/d' main.go > "$RUNNER_TEMP/main.go"
+                  test "$(grep -c TagChinese "$RUNNER_TEMP/main.go")" = 0
+                  printf '{"Replace":{"%s":"%s"}}' "$(pwd -W)/main.go" "$(cygpath -m "$RUNNER_TEMP/main.go")" > "$RUNNER_TEMP/overlay.json"
+                  go build -overlay "$RUNNER_TEMP/overlay.json" -ldflags "-H=windowsgui" -o bin/aghub-untagged.exe .
             - name: Fonts and language
               if: runner.os == 'Windows' && !cancelled()
               run: mkdir -p out && go run ./ci/probe 2>&1 | tee out/probe.txt
