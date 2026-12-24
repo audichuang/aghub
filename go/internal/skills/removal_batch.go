@@ -491,12 +491,16 @@ func (r Remover) Remove(request RemovalRequest) (RemovalResponse, error) {
 		}
 		return none, model.InvalidConfig(message)
 	}
+	beforeCommit()
 	out, err := r.commit(request)
 	if err != nil {
 		return none, err
 	}
 	return done(out)
 }
+
+// beforeCommit is where a test changes the disk between preflight and commit.
+var beforeCommit = func() {}
 
 // commit re-resolves and executes under one mutation lock.
 func (r Remover) commit(request RemovalRequest) (RemovalResponse, error) {
