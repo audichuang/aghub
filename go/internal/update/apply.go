@@ -5,9 +5,7 @@ package update
 
 import (
 	"errors"
-	"maps"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/audichuang/aghub/go/internal/git"
@@ -178,32 +176,15 @@ func (d Deps) PlanSync(source string, scope model.WriteScope, explicit *string) 
 		return nil, err
 	}
 	plan.Source = p.source
-	recorded := map[string]*string{}
-	for _, e := range entries {
-		if e.path != nil && sourceMatches(source, e.source, e.sourceURL, e.sourceType) {
-			recorded[opt(e.ref)] = e.ref
-		}
+	recorded := recordedRefs(entries, source)
+	if explicit == nil && len(recorded) >= 2 {
+		return nil, &MultipleRefs{Refs: recorded}
 	}
-	// "" (no ref) sorts first, as None does.
-	keys := slices.Sorted(maps.Keys(recorded))
-	switch {
-	case explicit != nil:
-		plan.Ref = explicit
-	case len(keys) >= 2:
-		multiple := &MultipleRefs{}
-		for _, key := range keys {
-			multiple.Refs = append(multiple.Refs, recorded[key])
-		}
-		return nil, multiple
-	case len(keys) == 1:
-		plan.Ref = recorded[keys[0]]
-	default:
+	plan.Ref = importRef(explicit, recorded, func() *string {
 		repo := d.NewRepository()
-		if branch := repo.DefaultBranch(sourceRef(p.source, nil), d.Token(p.source)); branch != "" {
-			plan.Ref = &branch
-		}
-		repo.Close()
-	}
+		defer repo.Close()
+		return branchName(repo.DefaultBranch(sourceRef(p.source, nil), d.Token(p.source)))
+	})
 
 	sr := sourceRef(p.source, plan.Ref)
 	tree, err := d.open(sr, nil, true)
@@ -235,8 +216,7 @@ func (p *Plan) Fetched(row SkillDiff) (skills.Fetched, error) {
 	}
 	file, _ := skillFile(p.Tree.Root, row.SkillPath)
 	name := row.Name
-	return fetchedSkill(file, skill.LockSource{Source: source.LockSource(), SourceType: string(source.SourceType),
-		SourceURL: source.SourceURL, Ref: p.Ref}, row.SkillPath, p.Tree.Snapshot.CommitOID, &name), nil
+	return fetchedSkill(file, installLockSource(source, p.Ref), row.SkillPath, p.Tree.Snapshot.CommitOID, &name), nil
 }
 
 func fetchedSkill(file string, source skill.LockSource, skillPath, oid string, expected *string) skills.Fetched {

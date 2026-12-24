@@ -20,6 +20,9 @@ type Fetched struct {
 	RefCommit *string
 	// ExpectedName, when set, refuses content under another name.
 	ExpectedName *string
+	// Unchanged, when set, refuses under the mutation lock a scope that moved
+	// since the read that chose what was fetched.
+	Unchanged func() error
 }
 
 // FetchedReport is what an install changed, which is what a caller may undo.
@@ -87,6 +90,11 @@ func (m Mutation) InstallFetched(f Fetched, targets []model.AgentType) (FetchedR
 		return none, err
 	}
 	defer held.Release()
+	if f.Unchanged != nil {
+		if err := f.Unchanged(); err != nil {
+			return none, err
+		}
+	}
 	root := skillSourceRoot(f.SkillFile)
 	hash, err := skill.FolderHash(root)
 	if err != nil {

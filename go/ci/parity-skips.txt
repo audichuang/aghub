@@ -126,3 +126,10 @@ windows internal/parity TestRepairModes/git_tracked_source # the sandbox PATH ha
 windows internal/parity TestSourceSync/unwritable_lock # mode bits cannot deny writing
 windows internal/parity TestSourceSync/unwritable_lock_rename # mode bits cannot deny writing
 windows internal/parity TestSourceSync/unwritable_master # mode bits cannot deny writing
+windows internal/parity TestSourceSyncBrokenState/unreadable_sibling_manifest # mode bits cannot deny reading
+windows internal/parity TestSourceSyncBrokenState/unreadable_own_manifest # mode bits cannot deny reading
+windows internal/parity TestSourceSyncBrokenState/unreadable_own_assets # mode bits cannot deny reading
+windows internal/parity TestSourceSyncBrokenState/unreadable_sibling_folder # mode bits cannot deny reading
+windows internal/parity TestSourceSyncBrokenState/unreadable_store # mode bits cannot deny reading
+windows internal/parity TestSourceSyncBrokenState/old_master_cannot_be_emptied # mode bits cannot deny writing
+windows internal/parity TestSourceSyncLeftovers # mode bits cannot deny writing

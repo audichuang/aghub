@@ -97,6 +97,28 @@ func TestResyncSwapsAndRestampsTheLock(t *testing.T) {
 	}
 }
 
+func TestProjectResyncLeavesTheGlobalSkillAlone(t *testing.T) {
+	m, root := project(t)
+	global := filepath.Join(os.Getenv("HOME"), ".aghub", "sync-me", "SKILL.md")
+	put(t, global, skillDoc("sync-me", "global"))
+	commit := "global-old"
+	err := lock.ModifyGlobal(func(f *lock.GlobalFile) {
+		f.Skills["sync-me"] = lock.GlobalEntry{Source: "o/r", SourceType: "github", RefCommit: &commit}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := read(t, lock.GlobalPath())
+	put(t, filepath.Join(root, ".claude", "skills", "sync-me", "SKILL.md"), skillDoc("sync-me", "old"))
+	tracked(t, root, "sync-me")
+	if _, _, err := resync(m, "sync-me", fetched(t, "sync-me", "new")); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, global) != skillDoc("sync-me", "global") || read(t, lock.GlobalPath()) != before {
+		t.Error("the global skill or its lock changed")
+	}
+}
+
 // Every refusal leaves the installed copy and the lock as they were.
 func TestResyncRefusals(t *testing.T) {
 	cases := []struct {
