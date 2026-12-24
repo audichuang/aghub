@@ -29,7 +29,8 @@ artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL�
 
 - 沒指定語言的中文，不處理時是日文字型（`ja-JP`，Yu Gothic UI）；經 `platform.TagChinese` 後畫得和 `zh-Hant` 一樣。
 - workflow 另編一個拿掉 `TagChinese` 的 `aghub-untagged.exe`，同一張截圖差 308 像素，證明真 exe 的字型檢查會失敗。
-- `zh-Hant` 是 Microsoft JhengHei、`zh-Hans` 是 Microsoft YaHei（逐字比對 0 像素差）。`ci/probe` 不符會讓 CI 失敗。
+- `zh-Hant` 是 Microsoft JhengHei、`zh-Hans` 是 Microsoft YaHei（逐字比對 0 像素差）。這項與 `TagChinese` 後等於
+  `zh-Hant` 都由 `ci/probe` 檢查，不符 CI 就失敗。
 
 ## 這次在 runner 上發現的
 

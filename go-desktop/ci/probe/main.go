@@ -32,8 +32,10 @@ func main() {
 		fmt.Println("preferred languages:", mygo.App.PreferredLanguages())
 		fmt.Println("app locale, as main.go declares:", mygo.App.Locale())
 		installed := hanFonts()
-		report(installed)
-		untagged()
+		tagged, untagged := report(installed), untagged()
+		if runtime.GOOS == "windows" && !(tagged && untagged) {
+			log.Fatal("Chinese is not drawn in JhengHei or YaHei, see the lines above")
+		}
 		mygo.App.Quit()
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -69,11 +71,11 @@ func closest(got []byte, installed []string, draw func(family string) []byte) (b
 
 // untagged draws text without a language in a window of an English system,
 // with and without what the app does about it, and names the language whose
-// drawing that is (the table above says which font that language takes). Text
-// is not compared to a font set by name, whose line metrics move the glyphs.
-// On Windows it fails unless the app's way is a Chinese one.
-func untagged() {
-	wrong := false
+// drawing that is (report says which font that language takes). Text is not
+// compared to a font set by name, whose line metrics move the glyphs.
+// ok is whether the app's way always is the zh-Hant one.
+func untagged() (ok bool) {
+	ok = true
 	for _, r := range "技能來源直骨，。" {
 		window := func(lang string, tag bool) []byte {
 			tt := ui.NewTester(func() {
@@ -96,15 +98,17 @@ func untagged() {
 				}
 			}
 			fmt.Printf("untagged, TagChinese %-5v %c drawn as %v\n", tag, r, same)
-			wrong = wrong || tag && !slices.Contains(same, "zh-Hant")
+			ok = ok && (!tag || slices.Contains(same, "zh-Hant"))
 		}
 	}
-	if wrong && runtime.GOOS == "windows" {
-		log.Fatal("untagged Chinese is not drawn in a Chinese font")
-	}
+	return ok
 }
 
-func report(installed []string) {
+// report prints the font each language draws Chinese in. ok is whether both
+// Chinese ones exactly match the font Windows has for them.
+func report(installed []string) (ok bool) {
+	want := map[string]string{"zh-Hant": "Microsoft JhengHei", "zh-Hans": "Microsoft YaHei"}
+	ok = true
 	for _, lang := range []string{"en-US", "zh-Hant", "zh-Hans"} {
 		for _, r := range "技能來源直骨，。" {
 			got := draw(string(r), ui.Font{Size: 48, Lang: lang})
@@ -112,8 +116,12 @@ func report(installed []string) {
 				return draw(string(r), ui.Font{Size: 48, Lang: lang, Family: family})
 			})
 			fmt.Printf("lang %-8s %c closest to %v, %d pixels off\n", lang, r, best, off)
+			if family := want[lang]; family != "" {
+				ok = ok && off == 0 && slices.Contains(best, family)
+			}
 		}
 	}
+	return ok
 }
 
 func differing(a, b []byte) (n int) {
