@@ -491,6 +491,52 @@ func TestDelete(t *testing.T) {
 	h.shows(h.tr("deleteMcpSuccess"))
 }
 
+// As in React, a write to a group reaches the copies of agents that are not
+// usable too (cursor here), though no chip shows them.
+func TestHiddenAgentsAreWrittenToo(t *testing.T) {
+	server := func(agent string) string {
+		return `{"name":"s","enabled":true,"transport":{"type":"stdio","command":"npx","timeout":null},"timeout":null,"source":"global","agent":"` + agent + `"}`
+	}
+	b := &backend{read: func(r *http.Request) (int, string, bool) {
+		if !strings.HasSuffix(r.URL.Path, "/mcps") {
+			return 0, "", false
+		}
+		return 200, "[" + server("claude") + "," + server("cursor") + "]", true
+	}}
+	h := open(t, "/mcp", b, stub.Options{}, nil)
+	h.lacks("Cursor")
+	deletes := []string{
+		"DELETE agents/claude/mcps/s?agents=claude%2Ccursor&confirm=true&scope=global",
+		"DELETE agents/cursor/mcps/s?agents=cursor%2Cclaude&confirm=true&scope=global",
+	}
+
+	h.click(h.tr("deleteTooltip"))
+	h.has(h.tr("deleteMcpMultipleConfirm", "name", "s", "count", 2, "agents", "Claude, Cursor"))
+	h.button(h.tr("deleteMcpServer"))
+	h.shows(h.tr("deleteMcpSuccess"))
+	wantSent(t, b.sent(), deletes...)
+
+	h.click(h.tr("editTooltip"))
+	h.has(h.tr("changeWillApplyToAgents", "count", 2, "agents", "Claude, Cursor"))
+	b.script(nil)
+	h.down()
+	h.click(h.tr("save"))
+	h.until("the panel to close", func() bool { return !h.HasText(h.tr("editMcpServer")) })
+	body := `{"name":null,"transport":{"type":"stdio","command":"npx","args":[],"env":null,"timeout":null},"enabled":null,"timeout":null}`
+	wantSent(t, b.sent(),
+		"PUT agents/claude/mcps/s?scope=global "+body,
+		"PUT agents/cursor/mcps/s?scope=global "+body)
+
+	b.script(nil)
+	h.click(h.tr("multiSelect"))
+	h.click("s")
+	h.has("1/1")
+	h.click(h.tr("deleteSelected"))
+	h.button(h.tr("deleteSelected"))
+	h.until("the bar to close", func() bool { return !h.HasText("1/1") })
+	wantSent(t, b.sent(), deletes...)
+}
+
 func TestManageAgents(t *testing.T) {
 	b := &backend{}
 	h := open(t, "/mcp?server="+url.QueryEscape(logic.McpMergeKey(context7)), b, stub.Options{}, nil)
@@ -555,7 +601,7 @@ func TestBulk(t *testing.T) {
 	h.click(h.tr("multiSelect"))
 	h.click("github")
 	h.click("filesystem")
-	h.has("2/5")
+	h.has("2/6")
 
 	h.click(h.tr("manageAgents"))
 	h.has(h.tr("bulkManageMcpAgentsHint", "count", 2), "2/2", "1/2")
@@ -596,7 +642,7 @@ func TestBulk(t *testing.T) {
 		"DELETE agents/codex/mcps/github-mcp?agents=codex%2Cclaude&confirm=true&scope=global")
 	b.script(nil)
 	h.button(h.tr("deleteSelected"))
-	h.until("the bar to close", func() bool { return !h.HasText("2/5") })
+	h.until("the bar to close", func() bool { return !h.HasText("2/6") })
 	if len(b.sent()) != 3 {
 		t.Errorf("sent %q", b.sent())
 	}

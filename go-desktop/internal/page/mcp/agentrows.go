@@ -24,7 +24,11 @@ func (v *view) agentRow(a api.AgentInfo, checked *ui.Signal[bool], disabled func
 	t := v.e.T
 	row := kit.CheckboxRow(checked, a.DisplayName, kit.SurfaceSecondary, func() {
 		page.AgentIcon(a.ID, a.DisplayName, page.IconSM, false)
-		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Start)).Children(func() {
+		ui.Column().Style(
+			s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Gap(kit.Space0_5), s.Align(s.Start),
+			// HeroUI fades the texts of a disabled row once more.
+			s.When(disabled, s.Opacity(.5)),
+		).Children(func() {
 			kit.Text(a.DisplayName, kit.TextSm, kit.LineSm, kit.Foreground)
 			type shown struct {
 				result
@@ -34,14 +38,12 @@ func (v *view) agentRow(a api.AgentInfo, checked *ui.Signal[bool], disabled func
 				line := func(text string, color s.Color) { kit.Text(text, kit.TextXS, kit.LineXS, color) }
 				switch {
 				case now.status == "pending":
-					kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("applying"))
+					kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("applying")).Style(s.AlignSelf(s.Start))
 				case now.status == "success":
-					kit.Icon("CheckCircle", 14, kit.Success)
+					kit.Icon("CheckCircle", 14, kit.Success).Style(s.AlignSelf(s.Start))
 				case now.status == "error":
-					ui.Row().Style(s.Gap(kit.Space1), s.Align(s.Start)).Children(func() {
-						kit.Icon("XCircle", 14, kit.Danger)
-						line(now.why, kit.Danger)
-					})
+					kit.Icon("XCircle", 14, kit.Danger).Style(s.AlignSelf(s.Start))
+					line(now.why, kit.Danger)
 				case now.change == "adding":
 					line("+ "+t.T("adding"), kit.Success)
 				case now.change == "removing":

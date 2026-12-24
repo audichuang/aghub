@@ -102,11 +102,14 @@ func (v *view) newManage(group func() page.McpGroup) dialog {
 	changes := func() (added, removed []string) {
 		has := installed()
 		for _, a := range agents {
-			switch on := checks[a.ID].Get(); {
-			case on && !slices.Contains(has, a.ID):
+			if checks[a.ID].Get() && !slices.Contains(has, a.ID) {
 				added = append(added, a.ID)
-			case !on && slices.Contains(has, a.ID):
-				removed = append(removed, a.ID)
+			}
+		}
+		// A holder without a checkbox (not usable) is left alone.
+		for _, id := range has {
+			if on := checks[id]; on != nil && !on.Get() {
+				removed = append(removed, id)
 			}
 		}
 		return added, removed
@@ -196,6 +199,21 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 	chosen := ui.NewSignalFunc[[]string](nil, slices.Equal[[]string])
 	results := newResults()
 	var source api.McpResponse
+	// The servers of the chosen destination, nil until one is chosen.
+	var there *page.Query[[]api.McpResponse]
+	holds := func(agent string) bool {
+		return slices.ContainsFunc(there.State().Data, func(m api.McpResponse) bool {
+			return m.Name == source.Name && deref(m.Agent) == agent
+		})
+	}
+	// blocked is when there is nothing to send, or it is not yet known.
+	blocked := func() bool {
+		if destination.Get() == "" || len(chosen.Get()) == 0 || applying.Get() || there == nil {
+			return true
+		}
+		q := there.State()
+		return !q.HasData || q.Fetching || !slices.ContainsFunc(chosen.Get(), func(a string) bool { return !holds(a) })
+	}
 
 	transfer := func() {
 		path, agents := destination.Peek(), chosen.Peek()
@@ -239,7 +257,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 		if i := slices.IndexFunc(projects, func(p logic.Project) bool { return p.Path == path }); i >= 0 {
 			name = projects[i].Name
 		}
-		there := page.Use(v.e, query.McpList(v.e.API, "project", path))
+		there = page.Use(v.e, query.McpList(v.e.API, "project", path))
 		label := t.T("selectAgentsForCopy", "destination", name)
 		kit.Label(label)
 		type state struct {
@@ -278,11 +296,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 			}
 			agentRows(label, func() {
 				for _, a := range agents {
-					has := func() bool {
-						return slices.ContainsFunc(there.State().Data, func(m api.McpResponse) bool {
-							return m.Name == source.Name && deref(m.Agent) == a.ID
-						})
-					}
+					has := func() bool { return holds(a.ID) }
 					checked := ui.NewSignal(slices.Contains(chosen.Peek(), a.ID))
 					ui.Watch(checked.Get, func(on, _ bool) {
 						keys := slices.DeleteFunc(slices.Clone(chosen.Peek()), func(k string) bool { return k == a.ID })
@@ -310,6 +324,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 		show: func() {
 			source = group().Items[0]
 			destination.Set("")
+			there = nil
 			chosen.Set(nil)
 			results.Set(map[string]result{})
 			open.Set(true)
@@ -333,7 +348,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 							results.Set(map[string]result{})
 						}
 					})
-					ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
+					ui.Column().Style(s.Align(s.Stretch)).Children(func() {
 						kit.Label(t.T("selectDestinationScope"))
 						kit.SelectBox(destination, paths, kit.SelectOptions{
 							Secondary: true, NoMark: true, Placeholder: t.T("selectScopePlaceholder"),
@@ -349,7 +364,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 						if path == "" {
 							return
 						}
-						ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() { agentsAt(path) })
+						ui.Column().Style(s.Align(s.Stretch)).Children(func() { agentsAt(path) })
 					})
 					ui.Show(applying.Get, func() {
 						ui.Text(t.T("copyingToTargets", "count", len(chosen.Peek())))
@@ -357,15 +372,14 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 				})
 			}, func() {
 				kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) })
-				kit.PendingButton(kit.Primary, kit.ButtonMd, "", t.T("transfer"), applying.Get, transfer).
-					Disabled(func() bool { return destination.Get() == "" || len(chosen.Get()) == 0 || applying.Get() })
+				kit.PendingButton(kit.Primary, kit.ButtonMd, "", t.T("transfer"), applying.Get, transfer).Disabled(blocked)
 			})
 		},
 	}
 }
 
 // padded is a dialog body as React's p-4 gives it: HeroUI's body already has a
-// margin of -3px, so 13 more than the header's inset.
+// margin of -3px at the sides, so 13 there.
 func padded(gap float32, body func()) {
-	ui.Column().Style(s.Padding(13), s.Gap(gap), s.Align(s.Stretch)).Children(body)
+	ui.Column().Style(s.Padding(kit.Space4, 13), s.Gap(gap), s.Align(s.Stretch)).Children(body)
 }
