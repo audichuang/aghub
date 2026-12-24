@@ -154,7 +154,7 @@ func TestNumberField(t *testing.T) {
 
 	replace := func(text string) {
 		click()
-		tt.Key(ui.Super, ui.KeyA)
+		tt.Key(ui.Cmd, ui.KeyA)
 		tt.Key(0, ui.KeyBackspace)
 		tt.Type(text)
 		tt.Advance(time.Second)

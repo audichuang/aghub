@@ -237,7 +237,7 @@ func TestFormSubmit(t *testing.T) {
 	// A number typed is taken before it is sent.
 	focus(t, tt, "Search")
 	press(tt, ui.KeyTab)
-	tt.Key(ui.Super, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("99")
 	press(tt, ui.KeyEnter)
 	if sentPort != "99" || sent != 1 {
