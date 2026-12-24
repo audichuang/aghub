@@ -142,7 +142,8 @@ func (m *Model) searchHeader() {
 		ui.Dynamic(func() {
 			m.version.Get()
 			busy := m.loadingSkills || m.checking || m.refreshing
-			b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, m.t.T("refreshSkills"), m.refreshSkills).Tooltip(m.refreshTip())
+			b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, m.t.T("refreshSkills"), m.refreshSkills)
+			kit.TwoLineTip(b, m.t.T("refreshSkills"), m.lastChecked())
 			switch {
 			case busy:
 				// The React icon's animate-spin. The button is round, so

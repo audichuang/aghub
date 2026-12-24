@@ -183,13 +183,24 @@ func (m *Model) checkToast(rows []api.SkillUpdateResponse, err error) kit.ToastO
 	return kit.ToastOptions{Status: kit.StatusSuccess, Title: m.t.T("skillCheckCompleteAllGood")}
 }
 
-// refreshTip is the refresh button's tooltip.
-func (m *Model) refreshTip() string {
-	last := m.t.T("lastCheckedNever")
-	if !m.checkedAt.IsZero() {
-		last = m.t.T("lastCheckedAgo", "time", relativeTime(ui.Current().Locale(), time.Since(m.checkedAt)))
+// lastChecked is the second line of the refresh button's tooltip.
+func (m *Model) lastChecked() string {
+	if m.checkedAt.IsZero() {
+		return m.t.T("lastCheckedNever")
 	}
-	return m.t.T("refreshSkills") + "\n" + last
+	return m.t.T("lastCheckedAgo", "time", relativeTime(m.language(), time.Since(m.checkedAt)))
+}
+
+// language is the tag of the app's own language, which the system's may differ
+// from. A Table does not say, so it is told by one of its strings.
+func (m *Model) language() string {
+	switch m.t.T("language") {
+	case "語言":
+		return "zh-Hant"
+	case "语言":
+		return "zh-Hans"
+	}
+	return "en"
 }
 
 func relativeTime(locale string, ago time.Duration) string {

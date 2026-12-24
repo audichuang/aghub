@@ -142,7 +142,14 @@ func init() {
 	add("transfer", project, nil, press(t.T("transfer")))
 	add("apply-pending", nil, with(hold("POST", "skills/apply-update")), press(t.T("apply")))
 	add("update-all-partial", nil, nil, press(t.T("sourceUpdateAll")), shows(t.T("sourceUpdateSomeFailedOne", "count", 1)))
-	add("refresh", nil, nil, first(t.T("refreshSkills")), shows(t.T("skillCheckCompleteWithUpdates", "count", 1)))
+	add("refresh", nil, nil, first(t.T("refreshSkills")), shows(t.T("skillCheckCompleteWithUpdates", "count", 1)), func(_ *app.Model, tt *ui.Tester) error {
+		// The press hid the tooltip until the pointer comes back.
+		button, _ := tt.AccessByRole(ui.RoleButton, t.T("refreshSkills"))
+		tt.MoveTo(ui.Point{})
+		settled(tt)
+		tt.MoveTo(button.Bounds.Center())
+		return nil
+	})
 	add("multi", nil, nil, first(t.T("multiSelect")), first("docx"))
 	add("bulk-delete", nil, nil, first(t.T("multiSelect")), first("docx"), press(t.T("deleteSelected")))
 	add("bulk-agents", nil, nil, first(t.T("bulkManageGroupAgents")))
