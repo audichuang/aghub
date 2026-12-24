@@ -100,7 +100,10 @@ func main() {
 		}
 		w := mygo.NewWindow(opts)
 		platform.Attach(w, i18n.Load(mygo.App.Locale()), func(route string) {
-			log.Printf("menu: %s is not ported yet", route)
+			// Before the first frame there is no page to change.
+			if model != nil {
+				model.Navigate(route)
+			}
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
