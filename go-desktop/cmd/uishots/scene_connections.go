@@ -155,6 +155,33 @@ func connScene(name string, seed bool, change func(*connections.Fake), steps ...
 	})
 }
 
+// connNoHosts matches the baselines of an empty store, which have no SSH alias.
+func connNoHosts(f *connections.Fake) { f.Hosts = nil }
+
+// connUnreadable is a connect scene over a store whose remotes cannot be read.
+func connUnreadable(name string, steps ...connStep) {
+	connScene(name, false, connNoHosts, steps...)
+	sc := &scenes[len(scenes)-1]
+	seed := sc.prefs
+	sc.prefs = func(prefs *store.Store) error {
+		if err := seed(prefs); err != nil {
+			return err
+		}
+		return prefs.Set("connections", "not a list")
+	}
+}
+
+// connAwaitRetry waits out the second ask a failed read gets.
+func connAwaitRetry(tt *ui.Tester) error {
+	for range 100 {
+		if tt.HasText("重試") {
+			return nil
+		}
+		connWait(tt)
+	}
+	return errors.New("the read did not fail")
+}
+
 func connForm(steps ...connStep) []connStep {
 	return append(append([]connStep{connManage}, connFill...), steps...)
 }
@@ -181,9 +208,12 @@ func init() {
 	connScene("switcher", false, nil, connClick("連線"))
 	connScene("switcher-remotes", true, nil, connClick("連線"))
 	connScene("switcher-connected", true, nil, connConnect, connClick("連線"))
-	connScene("manage-empty", false, nil, connManage)
+	connScene("manage-empty", false, connNoHosts, connManage)
+	// The loading one asks again after the failure: it is loading for a second.
+	connUnreadable("manage-load-error", connManage, connAwaitRetry)
+	connUnreadable("manage-loading", connManage, connAwaitRetry, connClick("重試"))
 	connScene("manage-list", true, nil, connManage)
-	connScene("manage-invalid", false, nil, connManage, connClick("儲存"))
+	connScene("manage-invalid", false, connNoHosts, connManage, connClick("儲存"))
 	connScene("manage-aliases", true, nil, connManage, connClick("選擇別名"))
 	connScene("manage-edit", true, nil, connManage, connClickLast("編輯"))
 	connScene("manage-testing", true, holds("test_connection"), connForm(connClick("測試連線"))...)
