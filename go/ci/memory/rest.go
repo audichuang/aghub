@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -97,6 +98,9 @@ func newGithub() *github {
 
 	api := httptest.NewUnstartedServer(g)
 	api.EnableHTTP2 = true
+	// git asks github.com for a new source's default branch and does not trust
+	// the certificate, which the server would log.
+	api.Config.ErrorLog = log.New(io.Discard, "", 0)
 	api.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER}, PrivateKey: key}}}
 	api.StartTLS()
 	g.proxy = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
