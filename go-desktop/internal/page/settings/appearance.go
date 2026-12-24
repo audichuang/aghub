@@ -206,7 +206,8 @@ func (v *view) alert(message string, retry func()) {
 		s.Background(kit.Surface), s.Radius(kit.RadiusCard), s.Shadow(kit.SurfaceShadow),
 		s.Padding(kit.Space3, kit.Space5), s.Gap(kit.Space5), s.Align(s.Start),
 	).Children(func() {
-		kit.Icon("ExclamationCircleOutline", 16, kit.Danger).Style(s.MarginTop(kit.Space1))
+		// An icon centers itself unless told otherwise, whatever the row says.
+		kit.Icon("Danger", 16, kit.DangerSoftForeground).Style(s.MarginTop(kit.Space1), s.AlignSelf(s.Start))
 		ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Start), s.Grow(1), s.Basis(s.Px(0))).Children(func() {
 			kit.Text(message, kit.TextSm, kit.LineSm, kit.Muted)
 			kit.Button(kit.Secondary, kit.ButtonSm, "", v.e.T.T("retry"), retry)
