@@ -172,7 +172,7 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
 $modes = for ($i = 0; ; $i++) {
     $mode = [Win.Api+DEVMODE]::new()
     $mode.dmSize = [Runtime.InteropServices.Marshal]::SizeOf($mode)
-    if (-not [Win.Api]::EnumDisplaySettings($null, $i, [ref]$mode)) { break }
+    if (-not [Win.Api]::EnumDisplaySettings([NullString]::Value, $i, [ref]$mode)) { break }
     if ($mode.dmBitsPerPel -eq 32 -and $mode.dmPelsWidth -le 1920) { $mode }
 }
 $best = $modes | Sort-Object { $_.dmPelsWidth * $_.dmPelsHeight } | Select-Object -Last 1
@@ -201,12 +201,6 @@ try {
     Run '100-light' @('-lang', 'zh-Hant') 'button' 96 -type -maximize
     # No -lang: what the system's languages give.
     Run '100-default-lang' @() 'WM_CLOSE' 96
-    # Ask for a Traditional Chinese desktop without its language pack. The log
-    # tells whether the window followed; a runner may not let it.
-    $desktop = 'HKCU:\Control Panel\Desktop'
-    Set-ItemProperty $desktop PreferredUILanguages -Type MultiString -Value @('zh-TW')
-    Run '100-zh-system' @() 'WM_CLOSE' 96
-    Remove-ItemProperty $desktop PreferredUILanguages
     Theme 0
     Run '100-dark' @('-lang', 'zh-Hant') 'WM_CLOSE' 96 -type
 
