@@ -259,6 +259,19 @@ function TrayAndLinks {
         $got = Select-String -Quiet 'INFO \[aghub\] deep link: skill-market-install "probe-skill"' $logFile
         Check $got "the link is in $logFile"
 
+        # A link the app cannot use is answered by a toast.
+        [void][Win.Api]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        CheckHidden $p $hwnd 'tray: WM_CLOSE before a bad link'
+        Start-Process 'aghub://import?type=skill'
+        CheckShown $hwnd 'tray: a bad aghub:// link'
+        $isToast = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::NameProperty, '此技能連結缺少必要欄位。')
+        $got = Until {
+            [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindFirst([Windows.Automation.TreeScope]::Descendants, $isToast)
+        }
+        Check $got 'a bad link shows a toast'
+        WindowShot 'tray-bad-link' $hwnd
+
         [void][Win.Api]::SetWindowPos($hwnd, [IntPtr]::Zero, 120, 40, 1100, 700, 0x14) # keep z order, no activation
         Start-Sleep -Seconds 1
         $before = Bounds $hwnd
@@ -284,6 +297,25 @@ function TrayAndLinks {
 
 function StartAtLogin {
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    if (-not (Test-Path $runKey)) { New-Item $runKey | Out-Null }
+    # An upgrade in place: the entry the Tauri build wrote becomes this build's.
+    Set-ItemProperty $runKey 'aghub' "$exe --minimized"
+    $p = StartApp 'login-upgrade' @('--minimized')
+    try {
+        $hwnd = MainWindow $p
+        Start-Sleep -Seconds 5
+        Check ($hwnd -ne [IntPtr]::Zero -and -not [Win.Api]::IsWindowVisible($hwnd)) 'login-upgrade starts in the tray'
+        $entries = Get-Item $runKey
+        Check ($null -eq $entries.GetValue('aghub') -and $entries.GetValue('aghub-go-dev')) "the Tauri build's Run entry is taken over"
+        Quit $p 'login-upgrade'
+    }
+    finally { StopApp $p 'login-upgrade' }
+    # The entry of an app installed elsewhere is not this one's.
+    Set-ItemProperty $runKey 'aghub' 'C:\elsewhere\aghub.exe --minimized'
+    Start-Process $exe -ArgumentList '-autostart', 'off' -Wait
+    Check ($null -ne (Get-Item $runKey).GetValue('aghub')) 'the Run entry of another installation stays'
+    Remove-ItemProperty $runKey 'aghub' -ErrorAction SilentlyContinue
+
     $on = Start-Process $exe -ArgumentList '-autostart', 'on' -PassThru -Wait
     Check ($on.ExitCode -eq 0) "-autostart on exit code $($on.ExitCode)"
     $command = (Get-Item $runKey).GetValue('aghub-go-dev')
@@ -309,17 +341,19 @@ function StartAtLogin {
 }
 
 # The Tauri build's preferences file, with the system in light mode.
-function StoredTheme {
+function StoredPreferences {
     $store = Join-Path $env:APPDATA 'com.akrc.aghub\store.json'
     New-Item -ItemType Directory -Force (Split-Path $store) | Out-Null
-    Set-Content $store '{"version":7,"theme":"dark"}'
-    $p = StartApp 'stored-theme' @('-lang', 'zh-Hant')
+    Set-Content $store '{"version":7,"theme":"dark","language":"zh-TW"}'
+    $p = StartApp 'stored-theme' @()
     try {
         $hwnd = MainWindow $p
         CheckShown $hwnd 'stored-theme: start'
         [void][Win.Api]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41)
         Start-Sleep -Seconds 5
         WindowShot 'stored-theme' $hwnd
+        $name = (SearchField $hwnd)?.Current.Name
+        Check ($name -eq '搜尋技能...') "a stored language wins over an English system: '$name'"
         $image = [Drawing.Bitmap]::new((Join-Path $Out 'stored-theme.png'))
         $brightness = $image.GetPixel([int]($image.Width / 2), 16).GetBrightness() # the empty title bar
         $image.Dispose()
@@ -439,11 +473,11 @@ try {
     Theme 1
     TrayAndLinks
     StartAtLogin
-    StoredTheme
+    StoredPreferences
 }
 finally {
     Remove-Item 'HKCU:\Software\Classes\aghub' -Recurse -ErrorAction SilentlyContinue
-    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'aghub-go-dev' -ErrorAction SilentlyContinue
+    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'aghub-go-dev', 'aghub' -ErrorAction SilentlyContinue
     [void][Win.Api]::SystemParametersInfo(0x9F, 0, [IntPtr]::Zero, 1)
     Stop-Process -Id $stub.Id -Force
 }
