@@ -195,7 +195,7 @@ func universalSkillsPath() string {
 	if config, ok := os.LookupEnv("XDG_CONFIG_HOME"); ok {
 		return paths.Join(config, "agents/skills")
 	}
-	return under(paths.Home(), ".config/agents/skills")
+	return under(under(paths.Home(), ".config"), "agents/skills") // two joins, as printed on Windows
 }
 
 // SharedWith lists the OTHER agents whose write slot is dir at this scope:

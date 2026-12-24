@@ -212,7 +212,7 @@ func kiloDir() string {
 	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
 		return paths.Join(v, "kilo")
 	}
-	return under(paths.Home(), ".config/kilo")
+	return under(under(paths.Home(), ".config"), "kilo") // two joins, as printed on Windows
 }
 
 func copilotProjectMCP(root string) string {
