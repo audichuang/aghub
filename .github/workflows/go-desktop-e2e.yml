@@ -1,0 +1,72 @@
+name: Go desktop e2e
+
+# Temporary probe: what a Windows runner allows for a throwaway home.
+on:
+    push:
+        branches: ["go-win-ui"]
+        paths: [".github/workflows/go-desktop-e2e.yml"]
+
+permissions:
+    contents: read
+
+jobs:
+    probe:
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-2025, windows-2022, windows-11-arm]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 10
+        steps:
+            - name: Probe
+              shell: pwsh
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  $ErrorActionPreference = 'Continue'
+                  gh release download v2.44.3 -R audichuang/aghub -p aghub-cli-x86_64-pc-windows-msvc.zip
+                  Expand-Archive aghub-cli-x86_64-pc-windows-msvc.zip cli
+                  $cli = (Get-ChildItem cli -Recurse -Filter aghub-cli.exe).FullName
+                  & $cli --version
+                  function Folders {
+                      pwsh -NoProfile -c "'profile=' + [Environment]::GetFolderPath('UserProfile'); 'appdata=' + [Environment]::GetFolderPath('ApplicationData'); 'local=' + [Environment]::GetFolderPath('LocalApplicationData')"
+                  }
+                  "whoami: $(whoami) profile: $env:USERPROFILE"
+                  "--- plain"; Folders
+                  $fake = 'C:\e2e\假 使用者 env'
+                  New-Item -ItemType Directory -Force $fake | Out-Null
+                  $old = $env:USERPROFILE
+                  $env:USERPROFILE = $fake
+                  "--- USERPROFILE override"; Folders
+                  & $cli -g -a claude add skills --name envprobe --description d
+                  Get-ChildItem $fake -Force -Recurse -Depth 2 | % FullName
+                  Test-Path "$old\.aghub\envprobe"
+                  $env:USERPROFILE = $old
+                  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+                  $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
+                  $was = (Get-ItemProperty $key).ProfileImagePath
+                  "ProfileImagePath was $was"
+                  $home2 = 'C:\e2e\假 使用者 reg'
+                  New-Item -ItemType Directory -Force $home2 | Out-Null
+                  Set-ItemProperty $key ProfileImagePath $home2
+                  "--- ProfileImagePath override"; Folders
+                  & $cli -g -a claude add skills --name regprobe --description d
+                  Get-ChildItem $home2 -Force -Recurse -Depth 2 | % FullName
+                  "--- both"
+                  $env:USERPROFILE = $home2
+                  Folders
+                  & $cli -g -a claude add skills --name bothprobe --description d
+                  Get-ChildItem $home2 -Force -Recurse -Depth 2 | % FullName
+                  $env:USERPROFILE = $old
+                  Set-ItemProperty $key ProfileImagePath $was
+                  "--- restored"; Folders
+                  "--- tools"
+                  git --version
+                  Get-ChildItem (git --exec-path) -Filter 'git-daemon*' | % FullName
+                  cmdkey /generic:aghub-probe /user:u /pass:p
+                  cmdkey /list:aghub-probe
+                  cmdkey /delete:aghub-probe
+                  Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient
+                  [Windows.Forms.Screen]::PrimaryScreen.Bounds
+                  [Windows.Automation.AutomationElement]::RootElement.Current.Name
+                  [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
