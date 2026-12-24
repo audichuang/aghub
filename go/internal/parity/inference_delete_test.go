@@ -197,6 +197,10 @@ func deleteCases() []deleteCase {
 			deleteWorld(s, bothKeys, binding{"codex", "OpenAI", idA, "NULL"})
 			usualFiles.write(s)
 		}},
+		// An untouched array is rewritten when it holds -0, and only then.
+		{name: "opencode numbers", setup: world(func(f *agentFiles) {
+			f.openCode = `{"provider": {"kept": {"options": {"a": [1.50, 1e5, -0], "b": [1.50, 1e5]}, "name": "k"}, "acme": {"options": {"baseURL": "` + acmeURL + `", "apiKey": "sk-acme"}}}}`
+		})},
 		{name: "opencode invalid", setup: world(func(f *agentFiles) { f.openCode = "{ \"provider\": " })},
 		{name: "opencode wrong type", setup: world(func(f *agentFiles) { f.openCode = `{"provider": {"a": {"options": 1}}}` })},
 		{name: "opencode null provider", setup: world(func(f *agentFiles) { f.openCode = `{"provider": null}` })},

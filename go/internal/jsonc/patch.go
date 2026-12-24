@@ -249,6 +249,11 @@ func (n *node) toValue() any {
 	case kString:
 		return decodeString(n.text)
 	case kNumber:
+		// Comparing, Rust reads -0 as serde_json does (a float); its typed read
+		// of the same file yields the integer 0.
+		if n.text == "-0" {
+			return Number("-0.0")
+		}
 		v, ok := number(n.text)
 		if !ok {
 			return n.text
