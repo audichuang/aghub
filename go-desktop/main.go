@@ -37,11 +37,13 @@ func main() {
 				model.View()
 			}),
 		}
+		// The view draws the title bar; MyGo keeps the system's window buttons
+		// over it on every platform.
+		opts.TitleBarStyle = mygo.TitleBarHidden
 		if runtime.GOOS == "darwin" {
-			// Tauri draws the content under the traffic lights, at (16, 18).
-			// shortcut: not compared on screen; MyGo places the close button's
-			// top left corner here.
-			opts.TitleBarStyle = mygo.TitleBarHidden
+			// Tauri has them at (16, 18).
+			// shortcut: not compared against the Tauri app; MyGo places the close
+			// button's top left corner here.
 			opts.TrafficLightPosition = &mygo.Point{X: 16, Y: 10}
 		}
 		mygo.NewWindow(opts)
