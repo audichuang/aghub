@@ -24,7 +24,9 @@ const DataDirEnv = "AGHUB_DATA_DIR"
 func ReadFile(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil && runtime.GOOS == "windows" {
-		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+		// std is refused at a junction itself, even one whose target is missing,
+		// where Go follows it and finds nothing.
+		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() || isJunction(path) {
 			err = &fs.PathError{Op: "open", Path: path, Err: syscall.Errno(5)}
 		}
 	}

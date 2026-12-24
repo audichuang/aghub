@@ -11,6 +11,9 @@ import (
 func Errno(errno syscall.Errno) syscall.Errno { return errno }
 
 // Device names are a Windows matter.
+// A junction exists only on Windows.
+func isJunction(string) bool { return false }
+
 func isDevice(string) bool { return false }
 
 // Known folders exist on Windows only; callers check runtime.GOOS first.

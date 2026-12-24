@@ -1,6 +1,8 @@
 package paths
 
 import (
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -115,4 +117,15 @@ func Canonicalize(path string) (string, error) {
 		}
 		size = int(n) + 1
 	}
+}
+
+// isJunction reports a directory reparse point that is not a symlink.
+func isJunction(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&fs.ModeSymlink != 0 {
+		return false
+	}
+	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	return ok && data.FileAttributes&syscall.FILE_ATTRIBUTE_DIRECTORY != 0 &&
+		data.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
