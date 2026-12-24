@@ -1,1 +1,56 @@
-[{"id":"claude","display_name":"Claude Code","capabilities":{"skills":{"scopes":{"global":true,"project":true},"universal":false,"mutable_global":true,"mutable_project":true},"mcp":{"scopes":{"global":true,"project":true},"stdio":true,"remote":true,"enable_disable":false},"sub_agents":{"scopes":{"global":true,"project":true}}},"skills_paths":{"global_read":["~/.claude/skills"],"global_write":"~/.claude/skills","project_read":[".claude/skills"],"project_write":".claude/skills"}},{"id":"codex","display_name":"OpenAI Codex","capabilities":{"skills":{"scopes":{"global":true,"project":true},"universal":false,"mutable_global":true,"mutable_project":true},"mcp":{"scopes":{"global":true,"project":true},"stdio":true,"remote":true,"enable_disable":true},"sub_agents":{"scopes":{"global":true,"project":true}}},"skills_paths":{"global_read":["~/.codex/skills","~/.agents/skills","/etc/codex/skills"],"global_write":"~/.codex/skills","project_read":[".codex/skills",".agents/skills"],"project_write":".codex/skills"}}]
+[
+	{
+		"id": "claude",
+		"display_name": "Claude Code",
+		"capabilities": {
+			"skills": {
+				"scopes": { "global": true, "project": true },
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": { "global": true, "project": true },
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": { "scopes": { "global": true, "project": true } }
+		},
+		"skills_paths": {
+			"global_read": ["~/.claude/skills"],
+			"global_write": "~/.claude/skills",
+			"project_read": [".claude/skills"],
+			"project_write": ".claude/skills"
+		}
+	},
+	{
+		"id": "codex",
+		"display_name": "OpenAI Codex",
+		"capabilities": {
+			"skills": {
+				"scopes": { "global": true, "project": true },
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": { "global": true, "project": true },
+				"stdio": true,
+				"remote": true,
+				"enable_disable": true
+			},
+			"sub_agents": { "scopes": { "global": true, "project": true } }
+		},
+		"skills_paths": {
+			"global_read": [
+				"~/.codex/skills",
+				"~/.agents/skills",
+				"/etc/codex/skills"
+			],
+			"global_write": "~/.codex/skills",
+			"project_read": [".codex/skills", ".agents/skills"],
+			"project_write": ".codex/skills"
+		}
+	}
+]
