@@ -9,7 +9,12 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page/connections"
+	"github.com/audichuang/aghub/go-desktop/internal/page/deeplink"
+	"github.com/audichuang/aghub/go-desktop/internal/page/onboarding"
 )
 
 const isDarwin = runtime.GOOS == "darwin"
@@ -28,6 +33,8 @@ func (m *Model) View() {
 	kit.Themes(c)
 	m.env.Mount()
 	kit.Toasts(m.t.T("menu.close"))
+	// The skills page holds its own client, which follows the connection.
+	connections.Mount(m.env, func(client *api.Client) { m.api, m.offline = client, nil })
 
 	// The React app takes Cmd+, only, which no keyboard but a Mac's sends.
 	mod := ui.Ctrl
@@ -52,11 +59,16 @@ func (m *Model) View() {
 			switch {
 			case m.storeErr != nil:
 				return storeScreen
-			case m.offline != nil:
+			// A remote that does not answer keeps the frame, whose switcher is
+			// the way back.
+			case m.offline != nil && m.env.Connection == logic.LocalConnectionID:
 				return offlineScreen
 			}
 			return frameScreen
 		}
+		// Outside the gate, as in React: it also shows over a host still being
+		// connected.
+		ui.Show(func() bool { return shown() == frameScreen }, func() { onboarding.Mount(m.env) })
 		ui.DynamicOn(shown, func(which screen) {
 			switch which {
 			case storeScreen:
@@ -85,7 +97,7 @@ func (m *Model) frame() {
 		})
 		ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
 			m.sidebar()
-			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(m.gate)
+			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() { connections.For(m.env).Gate(m.gate) })
 		})
 	})
 }
@@ -115,6 +127,8 @@ func (m *Model) gate() {
 		switch state {
 		case gateReady:
 			m.env.Router.View(m.route).Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch))
+			// A link waits for a host whose agents are known, as in React.
+			deeplink.Mount(m.env)
 		case gateFailed:
 			kit.Centered().Style(s.PaddingX(kit.Space6)).Children(func() {
 				ui.Dynamic(func() {
