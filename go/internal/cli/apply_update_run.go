@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os/exec"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -102,7 +104,14 @@ func applyOutdated(c *Context, yes bool) error {
 		Results     []any         `json:"results"`
 	}{!yes, c.Scope.Label(), []string{}, []renamed{}, []uncheckable{}, []any{}}
 	judged := map[string]string{}
-	for _, view := range checkViews(c, locks, true) {
+	views := checkViews(c, locks, true)
+	// The rows only say "network", which would hide that git is missing.
+	if _, err := exec.LookPath("git"); err != nil && slices.ContainsFunc(views, func(v checkView) bool {
+		return v.Reason != nil && *v.Reason == "network"
+	}) {
+		c.Log().Warnf("git has to be installed to check sources served over git: install git and make sure it is on PATH")
+	}
+	for _, view := range views {
 		switch view.Status {
 		case update.StatusUpdateAvailable:
 			report.Skills = append(report.Skills, view.Name)
