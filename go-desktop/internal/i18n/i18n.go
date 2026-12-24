@@ -58,6 +58,20 @@ func (t Table) T(key string, args ...any) string {
 	return s
 }
 
+// Has reports that the table's own language has key, without the fallback.
+func (t Table) Has(key string) bool {
+	_, ok := t.own[key]
+	return ok
+}
+
+// String is the unfilled string of key, "" when no table has it.
+func (t Table) String(key string) string {
+	if s, ok := t.own[key]; ok {
+		return s
+	}
+	return t.fallback[key]
+}
+
 func read(lang string) map[string]string {
 	b, err := assets.FS.ReadFile("locales/" + lang + ".json")
 	if err != nil {

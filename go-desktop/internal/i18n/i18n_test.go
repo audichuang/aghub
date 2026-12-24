@@ -13,8 +13,8 @@ func TestLookup(t *testing.T) {
 	if got := zh.T("updateAllSkills", "count", 3); got != "3 個技能可更新" {
 		t.Errorf("T = %q", got)
 	}
-	// Missing at the top level: the React app shows the key too.
-	if got := zh.T("discoverSkills"); got != "discoverSkills" {
+	// As i18next does; internal/app pins that no key it uses is missing.
+	if got := zh.T("noSuchKey"); got != "noSuchKey" {
 		t.Errorf("T = %q", got)
 	}
 	for tag, want := range map[string]string{"zh-Hans-CN": "zh-Hans", "zh-CN": "zh-Hans", "zh-Hant": "zh-Hant", "zh-HK": "zh-Hant", "ja": "en", "": "en"} {
