@@ -64,7 +64,27 @@ var userinfo = regexp.MustCompile(`(://)[^/\s@]+@`)
 // pasted token ends up.
 func redact(s string) string { return userinfo.ReplaceAllString(s, "$1") }
 
-func reason(err error) string { return redact(err.Error()) }
+// unbroken is a stretch no line can end in: a slash, a dash or a question mark
+// ends one.
+var unbroken = regexp.MustCompile(`[^\s/?-]{30,}`)
+
+// breakable lets a line end anywhere within what is too long for one, as an
+// address with its query, which would run out of its card.
+func breakable(text string) string {
+	return unbroken.ReplaceAllStringFunc(text, func(run string) string {
+		return strings.Join(strings.Split(run, ""), "\u200b")
+	})
+}
+
+// said is a message of the server as it is shown.
+func said(message string) string { return breakable(redact(message)) }
+
+func reason(err error) string { return said(err.Error()) }
+
+// loadError is page.LoadError as wide as the cards beside it.
+func loadError(e *page.Env, why string, retry func()) {
+	page.LoadError(e, why, retry).Style(s.MaxWidth(s.Percent(100)))
+}
 
 func projectRoot(root string) *string {
 	if root == "" {
@@ -94,6 +114,10 @@ func scroller(body func()) ui.Element {
 	})
 	return view
 }
+
+// bodyInset is the side padding of a dialog's body: HeroUI's reaches 3px past
+// the dialog's own.
+func bodyInset(padding float32) float32 { return padding - 3 }
 
 // panelCard is a Card headed by the panel's title.
 func panelCard(title string, body func()) {
@@ -135,7 +159,7 @@ func withAgents(e *page.Env, body func([]api.AgentInfo)) {
 		case st.loaded != "":
 			body(e.Agents().UsableInfo())
 		case st.failed != "":
-			page.LoadError(e, st.failed, e.RetryAgents)
+			loadError(e, st.failed, e.RetryAgents)
 		default:
 			ui.Row().Style(s.Justify(s.Center), s.Padding(kit.Space4)).Children(func() { kit.Spinner(24) })
 		}
@@ -210,3 +234,20 @@ func eachAgent(e *page.Env, ids []string, call func(context.Context, string) err
 }
 
 func (f failures) text() string { return strings.Join(f.lines, "\n") }
+
+// busyDialog makes view each time open turns true, and keeps the dialog while
+// busy is true: the X, Escape and a press outside only write open. The watch
+// stands outside the branch, which closing would take away with it, and before
+// it, to answer first.
+func busyDialog(open, busy *ui.Signal[bool], view func()) {
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if !shown && busy.Peek() {
+			open.Set(true)
+		}
+	})
+	ui.DynamicOn(open.Get, func(shown bool) {
+		if shown {
+			view()
+		}
+	})
+}

@@ -79,7 +79,7 @@ func (d *credentialDialog) submit() {
 		d.pending.Set(false)
 		if err != nil {
 			// A refusal may quote what was sent, and the token is never shown.
-			message := strings.ReplaceAll(reason(err), body.Token, "***")
+			message := breakable(strings.ReplaceAll(redact(err.Error()), body.Token, "***"))
 			if message == "" {
 				message = e.T.T("credentialCreateError")
 			}
@@ -107,7 +107,7 @@ func (d *credentialDialog) view() {
 			})
 			d.tokenField(tokenError)
 		}, d.submit)
-		form.Style(s.Padding(kit.Space2, kit.Space1), s.Gap(kit.Space6))
+		form.Style(s.Padding(kit.Space2, bodyInset(kit.Space2)), s.Gap(kit.Space6))
 	}, func() {
 		kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { d.open.Set(false) })
 		kit.Button(kit.Primary, kit.ButtonMd, "", t.T("create"), d.submit).Disabled(d.pending.Get)
@@ -186,7 +186,7 @@ func withCredentials(e *page.Env, body func(credentialChoices)) {
 		case "ok":
 			body(credentialChoices{list: credentials.Observer.State().Data})
 		case "failed":
-			page.LoadError(e, detail, credentials.Refetch)
+			loadError(e, detail, credentials.Refetch)
 		default:
 			ui.Row().Style(s.Justify(s.Center), s.Padding(kit.Space2)).Children(func() { kit.Spinner(16) })
 		}
@@ -219,17 +219,13 @@ func CredentialBindingDialog(e *page.Env, open *ui.Signal[bool], o BindingOption
 	if o.DefaultHost == "" {
 		o.DefaultHost = hostOf(o.BindingSource)
 	}
-	ui.DynamicOn(open.Get, func(shown bool) {
-		if shown {
-			bindingDialog(e, open, o)
-		}
-	})
+	pending := ui.NewSignal(false)
+	busyDialog(open, pending, func() { bindingDialog(e, open, pending, o) })
 }
 
-func bindingDialog(e *page.Env, open *ui.Signal[bool], o BindingOptions) {
+func bindingDialog(e *page.Env, open, pending *ui.Signal[bool], o BindingOptions) {
 	t := e.T
 	picked := ui.NewSignal("")
-	pending := ui.NewSignal(false)
 	bindings := page.Use(e, query.SourceBindings(e.API))
 	credentials := page.Use(e, query.Credentials(e.API))
 
@@ -277,16 +273,10 @@ func bindingDialog(e *page.Env, open *ui.Signal[bool], o BindingOptions) {
 		picked.Set(id)
 		bind(id)
 	})
-	// A press outside or Escape must not drop a binding in flight.
-	ui.Watch(open.Get, func(shown, _ bool) {
-		if !shown && pending.Peek() {
-			open.Set(true)
-		}
-	})
 
 	kit.Modal(open, kit.ModalOptions{Title: t.T("bindCredentialToSource"), Width: 448, Close: t.T("menu.close")}, func() {
-		ui.Column().Style(s.Padding(kit.Space2, kit.Space1), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-			ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Padding(kit.Space2, bodyInset(kit.Space2)), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+			ui.Column().Style(s.Align(s.Stretch)).Children(func() {
 				kit.Label(t.T("source"))
 				ui.Box().Style(s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary), s.Padding(kit.Space1_5, kit.Space2), s.Align(s.Stretch)).Children(func() {
 					kit.Line(redact(o.BindingSource), kit.TextXS, kit.LineXS, kit.Muted).Style(s.Font("monospace"))

@@ -142,8 +142,13 @@ func (v *sourceView) accessNote() {
 		}
 		ui.Row().Style(s.Wrap(true), s.Gap(kit.Space1), s.Align(s.Center), s.MarginTop(kit.Space2)).Role(ui.RoleStatus).Children(func() {
 			kit.Text(note, kit.TextXS, kit.LineXS, kit.Muted).Style(s.Shrink(1))
-			kit.Link(t.T("sourceAccessConfigure"), func() { v.binding.Set(true) }).
-				Style(s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS), s.FontWeight(s.Regular), s.TextColor(kit.Accent), s.Underline(true))
+			// Not kit.Link, whose underline is HeroUI's: thicker, and lower.
+			ui.ButtonBase().Label(t.T("sourceAccessConfigure")).OnClick(func() { v.binding.Set(true) }).
+				Style(s.AlignSelf(s.Start), s.Radius(kit.RadiusSm), s.Cursor(s.CursorPointer)).
+				Children(func() {
+					kit.Text(t.T("sourceAccessConfigure"), kit.TextXS, kit.LineXS, kit.Accent).
+						Style(s.Underline(true), s.UnderlineOffset(1), s.DecorationThickness(1))
+				})
 		})
 	})
 }
@@ -179,7 +184,7 @@ func (v *sourceView) state(k diffKey) {
 	st := v.diff.Observer.State()
 	if k.failed != "" {
 		// React shows a failed read as a source with nothing in it.
-		page.LoadError(v.e, k.failed, v.diff.Refetch)
+		loadError(v.e, k.failed, v.diff.Refetch)
 		if !st.HasData {
 			return
 		}
@@ -196,7 +201,7 @@ func (v *sourceView) state(k diffKey) {
 	case data.UncheckableReason != nil:
 		kit.Notice(kit.NoticeOptions{
 			Status: kit.StatusWarning, Title: t.T("sourceUncheckable"),
-			Description: t.T("sourceUncheckableHint", "reason", redact(*data.UncheckableReason)),
+			Description: t.T("sourceUncheckableHint", "reason", said(*data.UncheckableReason)),
 		})
 	default:
 		v.skills(data)
@@ -514,9 +519,9 @@ func (v *sourceView) update(skill api.SourceSkillDiff) {
 		switch {
 		case err != nil:
 			_, description := logic.DescribeRequestFailure(err)
-			v.fail(t.T("skillUpdateApplyError"), redact(description))
+			v.fail(t.T("skillUpdateApplyError"), said(description))
 		case !res.Success && res.Error != nil:
-			v.fail(redact(*res.Error), "")
+			v.fail(said(*res.Error), "")
 		case !res.Success:
 			v.fail(t.T("skillUpdateApplyError"), "")
 		default:
@@ -566,7 +571,7 @@ func (v *sourceView) updateAll(skills []api.SourceSkillDiff) {
 		if toast.Kind == "danger" {
 			status = kit.StatusDanger
 		}
-		e.Toast(kit.ToastOptions{Status: status, Title: toast.Title, Description: redact(toast.Description), Persist: toast.Persistent})
+		e.Toast(kit.ToastOptions{Status: status, Title: toast.Title, Description: said(toast.Description), Persist: toast.Persistent})
 	})
 }
 
@@ -601,9 +606,9 @@ func (v *sourceView) rename(skill api.SourceSkillDiff) {
 		switch {
 		case err != nil:
 			_, description := logic.DescribeRequestFailure(err)
-			v.fail(t.T("skillUpdateApplyError"), redact(description))
+			v.fail(t.T("skillUpdateApplyError"), said(description))
 		case !res.Success && res.Error != nil:
-			v.fail(redact(*res.Error), "")
+			v.fail(said(*res.Error), "")
 		case !res.Success:
 			v.fail(t.T("sourceRenamedAcceptFailed", "oldName", body.OldName), "")
 		default:
@@ -655,7 +660,7 @@ func (v *sourceView) deleteOne(ctx context.Context, agents []api.AgentInfo, name
 	failed := t.T("sourceRemovedCleanFailed", "name", name)
 	// React drops the server's reason here.
 	if res.Message != "" && res.Message != failed {
-		failed += " " + redact(res.Message)
+		failed += " " + said(res.Message)
 	}
 	return failed
 }
@@ -734,7 +739,7 @@ func (v *sourceView) orphans(visible bool) {
 			k.failed = reason(st.Err)
 		case st.Data.Error != nil:
 			// The route answers 200 with its failure inside.
-			k.failed = redact(*st.Data.Error)
+			k.failed = said(*st.Data.Error)
 		}
 		return k
 	}, func(k state) {
@@ -789,11 +794,11 @@ func (v *sourceView) prune() {
 		v.pruning.Set(false)
 		if err != nil {
 			_, description := logic.DescribeRequestFailure(err)
-			v.fail(t.T("sourcePruneFailed"), redact(description))
+			v.fail(t.T("sourcePruneFailed"), said(description))
 			return
 		}
 		if res.Error != nil {
-			v.fail(redact(*res.Error), "")
+			v.fail(said(*res.Error), "")
 			return
 		}
 		e.Queries.EverySkillStale()
@@ -857,9 +862,9 @@ func (v *sourceView) confirmDialog() {
 			v.install(p, agents)
 		}
 		kit.Modal(v.confirming, kit.ModalOptions{Title: t.T("sourceConfirmInstallTitle", "count", len(p.skills)), Width: 512, Close: t.T("menu.close")}, func() {
-			ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true), s.TextColor(kit.Foreground)).Children(func() {
-				kit.Text(strings.Join(names, ", "), kit.TextSm, kit.LineSm, kit.Foreground)
-				kit.Text(t.T("sourceInstallLinkTargetsTitle"), kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
+			ui.Column().Style(s.PaddingY(3), s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+				kit.Text(strings.Join(names, ", "), kit.TextSm, kit.LineSm, kit.Muted)
+				kit.Text(t.T("sourceInstallLinkTargetsTitle"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium))
 				withAgents(v.e, func([]api.AgentInfo) {
 					withCoverage(v.e, v.coverage, func(found logic.Coverage) { v.groups(p, found) })
 				})
@@ -916,12 +921,11 @@ func (v *sourceView) groupBox(p *pendingInstall, group logic.SelectionGroup, age
 			p.agents.Set(logic.ToggleAgentGroup(p.agents.Peek(), group.Members))
 		}
 	})
+	shared := ""
 	if group.Shared {
-		// Secondary: the plain box does not show on a dialog's white.
-		kit.CheckboxDescribed(checked, label, v.e.T.T("sourceSharedAgentGroup"), kit.CheckOptions{Secondary: true})
-		return
+		shared = v.e.T.T("sourceSharedAgentGroup")
 	}
-	kit.Checkbox(checked, label, kit.CheckOptions{Secondary: true})
+	kit.CheckboxNative(checked, label, shared)
 }
 
 // install scans the source again and installs from that scan, as the React app
@@ -983,7 +987,7 @@ func (v *sourceView) install(p *pendingInstall, agents []string) {
 			}
 			message := t.T("sourceInstallFailed")
 			if r.Error != nil && strings.TrimSpace(*r.Error) != "" {
-				message = redact(strings.TrimSpace(*r.Error))
+				message = said(strings.TrimSpace(*r.Error))
 			}
 			failed = append(failed, logic.BulkFailedItem{Name: r.Name, Agent: r.Agent, Error: message})
 		}

@@ -193,7 +193,7 @@ func card(c step, body func()) {
 			})
 		})
 		ui.Show(c.open.Get, func() {
-			ui.Column().Style(s.PaddingX(2), s.Gap(kit.Space4), s.Align(s.Stretch)).Children(body)
+			ui.Column().Style(s.PaddingX(2), s.Gap(kit.Space5), s.Align(s.Stretch)).Children(body)
 		})
 	})
 }
@@ -374,14 +374,24 @@ func (g *gitPanel) credentialHint() {
 			if message == "" {
 				return
 			}
-			if name := map[string]string{"windows": "Windows", "macos": "macOS", "linux": "Linux"}[res.Platform]; name != "" {
-				message = name + " · " + message
+			name := map[string]string{"windows": "Windows", "macos": "macOS", "linux": "Linux"}[res.Platform]
+			if name != "" {
+				name += " · "
 			}
 			status := kit.StatusWarning
 			if res.Status == "available" {
 				status = kit.StatusSuccess
 			}
-			kit.Notice(kit.NoticeOptions{Status: status, Description: message})
+			kit.Notice(kit.NoticeOptions{Status: status, Action: func() {
+				ui.RichText(func() {
+					ui.Text(name).Style(s.FontWeight(s.Bold))
+					ui.Text(message)
+				}).Style(
+					// The notice sets an action 12px off; this is its text.
+					s.MarginTop(-kit.Space3), s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)),
+					s.FontSize(kit.TextSm), s.FixedLineHeight(kit.LineSm), s.TextColor(kit.Muted),
+				)
+			}})
 		})
 	})
 }
@@ -420,7 +430,7 @@ func (g *gitPanel) selectCard(coverage *page.Query[[]api.AgentSkillCoverageDto],
 			if res == nil {
 				return
 			}
-			ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
+			ui.Column().Style(s.Gap(kit.Space5), s.Align(s.Stretch)).Children(func() {
 				g.branchSelect(res)
 				if len(res.Skills) == 0 {
 					ui.Row().Style(s.Justify(s.Center), s.PaddingY(kit.Space6)).Children(func() {
@@ -428,7 +438,7 @@ func (g *gitPanel) selectCard(coverage *page.Query[[]api.AgentSkillCoverageDto],
 					})
 					return
 				}
-				ui.Column().Style(s.Gap(kit.Space2), s.Padding(kit.Space1, 0, 0, 0), s.Align(s.Stretch)).Children(func() {
+				ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
 					for i := range res.Skills {
 						g.skillRow(res.Skills[i])
 					}
@@ -542,7 +552,7 @@ func previewSkill(e *page.Env, open *ui.Signal[bool], skill api.GitScanSkillEntr
 		return *p
 	}
 	kit.Modal(open, kit.ModalOptions{Title: skill.Name, Width: 448, Close: t.T("menu.close")}, func() {
-		ui.Column().Style(s.Padding(kit.Space4), s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		ui.Column().Style(s.Padding(kit.Space4, bodyInset(kit.Space4)), s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			section(t.T("description"), skill.Description)
 			section(t.T("version"), deref(skill.Version))
 			section(t.T("author"), deref(skill.Author))
@@ -573,9 +583,9 @@ func collisionList(text string) {
 				continue
 			}
 			ui.Row().Children(func() {
-				ui.Box().Style(s.Width(kit.Space4), s.PaddingX(kit.Space1), s.NoShrink(true)).Children(func() {
-					kit.Text("•", kit.TextXS, kit.LineXS, kit.Foreground).AccessHidden(true)
-				})
+				ui.Box().Style(
+					s.Width(4), s.Height(4), s.Radius(2), s.Margin(6, kit.Space3-1, 0, 1), s.AlignSelf(s.Start), s.NoShrink(true), s.Background(kit.Foreground),
+				)
 				kit.Text(place, kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
 			})
 		}
@@ -634,8 +644,7 @@ func (g *gitPanel) collisions(existing *page.Query[[]api.SkillResponse]) {
 				Description: t.T("existingSkillCollisionDescription"), Action: func() { collisionList(text) },
 			}
 		}
-		// The card's gap and React's mt-4.
-		kit.Notice(o).Style(s.MarginTop(kit.Space5))
+		kit.Notice(o).Style(s.MarginTop(kit.Space4))
 	})
 }
 
@@ -750,7 +759,7 @@ func (g *gitPanel) tellUnseen(res api.GitInstallResponse, err error) {
 
 func (g *gitPanel) entryError(r api.GitInstallResultEntry) string {
 	if r.Error != nil && strings.TrimSpace(*r.Error) != "" {
-		return redact(strings.TrimSpace(*r.Error))
+		return said(strings.TrimSpace(*r.Error))
 	}
 	return g.e.T.T("skillInstallFailed")
 }

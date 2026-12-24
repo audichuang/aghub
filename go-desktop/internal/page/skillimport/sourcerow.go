@@ -49,7 +49,7 @@ func (s2 sourceRow) draw(v *sourceView, gitRef string) {
 					s2.toggle()
 				}
 			})
-			kit.Checkbox(checked, "", kit.CheckOptions{Secondary: true}).Label(t.T("sourceSelectSkill", "name", skill.Name)).Disabled(s2.locked)
+			kit.Checkbox(checked, "", kit.CheckOptions{Secondary: true}).Label(t.T("sourceSelectSkill", "name", skill.Name)).Style(s.AlignSelf(s.Center)).Disabled(s2.locked)
 		}
 		open := func() bool { return s2.expanded.Get() == skill.SkillPath }
 		text := ui.ButtonBase().Expanded(open).OnClick(func() {
@@ -85,7 +85,7 @@ func (s2 sourceRow) draw(v *sourceView, gitRef string) {
 					kit.Line(detail, kit.TextXS, 20, kit.Muted)
 				})
 				if s2.reasons && skill.Reason != nil && *skill.Reason != "" {
-					kit.Text(redact(*skill.Reason), kit.TextXS, kit.LineXS, kit.Muted)
+					kit.Text(said(*skill.Reason), kit.TextXS, kit.LineXS, kit.Muted)
 				}
 				if skill.State == api.SourceSkillStateDtoRenamed && skill.PreviousName != nil {
 					kit.Text(t.T("sourceRenamedHint", "oldName", *skill.PreviousName, "newName", skill.Name), kit.TextXS, kit.LineXS, kit.Warning)
