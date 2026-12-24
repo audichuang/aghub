@@ -71,3 +71,7 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 `internal/api/testdata` 是真 aghub-api 2.44.3 的回應（說明文字截短），型別要解得出來；更新檢查是
 `{"results":[…]}` 物件，也收舊版遠端的裸陣列（同 `src/lib/api.ts`）。`internal/app/testdata/vectors.golden` 由 `gen/vectors.mjs`
 跑 React 版自己的 Fuse.js 搜尋、context 成本估算與 `localeCompare` 產生，Go 版要逐筆相同；React 改了要重產。
+
+外掛市集的篩選、分類、排序（`internal/logic/pluginmarket.go`）沒有 lib 函式可呼叫：`gen/plugin-market-cases.mjs`
+用假的 React／HeroUI 直接執行原元件，從元素樹讀結果。照抄的疑似問題：標頭的 GitHub 網址比對沒錨定主機名
+（`notgithub.com/o/r` 也算 GitHub）；頁尾「已安裝」數看 `installed_scopes`，各列是否已安裝看外掛清單，兩者可能不一致。
