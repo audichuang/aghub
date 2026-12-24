@@ -195,6 +195,8 @@ func init() {
 	add("manage-partial", false, rules(answer("POST", "reconcile", "reconcile.partial")),
 		click("code-reviewer"), press("addToAgent"), pick("Claude Code"), press("applyChanges"),
 		shows("Permission denied (os error 13)"))
+	add("manage-error", false, rules(refuse("POST", "reconcile", "failed to write /Users/demo/.codex: "+denied)),
+		append(manage, pick("Codex"), press("applyChanges"), shows("failed to write /Users/demo/.codex: "+denied))...)
 
 	transfer := []step{click("code-reviewer"), press("transfer")}
 	choose := append(transfer, click(tr.T("selectScopePlaceholder")), click("demo-app"))
@@ -205,6 +207,8 @@ func init() {
 	add("transfer-pending", true, rules(there, hold("POST", "transfer")), append(choose, pick("Codex"), press("transfer"))...)
 	add("transfer-partial", true, rules(there, answer("POST", "transfer", "transfer.partial")),
 		append(choose, pick("Codex"), press("transfer"), shows("Permission denied (os error 13)"))...)
+	add("transfer-error", true, rules(there, refuse("POST", "transfer", "failed to read /Users/demo/.claude: "+denied)),
+		append(choose, pick("Codex"), press("transfer"), shows("failed to read /Users/demo/.claude: "+denied))...)
 	add("transfer-unread", true, rules(refuse("GET", "scope=project", "/Users/demo/demo-app: not a directory")),
 		append(choose, shows("/Users/demo/demo-app: not a directory"))...)
 }

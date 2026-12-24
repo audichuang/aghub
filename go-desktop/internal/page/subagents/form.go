@@ -222,6 +222,8 @@ func (v *view) agentSelector(agents []api.AgentInfo, selected *ui.Signal[[]strin
 			options[i] = kit.Option{ID: a.ID, Label: a.DisplayName}
 		}
 		kit.InvalidTagGroup(t.T("agents"), options, selected, invalid)
+		// React writes this too, but its FieldError draws nothing outside a field,
+		// so there the red frames alone say what is wrong.
 		ui.Show(invalid, func() { kit.ErrorText(t.T("validationAgentsRequired")) })
 	})
 }
