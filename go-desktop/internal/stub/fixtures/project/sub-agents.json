@@ -1,0 +1,26 @@
+[
+	{
+		"name": "global-helper",
+		"description": "Reviews the change before it is merged.",
+		"instruction": "Read the diff and report problems.",
+		"source_path": "/Users/demo/.claude/agents/global-helper.md",
+		"source": "global",
+		"agent": "claude"
+	},
+	{
+		"name": "code-reviewer",
+		"description": "Reviews the change before it is merged.",
+		"instruction": "Read the diff and report problems.",
+		"source_path": "/Users/demo/demo-app/.claude/agents/code-reviewer.md",
+		"source": "project",
+		"agent": "claude"
+	},
+	{
+		"name": "發版前檢查員",
+		"description": "Reviews the change before it is merged.",
+		"instruction": "Read the diff and report problems.",
+		"source_path": "/Users/demo/demo-app/.claude/agents/發版前檢查員.md",
+		"source": "project",
+		"agent": "claude"
+	}
+]

@@ -1,0 +1,65 @@
+[
+	{
+		"name": "github",
+		"enabled": true,
+		"transport": {
+			"type": "stdio",
+			"command": "npx",
+			"args": ["-y", "@modelcontextprotocol/server-github"],
+			"env": null,
+			"timeout": null
+		},
+		"timeout": null,
+		"source": "global",
+		"agent": "claude"
+	},
+	{
+		"name": "postgres",
+		"enabled": true,
+		"transport": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"-y",
+				"@modelcontextprotocol/server-postgres",
+				"postgres://localhost/demo"
+			],
+			"env": null,
+			"timeout": null
+		},
+		"timeout": null,
+		"source": "project",
+		"agent": "claude"
+	},
+	{
+		"name": "postgres-dev",
+		"enabled": true,
+		"transport": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"-y",
+				"@modelcontextprotocol/server-postgres",
+				"postgres://localhost/demo"
+			],
+			"env": null,
+			"timeout": null
+		},
+		"timeout": null,
+		"source": "project",
+		"agent": "codex"
+	},
+	{
+		"name": "公司內部知識庫搜尋（正式環境・含簡體與繁體索引，僅供查詢不可寫入）",
+		"enabled": true,
+		"transport": {
+			"type": "streamable_http",
+			"url": "https://kb.internal.example.com/mcp",
+			"headers": null,
+			"timeout": null
+		},
+		"timeout": null,
+		"source": "project",
+		"agent": "claude"
+	}
+]
