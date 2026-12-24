@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/jsonc"
 )
 
 // The unit tests of crates/skill/src/lock whose literals the other tests here do
@@ -42,11 +44,9 @@ func skillOf(v map[string]any, name string) map[string]any {
 func TestRustTypes(t *testing.T) {
 	const npx = `{"source":"o/r","sourceType":"github","sourceUrl":"https://github.com/o/r","skillFolderHash":"","installedAt":"t","updatedAt":"t"}`
 	parse := func(t *testing.T, raw string) GlobalEntry {
-		v, err := parseJSON([]byte(raw))
+		v, err := jsonc.Decode([]byte(raw), globalEntryType)
 		must(t, err)
-		e, err := decodeGlobalEntry(v)
-		must(t, err)
-		return e
+		return decodeGlobalEntry(v.(*jsonc.Object))
 	}
 	t.Run("entry_serializes_content_hash_as_camel_case", func(t *testing.T) {
 		e := typesEntry()
@@ -328,11 +328,9 @@ func TestRustLocal(t *testing.T) {
 		return LocalEntry{Source: source, SourceType: "github", ComputedHash: hash}
 	}
 	parse := func(t *testing.T, raw string) LocalEntry {
-		v, err := parseJSON([]byte(raw))
+		v, err := jsonc.Decode([]byte(raw), localEntryType)
 		must(t, err)
-		e, err := decodeLocalEntry(v)
-		must(t, err)
-		return e
+		return decodeLocalEntry(v.(*jsonc.Object))
 	}
 	t.Run("add_skill_to_local_lock_keeps_unmodelled_fields", func(t *testing.T) {
 		root := t.TempDir()

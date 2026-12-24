@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
 
@@ -25,18 +27,18 @@ type MarketplaceRegistry struct {
 	subdirs  []string
 	upstream string // "" when it cannot be cloned again
 	git      Git
-	log      Log
+	log      output.Log
 	client   *http.Client // raw manifests
 	download *http.Client // archives
 }
 
 // NewMarketplaceRegistry reads the marketplace checked out at path.
-func NewMarketplaceRegistry(path string, subdirs []string, upstream string, git Git, log Log) *MarketplaceRegistry {
+func NewMarketplaceRegistry(path string, subdirs []string, upstream string, git Git, log output.Log) *MarketplaceRegistry {
 	return &MarketplaceRegistry{path, subdirs, upstream, git, log, httpClient(60 * time.Second), httpClient(120 * time.Second)}
 }
 
 // NewOfficialRegistry is claude-plugins-official.
-func NewOfficialRegistry(git Git, log Log) (*MarketplaceRegistry, error) {
+func NewOfficialRegistry(git Git, log output.Log) (*MarketplaceRegistry, error) {
 	home := userHome()
 	if home == "" {
 		return nil, errors.New("Cannot find home directory")
@@ -166,7 +168,7 @@ func (c *MarketplaceRegistry) fetchRawManifest(url string, candidates []string) 
 func requireManifest(dir string) (*Manifest, error) {
 	path := findManifest(dir)
 	if path == "" {
-		return nil, fmt.Errorf("plugin.json not found in %s", rustQuote(dir))
+		return nil, fmt.Errorf("plugin.json not found in %s", jsonc.Quote(dir))
 	}
 	data, err := readText(path)
 	if err != nil {
@@ -238,7 +240,7 @@ type entry struct {
 func (c *MarketplaceRegistry) find(name string) (entry, error) {
 	path := paths.Join(c.path, ".claude-plugin/marketplace.json")
 	if !paths.Exists(path) {
-		return entry{}, fmt.Errorf("Marketplace configuration not found at %s", rustQuote(path))
+		return entry{}, fmt.Errorf("Marketplace configuration not found at %s", jsonc.Quote(path))
 	}
 	data, err := readText(path)
 	if err != nil {
@@ -351,7 +353,7 @@ func pinned(s CatalogSource) string {
 }
 
 func (c *MarketplaceRegistry) installRemote(url, target, label string, candidates []string, missing string, fallback bool, revision string) (string, error) {
-	c.log.Debugf("Installing remote plugin from %s to %s", url, rustQuote(target))
+	c.log.Debugf("Installing remote plugin from %s to %s", url, jsonc.Quote(target))
 	temp, err := os.MkdirTemp("", "aghub-plugin-temp-"+strings.ReplaceAll(label, "/", "_")+"-")
 	if err != nil {
 		return "", wrap(osError(err), "Failed to create temporary directory")
@@ -494,7 +496,7 @@ func (c *MarketplaceRegistry) Update() error {
 		}
 		return err
 	}
-	c.log.Debugf("Marketplace at %s is a snapshot, refreshing from upstream clone", rustQuote(c.path))
+	c.log.Debugf("Marketplace at %s is a snapshot, refreshing from upstream clone", jsonc.Quote(c.path))
 	if err := c.replaceSnapshot(); err != nil {
 		return err
 	}
@@ -505,7 +507,7 @@ func (c *MarketplaceRegistry) Update() error {
 func (c *MarketplaceRegistry) makeParent() (string, error) {
 	parent := parentDir(c.path)
 	if parent == "" {
-		return "", fmt.Errorf("Invalid marketplace path: %s", rustQuote(c.path))
+		return "", fmt.Errorf("Invalid marketplace path: %s", jsonc.Quote(c.path))
 	}
 	if err := os.MkdirAll(parent, 0o777); err != nil {
 		return "", osError(err)
@@ -515,7 +517,7 @@ func (c *MarketplaceRegistry) makeParent() (string, error) {
 
 func (c *MarketplaceRegistry) clone() error {
 	if c.upstream == "" {
-		return fmt.Errorf("Marketplace directory not found and no upstream repo is configured: %s", rustQuote(c.path))
+		return fmt.Errorf("Marketplace directory not found and no upstream repo is configured: %s", jsonc.Quote(c.path))
 	}
 	if _, err := c.makeParent(); err != nil {
 		return err
@@ -547,7 +549,7 @@ func (c *MarketplaceRegistry) replaceSnapshot() error {
 		return err
 	}
 	if err := os.Rename(c.path, backup); err != nil {
-		return wrap(osError(err), "Failed to move existing marketplace out of the way: %s", rustQuote(c.path))
+		return wrap(osError(err), "Failed to move existing marketplace out of the way: %s", jsonc.Quote(c.path))
 	}
 	if err := os.Rename(clone, c.path); err != nil {
 		restore := os.Rename(backup, c.path)

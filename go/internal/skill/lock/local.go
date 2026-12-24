@@ -2,8 +2,9 @@ package lock
 
 import (
 	"bytes"
-	"encoding/json"
-	"strconv"
+
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/output"
 )
 
 // LocalVersion is the schema version of the project lock.
@@ -43,43 +44,41 @@ func (e *LocalEntry) ApplyComputedHash(hash string) bool {
 	return true
 }
 
-func (e LocalEntry) object() *Object {
-	o := newObject()
-	o.set("source", e.Source)
-	o.optional("ref", e.Ref)
-	o.set("sourceType", e.SourceType)
-	o.optional("skillPath", e.SkillPath)
-	o.set("computedHash", e.ComputedHash)
-	o.optional("refCommit", e.RefCommit)
-	o.optional("sourceUrl", e.SourceURL)
-	o.flatten(e.Extra)
+func (e LocalEntry) object() *jsonc.Object {
+	o := jsonc.NewObject()
+	o.Set("source", e.Source)
+	setOptional(o, "ref", e.Ref)
+	o.Set("sourceType", e.SourceType)
+	setOptional(o, "skillPath", e.SkillPath)
+	o.Set("computedHash", e.ComputedHash)
+	setOptional(o, "refCommit", e.RefCommit)
+	setOptional(o, "sourceUrl", e.SourceURL)
+	flatten(o, e.Extra)
 	return o
 }
 
 // MarshalJSON writes the entry as it appears in the lock file.
-func (e LocalEntry) MarshalJSON() ([]byte, error) { return appendJSON(nil, e.object(), 0), nil }
+func (e LocalEntry) MarshalJSON() ([]byte, error) { return output.Marshal(e.object()) }
 
-func decodeLocalEntry(v any) (LocalEntry, error) {
-	f := structFields(v)
-	e := LocalEntry{
-		Source:       f.string("source"),
-		Ref:          f.optional("ref"),
-		SourceType:   f.string("sourceType"),
-		SkillPath:    f.optional("skillPath"),
-		ComputedHash: f.string("computedHash"),
-		RefCommit:    f.optional("refCommit"),
-		SourceURL:    f.optional("sourceUrl"),
+func decodeLocalEntry(o *jsonc.Object) LocalEntry {
+	return LocalEntry{
+		Source:       *take[string](o, "source"),
+		Ref:          take[string](o, "ref"),
+		SourceType:   *take[string](o, "sourceType"),
+		SkillPath:    take[string](o, "skillPath"),
+		ComputedHash: *take[string](o, "computedHash"),
+		RefCommit:    take[string](o, "refCommit"),
+		SourceURL:    take[string](o, "sourceUrl"),
+		Extra:        extra(o),
 	}
-	e.Extra = f.extra()
-	return e, f.err
 }
 
 func (l *LocalFile) encode() []byte {
-	o := newObject()
-	o.set("version", json.Number(strconv.FormatUint(uint64(l.Version), 10)))
-	o.set("skills", skillsObject(l.Skills, LocalEntry.object))
-	o.flatten(l.Extra)
-	return append(appendJSON(nil, o, 0), '\n')
+	o := jsonc.NewObject()
+	o.Set("version", version(l.Version))
+	o.Set("skills", skillsObject(l.Skills, LocalEntry.object))
+	flatten(o, l.Extra)
+	return encode(o)
 }
 
 // MarshalJSON writes the lock as it appears on disk, without the newline.
@@ -88,18 +87,12 @@ func (l *LocalFile) MarshalJSON() ([]byte, error) {
 }
 
 func decodeLocal(data []byte) (*LocalFile, error) {
-	return explain(data, localShape, decodeLocalFields)
-}
-
-func decodeLocalFields(data []byte) (*LocalFile, error) {
-	v, err := ParseJSON(data)
+	v, err := jsonc.Decode(data, localType)
 	if err != nil {
 		return nil, err
 	}
-	f := structFields(v)
-	l := &LocalFile{Version: f.version(), Skills: decodeSkills(f, decodeLocalEntry)}
-	l.Extra = f.extra()
-	return l, f.err
+	o := v.(*jsonc.Object)
+	return &LocalFile{Version: takeVersion(o), Skills: takeSkills(o, decodeLocalEntry), Extra: extra(o)}, nil
 }
 
 // ReadLocal reads the project lock, failing open. An empty root means the

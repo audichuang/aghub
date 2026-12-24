@@ -130,8 +130,8 @@ func (a *app) report(err error) {
 // errorChain is a failure and what caused it, outermost first. The I/O and JSON
 // errors of the Rust build wrap the error whose message they repeat.
 func errorChain(err error) []string {
-	if c, ok := err.(contextual); ok {
-		return append([]string{c.msg}, errorChain(c.err)...)
+	if c, ok := err.(*model.ContextError); ok {
+		return append([]string{c.Context}, errorChain(c.Cause)...)
 	}
 	chain := []string{err.Error()}
 	if coded, ok := err.(*model.Error); ok {

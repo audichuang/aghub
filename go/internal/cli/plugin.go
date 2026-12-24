@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -89,60 +88,17 @@ func pluginIDMutation(c *Context, args []string) error {
 		return errPluginJSON
 	}
 	if _, err := plugins.ParseID(args[0]); err != nil {
-		return pluginFailure(c, &plugins.ContextError{Context: "Invalid plugin ID: " + args[0], Cause: err})
+		return &model.ContextError{Context: "Invalid plugin ID: " + args[0], Cause: err}
 	}
 	return stub(c, args)
 }
 
-// pluginFailure prints a chain of causes as anyhow does: ": "-joined in the
-// JSON envelope, under "Caused by:" on stderr.
-func pluginFailure(c *Context, err error) error {
-	var chain []string
-	for link := err; ; {
-		ctx, ok := link.(*plugins.ContextError)
-		if !ok {
-			chain = append(chain, link.Error())
-			break
-		}
-		chain = append(chain, ctx.Context)
-		link = ctx.Cause
-	}
-	if len(chain) == 1 {
-		return err
-	}
-	if c.JSON {
-		type body struct {
-			Code      string `json:"code"`
-			Message   string `json:"message"`
-			Retryable bool   `json:"retryable"`
-		}
-		envelope := struct {
-			Error body `json:"error"`
-		}{body{Code: model.CodeCLI, Message: strings.Join(chain, ": ")}}
-		if writeErr := output.JSON(c.Stdout, envelope); writeErr != nil {
-			return writeErr
-		}
-		c.NoteAnswerOnStdout()
-	}
-	text := chain[0] + "\n\nCaused by:"
-	for i, cause := range chain[1:] {
-		first, rest := "    ", "    "
-		if len(chain) > 2 {
-			first, rest = fmt.Sprintf("%5d: ", i), "       "
-		}
-		text += "\n" + first + strings.ReplaceAll(cause, "\n", "\n"+rest)
-	}
-	return errors.New(text)
-}
-
-func pluginLog(c *Context) plugins.Log { return plugins.Log{W: c.Stderr, Verbose: c.Verbose} }
-
 func listInstalled(c *Context) error {
-	manager, err := plugins.NewManager(pluginLog(c))
+	manager, err := plugins.NewManager(c.Log())
 	if err != nil {
-		return pluginFailure(c, &plugins.ContextError{
+		return &model.ContextError{
 			Context: "Failed to initialize plugin manager. Is Claude Code installed?", Cause: err,
-		})
+		}
 	}
 	if c.JSON {
 		type row struct {
@@ -176,13 +132,13 @@ func listInstalled(c *Context) error {
 }
 
 func listAvailable(c *Context) error {
-	cli, err := plugins.NewCLI(pluginLog(c))
+	cli, err := plugins.NewCLI(c.Log())
 	if err != nil {
 		return err
 	}
 	catalog, err := cli.PluginListAvailable()
 	if err != nil {
-		return pluginFailure(c, err)
+		return err
 	}
 	installed := func(id string) bool {
 		return slices.ContainsFunc(catalog.Installed, func(p plugins.InstalledPlugin) bool { return p.ID == id })
@@ -220,13 +176,13 @@ func listAvailable(c *Context) error {
 }
 
 func listMarketplaces(c *Context, _ []string) error {
-	cli, err := plugins.NewCLI(pluginLog(c))
+	cli, err := plugins.NewCLI(c.Log())
 	if err != nil {
 		return err
 	}
 	entries, err := cli.MarketplaceList()
 	if err != nil {
-		return pluginFailure(c, err)
+		return err
 	}
 	if c.JSON {
 		type row struct {

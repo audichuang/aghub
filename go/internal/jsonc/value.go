@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
 	"strconv"
@@ -45,8 +46,11 @@ func (o *Object) Set(key string, value any) {
 	o.m[key] = value
 }
 
-// Get reports the value of key.
+// Get reports the value of key; a nil object has none.
 func (o *Object) Get(key string) (any, bool) {
+	if o == nil {
+		return nil, false
+	}
 	v, ok := o.m[key]
 	return v, ok
 }
@@ -61,6 +65,17 @@ func (o *Object) Delete(key string) {
 
 // Keys lists the keys in order. The result must not be modified.
 func (o *Object) Keys() []string { return o.keys }
+
+// All ranges over the members in order.
+func (o *Object) All() iter.Seq2[string, any] {
+	return func(yield func(string, any) bool) {
+		for _, k := range o.keys {
+			if !yield(k, o.m[k]) {
+				return
+			}
+		}
+	}
+}
 
 // Len is the number of keys.
 func (o *Object) Len() int { return len(o.keys) }

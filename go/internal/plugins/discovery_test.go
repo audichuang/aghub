@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/output"
 )
 
 func TestDisplayAuthorAndURL(t *testing.T) {
@@ -56,14 +58,14 @@ func TestRegistryFixtureSurvivesAWindowsPath(t *testing.T) {
 	const win = `C:\Users\a\Temp\market`
 	pluginsDir := t.TempDir()
 	writeFile(t, filepath.Join(pluginsDir, "known_marketplaces.json"), registryJSON(t, win))
-	if known := knownMarketplaces(pluginsDir, Log{}); known["ui-test-market"] != win {
+	if known := knownMarketplaces(pluginsDir, output.Log{}); known["ui-test-market"] != win {
 		t.Errorf("%v", known)
 	}
 }
 
 func scan(t *testing.T, pluginsDir string) *Registry {
 	t.Helper()
-	r := newRegistry(DiscoveryConfig{pluginsDir, "marketplaces"}, Log{})
+	r := newRegistry(DiscoveryConfig{pluginsDir, "marketplaces"}, output.Log{})
 	if err := r.scanMarketplaces(); err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +81,10 @@ func TestExternalMarketplaceIsDiscovered(t *testing.T) {
 	writeFile(t, filepath.Join(external, "plugins/ui-fixture/.keep"), "")
 	writeFile(t, filepath.Join(pluginsDir, "known_marketplaces.json"), registryJSON(t, external))
 
-	if known := knownMarketplaces(pluginsDir, Log{}); known["ui-test-market"] != external {
+	if known := knownMarketplaces(pluginsDir, output.Log{}); known["ui-test-market"] != external {
 		t.Fatalf("known roots: %v", known)
 	}
-	if c := loadMarketplace(external, Log{}); c == nil || c.Name != "ui-test-market" {
+	if c := loadMarketplace(external, output.Log{}); c == nil || c.Name != "ui-test-market" {
 		t.Fatalf("load: %+v", c)
 	}
 	p := scan(t, pluginsDir).Get("ui-fixture@ui-test-market")
@@ -125,16 +127,16 @@ func TestBrokenRegistryYieldsNoRoots(t *testing.T) {
 		if content != "" {
 			writeFile(t, path, content)
 		}
-		if got := knownMarketplaces(pluginsDir, Log{}); len(got) != 0 {
+		if got := knownMarketplaces(pluginsDir, output.Log{}); len(got) != 0 {
 			t.Errorf("%q: %v", content, got)
 		}
 	}
 	root := t.TempDir()
-	if loadMarketplace(root, Log{}) != nil {
+	if loadMarketplace(root, output.Log{}) != nil {
 		t.Error("no manifest")
 	}
 	writeFile(t, filepath.Join(root, ".claude-plugin/marketplace.json"), "{")
-	if loadMarketplace(root, Log{}) != nil {
+	if loadMarketplace(root, output.Log{}) != nil {
 		t.Error("broken manifest")
 	}
 }
@@ -143,7 +145,7 @@ func TestMarketplaceParsing(t *testing.T) {
 	c, err := parseMarketplace([]byte(`{"name":"m","owner":{"name":"o"},"plugins":[
 		{"name":"ok","source":"./plugins/ok"},
 		{"name":"future","source":{"source":"some-new-kind"}},
-		{"name":"string-author","author":"Someone","source":"./x"}]}`), Log{})
+		{"name":"string-author","author":"Someone","source":"./x"}]}`), output.Log{})
 	if err != nil || len(c.Plugins) != 1 || c.Plugins[0].Name != "ok" {
 		t.Errorf("one unreadable plugin: %+v %v", c, err)
 	}
@@ -151,7 +153,7 @@ func TestMarketplaceParsing(t *testing.T) {
 		"name":"test-marketplace","description":"Test marketplace","owner":{"name":"Test"},"plugins":[
 		{"name":"local-plugin","description":"A local plugin","source":"./plugins/local-plugin"},
 		{"name":"github-plugin","description":"A GitHub plugin","source":{"source":"github","repo":"owner/repo"}},
-		{"name":"url-plugin","description":"A URL plugin","source":{"source":"url","url":"https://example.com/repo.git"}}]}`), Log{})
+		{"name":"url-plugin","description":"A URL plugin","source":{"source":"url","url":"https://example.com/repo.git"}}]}`), output.Log{})
 	if err != nil || c.Name != "test-marketplace" || len(c.Plugins) != 3 {
 		t.Fatalf("%+v %v", c, err)
 	}
@@ -164,7 +166,7 @@ func TestMarketplaceParsing(t *testing.T) {
 		t.Errorf("%q", names)
 	}
 	c, err = parseMarketplace([]byte(`{"name":"m","owner":{"name":"o"},"plugins":[
-		{"name":"pinned","source":{"source":"github","repo":"owner/repo","ref":"v1"}}]}`), Log{})
+		{"name":"pinned","source":{"source":"github","repo":"owner/repo","ref":"v1"}}]}`), output.Log{})
 	if err != nil || len(c.Plugins) != 1 || *c.Plugins[0].Source.Ref != "v1" || c.Plugins[0].Source.listed().Ref != nil {
 		t.Errorf("the catalog must not show the ref: %+v %v", c, err)
 	}
@@ -178,7 +180,7 @@ func TestEnrichFromManifest(t *testing.T) {
 		"keywords":["testing","debugging"],"skills":"skills","mcpServers":{"docs":{"command":"node"}}}`)
 	p := &PluginInfo{ID: "superpowers@test", Name: "superpowers", Marketplace: "test",
 		Source: CatalogSource{Kind: "local", Location: "./superpowers"}}
-	enrichFromManifest(dir, p, Log{})
+	enrichFromManifest(dir, p, output.Log{})
 	if *p.Version != "5.0.7" || p.Author.Name != "Anthropic" || *p.Homepage != "https://example.com" ||
 		*p.Repository != "https://github.com/example/superpowers" ||
 		!slices.Equal(p.Keywords, []string{"testing", "debugging"}) || !p.HasSkills || !p.HasMCP || p.HasHooks {
@@ -196,7 +198,7 @@ func TestNewRegistry(t *testing.T) {
 		`{"counts":[{"plugin":"ui-fixture@ui-test-market","unique_installs":1},{"plugin":"only@local","unique_installs":3}]}`)
 	installClaude(t, `[{"id":"ui-fixture@ui-test-market","version":"2","scope":"user","enabled":true,"installPath":"/x"},
 		{"id":"only@local","version":"","scope":"user","enabled":false,"installPath":"/y"}]`)
-	r, err := NewRegistry(DefaultDiscoveryConfig(), Log{})
+	r, err := NewRegistry(DefaultDiscoveryConfig(), output.Log{})
 	if err != nil {
 		t.Fatal(err)
 	}

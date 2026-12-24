@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/output"
 )
 
 func writeMarketplace(t *testing.T, root string, plugins string) {
@@ -23,7 +25,7 @@ func TestCatalogLocalPluginWithoutManifest(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "plugins/php-lsp/README.md"), "placeholder")
 	writeMarketplace(t, root, phpLSP)
-	catalog := NewMarketplaceRegistry(root, []string{"plugins/"}, "", testGit, Log{})
+	catalog := NewMarketplaceRegistry(root, []string{"plugins/"}, "", testGit, output.Log{})
 
 	m, err := catalog.Manifest("php-lsp")
 	if err != nil || m.Name != "php-lsp" || *m.Version != "1.0.0" || m.Author.Name != "Anthropic" {
@@ -72,7 +74,7 @@ func TestCatalogUpdateReplacesASnapshot(t *testing.T) {
 	writeMarketplace(t, snapshot, "")
 	writeFile(t, filepath.Join(snapshot, "README.md"), "stale")
 
-	catalog := NewMarketplaceRegistry(snapshot, []string{"plugins/"}, source, testGit, Log{})
+	catalog := NewMarketplaceRegistry(snapshot, []string{"plugins/"}, source, testGit, output.Log{})
 	for range 2 { // replace the copy, then pull the clone
 		if err := catalog.Update(); err != nil {
 			t.Fatal(err)
@@ -95,7 +97,7 @@ func TestRepositoryURLs(t *testing.T) {
 	writeMarketplace(t, market, `{"name":"workflow-composer","description":"desc","source":"./skills/automation/workflow-composer"}`)
 	writeFile(t, filepath.Join(market, ".git/config"),
 		"[remote \"origin\"]\n\turl = https://github.com/GLINCKER/claude-code-marketplace.git\n")
-	in, err := NewInstaller(testGit, Log{})
+	in, err := NewInstaller(testGit, output.Log{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +117,7 @@ func TestMarketplacePath(t *testing.T) {
 	const manifest = `{"name":"m","owner":{"name":"o"},"plugins":[]}`
 	setup := func(t *testing.T) (in *Installer, home, marketplaces string) {
 		home = setHome(t)
-		in, err := NewInstaller(testGit, Log{})
+		in, err := NewInstaller(testGit, output.Log{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -161,7 +163,7 @@ func TestMarketplacePath(t *testing.T) {
 func TestLifecycle(t *testing.T) {
 	setHome(t)
 	installClaude(t, `[{"id":"a@m","version":"3","scope":"user","enabled":true,"installPath":"/x"}]`)
-	in, err := NewInstaller(testGit, Log{})
+	in, err := NewInstaller(testGit, output.Log{})
 	if err != nil {
 		t.Fatal(err)
 	}

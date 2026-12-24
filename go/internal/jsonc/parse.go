@@ -320,7 +320,7 @@ func (p *parser) unexpected(t token) error {
 // the end of input.
 func (p *parser) value(t token, container int, typ *Type) (any, error) {
 	typed := func(v any) (any, error) {
-		if problem := typ.check(v); problem != "" {
+		if problem := typ.check(v, describeJSONC); problem != "" {
 			return nil, p.errAt(t.start, problem)
 		}
 		return v, nil
@@ -391,11 +391,11 @@ func (p *parser) object(open int, typ *Type) (any, error) {
 			return nil, p.fail("Unexpected token in object")
 		}
 		key := p.decode(t)
-		if name := typ.field(key); name != "" {
-			if seen[name] {
-				return nil, p.errAt(open, "duplicate field `"+name+"`")
+		if f := typ.field(key); f != nil {
+			if seen[f.Name] {
+				return nil, p.errAt(open, "duplicate field `"+f.Name+"`")
 			}
-			seen[name] = true
+			seen[f.Name] = true
 		}
 		if t, err = p.next(); err != nil {
 			return nil, err

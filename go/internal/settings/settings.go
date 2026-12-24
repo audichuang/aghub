@@ -10,8 +10,16 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
+)
+
+var (
+	agentList = &jsonc.Type{Kind: jsonc.List, Optional: true, Elem: &jsonc.Type{Kind: jsonc.String}}
+	agentFile = &jsonc.Type{Kind: jsonc.Struct, Name: "AgentSettingsFile", Fields: []jsonc.Field{
+		{Name: "enabled", Type: agentList}, {Name: "disabled", Type: agentList},
+	}}
 )
 
 // ReadDisabled returns the agents that are off in <app data>/agents.json.
@@ -38,20 +46,21 @@ func ReadDisabled() (disabled []model.AgentType, configured bool, err error) {
 	if !utf8.Valid(text) {
 		return nil, false, errors.New("stream did not contain valid UTF-8")
 	}
-	file, err := parseAgentFile(text)
+	v, err := jsonc.Decode(text, agentFile)
 	if err != nil {
 		return nil, false, err
 	}
+	file := v.(*jsonc.Object)
+	list := func(name string) (ids []any, set bool) {
+		v, _ := file.Get(name)
+		ids, set = v.([]any)
+		return ids, set
+	}
+	on, allowList := list("enabled")
+	off, _ := list("disabled")
 	for _, id := range model.AllAgents {
-		switch {
-		case file.enabled != nil:
-			if !slices.Contains(*file.enabled, string(id)) {
-				disabled = append(disabled, id)
-			}
-		case file.disabled != nil:
-			if slices.Contains(*file.disabled, string(id)) {
-				disabled = append(disabled, id)
-			}
+		if allowList && !slices.Contains(on, any(string(id))) || !allowList && slices.Contains(off, any(string(id))) {
+			disabled = append(disabled, id)
 		}
 	}
 	return disabled, true, nil

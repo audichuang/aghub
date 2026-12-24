@@ -57,11 +57,11 @@ type mapServer struct {
 func decodeMapServer(value any) (s mapServer, problem string) {
 	o, ok := value.(*jsonc.Object)
 	if !ok {
-		return s, "invalid type: " + unexpected(value) + ", expected struct MapMcpServer"
+		return s, "invalid type: " + jsonc.Describe(value) + ", expected struct MapMcpServer"
 	}
 	s.rest = jsonc.NewObject()
 	want := func(v any, what string) string {
-		return "invalid type: " + unexpected(v) + ", expected " + what
+		return "invalid type: " + jsonc.Describe(v) + ", expected " + what
 	}
 	optString := func(v any, into **string) string {
 		if x, ok := v.(string); ok {

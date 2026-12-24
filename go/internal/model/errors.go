@@ -66,6 +66,15 @@ func (e *Error) Error() string { return e.Message }
 // Retryable reports whether the same request can succeed unchanged.
 func (e *Error) Retryable() bool { return e.Code == CodeMutationLockBusy }
 
+// ContextError is a failure with what was being attempted, one link of a chain.
+type ContextError struct {
+	Context string
+	Cause   error
+}
+
+func (e *ContextError) Error() string { return e.Context + ": " + e.Cause.Error() }
+func (e *ContextError) Unwrap() error { return e.Cause }
+
 func newError(code, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }

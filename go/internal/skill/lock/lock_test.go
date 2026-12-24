@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/jsonc"
 )
 
 // TestMain points every global path at a temp dir before any test runs.
@@ -210,12 +212,8 @@ func TestPaths(t *testing.T) {
 func TestOldVersionWipes(t *testing.T) {
 	isolate(t)
 	old := entry().object()
-	lock := newObject()
-	lock.set("version", json.Number("2"))
-	skills := newObject()
-	skills.set("stale", old)
-	lock.set("skills", skills)
-	put(t, GlobalPath(), string(appendJSON(nil, lock, 0)))
+	lock := jsonc.NewObject("version", jsonc.Number("2"), "skills", jsonc.NewObject("stale", old))
+	put(t, GlobalPath(), string(encode(lock)))
 	checked, err := ReadGlobalChecked()
 	must(t, err)
 	if len(checked.Skills) != 0 || len(ReadGlobal().Skills) != 0 {

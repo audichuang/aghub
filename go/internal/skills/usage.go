@@ -2,15 +2,14 @@ package skills
 
 import (
 	"cmp"
-	"encoding/json"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Usage is one installed Claude skill and how often Claude Code dispatched it.
@@ -47,20 +46,18 @@ func readUsage(path string) map[string]Usage {
 	if err != nil {
 		return nil
 	}
-	value, err := lock.ParseJSON(data)
+	value, err := jsonc.Decode(data, nil)
 	if err != nil {
 		return nil
 	}
-	root, ok := value.(*lock.Object)
-	if !ok {
-		return nil
-	}
-	entries, ok := root.Values["skillUsage"].(*lock.Object)
+	root, _ := value.(*jsonc.Object)
+	used, _ := root.Get("skillUsage")
+	entries, ok := used.(*jsonc.Object)
 	if !ok {
 		return nil
 	}
 	out := map[string]Usage{}
-	for name, entry := range entries.Values {
+	for name, entry := range entries.All() {
 		if usage, ok := decodeUsage(entry); ok {
 			out[name] = usage
 		}
@@ -71,13 +68,13 @@ func readUsage(path string) map[string]Usage {
 // decodeUsage reads {usageCount, lastUsedAt}, or the two as a list, which
 // serde also accepts.
 func decodeUsage(entry any) (usage Usage, ok bool) {
-	var count, last any = json.Number("0"), nil
+	var count, last any = jsonc.Number("0"), nil
 	switch e := entry.(type) {
-	case *lock.Object:
-		if v, set := e.Values["usageCount"]; set {
+	case *jsonc.Object:
+		if v, set := e.Get("usageCount"); set {
 			count = v
 		}
-		last = e.Values["lastUsedAt"]
+		last, _ = e.Get("lastUsedAt")
 	case []any:
 		if len(e) != 2 {
 			return usage, false
@@ -86,7 +83,7 @@ func decodeUsage(entry any) (usage Usage, ok bool) {
 	default:
 		return usage, false
 	}
-	n, isNumber := count.(json.Number)
+	n, isNumber := count.(jsonc.Number)
 	if !isNumber {
 		return usage, false
 	}
@@ -95,7 +92,7 @@ func decodeUsage(entry any) (usage Usage, ok bool) {
 		return usage, false
 	}
 	if last != nil {
-		n, isNumber := last.(json.Number)
+		n, isNumber := last.(jsonc.Number)
 		if !isNumber {
 			return usage, false
 		}

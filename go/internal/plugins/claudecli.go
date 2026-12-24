@@ -3,7 +3,6 @@ package plugins
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
 
@@ -29,7 +30,7 @@ const (
 )
 
 // ParseInstallScope falls back to global, with a warning, on an unknown name.
-func ParseInstallScope(s string, log Log) InstallScope {
+func ParseInstallScope(s string, log output.Log) InstallScope {
 	switch s {
 	case "global", "user":
 		return ScopeGlobal
@@ -99,7 +100,7 @@ var marketplaceKinds = []struct{ kind, member string }{
 // decodeMarketplace follows a struct with a flattened tagged enum: the other
 // members first, then the tag, then the variant's own member.
 func decodeMarketplace(v any) (m Marketplace, err error) {
-	o, ok := v.(*Object)
+	o, ok := v.(*jsonc.Object)
 	if !ok {
 		return m, invalidType(v, "struct CliMarketplace")
 	}
@@ -135,12 +136,12 @@ func variantIndex(tag any) (int, error) {
 			}
 		}
 		return 0, fmt.Errorf("unknown variant `%s`, expected one of `github`, `git`, `url`, `directory`, `local`", t)
-	case json.Number:
-		if u, err := strconv.ParseUint(t.String(), 10, 64); err == nil {
+	case jsonc.Number:
+		if u, err := strconv.ParseUint(string(t), 10, 64); err == nil {
 			if u < uint64(len(marketplaceKinds)) {
 				return int(u), nil
 			}
-			return 0, fmt.Errorf("invalid value: %s, expected variant index 0 <= i < 4", describe(t))
+			return 0, fmt.Errorf("invalid value: %s, expected variant index 0 <= i < 4", jsonc.Describe(t))
 		}
 	}
 	return 0, invalidType(tag, "variant identifier")
@@ -208,7 +209,7 @@ func decodeAvailableSource(v any) (s AvailableSource, err error) {
 	case string:
 		s.Location = v
 		return s, nil
-	case *Object:
+	case *jsonc.Object:
 		tag, _ := v.Get("source")
 		s.Tag, _ = tag.(string)
 		if members := s.members(s.Tag); members != nil && decodeFields(v, members) == nil {
@@ -263,7 +264,7 @@ type Catalog struct {
 
 // lenient reads each element on its own: claude adds entry shapes faster than
 // these views do, and one unreadable entry must not blank the list.
-func lenient[T any](values []any, what string, log Log, decode func(any) (T, error)) []T {
+func lenient[T any](values []any, what string, log output.Log, decode func(any) (T, error)) []T {
 	out := []T{}
 	for _, v := range values {
 		parsed, err := decode(v)
@@ -282,11 +283,11 @@ const spawnTimeout = 300 * time.Second
 // CLI runs the official `claude` binary.
 type CLI struct {
 	Binary string
-	Log    Log
+	Log    output.Log
 }
 
 // NewCLI finds claude on PATH or in the usual install locations.
-func NewCLI(log Log) (*CLI, error) {
+func NewCLI(log output.Log) (*CLI, error) {
 	// A relative PATH entry is accepted, as the Rust `which` does.
 	if path, err := exec.LookPath("claude"); err == nil || errors.Is(err, exec.ErrDot) {
 		return &CLI{path, log}, nil
@@ -423,7 +424,7 @@ func (c *CLI) PluginListAvailable() (Catalog, error) {
 		return Catalog{}, wrap(err, "failed to parse `claude plugin list --json --available` output")
 	}
 	take := func(key string) []any {
-		o, _ := root.(*Object)
+		o, _ := root.(*jsonc.Object)
 		v, _ := o.Get(key)
 		list, _ := v.([]any)
 		return list

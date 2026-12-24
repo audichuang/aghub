@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
@@ -25,14 +26,14 @@ type Installer struct {
 	// The official marketplace's checkout; the others are its siblings.
 	marketplaceRoot string
 	git             Git
-	log             Log
+	log             output.Log
 
 	mu   sync.Mutex
 	urls map[string]map[string]string // marketplace → plugin → repository
 }
 
 // NewInstaller works under ~/.claude/plugins.
-func NewInstaller(git Git, log Log) (*Installer, error) {
+func NewInstaller(git Git, log output.Log) (*Installer, error) {
 	home := userHome()
 	if home == "" {
 		return nil, fmt.Errorf("Cannot find home directory")
@@ -320,15 +321,15 @@ func manifestFromEntry(git Git, p MarketplacePlugin) *Manifest {
 	}
 }
 
-func materializedManifest(git Git, p MarketplacePlugin) *Object {
-	m := &Object{}
+func materializedManifest(git Git, p MarketplacePlugin) *jsonc.Object {
+	m := jsonc.NewObject()
 	m.Set("name", p.Name)
 	m.Set("description", p.Description)
 	if p.Version != nil {
 		m.Set("version", *p.Version)
 	}
 	if p.Author != nil {
-		author := &Object{}
+		author := jsonc.NewObject()
 		author.Set("name", p.Author.Name)
 		if p.Author.Email != nil {
 			author.Set("email", *p.Author.Email)
@@ -341,9 +342,9 @@ func materializedManifest(git Git, p MarketplacePlugin) *Object {
 	if repo := pluginRepository(git, p); repo != nil {
 		m.Set("repository", *repo)
 	}
-	for _, key := range p.Extra.Keys {
+	for key, v := range p.Extra.All() {
 		if key != "tags" {
-			m.Set(key, p.Extra.m[key])
+			m.Set(key, v)
 		}
 	}
 	return m

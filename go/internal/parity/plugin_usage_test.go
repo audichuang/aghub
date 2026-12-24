@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// check leaves a usage error's prose alone; the plugin commands reproduce
-// clap's, so stderr is compared here.
+// The plugin commands' usage errors, stderr included.
 func TestPluginUsageErrors(t *testing.T) {
 	cases := [][]string{
 		{"plugin", "install", "a@b", "--scope", ""},

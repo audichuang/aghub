@@ -1,25 +1,31 @@
-package settings
+package jsonc
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
-
-	"github.com/audichuang/aghub/go/internal/jsonc"
 )
 
-// The oracle reads agents.json with serde_json into a derived struct, which
-// differs from encoding/json in what it accepts (case-sensitive keys, a struct
-// written as an array, duplicate fields, lone surrogates) and in how it words
-// and positions every failure. This is that behaviour for one struct.
+// The plain JSON the Rust CLI reads with serde_json, which differs from
+// encoding/json in what it accepts (case-sensitive keys, a struct written as an
+// array, repeated fields, lone surrogates) and in how it words and positions
+// every failure.
 
-type agentFile struct {
-	enabled, disabled *[]string
+// Decode reads data into t, or into any value when t is nil. A struct is an
+// *Object of the fields that were present, and of the other keys if it flattens.
+func Decode(data []byte, t *Type) (any, error) {
+	r := &reader{data: data}
+	v, err := r.value(t, 0)
+	if err != nil {
+		return nil, err
+	}
+	if _, more := r.peek(); more {
+		return nil, r.failNext("trailing characters")
+	}
+	return v, nil
 }
 
 type reader struct {
@@ -57,142 +63,193 @@ func (r *reader) next() (byte, bool) {
 	return r.data[r.pos-1], true
 }
 
-func parseAgentFile(data []byte) (file agentFile, err error) {
-	r := &reader{data: data}
-	switch c, ok := r.peek(); {
-	case !ok:
-		return file, r.failNext("EOF while parsing a value")
-	case c == '{':
-		err = r.object(&file)
-	case c == '[':
-		err = r.array(&file)
-	default:
-		err = r.invalidType("struct AgentSettingsFile")
-	}
-	if err != nil {
-		return file, err
-	}
-	if _, more := r.peek(); more {
-		return file, r.failNext("trailing characters")
-	}
-	return file, nil
-}
-
-// SyntaxError is what serde_json says about data that is not a JSON object or
-// array it can read, nil when the syntax is fine. A wrongly shaped document
-// gets no message here.
-func SyntaxError(data []byte) error {
-	r := &reader{data: data}
+func (r *reader) value(t *Type, depth int) (any, error) {
 	c, ok := r.peek()
 	if !ok {
-		return r.failNext("EOF while parsing a value")
+		return nil, r.failNext("EOF while parsing a value")
 	}
-	var err error
-	switch c {
-	case '{', '[':
-		err = r.ignore()
-	default:
-		// Where a struct is wanted, a bad literal fails inside the literal.
-		if err = r.invalidType("struct"); err != nil && strings.HasPrefix(err.Error(), "invalid type") {
-			err = nil
+	if c != '[' && c != '{' {
+		v, err := r.scalar(c)
+		if err != nil {
+			return nil, err
 		}
+		if problem := t.check(v, Describe); problem != "" {
+			return nil, r.fail(problem)
+		}
+		return v, nil
 	}
-	if err != nil {
-		return err
+	var empty any = []any{}
+	if c == '{' {
+		empty = NewObject()
 	}
-	if _, more := r.peek(); more {
-		return r.failNext("trailing characters")
+	if problem := t.check(empty, Describe); problem != "" {
+		return nil, r.fail(problem)
 	}
-	return nil
+	if depth++; depth == 128 {
+		return nil, r.failNext("recursion limit exceeded")
+	}
+	r.pos++
+	switch {
+	case c == '{':
+		return r.object(t, depth)
+	case t != nil && t.Kind == Struct:
+		return r.positional(t, depth)
+	}
+	return r.list(t.elem(""), depth)
 }
 
-// object reads the struct written as {"enabled": [...], ...}.
-func (r *reader) object(file *agentFile) error {
-	r.pos++
+func (r *reader) scalar(c byte) (any, error) {
+	switch {
+	case c == 'n':
+		return nil, r.ident("null")
+	case c == 't':
+		return true, r.ident("true")
+	case c == 'f':
+		return false, r.ident("false")
+	case c == '"':
+		r.pos++
+		return r.str(true)
+	case c != '-' && (c < '0' || c > '9'):
+		return nil, r.failNext("expected value")
+	}
+	start := r.pos
+	if err := r.skipNumber("EOF while parsing a value"); err != nil {
+		return nil, err
+	}
+	text := string(r.data[start:r.pos])
+	if text == "-0" {
+		return Number("-0.0"), nil
+	}
+	n, ok := number(text)
+	if !ok {
+		return nil, r.fail("number out of range")
+	}
+	return n, nil
+}
+
+// object reads the members of an object after its "{".
+func (r *reader) object(t *Type, depth int) (any, error) {
+	o := NewObject()
 	seen := map[string]bool{}
 	for first := true; ; first = false {
 		c, ok := r.peek()
 		switch {
 		case !ok:
-			return r.failNext("EOF while parsing an object")
+			return nil, r.failNext("EOF while parsing an object")
 		case c == '}':
 			r.pos++
-			return nil
+			if t != nil {
+				for _, f := range t.Fields {
+					if !f.Type.Optional && !seen[f.Name] {
+						return nil, r.fail("missing field `" + f.Name + "`")
+					}
+				}
+			}
+			return o, nil
 		case !first && c != ',':
-			return r.failNext("expected `,` or `}`")
+			return nil, r.failNext("expected `,` or `}`")
 		case !first:
 			r.pos++
 			switch c, ok = r.peek(); {
 			case !ok:
-				return r.failNext("EOF while parsing a value")
+				return nil, r.failNext("EOF while parsing a value")
 			case c == '}':
-				return r.failNext("trailing comma")
+				return nil, r.failNext("trailing comma")
 			}
 		}
 		if c != '"' {
-			return r.failNext("key must be a string")
+			return nil, r.failNext("key must be a string")
 		}
 		r.pos++
 		key, err := r.str(true)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		field := map[string]**[]string{"enabled": &file.enabled, "disabled": &file.disabled}[key]
-		if field != nil && seen[key] {
-			// serde_json still tries to close the object before it
-			// takes the position.
-			if c, _ := r.peek(); c == '}' {
-				r.pos++
+		field := t.field(key)
+		if field != nil {
+			key = field.Name
+			if seen[key] {
+				// serde_json still tries to close the object before it
+				// takes the position.
+				if c, _ := r.peek(); c == '}' {
+					r.pos++
+				}
+				return nil, r.fail("duplicate field `" + key + "`")
 			}
-			return r.fail("duplicate field `" + key + "`")
+			seen[key] = true
 		}
-		seen[key] = true
 		switch c, ok = r.peek(); {
 		case !ok:
-			return r.failNext("EOF while parsing an object")
+			return nil, r.failNext("EOF while parsing an object")
 		case c != ':':
-			return r.failNext("expected `:`")
+			return nil, r.failNext("expected `:`")
 		}
 		r.pos++
-		if field == nil {
-			err = r.ignore()
-		} else {
-			*field, err = r.optionalStrings()
+		if t != nil && t.Kind == Struct && !t.Flatten && field == nil {
+			if err := r.ignore(); err != nil {
+				return nil, err
+			}
+			continue
 		}
+		v, err := r.value(t.elem(key), depth)
 		if err != nil {
-			return err
+			return nil, err
 		}
+		o.Set(key, v)
 	}
 }
 
-// array reads the struct written positionally, [enabled, disabled].
-func (r *reader) array(file *agentFile) error {
-	r.pos++
-	for i, field := range []**[]string{&file.enabled, &file.disabled} {
+// positional reads a struct written as a list, after its "[".
+// shortcut: a missing field is not reported, as the one struct read here has
+// only optional ones.
+func (r *reader) positional(t *Type, depth int) (any, error) {
+	o := NewObject()
+	for i, f := range t.Fields {
 		done, err := r.element(i == 0)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if done {
 			break
 		}
-		if *field, err = r.optionalStrings(); err != nil {
-			return err
+		v, err := r.value(f.Type, depth)
+		if err != nil {
+			return nil, err
 		}
+		o.Set(f.Name, v)
 	}
 	switch c, ok := r.peek(); {
 	case !ok:
-		return r.failNext("EOF while parsing a list")
+		return nil, r.failNext("EOF while parsing a list")
 	case c == ']':
 		r.pos++
-		return nil
+		return o, nil
 	case c == ',':
 		r.pos++
 		if c, ok = r.peek(); ok && c == ']' {
-			return r.failNext("trailing comma")
+			return nil, r.failNext("trailing comma")
 		}
 	}
-	return r.failNext("trailing characters")
+	return nil, r.failNext("trailing characters")
+}
+
+func (r *reader) list(elem *Type, depth int) (any, error) {
+	out := []any{}
+	for {
+		done, err := r.element(len(out) == 0)
+		if err != nil {
+			return nil, err
+		}
+		if done {
+			r.pos++
+			return out, nil
+		}
+		v, err := r.value(elem, depth)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
 }
 
 // element moves to the next list element; done means "]" is next.
@@ -218,122 +275,17 @@ func (r *reader) element(first bool) (done bool, err error) {
 	return false, nil
 }
 
-func (r *reader) optionalStrings() (*[]string, error) {
-	c, ok := r.peek()
-	switch {
-	case !ok:
-		return nil, r.failNext("EOF while parsing a value")
-	case c == 'n':
-		r.pos++
-		return nil, r.ident("ull")
-	case c != '[':
-		return nil, r.invalidType("a sequence")
-	}
-	r.pos++
-	list := []string{}
-	for first := true; ; first = false {
-		done, err := r.element(first)
-		if err != nil {
-			return nil, err
-		}
-		if done {
-			r.pos++
-			return &list, nil
-		}
-		if c, ok := r.peek(); !ok {
-			return nil, r.failNext("EOF while parsing a value")
-		} else if c != '"' {
-			return nil, r.invalidType("a string")
-		}
-		r.pos++
-		value, err := r.str(true)
-		if err != nil {
-			return nil, err
-		}
-		list = append(list, value)
-	}
-}
-
-func (r *reader) ident(rest string) error {
-	for i := range len(rest) {
+func (r *reader) ident(word string) error {
+	for i := range len(word) {
 		c, ok := r.next()
 		if !ok {
 			return r.fail("EOF while parsing a value")
 		}
-		if c != rest[i] {
+		if c != word[i] {
 			return r.fail("expected ident")
 		}
 	}
 	return nil
-}
-
-// invalidType reads as much of the unwanted value as serde_json does and
-// reports it.
-func (r *reader) invalidType(want string) error {
-	var got string
-	var err error
-	switch c := r.data[r.pos]; {
-	case c == 'n':
-		r.pos++
-		got, err = "null", r.ident("ull")
-	case c == 't':
-		r.pos++
-		got, err = "boolean `true`", r.ident("rue")
-	case c == 'f':
-		r.pos++
-		got, err = "boolean `false`", r.ident("alse")
-	case c == '"':
-		r.pos++
-		var s string
-		s, err = r.str(true)
-		got = "string " + jsonc.Quote(s)
-	case c == '-' || c >= '0' && c <= '9':
-		got, err = r.number()
-	case c == '[':
-		got = "sequence"
-	case c == '{':
-		got = "map"
-	default:
-		return r.failNext("expected value")
-	}
-	if err != nil {
-		return err
-	}
-	return r.fail("invalid type: " + got + ", expected " + want)
-}
-
-// number consumes a number and describes it.
-func (r *reader) number() (string, error) {
-	start := r.pos
-	if err := r.skipNumber("EOF while parsing a value"); err != nil {
-		return "", err
-	}
-	text := string(r.data[start:r.pos])
-	if !strings.ContainsAny(text, ".eE") && text != "-0" {
-		if n, err := strconv.ParseUint(text, 10, 64); err == nil {
-			return fmt.Sprintf("integer `%d`", n), nil
-		}
-		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
-			return fmt.Sprintf("integer `%d`", n), nil
-		}
-	}
-	// shortcut: serde_json rounds very long numbers less exactly, so the
-	// last digits quoted for one can differ.
-	f, err := strconv.ParseFloat(text, 64)
-	if errors.Is(err, strconv.ErrRange) && math.IsInf(f, 0) {
-		return "", r.fail("number out of range")
-	}
-	format := byte('f')
-	if abs := math.Abs(f); abs != 0 && (abs >= 1e16 || abs < 1e-5) {
-		format = 'e'
-	}
-	out := strconv.FormatFloat(f, format, -1, 64)
-	if format == 'e' {
-		out = strings.NewReplacer("e+0", "e+", "e-0", "e-").Replace(out)
-	} else if !strings.Contains(out, ".") {
-		out += ".0"
-	}
-	return "floating point `" + out + "`", nil
 }
 
 // skipNumber consumes a number. cutOff words an input that ends inside it,
@@ -399,14 +351,11 @@ func (r *reader) ignore() error {
 	}
 	switch {
 	case c == 'n':
-		r.pos++
-		return r.ident("ull")
+		return r.ident("null")
 	case c == 't':
-		r.pos++
-		return r.ident("rue")
+		return r.ident("true")
 	case c == 'f':
-		r.pos++
-		return r.ident("alse")
+		return r.ident("false")
 	case c == '-' || c >= '0' && c <= '9':
 		return r.skipNumber("invalid number")
 	case c == '"':
@@ -461,8 +410,8 @@ func (r *reader) ignore() error {
 
 const eofString = "EOF while parsing a string"
 
-// str reads a string after its opening quote. Surrogates are only checked
-// when the value is wanted (validate).
+// str reads a string after its opening quote. Surrogates and UTF-8 are only
+// checked when the value is wanted (validate).
 func (r *reader) str(validate bool) (string, error) {
 	var out []byte
 	for {
@@ -471,6 +420,11 @@ func (r *reader) str(validate bool) (string, error) {
 		case !ok:
 			return "", r.fail(eofString)
 		case c == '"':
+			if bad := invalidAt(out); validate && bad >= 0 {
+				// serde_json counts back from the closing quote by what is
+				// left of the decoded string.
+				return "", r.errAt(r.pos-(len(out)-bad), "invalid unicode code point")
+			}
 			return string(out), nil
 		case c == '\\':
 			var err error
@@ -540,4 +494,16 @@ func (r *reader) hex() (rune, error) {
 		return 0, r.fail("invalid escape")
 	}
 	return rune(n), nil
+}
+
+// invalidAt is the offset of the first byte that is not UTF-8, -1 if none.
+func invalidAt(b []byte) int {
+	for i := 0; i < len(b); {
+		c, size := utf8.DecodeRune(b[i:])
+		if c == utf8.RuneError && size == 1 {
+			return i
+		}
+		i += size
+	}
+	return -1
 }

@@ -28,17 +28,17 @@ type opencodeConfig struct {
 var (
 	optionalString = &jsonc.Type{Kind: jsonc.String, Optional: true}
 	optionalMap    = &jsonc.Type{Kind: jsonc.Map, Optional: true, Elem: &jsonc.Type{Kind: jsonc.String}}
-	opencodeType   = &jsonc.Type{Kind: jsonc.Struct, Name: "OpenCodeConfig", Optional: true, Fields: map[string]*jsonc.Type{
-		"$schema": optionalString,
-		"mcp": {Kind: jsonc.Map, Elem: &jsonc.Type{Kind: jsonc.Struct, Name: "OpenCodeMcpEntry", Fields: map[string]*jsonc.Type{
-			"type":        optionalString,
-			"command":     {Kind: jsonc.List, Optional: true, Elem: &jsonc.Type{Kind: jsonc.String}},
-			"url":         optionalString,
-			"enabled":     {Kind: jsonc.Bool},
-			"environment": optionalMap,
-			"headers":     optionalMap,
-			"timeout":     {Kind: jsonc.Uint, Optional: true},
-		}, Aliases: map[string]string{"env": "environment"}}},
+	opencodeType   = &jsonc.Type{Kind: jsonc.Struct, Name: "OpenCodeConfig", Optional: true, Flatten: true, Fields: []jsonc.Field{
+		{Name: "$schema", Type: optionalString},
+		{Name: "mcp", Type: &jsonc.Type{Kind: jsonc.Map, Elem: &jsonc.Type{Kind: jsonc.Struct, Name: "OpenCodeMcpEntry", Flatten: true, Fields: []jsonc.Field{
+			{Name: "type", Type: optionalString},
+			{Name: "command", Type: &jsonc.Type{Kind: jsonc.List, Optional: true, Elem: &jsonc.Type{Kind: jsonc.String}}},
+			{Name: "url", Type: optionalString},
+			{Name: "enabled", Type: &jsonc.Type{Kind: jsonc.Bool}},
+			{Name: "environment", Alias: "env", Type: optionalMap},
+			{Name: "headers", Type: optionalMap},
+			{Name: "timeout", Type: &jsonc.Type{Kind: jsonc.U64, Optional: true}},
+		}}}},
 	}}
 )
 

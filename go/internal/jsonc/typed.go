@@ -1,6 +1,8 @@
 package jsonc
 
 import (
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -11,91 +13,73 @@ type Kind int
 const (
 	String Kind = iota
 	Bool
-	Uint
+	U32
+	U64
 	List
 	Map
 	Struct
 )
 
-// Type describes the serde type a document is read into. The Rust CLI checks
-// types while it scans, so an error is the first problem in the text, whether
-// that is a wrong type, a repeated field or bad syntax.
+// Type describes the serde type a document is read into; nil takes anything. The
+// Rust CLI checks types while it scans, so an error is the first problem in the
+// text, whether that is a wrong type, a repeated field or bad syntax.
 type Type struct {
 	Kind     Kind
-	Optional bool              // accepts null, and a value missing at the end of the input
-	Name     string            // of a Struct
-	Elem     *Type             // of a List or Map
-	Fields   map[string]*Type  // of a Struct; it may hold any other key once or more
-	Aliases  map[string]string // other spellings of a field
+	Optional bool    // null, or absent
+	Elem     *Type   // of a List or Map
+	Name     string  // of a Struct
+	Fields   []Field // of a Struct, in declaration order
+	Flatten  bool    // the Struct keeps its other keys, so it cannot be a list
+}
+
+// Field is a named member of a Struct.
+type Field struct {
+	Name  string
+	Type  *Type
+	Alias string // another spelling
 }
 
 // check words the error for a value of the wrong type; the content of a
 // container does not matter.
-func (t *Type) check(v any) string {
+func (t *Type) check(v any, describe func(any) string) string {
 	if t == nil || v == nil && t.Optional {
 		return ""
 	}
-	var got, want string
 	problem, ok := "invalid type: ", false
 	switch x := v.(type) {
-	case nil:
-		got = "unit value"
 	case bool:
-		got, ok = "boolean `"+strconv.FormatBool(x)+"`", t.Kind == Bool
+		ok = t.Kind == Bool
 	case string:
-		got, ok = "string "+Quote(x), t.Kind == String
+		ok = t.Kind == String
 	case []any:
-		got, ok = "sequence", t.Kind == List
+		ok = t.Kind == List || t.Kind == Struct && !t.Flatten
 	case *Object:
-		got, ok = "map", t.Kind == Map || t.Kind == Struct
+		ok = t.Kind == Map || t.Kind == Struct
 	case Number:
-		if strings.ContainsAny(string(x), ".e") {
-			// serde writes floats without an exponent, unlike serde_json.
-			f, _ := strconv.ParseFloat(string(x), 64)
-			text := strconv.FormatFloat(f, 'f', -1, 64)
-			if !strings.Contains(text, ".") {
-				text += ".0"
-			}
-			got = "floating point `" + text + "`"
-			break
-		}
-		got = "integer `" + string(x) + "`"
-		if t.Kind == Uint {
-			ok, problem = x[0] != '-', "invalid value: "
+		if bits := map[Kind]int{U32: 32, U64: 64}[t.Kind]; bits > 0 && !strings.Contains(string(x), ".") && !strings.Contains(string(x), "e") {
+			_, err := strconv.ParseUint(string(x), 10, bits)
+			ok, problem = err == nil, "invalid value: "
 		}
 	}
 	if ok {
 		return ""
 	}
-	switch t.Kind {
-	case String:
-		want = "a string"
-	case Bool:
-		want = "a boolean"
-	case Uint:
-		want = "u64"
-	case List:
-		want = "a sequence"
-	case Map:
-		want = "a map"
-	case Struct:
-		want = "struct " + t.Name
+	want := "struct " + t.Name
+	if t.Kind != Struct {
+		want = [...]string{"a string", "a boolean", "u32", "u64", "a sequence", "a map"}[t.Kind]
 	}
-	return problem + got + ", expected " + want
+	return problem + describe(v) + ", expected " + want
 }
 
-// field is the declared name of key, or "" for a free one.
-func (t *Type) field(key string) string {
+// field is the declared field key names, nil for a free one.
+func (t *Type) field(key string) *Field {
 	if t == nil {
-		return ""
+		return nil
 	}
-	if name, ok := t.Aliases[key]; ok {
-		return name
+	if i := slices.IndexFunc(t.Fields, func(f Field) bool { return f.Name == key || f.Alias != "" && f.Alias == key }); i >= 0 {
+		return &t.Fields[i]
 	}
-	if _, ok := t.Fields[key]; ok {
-		return key
-	}
-	return ""
+	return nil
 }
 
 // elem is the type of the value at key.
@@ -103,8 +87,47 @@ func (t *Type) elem(key string) *Type {
 	if t == nil {
 		return nil
 	}
-	if t.Kind == Struct {
-		return t.Fields[t.field(key)]
+	if f := t.field(key); f != nil {
+		return f.Type
 	}
 	return t.Elem
+}
+
+// Describe names a value as serde_json's "invalid type" errors do.
+func Describe(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return fmt.Sprintf("boolean `%t`", x)
+	case string:
+		return "string " + Quote(x)
+	case []any:
+		return "sequence"
+	case Number:
+		if strings.ContainsAny(string(x), ".e") {
+			return "floating point `" + string(x) + "`"
+		}
+		return "integer `" + string(x) + "`"
+	}
+	return "map"
+}
+
+// describeJSONC is Describe for jsonc-parser: serde itself has another word for
+// null, and writes floats without an exponent.
+func describeJSONC(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "unit value"
+	case Number:
+		if strings.ContainsAny(string(x), ".e") {
+			f, _ := strconv.ParseFloat(string(x), 64)
+			text := strconv.FormatFloat(f, 'f', -1, 64)
+			if !strings.Contains(text, ".") {
+				text += ".0"
+			}
+			return "floating point `" + text + "`"
+		}
+	}
+	return Describe(v)
 }

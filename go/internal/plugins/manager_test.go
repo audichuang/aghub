@@ -8,6 +8,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/output"
 )
 
 func TestParseID(t *testing.T) {
@@ -41,8 +44,8 @@ func TestUpdateSettingsKeepsConcurrentChanges(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, id := range ids {
 		wg.Go(func() {
-			err := UpdateSettings(path, Log{}, func(o *Object) {
-				config := &Object{}
+			err := UpdateSettings(path, output.Log{}, func(o *jsonc.Object) {
+				config := jsonc.NewObject()
 				config.Set("k", "v")
 				o.Set(id.String(), config)
 			})
@@ -52,14 +55,14 @@ func TestUpdateSettingsKeepsConcurrentChanges(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	settings, err := LoadSettings(path, Log{})
-	if err != nil || len(settings.PluginConfig.Keys) != 4 {
-		t.Fatalf("%v %v", settings.PluginConfig.Keys, err)
+	settings, err := LoadSettings(path, output.Log{})
+	if err != nil || len(settings.PluginConfig.Keys()) != 4 {
+		t.Fatalf("%v %v", settings.PluginConfig.Keys(), err)
 	}
 	for _, id := range ids {
 		got, _ := settings.Config(id)
-		o, _ := got.(*Object)
-		if o == nil || !slices.Equal(o.Keys, []string{"k"}) {
+		o, _ := got.(*jsonc.Object)
+		if o == nil || !slices.Equal(o.Keys(), []string{"k"}) {
 			t.Errorf("%s: %v", id, got)
 			continue
 		}
@@ -72,18 +75,18 @@ func TestUpdateSettingsKeepsConcurrentChanges(t *testing.T) {
 func TestUpdateSettingsKeepsOtherKeysInPlace(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	writeFile(t, path, `{"theme":"dark","pluginConfig":{},"after":1}`)
-	if err := UpdateSettings(path, Log{}, func(o *Object) { o.Set("alpha@example", &Object{}) }); err != nil {
+	if err := UpdateSettings(path, output.Log{}, func(o *jsonc.Object) { o.Set("alpha@example", jsonc.NewObject()) }); err != nil {
 		t.Fatal(err)
 	}
-	if o := value(t, readFile(t, path)).(*Object); !slices.Equal(o.Keys, []string{"theme", "pluginConfig", "after"}) {
-		t.Errorf("keys: %v", o.Keys)
+	if o := value(t, readFile(t, path)).(*jsonc.Object); !slices.Equal(o.Keys(), []string{"theme", "pluginConfig", "after"}) {
+		t.Errorf("keys: %v", o.Keys())
 	}
 }
 
 func TestSettingsSaveRefusesANonObject(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	writeFile(t, path, "[]")
-	if err := UpdateSettings(path, Log{}, func(*Object) {}); err == nil || readFile(t, path) != "[]" {
+	if err := UpdateSettings(path, output.Log{}, func(*jsonc.Object) {}); err == nil || readFile(t, path) != "[]" {
 		t.Errorf("%v %s", err, readFile(t, path))
 	}
 }
@@ -122,7 +125,7 @@ func TestCapabilities(t *testing.T) {
 	if err != nil || *hooks["Stop"][0].Hooks[0].Timeout != 5 {
 		t.Errorf("hooks: %+v %v", hooks, err)
 	}
-	servers, err := p.ReadMCPConfig(Log{})
+	servers, err := p.ReadMCPConfig(output.Log{})
 	if err != nil || len(servers) != 1 || servers["docs"].Type != "stdio" || *servers["docs"].Command != "node" {
 		t.Errorf("mcp: %+v %v", servers, err)
 	}
@@ -213,7 +216,7 @@ func TestManager(t *testing.T) {
 		filepath.ToSlash(dir)))
 	dir = filepath.ToSlash(dir)
 
-	m, err := NewManager(Log{})
+	m, err := NewManager(output.Log{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,12 +230,12 @@ func TestManager(t *testing.T) {
 	if err := m.RemoveConfig(id); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := LoadSettings(filepath.Join(home, ".claude/settings.json"), Log{})
-	if err != nil || !slices.Equal(stored.PluginConfig.Keys, []string{"other@m"}) ||
-		!slices.Equal(m.Settings.PluginConfig.Keys, []string{"other@m"}) {
-		t.Errorf("%v %v %v", stored.PluginConfig.Keys, m.Settings.PluginConfig.Keys, err)
+	stored, err := LoadSettings(filepath.Join(home, ".claude/settings.json"), output.Log{})
+	if err != nil || !slices.Equal(stored.PluginConfig.Keys(), []string{"other@m"}) ||
+		!slices.Equal(m.Settings.PluginConfig.Keys(), []string{"other@m"}) {
+		t.Errorf("%v %v %v", stored.PluginConfig.Keys(), m.Settings.PluginConfig.Keys(), err)
 	}
-	if got := OwnedRoots(Log{}); len(got) != 1 || got[0] != (Root{"demo", dir}) {
+	if got := OwnedRoots(output.Log{}); len(got) != 1 || got[0] != (Root{"demo", dir}) {
 		t.Errorf("roots: %v", got)
 	}
 }

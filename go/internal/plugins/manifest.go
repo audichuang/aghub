@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
@@ -24,7 +25,7 @@ func authorFrom(v any) (a Author) {
 	switch v := v.(type) {
 	case string:
 		a.Name = strings.TrimSpace(v)
-	case *Object:
+	case *jsonc.Object:
 		str := func(key string) *string {
 			x, _ := v.Get(key)
 			if s, ok := x.(string); ok {
@@ -184,14 +185,14 @@ func listOf[T any](p *[]T, decode func(any, *T) error) func(any) error {
 // mapOf decodes each member of an object.
 func mapOf[T any](p *map[string]T, decode func(any, *T) error) func(any) error {
 	return func(v any) error {
-		o, ok := v.(*Object)
+		o, ok := v.(*jsonc.Object)
 		if !ok {
 			return invalidType(v, "a map")
 		}
 		out := map[string]T{}
-		for _, key := range o.Keys {
+		for key, v := range o.All() {
 			var item T
-			if err := decode(o.m[key], &item); err != nil {
+			if err := decode(v, &item); err != nil {
 				return err
 			}
 			out[key] = item
@@ -262,7 +263,7 @@ func decodeMcpServer(v any, s *McpServer) error {
 
 // parseMcpJSON reads a .mcp.json, wrapped in "mcpServers" or flat. nil means
 // there is nothing usable in it.
-func parseMcpJSON(data []byte, log Log) map[string]McpServer {
+func parseMcpJSON(data []byte, log output.Log) map[string]McpServer {
 	v, err := parseJSON(data)
 	if err != nil {
 		log.Debugf("Failed to parse MCP JSON: %s", err)
@@ -272,17 +273,17 @@ func parseMcpJSON(data []byte, log Log) map[string]McpServer {
 	if decodeStruct(v, "McpConfig", []field{{name: "mcpServers", set: mapOf(&servers, decodeMcpServer)}}) == nil {
 		return servers
 	}
-	o, ok := v.(*Object)
+	o, ok := v.(*jsonc.Object)
 	if !ok {
 		return nil
 	}
 	servers = map[string]McpServer{}
-	for _, name := range o.Keys {
-		if _, isObject := o.m[name].(*Object); !isObject || strings.HasPrefix(name, "_") || name == "version" {
+	for name, v := range o.All() {
+		if _, isObject := v.(*jsonc.Object); !isObject || strings.HasPrefix(name, "_") || name == "version" {
 			continue
 		}
 		var s McpServer
-		if decodeMcpServer(o.m[name], &s) == nil {
+		if decodeMcpServer(v, &s) == nil {
 			servers[name] = s
 		}
 	}
@@ -307,7 +308,7 @@ func mcpFromManifest(installPath string) (map[string]McpServer, error) {
 		if err != nil {
 			return nil, err
 		}
-		o, _ := v.(*Object)
+		o, _ := v.(*jsonc.Object)
 		i := slices.IndexFunc([]string{"mcpServers", "mcp_servers"}, func(k string) bool {
 			_, ok := o.Get(k)
 			return ok

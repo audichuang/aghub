@@ -10,15 +10,6 @@ import (
 // Log writes the -v commentary and warnings.
 func (c *Context) Log() output.Log { return output.Log{W: c.Stderr, Verbose: c.Verbose} }
 
-// contextual is a headline over the error that caused it.
-type contextual struct {
-	msg string
-	err error
-}
-
-func (e contextual) Error() string { return e.msg + ": " + e.err.Error() }
-func (e contextual) Unwrap() error { return e.err }
-
 // loadAgent reads the single agent of a get or describe.
 func loadAgent(c *Context) (*agents.Descriptor, load.Resources, error) {
 	log, root := c.Log(), c.Scope.ProjectRoot()
@@ -38,7 +29,7 @@ func loadAgent(c *Context) (*agents.Descriptor, load.Resources, error) {
 	log.Debugf("Loading configuration...")
 	r, err := load.Load(d, root, c.Scope.Kind(), log)
 	if err != nil {
-		return d, r, contextual{"Failed to load config", err}
+		return d, r, &model.ContextError{Context: "Failed to load config", Cause: err}
 	}
 	log.Debugf("Configuration loaded successfully")
 	return d, r, nil

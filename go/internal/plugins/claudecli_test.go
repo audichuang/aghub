@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/output"
 )
 
 func TestCLIError(t *testing.T) {
@@ -24,7 +26,7 @@ func TestCLIError(t *testing.T) {
 func TestLenientSkipsBadEntries(t *testing.T) {
 	list := value(t, `[{"name":"ok","source":"github","repo":"o/r","installLocation":"/x"},
 		{"name":"future","source":"some-new-kind","blob":1,"installLocation":"/y"}]`).([]any)
-	kept := lenient(list, "marketplace", Log{}, decodeMarketplace)
+	kept := lenient(list, "marketplace", output.Log{}, decodeMarketplace)
 	if len(kept) != 1 || kept[0].Name != "ok" {
 		t.Errorf("%+v", kept)
 	}
@@ -35,7 +37,7 @@ func TestPluginListSkipsBadEntry(t *testing.T) {
  {"id":"good@m","version":"1","scope":"user","enabled":true,"installPath":"/x","installedAt":"t","lastUpdated":"t"},
  {"id":"broken@m","scope":"user"}
 ]`)
-	cli, err := NewCLI(Log{})
+	cli, err := NewCLI(output.Log{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +53,7 @@ func TestPluginListSkipsBadEntry(t *testing.T) {
 // Whether a claude is installed outside PATH depends on the machine; an error
 // must say how to get one.
 func TestNewCLIFindsBinaryOrReturnsInstallHint(t *testing.T) {
-	if _, err := NewCLI(Log{}); err != nil && !strings.Contains(err.Error(), "claude CLI not found") {
+	if _, err := NewCLI(output.Log{}); err != nil && !strings.Contains(err.Error(), "claude CLI not found") {
 		t.Errorf("unexpected error message: %v", err)
 	}
 }
@@ -63,7 +65,7 @@ func TestInstallScope(t *testing.T) {
 		}
 	}
 	var log strings.Builder
-	if ParseInstallScope("user", Log{}) != ScopeGlobal || ParseInstallScope("odd", Log{W: &log}) != ScopeGlobal {
+	if ParseInstallScope("user", output.Log{}) != ScopeGlobal || ParseInstallScope("odd", output.Log{W: &log}) != ScopeGlobal {
 		t.Error("parse")
 	}
 	if log.String() != "warning: Unknown install scope 'odd', defaulting to global\n" {
@@ -180,7 +182,7 @@ func TestMarketplaceListWithMixedSources(t *testing.T) {
 		{"name":"a","source":"github","repo":"o/r","installLocation":"/x/a"},
 		{"name":"b","source":"directory","path":"/p/b","installLocation":"/p/b"}
 	]`)
-	cli, err := NewCLI(Log{})
+	cli, err := NewCLI(output.Log{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +274,7 @@ func TestFullCatalog(t *testing.T) {
 			}
 		]
 	}`)
-	cli, err := NewCLI(Log{})
+	cli, err := NewCLI(output.Log{})
 	if err != nil {
 		t.Fatal(err)
 	}

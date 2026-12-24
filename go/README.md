@@ -13,14 +13,16 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
 - `internal/paths` app data root, home/config dirs, project root, path resolution
 - `internal/agents` one descriptor per agent (paths, skill dirs, capabilities, dialects)
 - `internal/output` serde_json-style JSON, tabled-style tables, the stderr logger
-- `internal/format` parse and serialize every MCP config dialect (`jsonc` patches JSON in
-  place like jsonc-parser; `serdeyaml` reads and writes YAML like serde_yaml,
-  `libyaml.go` being a port of libyaml's scanner and parser;
-  `toml_parse.go` reads TOML like the toml crate, error text included)
+- `internal/jsonc` the one JSON package: ordered objects, plain JSON like serde_json
+  (`strict.go`), JSONC read and patched in place like jsonc-parser; both check a document
+  against a `Type` while reading, as serde does, so errors have its words and positions
+- `internal/serdeyaml` the one YAML package: reads and writes like serde_yaml, `libyaml.go`
+  being a port of libyaml's scanner and parser
+- `internal/format` parse and serialize every MCP config dialect (`toml_parse.go` reads TOML
+  like the toml crate, error text included)
 - `internal/subagent` sub-agent files, markdown and Codex TOML
 - `internal/load` one or every agent's MCP servers, sub-agents and skills per scope
-- `internal/settings` which agents are managed (`agents.json`), and serde_json's wording for a
-  file of the wrong shape (`Check`)
+- `internal/settings` which agents are managed (`agents.json`)
 - `internal/parity` differential tests
 
 ## Parity

@@ -13,12 +13,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // Settings is the plugin part of Claude Code's settings.json.
-type Settings struct{ PluginConfig *Object }
+type Settings struct{ PluginConfig *jsonc.Object }
 
 // Config is the user config of a plugin.
 func (s Settings) Config(id ID) (any, bool) { return s.PluginConfig.Get(id.String()) }
@@ -49,8 +50,8 @@ func readText(path string) ([]byte, error) {
 }
 
 // LoadSettings reads path; a missing file or an unusable pluginConfig is empty.
-func LoadSettings(path string, log Log) (Settings, error) {
-	s := Settings{&Object{}}
+func LoadSettings(path string, log output.Log) (Settings, error) {
+	s := Settings{jsonc.NewObject()}
 	if !paths.Exists(path) {
 		return s, nil
 	}
@@ -62,9 +63,9 @@ func LoadSettings(path string, log Log) (Settings, error) {
 	if err != nil {
 		return s, wrap(err, "Failed to parse settings.json")
 	}
-	o, _ := full.(*Object)
+	o, _ := full.(*jsonc.Object)
 	if v, ok := o.Get("pluginConfig"); ok {
-		if config, ok := v.(*Object); ok {
+		if config, ok := v.(*jsonc.Object); ok {
 			s.PluginConfig = config
 		} else {
 			log.Debugf("Failed to parse pluginConfig: %s", invalidType(v, "a map"))
@@ -77,7 +78,7 @@ func (s Settings) save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return osError(err)
 	}
-	var full any = &Object{}
+	var full any = jsonc.NewObject()
 	if paths.Exists(path) {
 		data, err := readText(path)
 		if err != nil {
@@ -87,10 +88,10 @@ func (s Settings) save(path string) error {
 			full = parsed
 		}
 	}
-	o, ok := full.(*Object)
+	o, ok := full.(*jsonc.Object)
 	switch {
 	case full == nil:
-		o = &Object{}
+		o = jsonc.NewObject()
 	case !ok:
 		// The Rust build panics here; refusing keeps the file.
 		return errors.New("settings.json is not a JSON object")
@@ -114,7 +115,7 @@ func (s Settings) save(path string) error {
 var settingsLock sync.Mutex
 
 // UpdateSettings rewrites pluginConfig atomically, serialized in-process.
-func UpdateSettings(path string, log Log, mutate func(config *Object)) error {
+func UpdateSettings(path string, log output.Log, mutate func(config *jsonc.Object)) error {
 	settingsLock.Lock()
 	defer settingsLock.Unlock()
 	s, err := LoadSettings(path, log)

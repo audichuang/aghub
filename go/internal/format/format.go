@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/jsonc"
@@ -122,26 +121,6 @@ func scalar(v any) (string, bool) {
 		return jsonc.FormatFloat(x), true
 	}
 	return "", false
-}
-
-// unexpected describes a value as serde's "invalid type" errors do.
-func unexpected(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return "null"
-	case bool:
-		return fmt.Sprintf("boolean `%t`", x)
-	case jsonc.Number:
-		if strings.ContainsAny(string(x), ".e") {
-			return "floating point `" + string(x) + "`"
-		}
-		return "integer `" + string(x) + "`"
-	case string:
-		return "string " + jsonc.Quote(x)
-	case []any:
-		return "sequence"
-	}
-	return "map"
 }
 
 // stringObject is a string map as a JSON object, keys sorted.

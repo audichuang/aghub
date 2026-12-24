@@ -175,6 +175,8 @@ func TestCases(t *testing.T) {
 		"inference add --format BAD", "reconcile skill --add codex,,x", "plugin install x --scope glob",
 		"plugin install --scope=", "coverage -v --json=1", "-v --json=1 coverage", "-g --version=1", "-g=1 coverage",
 		"-a x -a y coverage --nope", "-a x -a y coverage", "get bogus --nope", "get bogus -g", "describe -a -- skills",
+		"-ga codex get skills --json", "-vga codex coverage --json", "get skills -a=", "-a= coverage", "-a a -a b source", "-a a -a b get",
+		"-a a -a b source --", "-a a -a b coverage -h",
 	} {
 		cases = append(cases, parityCase{name: "usage " + args, args: line(args)})
 	}

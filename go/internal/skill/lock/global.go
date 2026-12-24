@@ -2,13 +2,13 @@ package lock
 
 import (
 	"bytes"
-	"encoding/json"
 	"maps"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
@@ -82,96 +82,64 @@ func (e *GlobalEntry) ApplyContentHash(hash, now string) bool {
 	return true
 }
 
-func (e GlobalEntry) object() *Object {
-	o := newObject()
-	o.set("source", e.Source)
-	o.set("sourceType", e.SourceType)
-	o.set("sourceUrl", e.SourceURL)
-	o.optional("ref", e.Ref)
-	o.optional("skillPath", e.SkillPath)
-	o.set("skillFolderHash", e.SkillFolderHash)
-	o.optional("contentHash", e.ContentHash)
-	o.optional("refCommit", e.RefCommit)
-	o.set("installedAt", e.InstalledAt)
-	o.set("updatedAt", e.UpdatedAt)
-	o.optional("pluginName", e.PluginName)
-	o.flatten(e.Extra)
+func (e GlobalEntry) object() *jsonc.Object {
+	o := jsonc.NewObject()
+	o.Set("source", e.Source)
+	o.Set("sourceType", e.SourceType)
+	o.Set("sourceUrl", e.SourceURL)
+	setOptional(o, "ref", e.Ref)
+	setOptional(o, "skillPath", e.SkillPath)
+	o.Set("skillFolderHash", e.SkillFolderHash)
+	setOptional(o, "contentHash", e.ContentHash)
+	setOptional(o, "refCommit", e.RefCommit)
+	o.Set("installedAt", e.InstalledAt)
+	o.Set("updatedAt", e.UpdatedAt)
+	setOptional(o, "pluginName", e.PluginName)
+	flatten(o, e.Extra)
 	return o
 }
 
 // MarshalJSON writes the entry as it appears in the lock file.
-func (e GlobalEntry) MarshalJSON() ([]byte, error) { return appendJSON(nil, e.object(), 0), nil }
+func (e GlobalEntry) MarshalJSON() ([]byte, error) { return output.Marshal(e.object()) }
 
-func decodeGlobalEntry(v any) (GlobalEntry, error) {
-	f := structFields(v)
-	e := GlobalEntry{
-		Source:          f.string("source"),
-		SourceType:      f.string("sourceType"),
-		SourceURL:       f.string("sourceUrl"),
-		Ref:             f.optional("ref"),
-		SkillPath:       f.optional("skillPath"),
-		SkillFolderHash: f.string("skillFolderHash"),
-		ContentHash:     f.optional("contentHash"),
-		RefCommit:       f.optional("refCommit"),
-		InstalledAt:     f.string("installedAt"),
-		UpdatedAt:       f.string("updatedAt"),
-		PluginName:      f.optional("pluginName"),
+func decodeGlobalEntry(o *jsonc.Object) GlobalEntry {
+	return GlobalEntry{
+		Source:          *take[string](o, "source"),
+		SourceType:      *take[string](o, "sourceType"),
+		SourceURL:       *take[string](o, "sourceUrl"),
+		Ref:             take[string](o, "ref"),
+		SkillPath:       take[string](o, "skillPath"),
+		SkillFolderHash: *take[string](o, "skillFolderHash"),
+		ContentHash:     take[string](o, "contentHash"),
+		RefCommit:       take[string](o, "refCommit"),
+		InstalledAt:     *take[string](o, "installedAt"),
+		UpdatedAt:       *take[string](o, "updatedAt"),
+		PluginName:      take[string](o, "pluginName"),
+		Extra:           extra(o),
 	}
-	e.Extra = f.extra()
-	return e, f.err
-}
-
-// skillsObject writes the skills map in BTreeMap order.
-func skillsObject[E any](skills map[string]E, object func(E) *Object) *Object {
-	o := newObject()
-	for _, name := range slices.Sorted(maps.Keys(skills)) {
-		o.set(name, object(skills[name]))
-	}
-	return o
-}
-
-func decodeSkills[E any](f *fields, decode func(any) (E, error)) map[string]E {
-	v, _ := f.take("skills")
-	o, ok := v.(*Object)
-	if !ok {
-		f.err = errJSON
-		return nil
-	}
-	out := map[string]E{}
-	for _, name := range o.Keys {
-		for _, v := range append(o.overwritten[name], o.Values[name]) {
-			entry, err := decode(v)
-			if err != nil {
-				f.err = err
-			}
-			out[name] = entry
-		}
-	}
-	return out
 }
 
 func (l *GlobalFile) encode() []byte {
-	o := newObject()
-	o.set("version", json.Number(strconv.FormatUint(uint64(l.Version), 10)))
-	o.set("skills", skillsObject(l.Skills, GlobalEntry.object))
+	o := jsonc.NewObject()
+	o.Set("version", version(l.Version))
+	o.Set("skills", skillsObject(l.Skills, GlobalEntry.object))
 	if d := l.Dismissed; d != nil {
-		prompts := newObject()
+		prompts := jsonc.NewObject()
 		if d.FindSkillsPrompt != nil {
-			prompts.set("findSkillsPrompt", *d.FindSkillsPrompt)
+			prompts.Set("findSkillsPrompt", *d.FindSkillsPrompt)
 		}
-		prompts.flatten(d.Extra)
-		o.set("dismissed", prompts)
+		flatten(prompts, d.Extra)
+		o.Set("dismissed", prompts)
 	}
 	if l.LastSelectedAgents != nil {
 		agents := []any{}
 		for _, a := range *l.LastSelectedAgents {
 			agents = append(agents, a)
 		}
-		o.set("lastSelectedAgents", agents)
+		o.Set("lastSelectedAgents", agents)
 	}
-	o.flatten(l.Extra)
-	// 2-space pretty plus a trailing newline.
-	return append(appendJSON(nil, o, 0), '\n')
+	flatten(o, l.Extra)
+	return encode(o)
 }
 
 // MarshalJSON writes the lock as it appears on disk, without the newline.
@@ -181,48 +149,24 @@ func (l *GlobalFile) MarshalJSON() ([]byte, error) {
 
 // decodeGlobal parses any version; callers apply the old-format wipe.
 func decodeGlobal(data []byte) (*GlobalFile, error) {
-	return explain(data, globalShape, decodeGlobalFields)
-}
-
-func decodeGlobalFields(data []byte) (*GlobalFile, error) {
-	v, err := ParseJSON(data)
+	v, err := jsonc.Decode(data, globalType)
 	if err != nil {
 		return nil, err
 	}
-	f := structFields(v)
-	l := &GlobalFile{Version: f.version(), Skills: decodeSkills(f, decodeGlobalEntry)}
-	if d, _ := f.take("dismissed"); d != nil {
-		p := structFields(d)
-		l.Dismissed = &DismissedPrompts{}
-		if b, _ := p.take("findSkillsPrompt"); b != nil {
-			value, ok := b.(bool)
-			if !ok {
-				f.err = errJSON
-			}
-			l.Dismissed.FindSkillsPrompt = &value
-		}
-		l.Dismissed.Extra = p.extra()
-		if p.err != nil {
-			f.err = p.err
-		}
+	o := v.(*jsonc.Object)
+	l := &GlobalFile{Version: takeVersion(o), Skills: takeSkills(o, decodeGlobalEntry)}
+	if d := take[*jsonc.Object](o, "dismissed"); d != nil {
+		l.Dismissed = &DismissedPrompts{FindSkillsPrompt: take[bool](*d, "findSkillsPrompt"), Extra: extra(*d)}
 	}
-	if a, _ := f.take("lastSelectedAgents"); a != nil {
-		list, ok := a.([]any)
-		if !ok {
-			f.err = errJSON
-		}
+	if list := take[[]any](o, "lastSelectedAgents"); list != nil {
 		agents := []string{}
-		for _, item := range list {
-			s, ok := item.(string)
-			if !ok {
-				f.err = errJSON
-			}
-			agents = append(agents, s)
+		for _, agent := range *list {
+			agents = append(agents, agent.(string))
 		}
 		l.LastSelectedAgents = &agents
 	}
-	l.Extra = f.extra()
-	return l, f.err
+	l.Extra = extra(o)
+	return l, nil
 }
 
 // ReadGlobal reads the global lock, failing open: a missing, unreadable,

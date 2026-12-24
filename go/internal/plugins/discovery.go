@@ -12,6 +12,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
 
@@ -62,7 +65,7 @@ func decodeCatalogSource(v any) (s CatalogSource, err error) {
 	switch v := v.(type) {
 	case string:
 		return CatalogSource{Kind: "local", Location: v}, nil
-	case *Object:
+	case *jsonc.Object:
 		required := func(key string, into *string) {
 			if err != nil {
 				return
@@ -120,7 +123,7 @@ type MarketplacePlugin struct {
 	Version, Category, Homepage *string
 	Author                      *CatalogAuthor
 	Source                      CatalogSource
-	Extra                       *Object // every other member
+	Extra                       *jsonc.Object // every other member
 }
 
 func decodeCatalogAuthor(v any, a *CatalogAuthor, name string) error {
@@ -131,7 +134,7 @@ func decodeCatalogAuthor(v any, a *CatalogAuthor, name string) error {
 }
 
 func decodeMarketplacePlugin(v any) (p MarketplacePlugin, err error) {
-	o, ok := v.(*Object)
+	o, ok := v.(*jsonc.Object)
 	if !ok {
 		return p, invalidType(v, "struct MarketplacePlugin")
 	}
@@ -154,10 +157,10 @@ func decodeMarketplacePlugin(v any) (p MarketplacePlugin, err error) {
 	if err := decodeFields(o, known); err != nil {
 		return p, err
 	}
-	p.Extra = &Object{}
-	for _, key := range o.Keys {
+	p.Extra = jsonc.NewObject()
+	for key, v := range o.All() {
 		if !slices.ContainsFunc(known, func(f field) bool { return f.name == key }) {
-			p.Extra.Set(key, o.m[key])
+			p.Extra.Set(key, v)
 		}
 	}
 	return p, nil
@@ -172,7 +175,7 @@ type MarketplaceConfig struct {
 
 // parseMarketplace skips the plugins it cannot read: third-party catalogs must
 // not vanish over one entry.
-func parseMarketplace(data []byte, log Log) (*MarketplaceConfig, error) {
+func parseMarketplace(data []byte, log output.Log) (*MarketplaceConfig, error) {
 	v, err := parseJSON(data)
 	if err != nil {
 		return nil, err
@@ -198,7 +201,7 @@ func parseMarketplace(data []byte, log Log) (*MarketplaceConfig, error) {
 
 // knownMarketplaces maps names to roots as claude recorded them. A "directory"
 // source stays where the user pointed it, so only this file knows where.
-func knownMarketplaces(pluginsDir string, log Log) map[string]string {
+func knownMarketplaces(pluginsDir string, log output.Log) map[string]string {
 	path := paths.Join(pluginsDir, "known_marketplaces.json")
 	out := map[string]string{}
 	data, err := readText(path)
@@ -230,7 +233,7 @@ func knownMarketplaces(pluginsDir string, log Log) map[string]string {
 }
 
 // loadMarketplace reads one root's manifest; nil (and a warning) if it cannot.
-func loadMarketplace(root string, log Log) *MarketplaceConfig {
+func loadMarketplace(root string, log output.Log) *MarketplaceConfig {
 	path := paths.Join(root, ".claude-plugin/marketplace.json")
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -354,16 +357,16 @@ type Registry struct {
 	plugins       map[string]*PluginInfo
 	installCounts map[string]uint64
 	config        DiscoveryConfig
-	log           Log
+	log           output.Log
 }
 
-func newRegistry(config DiscoveryConfig, log Log) *Registry {
+func newRegistry(config DiscoveryConfig, log output.Log) *Registry {
 	return &Registry{map[string]*PluginInfo{}, map[string]uint64{}, config, log}
 }
 
 // NewRegistry reads the install counts, the marketplaces and the installed
 // plugins.
-func NewRegistry(config DiscoveryConfig, log Log) (*Registry, error) {
+func NewRegistry(config DiscoveryConfig, log output.Log) (*Registry, error) {
 	r := newRegistry(config, log)
 	if err := r.loadInstallCounts(); err != nil {
 		return nil, err
@@ -528,7 +531,7 @@ func (r *Registry) scanMarketplaces() error {
 	return nil
 }
 
-func enrichFromManifest(dir string, info *PluginInfo, log Log) {
+func enrichFromManifest(dir string, info *PluginInfo, log output.Log) {
 	path := findManifest(dir)
 	if path == "" {
 		return
@@ -560,7 +563,7 @@ func enrichFromManifest(dir string, info *PluginInfo, log Log) {
 			info.Keywords = m.Keywords
 		}
 	}
-	o, _ := v.(*Object)
+	o, _ := v.(*jsonc.Object)
 	has := func(key string) bool {
 		_, ok := o.Get(key)
 		return ok
@@ -576,7 +579,7 @@ func (r *Registry) scanLocalInstalls() {
 	if err != nil {
 		// Only what was being attempted, not the whole chain.
 		message := err.Error()
-		var link *ContextError
+		var link *model.ContextError
 		if errors.As(err, &link) {
 			message = link.Context
 		}

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/output"
 )
 
 type tarEntry struct {
@@ -160,7 +162,7 @@ func TestInstallFromAnArchive(t *testing.T) {
 	root := t.TempDir()
 	writeMarketplace(t, root, `{"name":"p","source":{"source":"url","url":"`+server.URL+`/repo.tar.gz"}},
 		{"name":"gone","source":{"source":"url","url":"`+server.URL+`/gone"}}`)
-	catalog := NewMarketplaceRegistry(root, nil, "", SystemGit{Resolve: func(string) (Remote, bool) { return Remote{}, false }}, Log{})
+	catalog := NewMarketplaceRegistry(root, nil, "", SystemGit{Resolve: func(string) (Remote, bool) { return Remote{}, false }}, output.Log{})
 	target := filepath.Join(root, "out")
 	commit, err := catalog.Install("p", target)
 	if err != nil || commit != "abc" || !strings.Contains(readFile(t, filepath.Join(target, "plugin.json")), "9") {

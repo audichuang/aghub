@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
 
@@ -105,7 +107,7 @@ func (p *Info) HasHooks() bool { return p.hasDir("hooks") }
 
 // HasMCP reports at least one MCP server.
 func (p *Info) HasMCP() bool {
-	servers, err := p.ReadMCPConfig(Log{})
+	servers, err := p.ReadMCPConfig(output.Log{})
 	return err == nil && len(servers) > 0
 }
 
@@ -136,7 +138,7 @@ func (p *Info) ReadHooks() (map[string][]HookDefinition, error) {
 }
 
 // ReadMCPConfig prefers .mcp.json over servers inline in a manifest.
-func (p *Info) ReadMCPConfig(log Log) (map[string]McpServer, error) {
+func (p *Info) ReadMCPConfig(log output.Log) (map[string]McpServer, error) {
 	roots := p.AllInstallPaths()
 	for _, root := range roots {
 		if data, err := readText(paths.Join(root, ".mcp.json")); err == nil {
@@ -209,7 +211,7 @@ func buildInfo(id string, entries []InstalledPlugin) (*Info, bool) {
 
 // load groups `claude plugin list` by id. Plugins keep the order claude lists
 // them in; the Rust build's order is random.
-func load(log Log) ([]*Info, error) {
+func load(log output.Log) ([]*Info, error) {
 	cli, err := NewCLI(log)
 	if err != nil {
 		return nil, err
@@ -239,11 +241,11 @@ func load(log Log) ([]*Info, error) {
 type Manager struct {
 	Settings Settings
 	Plugins  []*Info
-	log      Log
+	log      output.Log
 }
 
 // NewManager reads settings.json, then asks claude for the installed plugins.
-func NewManager(log Log) (*Manager, error) {
+func NewManager(log output.Log) (*Manager, error) {
 	path, err := SettingsPath()
 	if err != nil {
 		return nil, err
@@ -306,7 +308,7 @@ func (m *Manager) Disable(id ID, scope InstallScope) error {
 	return m.toggle(func(c *CLI) error { return c.PluginDisable(id, scope) })
 }
 
-func (m *Manager) updateConfig(mutate func(*Object)) error {
+func (m *Manager) updateConfig(mutate func(*jsonc.Object)) error {
 	path, err := SettingsPath()
 	if err != nil {
 		return err
@@ -318,15 +320,15 @@ func (m *Manager) updateConfig(mutate func(*Object)) error {
 	return nil
 }
 
-// SetConfig stores a plugin's user config. Objects in it must be *Object, or
+// SetConfig stores a plugin's user config. Objects in it must be *jsonc.Object, or
 // any value encoding/json can write.
 func (m *Manager) SetConfig(id ID, config any) error {
-	return m.updateConfig(func(o *Object) { o.Set(id.String(), config) })
+	return m.updateConfig(func(o *jsonc.Object) { o.Set(id.String(), config) })
 }
 
 // RemoveConfig drops a plugin's user config.
 func (m *Manager) RemoveConfig(id ID) error {
-	return m.updateConfig(func(o *Object) { o.Delete(id.String()) })
+	return m.updateConfig(func(o *jsonc.Object) { o.Delete(id.String()) })
 }
 
 // Root is a directory a plugin owns.
@@ -383,7 +385,7 @@ var ownedRoots rootsCache
 // OwnedRoots lists every installed plugin's directories, what skill mutations
 // use to refuse plugin-owned skills. It fails open: nothing when the list
 // cannot be read. Cached, keyed on installed_plugins.json.
-func OwnedRoots(log Log) []Root {
+func OwnedRoots(log output.Log) []Root {
 	// ~/.claude only, not CLAUDE_CONFIG_DIR, as the Rust build.
 	registry := ".claude/plugins/installed_plugins.json"
 	if home := userHome(); home != "" {

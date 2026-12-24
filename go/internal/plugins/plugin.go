@@ -6,7 +6,6 @@ package plugins
 import (
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/audichuang/aghub/go/internal/model"
@@ -72,40 +71,9 @@ func Truncate(s string, max int) string {
 	return string(runes[:max-1]) + "…"
 }
 
-// ContextError is a failure with what was being attempted, one link of a chain.
-type ContextError struct {
-	Context string
-	Cause   error
-}
-
-func (e *ContextError) Error() string { return e.Context + ": " + e.Cause.Error() }
-
-// Unwrap returns the cause.
-func (e *ContextError) Unwrap() error { return e.Cause }
-
 func wrap(cause error, format string, args ...any) error {
-	return &ContextError{fmt.Sprintf(format, args...), cause}
+	return &model.ContextError{Context: fmt.Sprintf(format, args...), Cause: cause}
 }
 
 // osError words an OS error as the Rust CLI prints it.
 func osError(err error) error { return errors.New(model.IOMessage(err)) }
-
-// Log is where warnings and -v messages go. The zero value discards them.
-type Log struct {
-	W       io.Writer
-	Verbose bool
-}
-
-// Warnf prints "warning: ...".
-func (l Log) Warnf(format string, args ...any) {
-	if l.W != nil {
-		fmt.Fprintf(l.W, "warning: "+format+"\n", args...)
-	}
-}
-
-// Debugf prints "# ..." under -v.
-func (l Log) Debugf(format string, args ...any) {
-	if l.W != nil && l.Verbose {
-		fmt.Fprintf(l.W, "# "+format+"\n", args...)
-	}
-}
