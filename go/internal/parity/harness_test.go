@@ -15,44 +15,40 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/cli"
 	"github.com/audichuang/aghub/go/internal/model"
 )
 
 var (
 	oracleBin = os.Getenv("AGHUB_ORACLE")
-	goBin     string
+	goBin     string // this test binary, see TestMain
 )
 
+// asCLI makes the test binary behave as aghub-cli, stamped with its value.
+// Running the CLI this way, not through a `go build` subprocess, puts its
+// sources into go test's cache key; a subprocess build would leave a stale
+// "ok (cached)" after a change.
+const asCLI = "AGHUB_PARITY_AS_CLI"
+
 func TestMain(m *testing.M) {
-	os.Exit(run(m))
+	if version := os.Getenv(asCLI); version != "" {
+		cli.Version = version
+		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	if oracleBin != "" {
+		out, err := exec.Command(oracleBin, "--version").Output()
+		if err != nil {
+			panic("AGHUB_ORACLE does not run: " + err.Error())
+		}
+		oracleVersion = strings.TrimPrefix(strings.TrimSpace(string(out)), "aghub-cli ")
+		if goBin, err = os.Executable(); err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run()) // without an oracle every test skips, or fails under CI
 }
 
-func run(m *testing.M) int {
-	if oracleBin == "" {
-		return m.Run() // every test skips, or fails under CI
-	}
-	dir, err := os.MkdirTemp("", "aghub-parity")
-	if err != nil {
-		panic(err)
-	}
-	defer os.RemoveAll(dir)
-	version, err := exec.Command(oracleBin, "--version").Output()
-	if err != nil {
-		panic("AGHUB_ORACLE does not run: " + err.Error())
-	}
-	goBin = filepath.Join(dir, "aghub-cli")
-	if runtime.GOOS == "windows" {
-		goBin += ".exe"
-	}
-	stamp := "-X github.com/audichuang/aghub/go/internal/cli.Version=" +
-		strings.TrimPrefix(strings.TrimSpace(string(version)), "aghub-cli ")
-	build := exec.Command("go", "build", "-ldflags", stamp, "-o", goBin, "../../cmd/aghub-cli")
-	build.Stderr = os.Stderr
-	if err := build.Run(); err != nil {
-		panic("building the Go binary: " + err.Error())
-	}
-	return m.Run()
-}
+var oracleVersion string
 
 // unavailable skips locally but fails CI, which must never pass vacuously.
 func unavailable(t *testing.T, why string) {
@@ -81,7 +77,8 @@ type sandbox struct {
 // profile is the home; that is only allowed on a disposable runner.
 func newSandbox(t *testing.T, base, name string) *sandbox {
 	t.Helper()
-	if oracleBin == "" {
+	// Read again inside a test: only then does go test key its cache on it.
+	if os.Getenv("AGHUB_ORACLE") == "" {
 		unavailable(t, "AGHUB_ORACLE is not set")
 	}
 	root := filepath.Join(base, name)
@@ -198,6 +195,9 @@ func (s *sandbox) exec(bin string, args ...string) result {
 	cmd.Dir = s.Dir
 	for _, key := range slices.Sorted(maps.Keys(s.Vars)) {
 		cmd.Env = append(cmd.Env, key+"="+s.Vars[key])
+	}
+	if bin == goBin {
+		cmd.Env = append(cmd.Env, asCLI+"="+oracleVersion)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

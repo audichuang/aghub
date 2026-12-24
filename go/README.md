@@ -19,6 +19,8 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
     AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli go test ./...
 
 Without `AGHUB_ORACLE` the parity tests skip locally and fail when `CI` is set.
+The Go side is the test binary re-run as the CLI, so source edits invalidate
+go test's cache; a replaced oracle does not (use `-count=1`).
 Every run gets a temp HOME and a clean environment. On Windows the oracle ignores
 HOME, so they additionally need `AGHUB_PARITY_REAL_HOME=1` and use the real
 profile: only on a disposable runner (it refuses if agent config already exists).
