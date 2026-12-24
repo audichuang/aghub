@@ -39,6 +39,14 @@ func Projects(s *store.Store, connectionID string) Options[[]logic.Project] {
 	return stored(Key{"projects", connectionID}, func() ([]logic.Project, error) { return s.Projects(connectionID) })
 }
 
+// Connections are the stored remotes; logic.MergeConnections adds this machine.
+func Connections(s *store.Store) Options[[]logic.Connection] {
+	return stored(Key{"connections"}, s.Connections)
+}
+
+// ConnectionsChanged follows adding, updating and removing a connection.
+func (c *Client) ConnectionsChanged() { c.Invalidate(Key{"connections"}, true) }
+
 // ProjectsChanged follows adding and removing a project.
 func (c *Client) ProjectsChanged(connectionID string) {
 	c.Invalidate(Key{"projects", connectionID}, true)
