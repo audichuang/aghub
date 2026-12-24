@@ -207,6 +207,10 @@ func TestSearch(t *testing.T) {
 	}
 	f.Type("zzzzz")
 	f.see(f.tr("noPluginsMatch"))
+	// React's field has this button too, but cuts it off.
+	// Its name is the kit's, in English.
+	f.click("Clear search")
+	f.see("context7")
 }
 
 func TestRefresh(t *testing.T) {
@@ -682,6 +686,12 @@ func TestMarketFailsAndRetries(t *testing.T) {
 	f.set(func() { clear(f.fails) })
 	f.click(f.tr("retry"))
 	f.see("code-review")
+
+	// A reading that fails later keeps the market.
+	f.set(func() { f.fails["GET plugins-market"] = "market went away" })
+	f.click(f.tr("install") + " code-review")
+	f.see("market went away")
+	f.see("code-review")
 }
 
 func TestMarketSearchAndCategory(t *testing.T) {
@@ -880,6 +890,12 @@ func TestMarketplaceFailures(t *testing.T) {
 	f.click(f.tr("marketplaceRemove") + " superpowers-marketplace")
 	f.see(f.tr("marketplaceRemoveFailed", "name", "superpowers-marketplace"))
 	f.see("no such marketplace")
+
+	// A reading that fails later keeps the rows.
+	f.set(func() { clear(f.fails); f.fails["GET plugins/marketplaces"] = "registry is locked" })
+	f.click(f.tr("marketplaceRefreshAll"))
+	f.see("registry is locked")
+	f.see("obra/superpowers-marketplace")
 }
 
 func TestUpdatedTitle(t *testing.T) {
