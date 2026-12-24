@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -31,12 +32,61 @@ func TestGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := gate(strings.NewReader(c.events), io.Discard, allowed); (err == nil) != c.ok {
+		results := map[string]string{}
+		if err := collect(strings.NewReader(c.events), io.Discard, results); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := judge(results, allowed, true); (err == nil) != c.ok {
 			t.Errorf("%s: err = %v, want ok = %t", c.name, err, c.ok)
 		}
 	}
 	if _, err := parseAllow("linux internal/parity TestB", "linux"); err == nil {
 		t.Error("an entry without a reason was accepted")
+	}
+}
+
+// The proof that sharding lost nothing has to be able to fail.
+func TestMerge(t *testing.T) {
+	const pkg, parity = "m/go/internal/git", "m/go/internal/parity"
+	shard := func(env string, i int, results map[string]string) record {
+		return record{Env: env, Shard: "s", Index: i, Of: 2, Tests: []string{"TestA", "TestB"}, Packages: []string{pkg}, Results: results}
+	}
+	one := map[string]string{parity + " TestA": "pass", parity + " TestA/x": "pass", parity: "pass"}
+	two := map[string]string{parity + " TestB": "pass", pkg: "pass"}
+	// Both shards name the parity package itself; only tests and other packages
+	// must be unique.
+	delete(one, parity)
+	good := []record{shard("a", 1, one), shard("a", 2, two)}
+	if _, err := merge(good, []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, records := range map[string][]record{
+		"a shard is missing":    {shard("a", 1, one)},
+		"a test ran twice":      {shard("a", 1, one), shard("a", 2, map[string]string{parity + " TestA/x": "pass", parity + " TestB": "pass", pkg: "pass"})},
+		"a test ran nowhere":    {shard("a", 1, one), shard("a", 2, map[string]string{pkg: "pass"})},
+		"a package ran nowhere": {shard("a", 1, one), shard("a", 2, map[string]string{parity + " TestB": "pass"})},
+		"environments differ": {shard("a", 1, one), shard("a", 2, two),
+			shard("b", 1, map[string]string{parity + " TestA": "pass"}), shard("b", 2, two)},
+	} {
+		if _, err := merge(records, []string{"a", "b"}[:1+len(records)/4]); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := merge(good, []string{"a", "b"}); err == nil {
+		t.Error("a whole environment missing was accepted")
+	}
+}
+
+func TestSplit(t *testing.T) {
+	units := []string{"TestPlugins", "TestCases", "TestX", "m/go/internal/git", "TestY"}
+	var seen []string
+	for _, shard := range split(units, 3) {
+		seen = append(seen, shard...)
+	}
+	slices.Sort(seen)
+	slices.Sort(units)
+	if !slices.Equal(seen, units) {
+		t.Errorf("split lost or repeated a unit: %v", seen)
 	}
 }
 
