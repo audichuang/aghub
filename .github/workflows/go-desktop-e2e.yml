@@ -1,72 +1,148 @@
-name: Go desktop e2e
+name: go-desktop-e2e
 
-# Temporary probe: what a Windows runner allows for a throwaway home.
+# The go-desktop exe driven like a user on Windows runners, against a real
+# aghub-api built from this repository and the released aghub-cli. What each
+# scenario does and what is not covered: go-desktop/ci/WINDOWS.md.
+
 on:
     push:
-        branches: ["go-win-ui"]
-        paths: [".github/workflows/go-desktop-e2e.yml"]
+        branches: ["main", "go-win-ui"] # go-win-ui: only while the suite is built
+        paths: ["go-desktop/**", ".github/workflows/go-desktop-e2e.yml"]
+    pull_request:
+        branches: ["main"]
+        paths: ["go-desktop/**", ".github/workflows/go-desktop-e2e.yml"]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
 
 permissions:
     contents: read
 
+env:
+    CLI_RELEASE: v2.44.3
+
 jobs:
-    probe:
-        strategy:
-            fail-fast: false
-            matrix:
-                os: [windows-2025, windows-2022, windows-11-arm]
-        runs-on: ${{ matrix.os }}
-        timeout-minutes: 10
+    backend:
+        name: Backend and CLI
+        runs-on: windows-2025
+        timeout-minutes: 30
         steps:
-            - name: Probe
+            - uses: actions/checkout@v6
+            # A change that touches no Rust reuses the last exe.
+            - name: Cached aghub-api
+              id: exe
+              uses: actions/cache@v6
+              with:
+                  path: backend/aghub-api.exe
+                  key: e2e-api-v1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'crates/**/*.rs') }}
+            - uses: dtolnay/rust-toolchain@stable
+              if: steps.exe.outputs.cache-hit != 'true'
+            - uses: Swatinem/rust-cache@v2
+              if: steps.exe.outputs.cache-hit != 'true'
+              with:
+                  shared-key: go-desktop-e2e
+            - name: Exclude the build from Windows Defender
+              if: steps.exe.outputs.cache-hit != 'true'
               shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'SilentlyContinue'
+                  Add-MpPreference -ExclusionPath "${{ github.workspace }}"
+                  Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo"
+                  exit 0
+            - name: Build aghub-api
+              if: steps.exe.outputs.cache-hit != 'true'
+              shell: bash
+              env:
+                  # One exe for every runner: no C runtime to find on them.
+                  RUSTFLAGS: -C target-feature=+crt-static
+                  CARGO_PROFILE_DEV_DEBUG: "0"
+              run: |
+                  cargo build --locked -p aghub-api
+                  mkdir -p backend
+                  cp target/debug/aghub-api.exe backend/
+            - name: The released CLI
+              shell: bash
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
-                  $ErrorActionPreference = 'Continue'
-                  gh release download v2.44.3 -R audichuang/aghub -p aghub-cli-x86_64-pc-windows-msvc.zip
-                  Expand-Archive aghub-cli-x86_64-pc-windows-msvc.zip cli
-                  $cli = (Get-ChildItem cli -Recurse -Filter aghub-cli.exe).FullName
-                  & $cli --version
-                  function Folders {
-                      pwsh -NoProfile -c "'profile=' + [Environment]::GetFolderPath('UserProfile'); 'appdata=' + [Environment]::GetFolderPath('ApplicationData'); 'local=' + [Environment]::GetFolderPath('LocalApplicationData')"
-                  }
-                  "whoami: $(whoami) profile: $env:USERPROFILE"
-                  "--- plain"; Folders
-                  $fake = 'C:\e2e\假 使用者 env'
-                  New-Item -ItemType Directory -Force $fake | Out-Null
-                  $old = $env:USERPROFILE
-                  $env:USERPROFILE = $fake
-                  "--- USERPROFILE override"; Folders
-                  & $cli -g -a claude add skills --name envprobe --description d
-                  Get-ChildItem $fake -Force -Recurse -Depth 2 | % FullName
-                  Test-Path "$old\.aghub\envprobe"
-                  $env:USERPROFILE = $old
-                  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-                  $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
-                  $was = (Get-ItemProperty $key).ProfileImagePath
-                  "ProfileImagePath was $was"
-                  $home2 = 'C:\e2e\假 使用者 reg'
-                  New-Item -ItemType Directory -Force $home2 | Out-Null
-                  Set-ItemProperty $key ProfileImagePath $home2
-                  "--- ProfileImagePath override"; Folders
-                  & $cli -g -a claude add skills --name regprobe --description d
-                  Get-ChildItem $home2 -Force -Recurse -Depth 2 | % FullName
-                  "--- both"
-                  $env:USERPROFILE = $home2
-                  Folders
-                  & $cli -g -a claude add skills --name bothprobe --description d
-                  Get-ChildItem $home2 -Force -Recurse -Depth 2 | % FullName
-                  $env:USERPROFILE = $old
-                  Set-ItemProperty $key ProfileImagePath $was
-                  "--- restored"; Folders
-                  "--- tools"
-                  git --version
-                  Get-ChildItem (git --exec-path) -Filter 'git-daemon*' | % FullName
-                  cmdkey /generic:aghub-probe /user:u /pass:p
-                  cmdkey /list:aghub-probe
-                  cmdkey /delete:aghub-probe
-                  Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient
-                  [Windows.Forms.Screen]::PrimaryScreen.Bounds
-                  [Windows.Automation.AutomationElement]::RootElement.Current.Name
-                  [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+                  gh release download "$CLI_RELEASE" -R audichuang/aghub -p aghub-cli-x86_64-pc-windows-msvc.zip -D cli
+                  unzip -j cli/aghub-cli-x86_64-pc-windows-msvc.zip '*.exe' -d backend
+                  ls -l backend
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: go-desktop-e2e-backend
+                  path: backend
+                  if-no-files-found: error
+                  retention-days: 14
+
+    e2e:
+        name: ${{ matrix.os }} ${{ matrix.lang }} ${{ matrix.theme }} (${{ matrix.shard }}/2)
+        needs: backend
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 28
+        strategy:
+            fail-fast: false
+            # Every scenario runs once on each system; language and theme take
+            # turns so that all four pairs run on two systems.
+            matrix:
+                include:
+                    - { os: windows-2025, shard: 1, lang: en, theme: light }
+                    - { os: windows-2025, shard: 2, lang: zh-Hant, theme: dark }
+                    - {
+                          os: windows-2022,
+                          shard: 1,
+                          lang: zh-Hant,
+                          theme: light,
+                      }
+                    - { os: windows-2022, shard: 2, lang: en, theme: dark }
+                    - { os: windows-11-arm, shard: 1, lang: en, theme: dark }
+                    - {
+                          os: windows-11-arm,
+                          shard: 2,
+                          lang: zh-Hant,
+                          theme: light,
+                      }
+        defaults:
+            run:
+                working-directory: go-desktop
+        steps:
+            - name: Keep LF line endings
+              working-directory: .
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version-file: go-desktop/go.mod
+                  cache-dependency-path: go-desktop/go.sum
+            - name: Build the app and the git server
+              shell: bash
+              run: |
+                  go build -ldflags "-H=windowsgui" -o bin/aghub.exe .
+                  go build -o bin/gitserver.exe ./ci/e2e/gitserver
+                  # Pages this branch does not mount yet; exit 3 once it does.
+                  if ./ci/e2e/wiring/overlay.sh "$RUNNER_TEMP/wired" "$RUNNER_TEMP/overlay.json"; then
+                      go build -overlay "$(cygpath -m "$RUNNER_TEMP/overlay.json")" -ldflags "-H=windowsgui" -o bin/aghub-wired.exe .
+                  else
+                      test $? = 3
+                  fi
+            - uses: actions/download-artifact@v8
+              with:
+                  name: go-desktop-e2e-backend
+                  path: go-desktop/backend
+            - name: Drive the app
+              shell: pwsh
+              timeout-minutes: 22
+              run: |
+                  $env:AGHUB_E2E_API = (Resolve-Path backend/aghub-api.exe).Path
+                  $env:AGHUB_E2E_CLI = (Resolve-Path backend/aghub-cli.exe).Path
+                  ./ci/e2e/run.ps1 -Bin bin -Out out -Lang ${{ matrix.lang }} -ThemeName ${{ matrix.theme }} -Shard ${{ matrix.shard }} -Shards 2
+            - name: Upload screenshots and logs
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: go-desktop-e2e-${{ matrix.os }}-${{ matrix.shard }}
+                  path: go-desktop/out
+                  if-no-files-found: error
+                  retention-days: 14
