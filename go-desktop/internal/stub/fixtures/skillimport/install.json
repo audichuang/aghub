@@ -1,0 +1,28 @@
+{
+	"results": [
+		{
+			"name": "pdf-tools",
+			"agent": "claude",
+			"success": true,
+			"error": null
+		},
+		{
+			"name": "pdf-tools",
+			"agent": "codex",
+			"success": true,
+			"error": null
+		},
+		{
+			"name": "release-checklist",
+			"agent": "claude",
+			"success": true,
+			"error": null
+		},
+		{
+			"name": "release-checklist",
+			"agent": "codex",
+			"success": false,
+			"error": "a skill named release-checklist already exists at /Users/demo/.codex/skills/release-checklist"
+		}
+	]
+}

@@ -1,0 +1,13 @@
+{
+	"success": true,
+	"dry_run": false,
+	"executed": true,
+	"needs_confirm": false,
+	"paths": [
+		"/Users/demo/.aghub/legacy-helper"
+	],
+	"skipped": [],
+	"deleted_path": "/Users/demo/.aghub/legacy-helper",
+	"outcome": "removed",
+	"still_read_by_unmanaged": []
+}

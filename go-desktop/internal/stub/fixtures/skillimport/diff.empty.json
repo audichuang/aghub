@@ -1,0 +1,6 @@
+{
+	"source": "https://github.com/acme/agent-skills",
+	"gitRef": "main",
+	"needsCredential": false,
+	"skills": []
+}

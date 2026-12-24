@@ -1,0 +1,10 @@
+{
+	"success": true,
+	"oldName": "old-notes",
+	"newName": "release-notes",
+	"scope": "global",
+	"paths": [
+		"/Users/demo/.aghub/release-notes"
+	],
+	"error": null
+}

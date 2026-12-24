@@ -1,0 +1,26 @@
+[
+	{
+		"name": "pdf-tools",
+		"enabled": true,
+		"source_path": "/Users/demo/.claude/skills/pdf-tools/SKILL.md",
+		"description": "",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"shared_with": [],
+		"already_installed": false,
+		"agent": "claude"
+	},
+	{
+		"name": "pdf-tools",
+		"enabled": true,
+		"source_path": "/Users/demo/.codex/skills/pdf-tools/SKILL.md",
+		"description": "",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"shared_with": [],
+		"already_installed": false,
+		"agent": "codex"
+	}
+]
