@@ -114,6 +114,9 @@ type branchNamer interface {
 // DefaultBranch is the name of the remote's default branch, "" when the remote
 // does not say. It downloads no objects.
 func (r *Repository) DefaultBranch(sr SourceRef, token string) string {
+	if fixtureRoot() != "" {
+		return ""
+	}
 	source, auth, _, err := r.coordinates(sr, token)
 	if err != nil {
 		return ""
@@ -191,6 +194,9 @@ func urlHost(url string) string {
 
 // Resolve pins the tip, fetching it when the source is served by git.
 func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
+	if root := fixtureRoot(); root != "" {
+		return &Pinned{Snapshot: fixtureSnapshot(root), source: git.SourceRef{URL: sr.Source}}, nil
+	}
 	source, auth, rest, err := r.coordinates(sr, token)
 	if err != nil {
 		return nil, err
@@ -219,6 +225,10 @@ func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
 // Tip is the tip commit without downloading objects. pinned is set only over
 // REST, whose resolve costs the same one request.
 func (r *Repository) Tip(sr SourceRef, token string) (oid string, pinned *Pinned, err error) {
+	if root := fixtureRoot(); root != "" {
+		fixtureLog("resolve")
+		return fixtureSnapshot(root).CommitOID, nil, nil
+	}
 	source, auth, rest, err := r.coordinates(sr, token)
 	if err != nil {
 		return "", nil, err
@@ -276,10 +286,15 @@ type Fetched struct {
 	Snapshot git.RepoSnapshot
 	proven   map[string]*Manifest
 	handled  map[string]bool
+	borrowed bool // the testhooks fixture, not ours to delete
 }
 
 // Remove deletes the tree.
-func (f *Fetched) Remove() { os.RemoveAll(f.Root) }
+func (f *Fetched) Remove() {
+	if !f.borrowed {
+		os.RemoveAll(f.Root)
+	}
+}
 
 // FolderHashes is the upstream raw and comparison hash of folder, materialized
 // at dir unless proven.
@@ -291,6 +306,9 @@ func (f *Fetched) FolderHashes(folder skill.Path, dir string) (raw, comparison s
 }
 
 func (f *Fetched) covers(installed []Folder) bool {
+	if f.borrowed { // the whole tree, not a verified part of it
+		return true
+	}
 	for _, folder := range installed {
 		if !f.handled[string(folder.Path)] {
 			return false
@@ -302,6 +320,9 @@ func (f *Fetched) covers(installed []Folder) bool {
 // Fetch reads the tree at pinned and writes only the installed folders it cannot
 // prove unchanged, plus every SKILL.md of the catalog when catalog is set.
 func (r *Repository) Fetch(pinned *Pinned, installed []Folder, catalog bool) (*Fetched, error) {
+	if root := fixtureRoot(); root != "" {
+		return fixtureFetch(root, pinned.source.URL)
+	}
 	fetched, err := r.fetchOn(pinned.Snapshot, pinned.rest, installed, catalog)
 	if err == nil || !git.IsRestFallback(err) || !pinned.rest {
 		return fetched, asFetchError(err)
@@ -397,7 +418,7 @@ func (r *Repository) fetchOn(snapshot git.RepoSnapshot, rest bool, installed []F
 		}
 		r.Log.Debugf("skill repo materialize: paths=%d took=%v", len(paths), time.Since(started))
 	}
-	return &Fetched{dest, snapshot, proven, handled}, nil
+	return &Fetched{Root: dest, Snapshot: snapshot, proven: proven, handled: handled}, nil
 }
 
 func folderContains(folder, path string) bool {
