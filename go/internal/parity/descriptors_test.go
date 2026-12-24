@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +60,11 @@ func TestMCPPathsMatchOracle(t *testing.T) {
 	}
 	for name, vars := range map[string]func(*sandbox){
 		"defaults": nil, "alternates": alternates, "overrides": overridden,
+		"redirected profile": func(s *sandbox) {
+			for _, key := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+				s.Vars[key] = filepath.Join(s.Root, "elsewhere", key)
+			}
+		},
 		"openclaw state dir": func(s *sandbox) { s.Vars["OPENCLAW_STATE_DIR"] = "~/state" },
 		"xdg config":         func(s *sandbox) { s.Vars["XDG_CONFIG_HOME"] = filepath.Join(s.Root, "xdg") },
 	} {
@@ -122,9 +126,6 @@ func skill(s *sandbox, dir, name string) {
 func TestSkillDirsMatchOracle(t *testing.T) {
 	for name, vars := range map[string]func(*sandbox){"defaults": nil, "overrides": overrides} {
 		t.Run(name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && vars != nil {
-				t.Skip("unix only")
-			}
 			s := descriptorWorld(t, vars)
 			// Plant one skill in every dir ANY agent reads, so a dir the
 			// oracle reads and Go does not (or the reverse) shows up.
@@ -136,6 +137,9 @@ func TestSkillDirsMatchOracle(t *testing.T) {
 				union = append(union, d.SkillReadPaths(s.Project, model.Both)...)
 			}
 			union = inside(s, union)
+			for i := range union { // one spelling per dir, or Windows plants each twice
+				union[i] = filepath.Clean(union[i])
+			}
 			slices.Sort(union)
 			union = slices.Compact(union)
 			names := map[string]string{}
@@ -170,9 +174,6 @@ func TestSkillDirsMatchOracle(t *testing.T) {
 func TestSubAgentDirsMatchOracle(t *testing.T) {
 	for name, vars := range map[string]func(*sandbox){"defaults": nil, "overrides": overrides} {
 		t.Run(name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && vars != nil {
-				t.Skip("unix only")
-			}
 			s := descriptorWorld(t, vars)
 			want := map[string]string{} // "<agent> <flag>" -> planted file
 			for _, d := range agents.All {

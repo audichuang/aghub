@@ -4,6 +4,7 @@ package parity
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"maps"
 	"os"
@@ -32,7 +33,7 @@ const asCLI = "AGHUB_PARITY_AS_CLI"
 
 func TestMain(m *testing.M) {
 	if version := os.Getenv(asCLI); version != "" {
-		cli.Version = version
+		cli.Version, cli.Program = version, filepath.Base(os.Args[0])
 		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if oracleBin != "" {
@@ -67,6 +68,7 @@ type sandbox struct {
 	Project string            // empty directory; add a marker to make it one
 	Dir     string            // cwd of the run
 	Vars    map[string]string // the complete child environment
+	Program string            // argv[0] of both binaries, "" = the oracle's path
 	wipe    func()            // empties the real profile (Windows only)
 }
 
@@ -184,6 +186,15 @@ func (s *sandbox) symlink(target, link string) {
 	}
 }
 
+// junction is `mklink /J`, which needs no privilege.
+func (s *sandbox) junction(target, link string) {
+	s.t.Helper()
+	s.mkdir(filepath.Dir(link))
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		s.t.Fatalf("mklink: %v: %s", err, out)
+	}
+}
+
 type result struct {
 	code           int
 	stdout, stderr string
@@ -196,6 +207,7 @@ func (s *sandbox) exec(bin string, args ...string) result {
 	for _, key := range slices.Sorted(maps.Keys(s.Vars)) {
 		cmd.Env = append(cmd.Env, key+"="+s.Vars[key])
 	}
+	cmd.Args[0] = cmp.Or(s.Program, oracleBin) // usage lines print its file name
 	if bin == goBin {
 		cmd.Env = append(cmd.Env, asCLI+"="+oracleVersion)
 	}
@@ -218,7 +230,7 @@ type parityCase struct {
 	name     string
 	args     []string
 	fixture  func(*sandbox) // may be nil
-	unixOnly bool           // needs to choose HOME or make symlinks
+	unixOnly bool           // needs to choose HOME, which the Windows oracle ignores
 }
 
 // check runs the case against both binaries and compares exit code and stdout.

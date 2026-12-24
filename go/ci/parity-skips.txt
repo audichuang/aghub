@@ -1,3 +1,10 @@
 # Parity cases allowed to skip in CI. One per line, the full test name as
 # `go test -json` reports it, then the reason:
 #   TestParity/doctor_--json # why it cannot run
+#
+# The Windows oracle takes the home from the Known Folder API, so no environment
+# variable can give it another HOME. The *_CODEX_HOME cases cover the same path
+# handling and table widths on every OS.
+TestCases/coverage_trailing_separator_in_HOME # Windows: the oracle ignores HOME
+TestCases/coverage_wide_HOME # Windows: the oracle ignores HOME
+TestCases/coverage_emoji_HOME # Windows: the oracle ignores HOME

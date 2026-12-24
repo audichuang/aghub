@@ -3,6 +3,7 @@ package parity
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestCases(t *testing.T) {
 		{name: "agents list allow-list", args: line("agents list"), fixture: settings(`{"enabled":["codex","kiro","nope"]}`)},
 		{name: "agents list legacy deny-list", args: line("agents list --json"), fixture: settings(`{"disabled":["claude","zed"]}`)},
 		{name: "agents list empty object", args: line("agents list --json"), fixture: settings(`{}`)},
-		{name: "agents list unreadable", args: line("agents list --json"), unixOnly: true,
+		{name: "agents list unreadable", args: line("agents list --json"),
 			fixture: func(s *sandbox) { s.mkdir(filepath.Join(s.Vars["AGHUB_DATA_DIR"], "agents.json")) }},
 
 		{name: "coverage", args: line("coverage")},
@@ -43,27 +44,22 @@ func TestCases(t *testing.T) {
 		}},
 		{name: "coverage openclaw legacy home", args: line("coverage"),
 			fixture: func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".moltbot")) }},
-		{name: "coverage shared through a symlink", args: line("coverage"), unixOnly: true, fixture: func(s *sandbox) {
-			s.mkdir(filepath.Join(s.Home, ".claude/skills"))
-			s.symlink(filepath.Join(s.Home, ".claude/skills"), filepath.Join(s.Home, ".kiro/skills"))
-		}},
-		{name: "coverage shared through link and dot-dot", args: line("coverage --json"), unixOnly: true, fixture: func(s *sandbox) {
-			s.mkdir(filepath.Join(s.Home, ".claude/inner"))
-			s.symlink(filepath.Join(s.Home, ".claude/inner"), filepath.Join(s.Root, "link"))
-			s.Vars["GROK_HOME"] = s.Root + "/link/.."
+		{name: "coverage shared through a symlink", args: line("coverage"), fixture: sharedSkills((*sandbox).symlink)},
+		{name: "coverage shared through link and dot-dot", args: line("coverage --json"), fixture: linkDotDot((*sandbox).symlink)},
+		{name: "coverage trailing separator in CODEX_HOME", args: line("coverage"),
+			fixture: func(s *sandbox) { s.Vars["CODEX_HOME"] = s.Home + "/.claude//" }},
+		{name: "coverage wide CODEX_HOME", args: line("coverage"), fixture: varNamed("CODEX_HOME", wideName)},
+		{name: "coverage emoji CODEX_HOME", args: line("coverage"), fixture: varNamed("CODEX_HOME", emojiName)},
+		// The Windows oracle asks for known folders, not these variables.
+		{name: "coverage profile variables elsewhere", args: line("coverage"), fixture: func(s *sandbox) {
+			for _, key := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+				s.Vars[key] = filepath.Join(s.Root, "elsewhere", key)
+			}
 		}},
 		{name: "coverage trailing separator in HOME", args: line("coverage"), unixOnly: true,
 			fixture: func(s *sandbox) { s.Vars["HOME"] = s.Home + "//" }},
-		{name: "coverage wide HOME", args: line("coverage"), unixOnly: true,
-			fixture: homeNamed("中文目錄 Ａｱ á e\u00adf x\u200by ☰ a\tb")},
-		{name: "coverage emoji HOME", args: line("coverage"), unixOnly: true, fixture: func(s *sandbox) {
-			// One glyph per line, so each width is pinned on its own.
-			s.Vars["HOME"] = s.Root + "/q\n" + strings.Join([]string{
-				"👨\u200d👩\u200d👧", "🏳\ufe0f\u200d🌈", "🏳\u200d🌈", "❤\ufe0f\u200d🔥", "👨\u200dx", "中\u200d中",
-				"❤", "❤\ufe0f", "a\ufe0f", "#\ufe0f\u20e3", "⌚\ufe0e", "👍🏽", "☝🏽", "x🏽", "🇹🇼🇯", "👩🏽\u200d💻",
-				"©\ufe0f", "\U0001F6D8", "\u17d8", "क्ष",
-			}, "|\n") + "|\n/z"
-		}},
+		{name: "coverage wide HOME", args: line("coverage"), unixOnly: true, fixture: varNamed("HOME", wideName)},
+		{name: "coverage emoji HOME", args: line("coverage"), unixOnly: true, fixture: varNamed("HOME", emojiName)},
 
 		{name: "no project root", args: line("coverage -p --json")},
 		{name: "no project root, text", args: line("-p get skills")},
@@ -77,6 +73,18 @@ func TestCases(t *testing.T) {
 			s.Dir = s.Project
 		}},
 	}
+	// Junctions are how Windows users link skill dirs without privileges; they
+	// do not exist elsewhere, so these are not listed (and skipped) there.
+	if runtime.GOOS == "windows" {
+		cases = append(cases,
+			parityCase{name: "coverage shared through a junction", args: line("coverage"), fixture: sharedSkills((*sandbox).junction)},
+			parityCase{name: "coverage shared through junction and dot-dot", args: line("coverage --json"), fixture: linkDotDot((*sandbox).junction)},
+		)
+	}
+	cases = append(cases,
+		parityCase{name: "renamed binary help", args: line("coverage -h"), fixture: renamed},
+		parityCase{name: "renamed binary group help", args: line("agents"), fixture: renamed},
+	)
 	// Every marker of every agent makes a project root.
 	for _, marker := range agents.ProjectMarkers() {
 		cases = append(cases, parityCase{name: "marker " + marker, args: line("-p coverage --json"), fixture: inProject(marker)})
@@ -183,7 +191,40 @@ func overrides(s *sandbox) {
 	}
 }
 
-// homeNamed uses a HOME with an unusual name; it need not exist.
-func homeNamed(name string) func(*sandbox) {
-	return func(s *sandbox) { s.Vars["HOME"] = filepath.Join(s.Root, name) }
+// wideName and emojiName are unusual directory names; they need not exist.
+var (
+	wideName = "中文目錄 Ａｱ á e\u00adf x\u200by ☰ a\tb"
+	// One glyph per line, so each width is pinned on its own.
+	emojiName = "q\n" + strings.Join([]string{
+		"👨\u200d👩\u200d👧", "🏳\ufe0f\u200d🌈", "🏳\u200d🌈", "❤\ufe0f\u200d🔥", "👨\u200dx", "中\u200d中",
+		"❤", "❤\ufe0f", "a\ufe0f", "#\ufe0f\u20e3", "⌚\ufe0e", "👍🏽", "☝🏽", "x🏽", "🇹🇼🇯", "👩🏽\u200d💻",
+		"©\ufe0f", "\U0001F6D8", "\u17d8", "क्ष",
+	}, "|\n") + "|\n/z"
+)
+
+// varNamed points key at &lt;root&gt;/name.
+func varNamed(key, name string) func(*sandbox) {
+	return func(s *sandbox) { s.Vars[key] = s.Root + "/" + name }
 }
+
+type linker func(s *sandbox, target, link string)
+
+// sharedSkills makes Kiro's skills dir a link to Claude's.
+func sharedSkills(link linker) func(*sandbox) {
+	return func(s *sandbox) {
+		s.mkdir(filepath.Join(s.Home, ".claude/skills"))
+		link(s, filepath.Join(s.Home, ".claude/skills"), filepath.Join(s.Home, ".kiro/skills"))
+	}
+}
+
+// linkDotDot puts ".." after a link, where the OS and a lexical pass disagree
+// (on Windows the OS itself collapses it lexically).
+func linkDotDot(link linker) func(*sandbox) {
+	return func(s *sandbox) {
+		s.mkdir(filepath.Join(s.Home, ".claude/inner"))
+		link(s, filepath.Join(s.Home, ".claude/inner"), filepath.Join(s.Root, "link"))
+		s.Vars["GROK_HOME"] = s.Root + "/link/.."
+	}
+}
+
+func renamed(s *sandbox) { s.Program = "renamed-cli" }
