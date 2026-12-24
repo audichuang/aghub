@@ -44,6 +44,13 @@ func Deliver(intent logic.DeepLinkIntent) {
 	}
 }
 
+// Clear forgets the links not closed yet, for tests and screenshots.
+func Clear() {
+	inbox.Lock()
+	defer inbox.Unlock()
+	inbox.waiting = nil
+}
+
 func head() (logic.DeepLinkIntent, bool) {
 	inbox.Lock()
 	defer inbox.Unlock()
@@ -245,15 +252,14 @@ func (d *dialog) modal() {
 		x := d.current.Get()
 		return x != nil && len(x.results.Get()) > 0
 	}
-	kit.Modal(d.open, kit.ModalOptions{Title: t.T("reviewImport"), Close: t.T("menu.close")}, func() {
+	options := kit.ModalOptions{Title: t.T("reviewImport"), Close: t.T("menu.close")}
+	// HeroUI's modal stays 40px from the window's edges, 90% of the smallest one.
+	kit.ScrollModal(d.open, options, 90, kit.Space2, kit.Space4, func(*ui.Element) {
 		ui.DynamicOn(d.current.Get, func(x *review) {
 			if x == nil {
 				return
 			}
-			// Modal.Body's p-2 inside the 3px it reaches past the dialog's padding.
-			ui.Column().Style(
-				s.Gap(kit.Space4), s.Padding(kit.Space2, kit.Space2-3), s.Align(s.Stretch), s.NoShrink(true), s.TextColor(kit.Foreground),
-			).Children(func() {
+			ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 				if isMcp(x) {
 					reviewMcp(t, x)
 				} else {
@@ -367,12 +373,12 @@ func reviewMcp(t i18n.Table, x *review) {
 		kit.Card().Style(s.TextColor(kit.Foreground)).Children(func() {
 			ui.Column().Style(s.Align(s.Stretch)).Children(func() {
 				kit.Text(t.T("mcp"), kit.TextSm, kit.LineSm, kit.Muted)
-				kit.Text(x.intent.Name, kit.TextBase, kit.LineBase, kit.Foreground).Style(s.FontWeight(s.Semibold)).Selectable()
+				kit.Text(x.intent.Name, kit.TextBase, kit.LineBase, kit.Muted).Style(s.FontWeight(s.Semibold)).Selectable()
 			})
 			ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
 				ui.Row().Style(s.Gap(kit.Space3), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 					kit.Text(t.T("type"), kit.TextSm, kit.LineSm, kit.Muted)
-					kit.Text(kind, kit.TextSm, kit.LineSm, kit.Foreground)
+					kit.Text(kind, kit.TextSm, kit.LineSm, kit.Muted)
 				})
 				ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
 					kit.Text(t.T("details"), kit.TextSm, kit.LineSm, kit.Muted)
@@ -419,7 +425,7 @@ func consent(t i18n.Table, checked *ui.Signal[bool]) {
 		box.Children(func() {
 			ui.Show(checked.Get, func() { kit.Icon("Check", 9, kit.AccentForeground) })
 		})
-		kit.Text(text, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
+		kit.Text(text, kit.TextSm, kit.LineSm, kit.Muted).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
 	})
 }
 

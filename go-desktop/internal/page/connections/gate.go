@@ -39,11 +39,13 @@ func (m *Manager) Gate(ready func()) {
 }
 
 // screen centers one card in the place of the page.
-func screen(body func()) {
-	ui.Column().Style(
+func screen(body func()) ui.Element {
+	e := ui.Column().Style(
 		s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Center), s.Justify(s.Center), s.PaddingX(kit.Space6),
-		s.Background(kit.Background), s.Overflow(s.Scroll),
-	).Children(body)
+		s.Overflow(s.Scroll),
+	)
+	e.Children(body)
+	return e
 }
 
 func card(border s.Color) ui.Element {
@@ -147,7 +149,7 @@ func (m *Manager) pendingScreen() {
 				kit.Button(kit.Tertiary, kit.ButtonMd, "", t.T("connUseLocal"), func() { m.SetActive(local) })
 			})
 		})
-	})
+	}).Style(s.Background(kit.Background))
 }
 
 func (m *Manager) errorScreen() {
@@ -170,7 +172,7 @@ func (m *Manager) errorScreen() {
 				})
 			})
 		})
-	})
+	}).Style(s.Background(kit.Background))
 }
 
 // askVersions reads once what the incompatible screen compares and offers.

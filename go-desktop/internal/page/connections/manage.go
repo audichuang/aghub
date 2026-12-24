@@ -16,6 +16,8 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
+const scrollAfter = 50 * time.Millisecond
+
 type dialog struct {
 	m                               *Manager
 	open, confirm, showErrors       *ui.Signal[bool]
@@ -51,7 +53,7 @@ func newDialog(m *Manager) *dialog {
 			d.reset()
 		}
 	})
-	kit.ScrollModal(d.open, kit.ModalOptions{Title: t.T("connManageTitle"), Width: 512, Close: t.T("menu.close")}, 85, 20, d.body, d.footer)
+	kit.ScrollModal(d.open, kit.ModalOptions{Title: t.T("connManageTitle"), Width: 512, Close: t.T("menu.close")}, 85, kit.Space4, 20, d.body, d.footer)
 	kit.AlertDialog(d.confirm, kit.AlertOptions{
 		Title: t.T("connForceReinstallConfirmTitle"), Body: t.T("connForceReinstallConfirmBody"), Width: 420, Danger: true,
 		Cancel: t.T("cancel"), Confirm: t.T("connForceReinstallAction"), Close: t.T("menu.close"),
@@ -188,8 +190,8 @@ func (d *dialog) body(scroll *ui.Element) {
 			} else {
 				ui.Untrack(func() bool { d.results(); return true })
 			}
-			// The outcome shows without scrolling for it.
-			m.e.Post(func() { scroll.ScrollTo(0, math.MaxFloat32) })
+			// The outcome shows without scrolling for it, once it is laid out.
+			m.window.After(scrollAfter, func() { scroll.ScrollTo(0, math.MaxFloat32) })
 		})
 	})
 }
@@ -231,24 +233,23 @@ func (d *dialog) list() {
 			})
 			ui.Row().Style(s.Gap(kit.Space1), s.NoShrink(true)).Children(func() {
 				if c.ID == m.e.Connection {
-					label := t.T("connDisconnect")
-					b := ui.ButtonBase().Label(label).Style(
-						s.Width(kit.ButtonSm), s.Height(kit.ButtonSm), s.Radius(kit.ButtonSm/2), s.Align(s.Center), s.Justify(s.Center),
-						s.Background(kit.Default), s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(.5)),
-					).Disabled(d.busy)
-					b.OnClick(func() { d.disconnect(c.ID) })
-					b.Children(func() { kit.Icon("ArrowLeftStartOnRectangle", 16, kit.Danger) })
+					d.rowButton("ArrowLeftStartOnRectangle", t.T("connDisconnect"), kit.Danger, func() { d.disconnect(c.ID) })
 				}
-				kit.IconOnly(kit.Tertiary, kit.ButtonSm, "PencilSquare", t.T("connEdit"), func() { d.edit(c) }).Disabled(d.busy)
-				b := ui.ButtonBase().Label(t.T("connRemove")).Style(
-					s.Width(kit.ButtonSm), s.Height(kit.ButtonSm), s.Radius(kit.ButtonSm/2), s.Align(s.Center), s.Justify(s.Center),
-					s.Background(kit.Default), s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(.5)),
-				).Disabled(d.busy)
-				b.OnClick(func() { d.remove(c.ID) })
-				b.Children(func() { kit.Icon("Trash", 16, kit.Danger) })
+				d.rowButton("PencilSquare", t.T("connEdit"), kit.Muted, func() { d.edit(c) })
+				d.rowButton("Trash", t.T("connRemove"), kit.Danger, func() { d.remove(c.ID) })
 			})
 		})
 	}
+}
+
+// rowButton is HeroUI's small tertiary icon button with an icon of its own color.
+func (d *dialog) rowButton(icon, label string, color s.Color, click func()) {
+	b := ui.ButtonBase().Label(label).Style(
+		s.Width(kit.ButtonSm), s.Height(kit.ButtonSm), s.Radius(kit.ButtonSm/2), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(kit.Default), s.Hover(s.Background(kit.DefaultHover)), s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(.5)),
+	).Disabled(d.busy)
+	b.OnClick(click)
+	b.Children(func() { kit.Icon(icon, 16, color) })
 }
 
 func (d *dialog) edit(c logic.Connection) {

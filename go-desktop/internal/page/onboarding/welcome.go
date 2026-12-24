@@ -65,7 +65,7 @@ func (c *controller) welcomeDialog() {
 func (c *controller) stepButton(i int, chosen bool) {
 	t, st := c.e.T, wizard[i]
 	title := t.T(st.title) //keys: onboardingStepMcpTitle onboardingStepSkillsTitle onboardingStepProjectsTitle
-	b := ui.ButtonBase().Label(title).Selected(chosen).Style(
+	b := ui.ButtonBase().Label(title).Style(
 		s.Gap(kit.Space3), s.Padding(kit.Space3), s.Radius(12), s.Align(s.Start), s.Justify(s.Start), s.Cursor(s.CursorPointer),
 	)
 	text, mark, tile := kit.Muted.Alpha(.4), kit.Muted.Alpha(.3), kit.Surface.Alpha(.4)
@@ -92,7 +92,6 @@ func (c *controller) stepButton(i int, chosen bool) {
 // illustration plays the step's clip, and says so when it cannot.
 func (c *controller) illustration(clip string, full *ui.Signal[*ui.VideoPlayer]) {
 	t := c.e.T
-	// Nothing is opened while the dialog is closing.
 	player, err := OpenVideo(clip)
 	if err == nil {
 		player.SetLoop(true).SetMuted(true)

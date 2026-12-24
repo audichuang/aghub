@@ -132,6 +132,8 @@ func TestSwitchAndDisconnect(t *testing.T) {
 		t.Error("the page shows before the remote answered")
 	}
 	h.called(t, "connect_remote "+h.vm.ID)
+	h.Advance(longWait * time.Second)
+	h.see(t, "通常代表遠端正在編譯或下載")
 
 	close(hold)
 	h.settle()
@@ -226,6 +228,9 @@ func (h *harness) manage(t *testing.T) {
 // fill types into the field of that name, over what it holds.
 func (h *harness) fill(t *testing.T, field, value string) {
 	t.Helper()
+	// A result scrolls the dialog to its foot, past the fields.
+	h.Scroll(ui.Point{X: 600, Y: 400}, 0, -4000)
+	h.settle()
 	for _, a := range h.AccessAll() {
 		if a.Name == field && a.Role == ui.RoleTextField && a.Bounds.W > 0 {
 			h.ClickAt(a.Bounds.Center())
