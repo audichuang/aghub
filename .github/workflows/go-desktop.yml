@@ -52,6 +52,15 @@ jobs:
             - name: Build
               run: go build ./...
 
+            # Only built and read: opening it would register the scheme.
+            - name: macOS bundle declares aghub://
+              if: runner.os == 'macOS' && !cancelled()
+              run: |
+                  go run "github.com/egoist/mygo/cmd/mygo@$(go list -m -f '{{.Version}}' github.com/egoist/mygo)" \
+                      build -skip-dmg -o "$RUNNER_TEMP/bundle" ci/macos
+                  plist="$(find "$RUNNER_TEMP/bundle" -path '*.app/Contents/Info.plist')"
+                  test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$plist")" = aghub
+
             # The rest runs the built exe on the runner's desktop. It still runs
             # after a failed test, which says nothing about whether it starts.
             - name: Build the exe and the stub API

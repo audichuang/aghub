@@ -140,6 +140,7 @@ function TypeInSearch($hwnd, [string]$run) {
 $exe = Join-Path $Bin 'aghub.exe'
 # Where the app keeps the window's size and position.
 $stateFile = Join-Path $env:APPDATA 'aghub-go-dev\window-state.json'
+$logFile = Join-Path $env:APPDATA 'aghub-go-dev\logs\aghub.log'
 
 function Until([scriptblock]$test) {
     foreach ($try in 1..50) {
@@ -255,6 +256,8 @@ function TrayAndLinks {
         CheckShown $hwnd 'tray: an aghub:// link'
         $got = Until { Select-String -Quiet -SimpleMatch 'deep link: skill-market-install "probe-skill"' (Join-Path $Out 'tray.stderr.log') }
         Check $got 'the link reaches the running app'
+        $got = Select-String -Quiet 'INFO \[aghub\] deep link: skill-market-install "probe-skill"' $logFile
+        Check $got "the link is in $logFile"
 
         [void][Win.Api]::SetWindowPos($hwnd, [IntPtr]::Zero, 120, 40, 1100, 700, 0x14) # keep z order, no activation
         Start-Sleep -Seconds 1
@@ -303,6 +306,30 @@ function StartAtLogin {
     }
     $off = Start-Process $exe -ArgumentList '-autostart', 'off' -PassThru -Wait
     Check ($off.ExitCode -eq 0 -and $null -eq (Get-Item $runKey).GetValue('aghub-go-dev')) '-autostart off removes the Run entry'
+}
+
+# The Tauri build's preferences file, with the system in light mode.
+function StoredTheme {
+    $store = Join-Path $env:APPDATA 'com.akrc.aghub\store.json'
+    New-Item -ItemType Directory -Force (Split-Path $store) | Out-Null
+    Set-Content $store '{"version":7,"theme":"dark"}'
+    $p = StartApp 'stored-theme' @('-lang', 'zh-Hant')
+    try {
+        $hwnd = MainWindow $p
+        CheckShown $hwnd 'stored-theme: start'
+        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41)
+        Start-Sleep -Seconds 5
+        WindowShot 'stored-theme' $hwnd
+        $image = [Drawing.Bitmap]::new((Join-Path $Out 'stored-theme.png'))
+        $brightness = $image.GetPixel([int]($image.Width / 2), 16).GetBrightness() # the empty title bar
+        $image.Dispose()
+        Check ($brightness -lt 0.3) "a stored dark theme wins over a light system: brightness $brightness"
+        Quit $p 'stored-theme'
+    }
+    finally {
+        StopApp $p 'stored-theme'
+        Remove-Item $store
+    }
 }
 
 function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [switch]$type, [switch]$maximize) {
@@ -409,8 +436,10 @@ try {
     }
     [void][Win.Api]::SystemParametersInfo(0x9F, 0, [IntPtr]::Zero, 1)
     Start-Sleep -Seconds 3
+    Theme 1
     TrayAndLinks
     StartAtLogin
+    StoredTheme
 }
 finally {
     Remove-Item 'HKCU:\Software\Classes\aghub' -Recurse -ErrorAction SilentlyContinue
