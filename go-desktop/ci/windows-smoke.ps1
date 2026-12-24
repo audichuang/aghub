@@ -11,6 +11,7 @@ Add-Type -Namespace Win -Name Api -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, int param, IntPtr ptr, uint flags);
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfo")] public static extern bool GetWorkArea(uint action, int param, ref RECT rect, uint flags);
 [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
@@ -87,11 +88,12 @@ function ScreenRect {
     $r.Bottom = [Win.Api]::GetSystemMetrics(1)
     $r
 }
-function WindowShot([string]$name, $hwnd) {
+function FrameRect($hwnd) {
     $r = [Win.Api+RECT]::new()
     [void][Win.Api]::DwmGetWindowAttribute($hwnd, 9, [ref]$r, 16) # extended frame bounds
-    Shot $name $r
+    $r
 }
+function WindowShot([string]$name, $hwnd) { Shot $name (FrameRect $hwnd) }
 function Click([int]$x, [int]$y) {
     [void][Win.Api]::SetCursorPos($x, $y)
     Start-Sleep -Milliseconds 200
@@ -482,7 +484,13 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
         $client = [Win.Api+RECT]::new()
         [void][Win.Api]::GetClientRect($hwnd, [ref]$client)
         Say "     $run client $($client.Right)x$($client.Bottom) px, working set $([int]($p.WorkingSet64 / 1MB)) MB"
-        # At 150% the window does not fit a 1080-row screen.
+        $work = [Win.Api+RECT]::new()
+        [void][Win.Api]::GetWorkArea(0x30, 0, [ref]$work, 0) # SPI_GETWORKAREA
+        $frame = FrameRect $hwnd
+        $size = "$($frame.Right - $frame.Left)x$($frame.Bottom - $frame.Top)"
+        $room = "$($work.Right - $work.Left)x$($work.Bottom - $work.Top)"
+        Check ($frame.Right - $frame.Left -le $work.Right - $work.Left -and $frame.Bottom - $frame.Top -le $work.Bottom - $work.Top) "$run window $size fits the work area $room"
+        # At 150% 800 DIPs do not fit a 1080-row screen.
         if ($dpi -eq 96) { Check ($client.Right -eq 1200 -and $client.Bottom -eq 800) "$run page is 1200x800" }
         WindowShot "$run-window" $hwnd
         $named = SearchField $hwnd
