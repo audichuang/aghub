@@ -264,13 +264,16 @@ function TrayAndLinks {
     }
     finally { StopApp $p 'tray' }
 
-    $p = StartApp 'restore' @('-lang', 'zh-Hant')
+    # The registered command, with the app not running.
+    $p = StartApp 'restore' @('-lang', 'zh-Hant', '"aghub://import?type=skill&source=owner/repo&name=cold-skill"')
     try {
         $hwnd = MainWindow $p
         CheckShown $hwnd 'restore: start'
         Start-Sleep -Seconds 3
         $after = Bounds $hwnd
         Check ($after -eq $before) "the window comes back at $after, was $before"
+        $got = Until { Select-String -Quiet -SimpleMatch 'deep link: skill-market-install "cold-skill"' (Join-Path $Out 'restore.stderr.log') }
+        Check $got 'a link starts the app'
         Quit $p 'restore'
     }
     finally { StopApp $p 'restore' }
