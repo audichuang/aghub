@@ -126,7 +126,7 @@ Scenario 'folder dialog (MyGo call of the import panel, by folderpick.exe)' {
             if ($button) { Click $button }
         }
         Check ($p.WaitForExit(15000)) 'the folder dialog closed'
-        $got = (Get-Content -Raw -Encoding utf8 $stdout).Trim()
+        $got = "$(Get-Content -Raw -Encoding utf8 $stdout)".Trim()
         Check ($got -ceq $folder) "the chosen folder is '$got'"
     }
     finally { if (-not $p.HasExited) { $p.Kill() } }

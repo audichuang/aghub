@@ -45,7 +45,8 @@ jobs:
                       go build -overlay "$RUNNER_TEMP/overlay.json" -ldflags "-H=windowsgui" -o "bin/$arch/aghub-crash.exe" .
                       go build -o "bin/$arch/stubapi.exe" ./cmd/stubapi
                       go build -o "bin/$arch/probe.exe" ./ci/probe
-                      go build -o "bin/$arch/folderpick.exe" ./ci/env/folderpick
+                      # As the app: a console window would cover its dialog.
+                      go build -ldflags "-H=windowsgui" -o "bin/$arch/folderpick.exe" ./ci/env/folderpick
                   done
             - uses: actions/upload-artifact@v7
               with:
