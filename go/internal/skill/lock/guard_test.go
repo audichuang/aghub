@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/skill/profiletest"
 )
 
 // TestHolderChild is the other process: goroutines share the in-process state,
@@ -149,14 +151,16 @@ func TestLockPaths(t *testing.T) {
 	sep := string(os.PathSeparator)
 	must(t, os.Mkdir(filepath.Join(root, "sub"), 0o755))
 	spellings := []string{root, root + sep, root + sep + "sub" + sep + "..", root + sep + "never-created" + sep + ".."}
+	link := filepath.Join(t.TempDir(), "link")
+	must(t, os.Symlink(root, link))
+	spellings = append(spellings, link)
+	hop := filepath.Join(t.TempDir(), "hop")
+	must(t, os.Symlink(filepath.Join(root, "sub"), hop))
 	if runtime.GOOS != "windows" {
-		link := filepath.Join(t.TempDir(), "link")
-		must(t, os.Symlink(root, link))
-		spellings = append(spellings, link)
 		// ".." after a symlink is the parent of its target.
-		hop := filepath.Join(t.TempDir(), "hop")
-		must(t, os.Symlink(filepath.Join(root, "sub"), hop))
 		spellings = append(spellings, hop+"/..")
+	} else if got := Project(hop + `\..`).LockPath(); got == want {
+		t.Error(`Windows resolves ".." before it follows a link`)
 	}
 	for _, s := range spellings {
 		if got := Project(s).LockPath(); got != want {
@@ -189,11 +193,13 @@ func TestInteropWithRust(t *testing.T) {
 		t.Skip("set AGHUB_ORACLE to the released aghub-cli")
 	}
 	t.Run("project", func(t *testing.T) { interop(t, oracle, false) })
-	// A global install writes into the home, which on Windows is always the
-	// real profile (Known Folder API) that internal/parity owns meanwhile.
-	if runtime.GOOS != "windows" {
-		t.Run("global", func(t *testing.T) { interop(t, oracle, true) })
-	}
+	t.Run("global", func(t *testing.T) {
+		// A global install writes into the home.
+		if runtime.GOOS == "windows" {
+			profiletest.Claim(t)
+		}
+		interop(t, oracle, true)
+	})
 }
 
 // interop proves one lock excludes in both directions between this build and

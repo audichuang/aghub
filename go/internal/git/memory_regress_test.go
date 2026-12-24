@@ -175,7 +175,7 @@ func TestReleaseWaitsForEveryResolve(t *testing.T) {
 	}
 	g.Release(b) // releasing twice is harmless
 
-	origin := buildOrigin(t)
+	origin := buildOrigin(t, canLink)
 	clean := privateTemp(t)
 	s := NewGitShallow(0)
 	ref := SourceRef{URL: fileURL(origin), Ref: new("main")}
@@ -202,7 +202,7 @@ func failingBlobs(fail func() (HTTPResponse, error)) responder {
 }
 
 func TestNoTempLeftAfterFailure(t *testing.T) {
-	origin := buildOrigin(t)
+	origin := buildOrigin(t, canLink)
 	clean := privateTemp(t)
 	cutBody := func() (HTTPResponse, error) {
 		cut := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(errors.New("operation was canceled")))
@@ -643,7 +643,7 @@ func TestMaterializeWithoutUsableTempDir(t *testing.T) {
 		clean()
 	})
 	t.Run("git missing", func(t *testing.T) {
-		origin := buildOrigin(t)
+		origin := buildOrigin(t, canLink)
 		g, snap := resolveT(t, origin)
 		dir := t.TempDir()
 		for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
@@ -653,7 +653,7 @@ func TestMaterializeWithoutUsableTempDir(t *testing.T) {
 		sameTree(t, filepath.Join(dir, "d", "skills/music"), filepath.Join(origin, "skills/music"))
 	})
 	t.Run("git failing", func(t *testing.T) {
-		origin := buildOrigin(t)
+		origin := buildOrigin(t, canLink)
 		g, snap := resolveT(t, origin)
 		oid := gitT(t, origin, "rev-parse", "HEAD:skills/music/SKILL.md")
 		repo := must(g.cached(snap))

@@ -7,32 +7,43 @@ import (
 	"testing"
 )
 
-func unixOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("exec bit and symlinks are unix semantics")
-	}
-}
+// Like Rust, this build writes links only on unix: elsewhere a tree holding one
+// is refused. Fixtures carry a link only where it can be written.
+const canLink = runtime.GOOS != "windows"
+
+const linkRefused = "symlink not supported on this platform: "
 
 func TestStageModes(t *testing.T) {
-	unixOnly(t)
-	dest := filepath.Join(t.TempDir(), "staged")
-	check(t, StageTreeEntries([]StagedEntry{
+	entries := []StagedEntry{
 		{"plain.txt", []byte("plain"), Regular},
 		{"run.sh", []byte("#!/bin/sh\necho hi\n"), Executable},
 		{"nested/dir/deep.txt", []byte("deep"), Regular},
-		{"skills/a/link.md", []byte("SKILL.md"), Symlink},
 		{"vendored", nil, Gitlink},
-	}, []string{""}, dest))
+	}
+	link := StagedEntry{"skills/a/link.md", []byte("SKILL.md"), Symlink}
+	if canLink {
+		entries = append(entries, link)
+	} else if err := StageTreeEntries([]StagedEntry{link}, []string{""}, filepath.Join(t.TempDir(), "refused")); err == nil || err.Error() != linkRefused+link.Path {
+		t.Error(err)
+	}
+	dest := filepath.Join(t.TempDir(), "staged")
+	check(t, StageTreeEntries(entries, []string{""}, dest))
 	for path, want := range map[string]string{"plain.txt": "plain", "nested/dir/deep.txt": "deep"} {
 		if got := string(must(os.ReadFile(filepath.Join(dest, path)))); got != want {
 			t.Error(path, got)
 		}
 	}
-	if must(os.Stat(dest+"/run.sh")).Mode()&0o111 == 0 || must(os.Stat(dest+"/plain.txt")).Mode()&0o111 != 0 {
+	if _, err := os.Stat(dest + "/run.sh"); err != nil {
+		t.Error(err)
+	}
+	// Windows has no exec bit.
+	if runtime.GOOS != "windows" && (must(os.Stat(dest+"/run.sh")).Mode()&0o111 == 0 || must(os.Stat(dest+"/plain.txt")).Mode()&0o111 != 0) {
 		t.Error("exec bit")
 	}
-	if got := must(os.Readlink(dest + "/skills/a/link.md")); got != "SKILL.md" {
-		t.Error(got)
+	if canLink {
+		if got := must(os.Readlink(dest + "/skills/a/link.md")); got != "SKILL.md" {
+			t.Error(got)
+		}
 	}
 	if _, err := os.Lstat(dest + "/vendored"); err == nil {
 		t.Error("gitlink written")

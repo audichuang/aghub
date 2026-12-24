@@ -21,20 +21,26 @@ func fileURL(path string) string {
 	return "file://" + p
 }
 
-// buildOrigin is a repo with a sub-folder skill (executable, in-folder symlink)
-// plus an unrelated file.
-func buildOrigin(t *testing.T) string {
+// buildOrigin is a repo with a sub-folder skill (executable, and with linked an
+// in-folder symlink) plus an unrelated file. Mode bits and the link go straight
+// into the index, so no filesystem has to express them.
+func buildOrigin(t *testing.T, linked bool) string {
 	t.Helper()
-	unixOnly(t)
 	origin := filepath.Join(t.TempDir(), "origin")
 	writeT(t, origin+"/skills/music/SKILL.md", skillBody)
 	writeT(t, origin+"/skills/music/scripts/run.sh", "#!/bin/sh\necho hi\n")
-	check(t, os.Chmod(origin+"/skills/music/scripts/run.sh", 0o755))
-	check(t, os.Symlink("SKILL.md", origin+"/skills/music/link.md"))
 	writeT(t, origin+"/UNRELATED.txt", "noise\n")
 	gitT(t, origin, "init", "-q", "-b", "main")
 	gitT(t, origin, "add", "-A")
+	gitT(t, origin, "update-index", "--chmod=+x", "skills/music/scripts/run.sh")
+	if linked {
+		writeT(t, origin+"/.git/link-target", "SKILL.md")
+		oid := gitShell(t, origin, ".git/link-target", "hash-object", "-w", "--stdin")
+		gitT(t, origin, "update-index", "--add", "--cacheinfo", "120000,"+oid+",skills/music/link.md")
+	}
 	gitT(t, origin, "commit", "-q", "-m", "init")
+	// The working tree then matches the commit: link and mode included.
+	gitT(t, origin, "reset", "-q", "--hard")
 	return origin
 }
 
@@ -91,7 +97,7 @@ func resolveT(t *testing.T, origin string) (*GitShallow, RepoSnapshot) {
 }
 
 func TestShallowResolveAndTree(t *testing.T) {
-	origin := buildOrigin(t)
+	origin := buildOrigin(t, true)
 	g, snap := resolveT(t, origin)
 	if snap.CommitOID != gitT(t, origin, "rev-parse", "HEAD") || snap.TreeOID != gitT(t, origin, "rev-parse", "HEAD^{tree}") {
 		t.Fatal(snap)
@@ -134,7 +140,14 @@ func TestShallowResolveAndTree(t *testing.T) {
 }
 
 func TestShallowMaterializeMatchesClone(t *testing.T) {
-	origin := buildOrigin(t)
+	if !canLink {
+		g, snap := resolveT(t, buildOrigin(t, true))
+		err := g.Materialize(snap, []string{"skills/music"}, filepath.Join(t.TempDir(), "refused"))
+		if err == nil || err.Error() != "Git clone failed: Staging materialize failed: "+linkRefused+"skills/music/link.md" {
+			t.Error(err)
+		}
+	}
+	origin := buildOrigin(t, canLink)
 	ground := checkoutOf(t, origin)
 	g, snap := resolveT(t, origin)
 	dest := filepath.Join(t.TempDir(), "staged")

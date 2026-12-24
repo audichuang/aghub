@@ -16,17 +16,30 @@ import (
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/skill/profiletest"
 )
 
 // These compare against the released Rust binary; set AGHUB_ORACLE to run them.
 func oracle(t *testing.T) func(args ...string) ([]byte, error) {
 	bin := os.Getenv("AGHUB_ORACLE")
-	if bin == "" || runtime.GOOS == "windows" {
+	if bin == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("AGHUB_ORACLE is not set")
+		}
 		t.Skip("set AGHUB_ORACLE to the released aghub-cli")
 	}
 	home := t.TempDir()
-	env := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "XDG_CONFIG_HOME=" + home + "/config",
+	env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + home + "/config",
 		"XDG_DATA_HOME=" + home + "/data", "XDG_STATE_HOME=" + home + "/state", "AGHUB_DATA_DIR=" + home + "/aghub"}
+	if runtime.GOOS == "windows" {
+		profiletest.Claim(t)
+		env = append(env, "PATH="+filepath.Join(os.Getenv("SystemRoot"), "System32"))
+		for _, key := range []string{"SystemRoot", "TEMP", "TMP"} {
+			env = append(env, key+"="+os.Getenv(key))
+		}
+	} else {
+		env = append(env, "PATH=/usr/bin:/bin")
+	}
 	t.Setenv("XDG_STATE_HOME", home+"/state")
 	return func(args ...string) ([]byte, error) {
 		cmd := exec.Command(bin, append([]string{"-g", "-a", "claude"}, args...)...)

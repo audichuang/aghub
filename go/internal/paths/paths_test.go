@@ -23,20 +23,32 @@ func TestJoinKeepsPathsAsWritten(t *testing.T) {
 }
 
 func TestResolveExistingFollowsSymlinkBeforeDotDot(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlinks need privileges")
-	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(root+"/real/inner", 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "real", "inner"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(root+"/real/inner", root+"/link"); err != nil {
+	if err := os.Symlink(filepath.Join(root, "real", "inner"), filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ResolveExisting(root+"/link/../missing/leaf"), root+"/real/missing/leaf"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+	base, err := Canonicalize(root) // \\?\ form on Windows
+	if err != nil {
+		t.Fatal(err)
+	}
+	sep := string(os.PathSeparator)
+	// std::path::absolute collapses ".." before the filesystem sees it on Windows.
+	dotdot := filepath.Join(base, "real", "missing", "leaf")
+	if runtime.GOOS == "windows" {
+		dotdot = filepath.Join(base, "missing", "leaf")
+	}
+	for in, want := range map[string]string{
+		root + sep + "link" + sep + ".." + sep + "missing" + sep + "leaf": dotdot,
+		root + sep + "link" + sep + "missing":                             filepath.Join(base, "real", "inner", "missing"),
+	} {
+		if got := ResolveExisting(in); got != want {
+			t.Errorf("ResolveExisting(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

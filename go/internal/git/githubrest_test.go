@@ -98,12 +98,23 @@ func entryJSON(path, mode, oid string, size int) string {
 	return `{"path":"` + path + `","mode":"` + mode + `","type":"` + kind + `","sha":"` + oid + `","size":` + strconv.Itoa(size) + `}`
 }
 
-var cannedTree = treeJSONOf(
+var cannedLink = entryJSON("skills/music/link.md", "120000", musicLinkOID, 8)
+
+// cannedTree has no link where one cannot be written.
+var cannedTree = func() string {
+	tree := fullTree
+	if !canLink {
+		tree = strings.Replace(tree, cannedLink+",", "", 1)
+	}
+	return tree
+}()
+
+var fullTree = treeJSONOf(
 	entryJSON("README.md", "100644", readmeOID, 10),
 	entryJSON("skills", "040000", "deadbeef00000000000000000000000000000001", 0),
 	entryJSON("skills/music/SKILL.md", "100644", musicSkillOID, 60),
 	entryJSON("skills/music/scripts/run.sh", "100755", musicRunOID, 18),
-	entryJSON("skills/music/link.md", "120000", musicLinkOID, 8),
+	cannedLink,
 	entryJSON("skills/other/SKILL.md", "100644", otherSkillOID, 40),
 	entryJSON("skills/other/big.bin", "100644", otherBigOID, 52428800),
 )
@@ -139,7 +150,6 @@ func wantFallback(t *testing.T, err error) {
 }
 
 func TestRestFetchesOnlyTheSelectedSkill(t *testing.T) {
-	unixOnly(t)
 	g, f := backendWith(happy)
 	snap := must(g.Resolve(githubRef, nil))
 	if snap != (RepoSnapshot{commitOID, treeOID, "2026-07-17T00:00:00Z"}) {
@@ -158,7 +168,12 @@ func TestRestFetchesOnlyTheSelectedSkill(t *testing.T) {
 		}
 	}
 	slices.Sort(blobs)
-	if !slices.Equal(blobs, []string{musicSkillOID, musicRunOID, musicLinkOID}) {
+	want := []string{musicSkillOID, musicRunOID}
+	files := []string{"skills/music/SKILL.md", "skills/music/scripts/run.sh"}
+	if canLink {
+		want, files = append(want, musicLinkOID), append(files, "skills/music/link.md")
+	}
+	if !slices.Equal(blobs, want) {
 		t.Error(blobs)
 	}
 	if got := f.requests()[0].URL; got != "https://api.github.com/repos/acme/skills/commits/main" {
@@ -167,7 +182,7 @@ func TestRestFetchesOnlyTheSelectedSkill(t *testing.T) {
 	if f.count("/commits/") != 1 {
 		t.Error("exactly one tip resolve")
 	}
-	for _, p := range []string{"skills/music/SKILL.md", "skills/music/scripts/run.sh", "skills/music/link.md"} {
+	for _, p := range files {
 		if _, err := os.Lstat(dest + "/" + p); err != nil {
 			t.Error(err)
 		}
@@ -264,7 +279,6 @@ func TestRestDeadline(t *testing.T) {
 }
 
 func TestRestTreeAndBlobsShareOneDeadline(t *testing.T) {
-	unixOnly(t)
 	var checked atomic.Bool
 	g, _ := backendWith(func(r HTTPRequest) (HTTPResponse, error) {
 		if strings.Contains(r.URL, "/git/trees/") {
@@ -302,6 +316,28 @@ func TestRestEscapingSymlinkIsAHardError(t *testing.T) {
 	}
 }
 
+func TestRestLinkIsWrittenOrRefused(t *testing.T) {
+	g, _ := backendWith(func(r HTTPRequest) (HTTPResponse, error) {
+		if strings.Contains(r.URL, "/git/trees/") {
+			return reply(200, fullTree)
+		}
+		return happy(r)
+	})
+	dest := filepath.Join(t.TempDir(), "staged")
+	err := g.Materialize(must(g.Resolve(githubRef, nil)), []string{"skills/music"}, dest)
+	if !canLink {
+		if err == nil || IsRestFallback(err) ||
+			err.Error() != "Git clone failed: Staging materialize failed: "+linkRefused+"skills/music/link.md" {
+			t.Error(err)
+		}
+		return
+	}
+	check(t, err)
+	if got := must(os.Readlink(dest + "/skills/music/link.md")); got != "SKILL.md" {
+		t.Error(got)
+	}
+}
+
 func TestRestRequestBudget(t *testing.T) {
 	const shared, support = "abababababababababababababababababababab", "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
 	g, f := backendWith(func(r HTTPRequest) (HTTPResponse, error) {
@@ -323,7 +359,6 @@ func TestRestRequestBudget(t *testing.T) {
 }
 
 func TestRestTreeFetchedOnceAndKeptAcrossResolves(t *testing.T) {
-	unixOnly(t)
 	g, f := backendWith(happy)
 	snap := must(g.Resolve(githubRef, nil))
 	tmp := t.TempDir()
@@ -467,7 +502,7 @@ func TestRestAbortedBatchReconcilesTheTally(t *testing.T) {
 }
 
 func TestRestMaterializeMatchesClone(t *testing.T) {
-	origin := buildOrigin(t)
+	origin := buildOrigin(t, canLink)
 	ground := checkoutOf(t, origin)
 	tree := must(walkTree(origin+"/.git", gitT(t, origin, "rev-parse", "HEAD^{tree}")))
 	var entries, oids []string

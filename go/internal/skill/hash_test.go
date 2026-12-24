@@ -157,8 +157,8 @@ func TestCoveringAll(t *testing.T) {
 		p := filepath.Join(dir, "sub", skipped)
 		must(t, os.Mkdir(filepath.Dir(p), 0o755))
 		switch {
-		case runtime.GOOS == "windows" && (skipped == "link" || skipped == "socket"):
-			continue
+		case runtime.GOOS == "windows" && skipped == "socket":
+			continue // Go cannot make a socket file Windows reports as one
 		case skipped == "link":
 			must(t, os.Symlink(filepath.Join(dir, "a.txt"), p))
 		case skipped == "socket":

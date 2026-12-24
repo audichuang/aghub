@@ -3,7 +3,6 @@ package skill
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -100,9 +99,6 @@ func TestRustHash(t *testing.T) {
 		}
 	})
 	t.Run("symlinks_are_skipped_not_followed", func(t *testing.T) {
-		if runtime.GOOS == "windows" {
-			t.Skip("unix test")
-		}
 		dir := tree(t, map[string]string{"real.txt": "r"})
 		outside := tree(t, map[string]string{"secret": "s"})
 		must(t, os.Symlink(filepath.Join(dir, "real.txt"), filepath.Join(dir, "link.txt")))
