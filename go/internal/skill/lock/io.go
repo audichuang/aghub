@@ -167,6 +167,18 @@ func EnsureWritable(global bool, projectRoot string) error {
 	return nil
 }
 
+// atPath names the temp file that could not be created or written, as Rust's
+// tempfile does; its other steps fail without a name.
+func atPath(err error) error {
+	var failed *fs.PathError
+	if !errors.As(err, &failed) {
+		return err
+	}
+	own := IOError(err)
+	own.Msg += fmt.Sprintf(" at path %q", failed.Path)
+	return own
+}
+
 // AtomicWrite writes content to a unique temp file beside path, syncs it and
 // renames it over path, keeping an existing file's mode (else 0644).
 func AtomicWrite(path string, content []byte) (err error) {
@@ -181,14 +193,7 @@ func AtomicWrite(path string, content []byte) (err error) {
 	}
 	tmp, err := os.CreateTemp(dir, ".lock.*")
 	if err != nil {
-		// Rust's tempfile names the file it could not create.
-		var failed *fs.PathError
-		if errors.As(err, &failed) {
-			own := IOError(err)
-			own.Msg += fmt.Sprintf(" at path %q", failed.Path)
-			return own
-		}
-		return err
+		return atPath(err)
 	}
 	defer func() {
 		tmp.Close()
@@ -197,7 +202,7 @@ func AtomicWrite(path string, content []byte) (err error) {
 		}
 	}()
 	if _, err := tmp.Write(content); err != nil {
-		return err
+		return atPath(err)
 	}
 	if runtime.GOOS != "windows" {
 		mode := fs.FileMode(0o644)

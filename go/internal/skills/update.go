@@ -2,6 +2,7 @@ package skills
 
 import (
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -11,7 +12,6 @@ import (
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
 	"github.com/audichuang/aghub/go/internal/skill"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Patch is what `update skills` changes; nil keeps the current value. Tools
@@ -96,7 +96,7 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 }
 
 // replaceFile is std::fs::write without its window of a truncated file: the new
-// text is renamed over the old, keeping its mode, and a link stays a link.
+// text is renamed over the old, keeping its metadata, and a link stays a link.
 func replaceFile(path string, content []byte) error {
 	target, err := canonical(path)
 	if err != nil {
@@ -108,13 +108,51 @@ func replaceFile(path string, content []byte) error {
 		return err
 	}
 	file.Close()
-	err = lock.AtomicWrite(target, content)
-	var failed *lock.Error
-	if errors.As(err, &failed) && failed.Kind == lock.KindPermissionDenied {
-		// A folder that takes no new file still lets Rust write the file.
+	if err = swapIn(target, content); errors.Is(err, fs.ErrPermission) {
+		// A folder that takes no new file, or an owner this user cannot give,
+		// still lets Rust write the file.
 		return os.WriteFile(target, content, 0o666)
 	}
 	return err
+}
+
+// swapIn renames a copy of target holding content over it.
+func swapIn(target string, content []byte) error {
+	dir, _ := splitLeaf(target)
+	reserved, err := os.CreateTemp(dir, ".lock.*")
+	if err != nil {
+		return err
+	}
+	tmp := reserved.Name()
+	defer os.Remove(tmp) // gone already after the rename
+	reserved.Close()
+	// Only a missing target can be cloned with everything it carries.
+	if err := os.Remove(tmp); err != nil {
+		return err
+	}
+	if err := copyFile(target, tmp); err != nil {
+		return err
+	}
+	// A refusal sends the caller to the in-place write: the owner must not change.
+	if err := copyOwner(target, tmp); err != nil {
+		return err
+	}
+	copyXattrs(target, tmp)
+	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if _, err := file.Write(content); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, target)
 }
 
 // The frontmatter keys model.Skill owns; every other key is the author's and is

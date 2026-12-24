@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
@@ -24,18 +25,24 @@ type step struct {
 	args string // words; <ROOT>, <HOME> and <PROJ> are replaced
 	argv []string
 	do   func(*sandbox) // changes the sandbox instead of running a command
+	full string         // ulimit -f: a write past so many blocks fails, "" = no limit
 }
 
 func run(args string) step          { return step{args: args} }
 func argv(args ...string) step      { return step{argv: args} }
 func change(do func(*sandbox)) step { return step{do: do} }
-func inProjectDir(s *sandbox)       { s.mkdir(filepath.Join(s.Project, ".claude")); s.Dir = s.Project }
+func limited(blocks, args string) step {
+	return step{args: args, full: blocks}
+}
+func inProjectDir(s *sandbox) { s.mkdir(filepath.Join(s.Project, ".claude")); s.Dir = s.Project }
 
 type writeCase struct {
 	name     string
 	fixture  func(*sandbox)
 	steps    []step
 	unixOnly bool
+	// outputOnly: the files differ on purpose, the reason is at the case.
+	outputOnly bool
 }
 
 // Rust's tempfile and Go name a lock temp file with their own random suffix.
@@ -43,7 +50,16 @@ var tempName = regexp.MustCompile(`\.lock\.[0-9A-Za-z]+`)
 
 var timestamp = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?`)
 
-// tree lists what is in the sandbox: type and mode, content or link target.
+// stamp is a file's write time when a fixture set it, not when a run did.
+func stamp(info fs.FileInfo) string {
+	if time.Since(info.ModTime()) < time.Hour {
+		return ""
+	}
+	return info.ModTime().UTC().Format(" 2006-01-02 15:04:05")
+}
+
+// tree lists what is in the sandbox: type and mode, content or link target,
+// extended attributes and old write times.
 func tree(s *sandbox) string {
 	var out strings.Builder
 	roots := []string{s.Root}
@@ -75,13 +91,13 @@ func tree(s *sandbox) string {
 				target, _ := os.Readlink(path)
 				fmt.Fprintf(&out, "%s -> %s\n", rel, s.normalize(target))
 			case info.IsDir():
-				fmt.Fprintf(&out, "%s/ %v\n", rel, info.Mode().Perm())
+				fmt.Fprintf(&out, "%s/ %v%s%s\n", rel, info.Mode().Perm(), xattrs(path), stamp(info))
 			default:
 				content, err := os.ReadFile(path)
 				if err != nil {
 					content = []byte("unreadable")
 				}
-				fmt.Fprintf(&out, "%s %v %q\n", rel, info.Mode().Perm(), timestamp.ReplaceAllString(s.normalize(string(content)), "<TIME>"))
+				fmt.Fprintf(&out, "%s %v %q%s%s\n", rel, info.Mode().Perm(), timestamp.ReplaceAllString(s.normalize(string(content)), "<TIME>"), xattrs(path), stamp(info))
 			}
 			return nil
 		})
@@ -119,7 +135,13 @@ func checkWrite(t *testing.T, c writeCase) {
 			for i, a := range args {
 				expanded[i] = strings.NewReplacer("<ROOT>", s.Root, "<HOME>", s.Home, "<PROJ>", s.Project).Replace(a)
 			}
-			r := s.exec(bin, expanded...)
+			var r result
+			if st.full == "" {
+				r = s.exec(bin, expanded...)
+			} else {
+				s.Vars[asCLI] = oracleVersion // the oracle does not read it
+				r = s.exec("/bin/sh", append([]string{"-c", `trap "" XFSZ; ulimit -f "$0"; exec "$@"`, st.full, bin}, expanded...)...)
+			}
 			r.stdout = tempName.ReplaceAllString(s.normalize(r.stdout), ".lock.*")
 			r.stderr = tempName.ReplaceAllString(s.normalize(r.stderr), ".lock.*")
 			out = append(out, observed{r, tree(s)})
@@ -145,7 +167,7 @@ func checkWrite(t *testing.T, c writeCase) {
 		if g.stderr != w.stderr {
 			t.Errorf("%s: stderr differs\n--- oracle\n%s--- go\n%s", label, w.stderr, g.stderr)
 		}
-		if g.tree != w.tree {
+		if g.tree != w.tree && !c.outputOnly {
 			t.Fatalf("%s: files differ\n--- oracle\n%s--- go\n%s", label, w.tree, g.tree)
 		}
 	}
@@ -525,6 +547,59 @@ func TestSkillUpdates(t *testing.T) {
 		}},
 	}
 	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })
+	}
+}
+
+// aged gives a file an old write time and an extended attribute.
+func aged(rel string) func(*sandbox) {
+	return func(s *sandbox) {
+		then := time.Unix(1_000_000_000, 0)
+		if err := os.Chtimes(s.at(rel), then, then); err != nil {
+			s.t.Fatal(err)
+		}
+		setXattr(s.t, s.at(rel))
+	}
+}
+
+func TestSkillWritesFileMetadata(t *testing.T) {
+	for _, c := range []writeCase{
+		{name: "add", fixture: all(source, aged("src/pk/SKILL.md"), aged("src/pk/scripts/run.sh")), steps: []step{
+			run("add skills --from <ROOT>/src/pk --json"),
+			run("add skills --from <ROOT>/src/pk --name renamed --json"),
+		}},
+		{name: "update", fixture: all(put("home/.claude/skills/a/SKILL.md", manifest("a")), aged("home/.claude/skills/a/SKILL.md")), steps: []step{
+			run("update skills a --json"),
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })
+	}
+}
+
+// A write that fails half way, at each file a command writes.
+func TestSkillWritesDiskFull(t *testing.T) {
+	const from = "add skills --from <ROOT>/src/pk"
+	big := all(source, put("src/pk/big", strings.Repeat("x", 100_000)))
+	longLock := lockFor("other", "o/r", "github", strings.Repeat("u", 5000))
+	long := "update skills a -d " + strings.Repeat("n", 5000)
+	cases := []writeCase{
+		{name: "file larger than the limit", fixture: big, steps: []step{limited("50", from), limited("50", from+" --name other --json")}},
+		{name: "nothing fits", fixture: source, steps: []step{
+			limited("0", from), limited("0", from+" --json"), limited("0", from+" --name other"), limited("0", from+" --name other --json"),
+			limited("0", "add skills --name manual"), run("add skills --name manual --json"),
+		}},
+		{name: "lock does not fit", fixture: all(source, longLock), steps: []step{
+			limited("2", from), limited("2", "-v "+from), limited("2", from+" --json"), limited("2", from+" --name other --json"),
+			limited("2", "add skills --name manual --json"), run(from + " --json"),
+		}},
+		{name: "project lock does not fit", fixture: all(source, inProjectDir), steps: []step{limited("0", "-p "+from+" --json")}},
+		{name: "agents", steps: []step{limited("0", "agents disable zed --json"), limited("0", "agents enable zed")}},
+		// Rust truncates the manifest here; TestReplaceFileOnAFullDisk pins that Go does not.
+		{name: "update", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []step{limited("2", long)}},
+		{name: "update json", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []step{limited("2", long+" --json")}},
+	}
+	for _, c := range cases {
+		c.unixOnly = true
 		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })
 	}
 }
