@@ -51,9 +51,11 @@ foreach ($case in $Cases -split ',') {
             $value = $variant.Substring(4)
             reg add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' /v LongPathsEnabled /t REG_DWORD /d $value /f | Out-Null
             "LongPathsEnabled = $((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem').LongPathsEnabled)"
-            # Sandboxes add about 25 characters, so projects stay startable and
-            # their skill files pass 260.
-            $env:AGHUB_PARITY_BASE = Get-Long "$base\$variant-$user" 215
+            # Sandboxes add 19 characters and the project 5 more, so projects
+            # stay startable and the files of their skills pass 260. The lock
+            # files stay just short of it: Rust cannot write one that does not
+            # (TestLongProjectLock).
+            $env:AGHUB_PARITY_BASE = Get-Long "$base\$variant-$user" 209
             New-Item -ItemType Directory -Force $env:AGHUB_PARITY_BASE | Out-Null
         }
         'subst' {

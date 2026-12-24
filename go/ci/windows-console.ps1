@@ -70,12 +70,18 @@ $ui.BufferSize = [Management.Automation.Host.Size]::new(200, 3000)
 Clear-Host
 . "$env:CLI_WORK\shell.ps1"
 $code = $LASTEXITCODE
-$cells = $ui.GetBufferContents([Management.Automation.Host.Rectangle]::new(0, 0, 199, $ui.CursorPosition.Y))
-$lines = foreach ($y in 0..($cells.GetLength(0) - 1)) {
-    $line = foreach ($x in 0..($cells.GetLength(1) - 1)) {
-        if ($cells[$y, $x].BufferCellType -ne 'Trailing') { $cells[$y, $x].Character }
-    }
-    (-join $line).TrimEnd()
+# Not GetBufferContents: under code page 65001 it loses the wide characters.
+Add-Type -Namespace Native -Name Screen -MemberDefinition @"
+[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int which);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+public static extern bool ReadConsoleOutputCharacterW(IntPtr console, [Out] char[] text, uint length, uint coord, out uint read);
+"@
+$handle = [Native.Screen]::GetStdHandle(-11)
+$text = [char[]]::new(200)
+$lines = foreach ($y in 0..$ui.CursorPosition.Y) {
+    $read = [uint32]0
+    $null = [Native.Screen]::ReadConsoleOutputCharacterW($handle, $text, 200, [uint32]($y -shl 16), [ref]$read)
+    ([string]::new($text, 0, $read)).TrimEnd()
 }
 [IO.File]::WriteAllText($env:CLI_OUT, ($lines -join "`n"))
 exit $code

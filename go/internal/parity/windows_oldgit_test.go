@@ -40,8 +40,12 @@ func TestOldGit(t *testing.T) {
 			want := one("o", oracleBin)
 			got := one("g", goBin)
 			t.Logf("oracle exit %d\n%s%s\ngo exit %d\n%s%s", want.code, want.stdout, want.stderr, got.code, got.stdout, got.stderr)
-			// git's own words for an option it does not have.
-			if got != want && !strings.Contains(got.stdout+got.stderr, "unknown option") {
+			// source diff passes on git's words for the option it lacks (clone
+			// --no-tags is from git 2.14); check has no place for them and
+			// calls the source uncheckable.
+			said := strings.Contains(got.stdout+got.stderr, "unknown option")
+			uncheckable := strings.HasPrefix(args, "check ") && strings.Contains(got.stdout, `"uncheckable"`)
+			if got != want && !said && !uncheckable {
 				t.Error("differs from the oracle without saying what git lacks")
 			}
 		})

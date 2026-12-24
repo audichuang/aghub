@@ -3,7 +3,11 @@
 param([int]$DevMode)
 $ErrorActionPreference = 'Stop'
 "--- standard user: $(whoami)"
-"profile: $env:USERPROFILE"
+"profile: $env:USERPROFILE, temp: $env:TEMP"
+if ($env:USERPROFILE -ne [Environment]::GetFolderPath('UserProfile') -or $env:USERPROFILE -notlike '*測試 使用者*') {
+    throw 'the process is not in its own profile'
+}
+if (Get-ChildItem env: | Where-Object Value -Match 'runneradmin') { throw "the administrator's environment leaked in" }
 whoami /groups
 whoami /priv
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()

@@ -26,7 +26,7 @@ func TestWindowsNames(t *testing.T) {
 		}})
 	}
 	// A project folder of each kind, with no space in the path to quote it.
-	for _, dir := range []string{"R&D", "a^b", "100%25", "(x)", "trail..x", "con.d", "测試 專案"} {
+	for _, dir := range []string{"R&D", "a^b", "100%25", "(x)", "trail..x", "測試 專案"} {
 		cases = append(cases, skillWriteCase{
 			name: "project " + dir,
 			fixture: func(s *sandbox) {

@@ -59,7 +59,7 @@ foreach ($item in Get-ChildItem env:) {
 }
 if (-not $DevMode) { $vars.AGHUB_CI_NOSYMLINK = '1'; $vars.AGHUB_CI_SKIPS = (@($env:AGHUB_CI_SKIPS, 'windows-nosymlink') | Where-Object { $_ }) -join ',' }
 
-$script = @('[Console]::OutputEncoding = [Text.UTF8Encoding]::new()')
+$script = @('[Console]::OutputEncoding = [Text.UTF8Encoding]::new()', ". $(Quote "$root\repo\go\ci\windows-userenv.ps1")")
 $script += $vars.GetEnumerator() | ForEach-Object { "`$env:$($_.Key) = $(Quote $_.Value)" }
 $script += "Set-Location $(Quote "$root\repo\go")"
 $script += "& $(Quote "$root\repo\go\ci\windows-proof.ps1") -DevMode $DevMode"
