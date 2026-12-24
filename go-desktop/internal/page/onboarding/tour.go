@@ -112,34 +112,40 @@ func (c *controller) overlay(t *tour) {
 			s.Width(func() float32 { return stage.Get().W }), s.Height(func() float32 { return stage.Get().H }),
 		)
 	})
+	target := func() ui.Rect {
+		b := stage.Peek()
+		return ui.Rect{X: b.X + stagePadding, Y: b.Y + stagePadding, W: b.W - 2*stagePadding, H: b.H - 2*stagePadding}
+	}
 	ui.DynamicOn(t.index.Get, func(i int) {
 		st := t.steps[i]
 		place := aligns[st.align]
 		place.Side, place.Offset, place.EdgeMargin = st.side, 10, 11
-		ui.AttachTo(spot, place, func(el ui.Element) { c.popover(el, t, i) })
+		ui.AttachTo(spot, place, func(el ui.Element) { c.popover(el, t, i, target) })
 	})
 }
 
-// arrow is driver.js's triangle from the popover's edge to the target.
-func arrow(r ui.Rect, side ui.Side, align int) *ui.Path {
-	const size, inset = 7, 15
-	// along is where on the edge from..from+length the arrow sits.
-	along := func(from, length float32) float32 {
-		return [...]float32{start: from + inset, center: from + length/2, end: from + length - inset}[align]
+// arrow is the block from the edge of the popover r to target, at the middle
+// of what the two share of that edge: onboarding.css colors all four borders of
+// driver.js's triangle, which fills its square.
+func arrow(r, target ui.Rect, side ui.Side, align int) ui.Rect {
+	const size, inset = 10, 15
+	along := func(from, length, lo, hi float32) float32 {
+		to := from + length
+		at := (min(max(lo, from), to)+min(max(hi, from), to))/2 - from
+		if lo <= from && hi >= to {
+			at = [...]float32{start: inset + size/2, center: length / 2, end: length - inset - size/2}[align]
+		}
+		return from + min(max(at-size/2, inset), length-inset-size)
 	}
-	p := new(ui.Path)
+	y := along(r.Y, r.H, target.Y, target.Y+target.H)
 	switch side {
 	case ui.SideRight:
-		y := along(r.Y, r.H)
-		p.MoveTo(r.X, y-size).LineTo(r.X-size, y).LineTo(r.X, y+size)
+		return ui.Rect{X: r.X - size, Y: y, W: size, H: size}
 	case ui.SideLeft:
-		x, y := r.X+r.W, along(r.Y, r.H)
-		p.MoveTo(x, y-size).LineTo(x+size, y).LineTo(x, y+size)
+		return ui.Rect{X: r.X + r.W, Y: y, W: size, H: size}
 	default:
-		x := along(r.X, r.W)
-		p.MoveTo(x-size, r.Y).LineTo(x, r.Y-size).LineTo(x+size, r.Y)
+		return ui.Rect{X: along(r.X, r.W, target.X, target.X+target.W), Y: r.Y - size, W: size, H: size}
 	}
-	return p.Close()
 }
 
 // around is r with a rounded hole cut out of it.
@@ -153,13 +159,13 @@ func around(r, hole ui.Rect, radius float32) *ui.Path {
 		FillRule(ui.EvenOdd)
 }
 
-func (c *controller) popover(panel ui.Element, t *tour, i int) {
+func (c *controller) popover(panel ui.Element, t *tour, i int, target func() ui.Rect) {
 	st, tr := t.steps[i], c.e.T
 	panel.Role(ui.RoleDialog).Label(st.title).Style(
-		s.MinWidth(304), s.MaxWidth(350), s.Padding(16), s.Radius(stageRadius), s.Background(kit.Surface),
+		s.MinWidth(304), s.MaxWidth(352), s.Padding(16), s.Radius(stageRadius), s.Background(kit.Surface),
 		s.BorderWidth(1), s.BorderColor(kit.Border), s.Shadow(kit.OverlayShadow), s.Align(s.Stretch),
 	)
-	panel.DrawOver(func(p *ui.Painter, r ui.Rect) { p.FillPath(arrow(r, st.side, st.align), kit.Surface) })
+	panel.DrawOver(func(p *ui.Painter, r ui.Rect) { p.Fill(arrow(r, target(), st.side, st.align), kit.Surface, 0) })
 	panel.Children(func() {
 		ui.Text(st.title).Role(ui.RoleHeading).Level(2).Style(
 			s.FontSize(15), s.FixedLineHeight(21), s.FontWeight(s.Semibold), s.TextColor(kit.Foreground), s.PaddingRight(kit.Space5),
@@ -186,7 +192,7 @@ func (c *controller) popover(panel ui.Element, t *tour, i int) {
 			s.Cursor(s.CursorPointer),
 		)
 		x.OnClick(c.close)
-		x.Children(func() { kit.Icon("XMark", 14, kit.Foreground) })
+		x.Children(func() { kit.Text("×", 18, 28, kit.Foreground).Style(s.FontWeight(s.Bold)) })
 	})
 }
 
