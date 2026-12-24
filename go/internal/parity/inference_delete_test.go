@@ -267,7 +267,7 @@ func tree(s *sandbox, modes bool) string {
 	roots := []string{s.Root}
 	if runtime.GOOS == "windows" { // the home is the real profile
 		roots = nil
-		for _, dir := range []string{".claude", ".codex", ".config"} {
+		for _, dir := range []string{".claude", ".codex", ".config/opencode"} {
 			roots = append(roots, filepath.Join(s.Home, dir))
 		}
 		for _, name := range []string{"app", "codex", "config", "data", "keys.json"} {
