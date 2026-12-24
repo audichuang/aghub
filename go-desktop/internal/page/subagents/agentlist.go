@@ -77,7 +77,10 @@ func (v *view) agentList(l agentList) {
 		kit.Text(l.empty, kit.TextSm, kit.LineSm, kit.Muted)
 		return
 	}
-	ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Stretch), s.NoShrink(true)).Role(ui.RoleGroup).Label(l.name).Children(func() {
+	// HeroUI's CheckboxGroup puts 16 over every box, on top of the list's gap.
+	ui.Column().Style(
+		s.PaddingTop(kit.Space4), s.Gap(kit.Space4+kit.Space0_5), s.Align(s.Stretch), s.NoShrink(true),
+	).Role(ui.RoleGroup).Label(l.name).Children(func() {
 		for _, a := range l.agents {
 			checked := ui.NewSignal(slices.Contains(l.selected.Peek(), a.ID))
 			ui.Watch(func() bool { return slices.Contains(l.selected.Get(), a.ID) }, func(on, _ bool) { checked.Set(on) })
@@ -95,26 +98,28 @@ func (v *view) agentList(l agentList) {
 					// React names these marks with keys no language has ("processing",
 					// "success", "failed"); these say the same with ones there are.
 					ui.DynamicOn(func() under { return under{l.states.Get()[a.ID], l.diff(a.ID)} }, func(u under) {
-						switch u.state.status {
-						case pending:
-							kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("applying"))
-						case succeeded:
-							kit.Icon("CheckCircle", 14, kit.Success).Label(t.T("done"))
-						case refused:
-							kit.Icon("XCircle", 14, kit.Danger).Label(t.T("unknownError"))
-							if u.state.err != "" {
-								kit.Text(u.state.err, kit.TextXS, kit.LineXS, kit.Danger).Role(ui.RoleAlert).Label(u.state.err)
+						ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Start)).Children(func() {
+							switch u.state.status {
+							case pending:
+								kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("applying")).Style(s.AlignSelf(s.Start))
+							case succeeded:
+								kit.Icon("CheckCircle", 14, kit.Success).Label(t.T("done")).Style(s.AlignSelf(s.Start))
+							case refused:
+								kit.Icon("XCircle", 14, kit.Danger).Label(t.T("unknownError")).Style(s.AlignSelf(s.Start))
+								if u.state.err != "" {
+									kit.Text(u.state.err, kit.TextXS, kit.LineXS, kit.Danger).Role(ui.RoleAlert).Label(u.state.err)
+								}
+							default:
+								text, color := t.T(u.diff), kit.Muted //keys: adding removing alreadyAdded unconfigured
+								switch u.diff {
+								case "adding":
+									text, color = "+ "+text, kit.Success
+								case "removing":
+									text, color = "− "+text, kit.Danger
+								}
+								kit.Text(text, kit.TextXS, kit.LineXS, color).Style(faded)
 							}
-						default:
-							text, color := t.T(u.diff), kit.Muted //keys: adding removing alreadyAdded unconfigured
-							switch u.diff {
-							case "adding":
-								text, color = "+ "+text, kit.Success
-							case "removing":
-								text, color = "− "+text, kit.Danger
-							}
-							kit.Text(text, kit.TextXS, kit.LineXS, color).Style(faded)
-						}
+						})
 					})
 				})
 			})

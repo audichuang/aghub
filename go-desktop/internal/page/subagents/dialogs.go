@@ -20,6 +20,10 @@ import (
 
 const dialogWidth = 512 // sm:max-w-lg
 
+// bodyInset is the p-4 of these dialogs' bodies, less the 3 HeroUI's -m-[3px]
+// takes back at the sides.
+var bodyInset = s.Padding(kit.Space4, 13)
+
 type dialog struct {
 	show  func() // opens it, with nothing left of the last time
 	build func() // makes it, where it can outlive what show was called from
@@ -121,7 +125,7 @@ func (v *view) manageDialog(key string) dialog {
 		kit.Modal(open, kit.ModalOptions{Title: t.T("manageAgents"), Width: dialogWidth, Close: t.T("menu.close")}, func() {
 			st := st
 			usable := v.data.Peek().capable("global")
-			ui.Column().Style(s.Padding(kit.Space2, 0), s.Align(s.Stretch), s.NoShrink(true), s.When(st.applying.Get, s.Opacity(.5))).Children(func() {
+			ui.Column().Style(bodyInset, s.Align(s.Stretch), s.NoShrink(true), s.When(st.applying.Get, s.Opacity(.5))).Children(func() {
 				v.agentList(agentList{
 					agents: usable, selected: st.selected, states: st.states, disabled: st.applying.Get,
 					name: t.T("selectAgentsForSubAgent"), empty: t.T("noTargetAgents"),
@@ -263,7 +267,11 @@ func (v *view) transferDialog(key string) dialog {
 			for _, p := range st.projects {
 				st.lists[p.Path] = page.Use(v.e, query.SubAgentList(v.e.API, "project", p.Path))
 			}
-			ui.Column().Style(s.Padding(kit.Space2, 0), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+			// While copying, React's line stands outside the body and the footer
+			// loses its margin: 8 lies under the line, not 16 and the footer's 20.
+			ui.Column().Style(
+				bodyInset, s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true), s.When(st.applying.Get, s.MarginBottom(-28)),
+			).Children(func() {
 				kit.Text(t.T("transferDescription", "name", source.Name), kit.TextSm, kit.LineSm, kit.Muted)
 				if len(st.projects) == 0 {
 					kit.Text(t.T("noTransferDestinations"), kit.TextSm, kit.LineSm, kit.Muted)
@@ -311,7 +319,9 @@ func (v *view) destination(st *transferState, of string) {
 	for i, p := range st.projects {
 		paths[i] = p.Path
 	}
-	ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
+	// React spaces these labels with space-y-2, which does nothing to an inline
+	// label: what follows sits against it.
+	ui.Column().Style(s.Align(s.Stretch)).Children(func() {
 		label := kit.Label(t.T("selectDestinationScope"))
 		kit.SelectBox(st.scope, paths, kit.SelectOptions{
 			Secondary: true, NoMark: true, Name: name, Placeholder: t.T("selectScopePlaceholder"),
@@ -327,7 +337,7 @@ func (v *view) destination(st *transferState, of string) {
 			return
 		}
 		agents := v.data.Peek().capable("project")
-		ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Align(s.Stretch)).Children(func() {
 			heading := t.T("selectAgentsForCopy", "destination", name(path))
 			kit.Label(heading)
 			ui.Column().Style(s.Align(s.Stretch), s.When(st.applying.Get, s.Opacity(.5))).Children(func() {

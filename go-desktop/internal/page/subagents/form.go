@@ -32,8 +32,10 @@ func (f fields) valid() bool {
 	return !blank(f.name.Peek()) && !blank(f.description.Peek()) && !blank(f.instruction.Peek())
 }
 
-// show makes the three fields. namePlaceholder is the create form's alone.
-func (v *view) show(f fields, namePlaceholder string) {
+// show makes the three fields and, after them, the buttons: the React form
+// sets them closer than it does the fieldsets. namePlaceholder is the create
+// form's alone.
+func (v *view) show(f fields, namePlaceholder string, buttons func()) {
 	t := v.e.T
 	required := func(value *ui.Signal[string], message string) kit.FieldOptions {
 		return kit.FieldOptions{Required: true, Error: func() string {
@@ -57,14 +59,17 @@ func (v *view) show(f fields, namePlaceholder string) {
 		kit.Field(t.T("subAgentDescription"), required(f.description, t.T("validationDescriptionRequired")),
 			input(f.description, t.T("subAgentDescriptionPlaceholder")))
 	}, nil)
-	kit.Fieldset("", func() {
-		kit.Field(t.T("subAgentInstruction"), required(f.instruction, t.T("validationInstructionRequired")), func() ui.Element {
-			in := kit.TextArea(f.instruction, 2, true)
-			in.Placeholder(t.T("subAgentInstructionPlaceholder"))
-			in.Style(s.Height(192))
-			return in.Element
-		})
-	}, nil)
+	ui.Column().Style(s.Align(s.Stretch)).Children(func() {
+		kit.Fieldset("", func() {
+			kit.Field(t.T("subAgentInstruction"), required(f.instruction, t.T("validationInstructionRequired")), func() ui.Element {
+				in := kit.TextArea(f.instruction, 2, true)
+				in.Placeholder(t.T("subAgentInstructionPlaceholder"))
+				in.Style(s.Height(192))
+				return in.Element
+			})
+		}, nil)
+		buttons()
+	})
 }
 
 // formCard is the scrolling card of both forms.
@@ -185,14 +190,15 @@ func (v *view) createForm() {
 	}, func() {
 		kit.Form(func() {
 			kit.Fieldset("", func() { v.agentSelector(capable, selected, f.submitted) }, nil)
-			v.show(f, t.T("subAgentNamePlaceholder"))
-			actions(t.T("cancel"), func() { v.panel.Set(panel{}) }, func() {
-				ui.DynamicOn(pending.Get, func(busy bool) {
-					label := t.T("createSubAgent")
-					if busy {
-						label = t.T("creating")
-					}
-					kit.Button(kit.Primary, kit.ButtonMd, "", label, submit).Disabled(busy || len(capable) == 0)
+			v.show(f, t.T("subAgentNamePlaceholder"), func() {
+				actions(t.T("cancel"), func() { v.panel.Set(panel{}) }, func() {
+					ui.DynamicOn(pending.Get, func(busy bool) {
+						label := t.T("createSubAgent")
+						if busy {
+							label = t.T("creating")
+						}
+						kit.Button(kit.Primary, kit.ButtonMd, "", label, submit).Disabled(busy || len(capable) == 0)
+					})
 				})
 			})
 		}, submit)
@@ -204,7 +210,7 @@ func (v *view) createForm() {
 func (v *view) agentSelector(agents []api.AgentInfo, selected *ui.Signal[[]string], submitted *ui.Signal[bool]) {
 	t := v.e.T
 	invalid := func() bool { return submitted.Get() && len(selected.Get()) == 0 }
-	ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
+	ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
 		kit.Label(t.T("agents"))
 		if len(agents) == 0 {
 			kit.Text(t.T("noAgentsAvailable"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium))
@@ -291,14 +297,15 @@ func (v *view) editForm(key string) {
 
 	formCard(t.T("editSubAgent"), nil, func() {
 		kit.Form(func() {
-			v.show(f, "")
-			actions(t.T("cancel"), func() { v.panel.Set(panel{detailPanel, key}) }, func() {
-				ui.DynamicOn(v.updating.Get, func(busy bool) {
-					label := t.T("save")
-					if busy {
-						label = t.T("saving")
-					}
-					kit.Button(kit.Primary, kit.ButtonMd, "", label, submit).Disabled(busy)
+			v.show(f, "", func() {
+				actions(t.T("cancel"), func() { v.panel.Set(panel{detailPanel, key}) }, func() {
+					ui.DynamicOn(v.updating.Get, func(busy bool) {
+						label := t.T("save")
+						if busy {
+							label = t.T("saving")
+						}
+						kit.Button(kit.Primary, kit.ButtonMd, "", label, submit).Disabled(busy)
+					})
 				})
 			})
 		}, submit)
