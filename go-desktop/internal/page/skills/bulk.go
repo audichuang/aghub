@@ -87,7 +87,8 @@ func (d *Dialogs) BulkDelete(groups []page.SkillGroup, projectPath string, done 
 			}()
 		}
 		kit.WarnModal(open, kit.ModalOptions{Title: t.T("bulkDeleteConfirmTitle"), Close: t.T("menu.close")}, func() {
-			ui.Column().Style(s.Padding(kit.Space2, 5), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+			// No padding of its own, unlike the page's other dialogs.
+			ui.Column().Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 				type shown struct {
 					fetching bool
 					why      string

@@ -82,7 +82,8 @@ func (d *Dialogs) BindCredential(source string) {
 		})
 		kit.Modal(open, kit.ModalOptions{Title: t.T("bindCredentialToSource"), Close: t.T("menu.close")}, func() {
 			ui.Column().Style(s.Padding(kit.Space2, 5), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-				ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
+				// No gap: React's label is inline, which space-y-1 does not move.
+				ui.Column().Style(s.Align(s.Stretch)).Children(func() {
 					kit.Label(t.T("source"))
 					kit.Line(source, kit.TextXS, kit.LineXS, kit.Muted).Style(
 						s.Font("monospace"), s.Padding(kit.Space1_5, kit.Space2), s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary),
@@ -225,7 +226,7 @@ func (d *Dialogs) credentialForm(open *ui.Signal[bool], defaultName string, crea
 						kit.ErrorText(t.T("validationCredentialTokenRequired")).Style(s.PaddingX(kit.Space1))
 					})
 				})
-			}, submit)
+			}, submit).Style(s.Gap(kit.Space6)) // the React form's Fieldset
 		})
 	}, func() {
 		kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) })
