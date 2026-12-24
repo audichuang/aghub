@@ -346,6 +346,41 @@ func TestSettleInstalls(t *testing.T) {
 	}
 }
 
+func TestInstallTarget(t *testing.T) {
+	projects := []Project{{ID: "1", Path: "/one"}, {ID: "2", Path: "/two"}}
+	skill := api.MarketSkill{Name: "s", Source: "github/o/r"}
+	agents := []string{"claude"}
+	var target InstallTarget
+	target.SetToProject(true, nil)
+	if target.ToProject(projects) {
+		t.Error("chosen without a project to choose")
+	}
+	body, ok := target.Request(skill, agents, false, projects)
+	if !ok || body.Scope != "global" || body.ProjectPath != nil || !slices.Equal(body.Skills, []string{"s"}) || *body.InstallAll {
+		t.Errorf("global: %+v %v", body, ok)
+	}
+	if _, ok := target.Request(skill, nil, false, projects); ok {
+		t.Error("no agent chosen")
+	}
+
+	target.SetToProject(true, projects)
+	if _, ok := target.Request(skill, agents, false, projects); ok {
+		t.Error("no project chosen")
+	}
+	target.ProjectID = "2"
+	body, ok = target.Request(skill, agents, true, projects)
+	if !ok || body.Scope != "project" || *body.ProjectPath != "/two" || body.Skills == nil || len(body.Skills) != 0 || !*body.InstallAll {
+		t.Errorf("project: %+v %v", body, ok)
+	}
+	if target.Project(projects[:1]) != nil || target.ToProject(nil) {
+		t.Error("a project that is gone still counts")
+	}
+	target.SetToProject(false, projects)
+	if target.ProjectID != "" || target.ToProject(projects) {
+		t.Errorf("switched off: %+v", target)
+	}
+}
+
 // The body is what api.mcps.create sends for a deep link: the link's own
 // transport, not the typed reading of it the dialog shows.
 func TestADeepLinkedServerIsPostedAsTheLinkHasIt(t *testing.T) {

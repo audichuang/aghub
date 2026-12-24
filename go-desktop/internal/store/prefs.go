@@ -4,10 +4,12 @@ package store
 // them.
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"uuid"
 
+	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 )
 
@@ -182,16 +184,39 @@ func (s *Store) RemoveConnection(id string) error {
 }
 
 // LegacyDisabledAgents is the selection kept here before the server owned it:
-// the connection's own and this machine's, nil for none saved.
-func (s *Store) LegacyDisabledAgents(connectionID string) (own, local []string, err error) {
-	if own, err = read[[]string](s, logic.DisabledAgentsKey(connectionID), nil); err != nil {
-		return nil, nil, err
+// the connection's own, else this machine's, nil for none saved.
+func (s *Store) LegacyDisabledAgents(connectionID string) ([]string, error) {
+	own, err := read[[]string](s, logic.DisabledAgentsKey(connectionID), nil)
+	if err != nil {
+		return nil, err
 	}
-	if connectionID == logic.LocalConnectionID {
-		return own, own, nil
+	local, err := read[[]string](s, logic.DisabledAgentsKey(logic.LocalConnectionID), nil)
+	if err != nil {
+		return nil, err
 	}
-	local, err = read[[]string](s, logic.DisabledAgentsKey(logic.LocalConnectionID), nil)
-	return own, local, err
+	return logic.ResolveLegacyDisabledAgents(own, local), nil
+}
+
+// DisabledAgentsSource joins the server's selection and the one kept here, for
+// logic.LoadDisabledAgents and logic.SetAgentDisabled.
+func (s *Store) DisabledAgentsSource(ctx context.Context, a *api.Client, connectionID string, known, available []string) logic.DisabledAgentsSource {
+	return logic.DisabledAgentsSource{
+		Read: func() (*logic.ServerSelection, error) {
+			d, err := a.DisabledAgents(ctx)
+			if api.IsStatus(err, 404) {
+				return nil, nil
+			}
+			return &logic.ServerSelection{Agents: d.Agents, Configured: d.Configured}, err
+		},
+		Write: func(agents []string) ([]string, error) {
+			d, err := a.SetDisabledAgents(ctx, agents)
+			return d.Agents, err
+		},
+		Legacy:     func() ([]string, error) { return s.LegacyDisabledAgents(connectionID) },
+		SaveLegacy: func(agents []string) error { return s.SetLegacyDisabledAgents(connectionID, agents) },
+		Known:      known,
+		Available:  available,
+	}
 }
 
 func (s *Store) SetLegacyDisabledAgents(connectionID string, agents []string) error {

@@ -1,7 +1,8 @@
 package logic
 
 // pages/skills-sh (installed-set.ts, featured.ts, hooks/use-skill-install.ts),
-// lib/install-utils.ts and hooks/use-last-skill-check.ts.
+// lib/install-utils.ts, hooks/use-install-target.ts and
+// hooks/use-last-skill-check.ts.
 
 import (
 	"encoding/json"
@@ -19,6 +20,25 @@ import (
 // is "owner/repo" there and "github/owner/repo" on skills.sh.
 func InstalledKey(source, name string) string {
 	return strings.TrimPrefix(source, "github/") + "|" + name
+}
+
+// InstalledSkillRef is a skill of a lock.
+type InstalledSkillRef struct {
+	Source string `json:"source"`
+	Name   string `json:"name"`
+}
+
+// BuildInstalledSet holds the InstalledKey of every entry.
+func BuildInstalledSet(entries []InstalledSkillRef) map[string]bool {
+	set := map[string]bool{}
+	for _, e := range entries {
+		set[InstalledKey(e.Source, e.Name)] = true
+	}
+	return set
+}
+
+func IsSkillInstalled(set map[string]bool, source, name string) bool {
+	return set[InstalledKey(source, name)]
 }
 
 type FeaturedSkill struct {
@@ -120,6 +140,54 @@ func SettleInstalls(pending []InstallResult, response api.InstallSkillResponse, 
 		}
 		return r
 	})
+}
+
+// InstallTarget is where an install dialog installs to; the zero value is the
+// global scope. The projects are passed in, as they may change while it is open.
+type InstallTarget struct {
+	toProject bool
+	// ProjectID is the chosen project, "" for none yet.
+	ProjectID string
+}
+
+// ToProject is false whatever was chosen once there is no project.
+func (t InstallTarget) ToProject(projects []Project) bool { return t.toProject && len(projects) > 0 }
+
+// SetToProject switches the scope; leaving the project one forgets the project.
+func (t *InstallTarget) SetToProject(on bool, projects []Project) {
+	t.toProject = on && len(projects) > 0
+	if !t.toProject {
+		t.ProjectID = ""
+	}
+}
+
+// Project is the chosen project, nil when it is gone or none was chosen.
+func (t InstallTarget) Project(projects []Project) *Project {
+	i := slices.IndexFunc(projects, func(p Project) bool { return p.ID == t.ProjectID })
+	if i < 0 {
+		return nil
+	}
+	return &projects[i]
+}
+
+// Request is the install of skill, or of everything in its source. It is false
+// while an agent or the project is still to be chosen.
+func (t InstallTarget) Request(skill api.MarketSkill, agents []string, everything bool, projects []Project) (api.InstallSkillRequest, bool) {
+	toProject := t.ToProject(projects)
+	if len(agents) == 0 || toProject && t.ProjectID == "" {
+		return api.InstallSkillRequest{}, false
+	}
+	body := api.InstallSkillRequest{Source: skill.Source, Agents: agents, Skills: []string{skill.Name}, Scope: "global", InstallAll: &everything}
+	if everything {
+		body.Skills = []string{}
+	}
+	if toProject {
+		body.Scope = "project"
+	}
+	if p := t.Project(projects); p != nil {
+		body.ProjectPath = &p.Path
+	}
+	return body, true
 }
 
 // LastSkillCheck is what the scheduled `check --write-result` leaves behind.

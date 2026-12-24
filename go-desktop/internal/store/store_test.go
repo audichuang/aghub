@@ -2,15 +2,20 @@ package store
 
 import (
 	"encoding/json"
+	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 )
 
@@ -157,8 +162,55 @@ func TestConnectionsAndTheRest(t *testing.T) {
 	if !logic.ClaimCredentialSpeedHint([]logic.HintSource{{SourceType: "github", CredentialStatus: "missing"}}, time.Now(), s) {
 		t.Error("first claim")
 	}
-	if own, local, err := s.LegacyDisabledAgents("c1"); own != nil || local != nil || err != nil {
-		t.Errorf("%v %v %v", own, local, err)
+	if legacy, err := s.LegacyDisabledAgents("c1"); legacy != nil || err != nil {
+		t.Errorf("%v %v", legacy, err)
+	}
+}
+
+func TestDisabledAgentsLiveOnTheServerWhenItHasThem(t *testing.T) {
+	old, stored := true, `{"agents":[],"configured":false}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if old {
+			w.WriteHeader(404)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == "PUT" {
+			b, _ := io.ReadAll(r.Body)
+			stored = strings.TrimSuffix(string(b), "}") + `,"configured":true}`
+		}
+		io.WriteString(w, stored)
+	}))
+	defer server.Close()
+	s, _ := open(t, "{}")
+	if err := s.SetLegacyDisabledAgents(logic.LocalConnectionID, []string{"a", "gone"}); err != nil {
+		t.Fatal(err)
+	}
+	source := s.DisabledAgentsSource(t.Context(), api.New(server.URL+"/api/v1"), "c1", []string{"a", "b"}, []string{"a"})
+	loaded := func(want ...string) {
+		t.Helper()
+		if got, err := logic.LoadDisabledAgents(source); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%v %v, want %v", got, err, want)
+		}
+	}
+
+	loaded("a", "gone") // an older remote inherits this machine's choice
+	if err := logic.SetAgentDisabled(source, "b", true); err != nil {
+		t.Fatal(err)
+	}
+	loaded("a", "gone", "b")
+	if local, _ := s.LegacyDisabledAgents(logic.LocalConnectionID); !slices.Equal(local, []string{"a", "gone"}) {
+		t.Errorf("the toggle on a remote changed this machine's: %v", local)
+	}
+
+	old = false
+	loaded("a", "b") // seeds the server, without ids it does not know
+	if err := logic.SetAgentDisabled(source, "a", false); err != nil {
+		t.Fatal(err)
+	}
+	loaded("b")
+	if legacy, _ := s.LegacyDisabledAgents("c1"); len(legacy) != 3 {
+		t.Errorf("written here too: %v", legacy)
 	}
 }
 
