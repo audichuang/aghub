@@ -175,7 +175,7 @@ func init() {
 	add("refetch-error", false, nil, append(remove, func(*ui.Tester) error {
 		net.Set(refuse("GET", "sub-agents", "failed to read /Users/demo/.claude/agents: Permission denied"))
 		return nil
-	}, press("deleteSubAgent"), shows(tr.T("subAgentDeleted")))...)
+	}, press("deleteSubAgent"), shows("failed to read /Users/demo/.claude/agents: Permission denied"))...)
 
 	manage := []step{click("test-writer"), press("addToAgent")}
 	add("manage", false, nil, manage...)
