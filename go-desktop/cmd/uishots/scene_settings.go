@@ -213,7 +213,16 @@ func init() {
 	add("integrations-empty", "integrations", scene{stub: stub.Options{Empty: true}})
 	add("integrations-loading", "integrations", scene{stub: holding("integrations/code-editors"), loading: true, act: settingsSteps()})
 	add("integrations-credentials-loading", "integrations", scene{stub: holding("credentials"), loading: true, act: settingsSteps()})
-	add("integrations-credentials-error", "integrations", scene{stub: stub.Options{Broken: "credentials"}, act: settingsSteps()})
+	add("integrations-credentials-error", "integrations", scene{stub: stub.Options{Upstream: settingsUpstream(func(r *http.Request) http.HandlerFunc {
+		if r.URL.Path != "/api/v1/credentials" {
+			return nil
+		}
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"error":"stub failure","code":"INTERNAL"}`))
+		}
+	})}, act: settingsSteps()})
 	add("integrations-editors-error", "integrations", scene{stub: stub.Options{Broken: "integrations/code-editors"}, act: settingsSteps()})
 	create := settingsClicks("新增憑證")
 	filled := []func(*app.Model, *ui.Tester) error{create, settingsFill("名稱", "公司 work"), settingsFill("權杖", "ghp_secret"), settingsClicks("建立")}

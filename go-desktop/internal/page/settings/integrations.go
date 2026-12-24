@@ -154,18 +154,25 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 			}
 			ui.DynamicOn(message, func(message string) {
 				if message != "" {
-					v.failed(message, credentials.Refetch)
+					// React's card puts 4 of its own under what space-y-4 leaves.
+					ui.Column().Style(s.MarginBottom(kit.Space1), s.Align(s.Stretch)).Children(func() {
+						v.failed(message, credentials.Refetch)
+					})
 				}
 			})
-			columns := []kit.Column{
-				{Title: t.T("credentialName")},
-				{Title: t.T("credentialType"), Width: 76},
-				{Width: 68, HideTitle: true},
-			}
-			kit.Table(t.T("credentials"), columns,
-				func() []api.CredentialResponse { return credentials.State().Data },
-				func(c api.CredentialResponse) string { return c.ID },
-				func(c api.CredentialResponse, column int) {
+			rows := func() []api.CredentialResponse { return credentials.State().Data }
+			ui.DynamicOn(func() bool { return len(rows()) == 0 }, func(empty bool) {
+				if empty {
+					kit.EmptyTable(t.T("credentials"), []kit.Column{
+						{Title: t.T("credentialName")}, {Title: t.T("credentialType")}, {HideTitle: true},
+					}, func() { v.noCredentials(credentials) })
+					return
+				}
+				kit.Table(t.T("credentials"), []kit.Column{
+					{Title: t.T("credentialName")},
+					{Title: t.T("credentialType"), Width: 76},
+					{Width: 68, HideTitle: true},
+				}, rows, func(c api.CredentialResponse) string { return c.ID }, func(c api.CredentialResponse, column int) {
 					switch column {
 					case 0:
 						kit.Text(c.Name, kit.TextSm, kit.LineSm, kit.Foreground)
@@ -177,28 +184,8 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 							deleting.Set(true)
 						})
 					}
-				},
-				func() {
-					ui.DynamicOn(func() int {
-						state := credentials.State()
-						switch {
-						case state.Err != nil:
-							return 2
-						case !state.HasData:
-							return 0
-						}
-						return 1
-					}, func(phase int) {
-						switch phase {
-						case 0:
-							spinner(84)
-						case 1:
-							ui.Row().Style(s.PaddingY(32), s.Justify(s.Center)).Children(func() {
-								kit.Text(t.T("noCredentials"), kit.TextSm, kit.LineSm, kit.Muted)
-							})
-						}
-					})
 				})
+			})
 		})
 	})
 
@@ -227,6 +214,30 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 				v.success(t.T("credentialDeleted"))
 			})
 		},
+	})
+}
+
+// noCredentials is what the table says in place of rows; a failure has its
+// banner above.
+func (v *view) noCredentials(credentials *page.Query[[]api.CredentialResponse]) {
+	ui.DynamicOn(func() int {
+		state := credentials.State()
+		switch {
+		case state.Err != nil:
+			return 2
+		case !state.HasData:
+			return 0
+		}
+		return 1
+	}, func(phase int) {
+		switch phase {
+		case 0:
+			spinner(84)
+		case 1:
+			ui.Row().Style(s.PaddingY(32), s.Justify(s.Center)).Children(func() {
+				kit.Text(v.e.T.T("noCredentials"), kit.TextSm, kit.LineSm, kit.Muted)
+			})
+		}
 	})
 }
 
