@@ -111,7 +111,8 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 ## 刻意與 React 版不同
 
 外觀照舊，React 版的毛病不搬過來。上面像素差表的「沒有技能」「清單 500 錯誤」「載入中」是修正前量的。括號內是 React
-的行為；測試名稱前面是套件。標 ※ 的測試在 `go-pg-project` 分支的 `subagents/leftover_test.go`，併入後才有。
+的行為；測試名稱前面是套件。標 ※ 的：行為這裡已有，但守住它的測試還在 `go-pg-project` 分支
+（`subagents/leftover_test.go`），併入前沒有測試守著。
 
 | 頁        | 原生版（React）                                                            | 測試                                                                                          |
 | --------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -147,6 +148,7 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 | MCP       | 重新整理失敗：保留清單，顯示原因與重試                                     | `mcp.TestStates`                                                                              |
 | MCP       | 複製目的地讀不到：原因與重試（當成沒裝）                                   | `mcp.TestTransfer`                                                                            |
 | MCP       | 複製請求整個失敗：代理列顯示原因（一直轉圈）                               | `mcp.TestTransfer`                                                                            |
+| MCP       | 代理列狀態圖示的無障礙文字有翻譯（讀出原始鍵名）                           | `mcp.TestManageAgents`                                                                        |
 | 外掛      | 詳情讀取中轉圈、失敗有原因與重試（空白）                                   | `plugins.TestDetailFailureSaysWhy`                                                            |
 | 外掛      | 清單、市集、來源重讀失敗：保留舊資料，顯示原因                             | `plugins.TestRefresh`、`plugins.TestMarketFailsAndRetries`、`plugins.TestMarketplaceFailures` |
 | 外掛      | 市集讀完前頁尾不顯示數量                                                   | `plugins.TestMarketLoadingIsNotEmpty`                                                         |
@@ -165,7 +167,6 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 | 子代理    | 取消或離開後才完成：toast 告知，不跳頁                                     | `subagents.TestCreateCancelledThenFails`、`subagents.TestSavedAfterLeavingStays ※`            |
 | 子代理    | 編輯中或顯示中的項目從清單消失：表單保留、詳情回未選取（右側空白）         | `subagents.TestGoneWhileEditing ※`、`subagents.TestGoneWhileShown ※`                          |
 | 子代理    | 複製目的地讀不到：原因與重試，停用「複製」（當成沒裝）                     | `subagents.TestTransferDestinationUnread`                                                     |
-| 子代理    | 代理列狀態圖示的無障礙文字有翻譯（讀出原始鍵名）                           | `subagents.TestOutcomeIconsAreNamed ※`                                                        |
 
 錯誤原因照 `src/lib/api.ts`：API 有回訊息就顯示訊息，沒有才是 `Request failed with status code …` 加網址（假 API 的 500
 沒標成 JSON，截圖裡是後者）。用量（`skills/usage`）讀不到仍不提示，同 React。
@@ -175,7 +176,8 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 - 外掛清單搜尋沒照 Fuse 分數排序（`plugins/list.go`）。
 - 日誌輪轉的數字欄沒有瀏覽器的上下箭頭。
 - 搜尋框清除鈕的無障礙名稱寫死英文 `Clear search`（`kit.go`）。
-- MCP 代理列的結果文字不在無障礙樹裡。
+- 子代理代理列的狀態（圖示、原因）不在無障礙樹裡。修正與測試（`TestOutcomeIconsAreNamed`）都在 `go-pg-project`，
+  併入後改列上表。
 - 更新檢查、定期檢查、新手導覽在正式版還沒接，按鈕停用並顯示「不可用」。
 
 ## 疑似 Rust 問題
