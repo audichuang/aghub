@@ -279,7 +279,7 @@ func deleteCases() []deleteCase {
 var rootPaths = regexp.MustCompile(`<ROOT>[^ \n"':]*`)
 
 // tree is every file the run could have written, and the database rows.
-func tree(s *sandbox, modes bool) string {
+func inferenceTree(s *sandbox, modes bool) string {
 	s.t.Helper()
 	var b strings.Builder
 	roots := []string{s.Root}
@@ -386,7 +386,7 @@ func runDelete(t *testing.T, c deleteCase, bin, name string, modes bool) string 
 	if strings.Contains(args, "-v ") {
 		slices.Sort(lines)
 	}
-	return fmt.Sprintf("exit %d\n--- stdout\n%s--- stderr\n%s%s", r.code, clean(r.stdout), strings.Join(lines, "\n"), tree(s, modes))
+	return fmt.Sprintf("exit %d\n--- stdout\n%s--- stderr\n%s%s", r.code, clean(r.stdout), strings.Join(lines, "\n"), inferenceTree(s, modes))
 }
 
 func TestInferenceDelete(t *testing.T) {
