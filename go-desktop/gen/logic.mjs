@@ -22,7 +22,7 @@ const modules = [
 	"lib/source-coordinate", "lib/skill-search", "lib/mcp-search", "lib/source-skill-selection", "lib/source-skill-url", "lib/utils",
 	"lib/sidebar-navigation", "lib/plugin-version", "lib/store/disabled-agents",
 	"requests/delete-skill", "pages/skills-sh/installed-set", "pages/skills-sh/featured",
-	"hooks/use-last-skill-check", "components/skill-detail-helpers", "lib/key-pair-utils",
+	"hooks/use-last-skill-check", "components/skill-detail-helpers", "lib/key-pair-utils", "lib/group-plugins-by-marketplace",
 ];
 
 const records = new Map();

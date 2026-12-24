@@ -58,6 +58,26 @@ func AgentDisplayName(id string, agents []api.AgentInfo) string {
 	return Capitalize(id)
 }
 
+// AvailableAgent is a roster entry with what was detected and the user's choice.
+type AvailableAgent struct {
+	api.AgentInfo
+	Availability         api.AgentAvailabilityDto
+	IsDisabled, IsUsable bool
+}
+
+// MergeAvailability is providers/agent-availability.tsx: an agent nothing was
+// detected for is unavailable.
+func MergeAvailability(agents []api.AgentInfo, detected []api.AgentAvailabilityDto, disabled []string) []AvailableAgent {
+	return mapped(agents, func(a api.AgentInfo) AvailableAgent {
+		found := api.AgentAvailabilityDto{ID: a.ID}
+		if i := slices.IndexFunc(detected, func(d api.AgentAvailabilityDto) bool { return d.ID == a.ID }); i >= 0 {
+			found = detected[i]
+		}
+		off := slices.Contains(disabled, a.ID)
+		return AvailableAgent{a, found, off, found.IsAvailable && !off}
+	})
+}
+
 var (
 	semver  = regexp.MustCompile(`^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$`)
 	gitHash = regexp.MustCompile(`(?i)^[0-9a-f]{7,40}$`)
