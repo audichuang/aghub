@@ -1,8 +1,7 @@
 # Pages
 
-One package per page, with one entry, `View(e *page.Env, r *ui.Route)`,
-registered in `internal/app/routes.go`. A page ticket edits only its own package
-and adds the files below.
+One package per page, with one entry, `View(e *page.Env, r *ui.Route)`, already
+in `internal/app/routes.go`. A ticket edits its package and adds the files below.
 
 ## The page
 - `e` has `T`, `API`, `Queries`, `Store`, `Router`, `Go(path)`, `Toast(options)`.
@@ -35,5 +34,7 @@ shoots before the data. `go run ./cmd/uishots -scene <page> -out <dir>`.
 `pagetest.Open(t, "/mcp?server=x", mcp.View, stub.Options{}, nil)` in an
 external test package gives a `ui.Tester` on the page alone, `Options.Page`
 being the package's directory. After an action that fetches, call `Settle`.
+Another package's test wants every translation key found: where `e.T.T(x)` takes
+a variable, end that line with `//keys: a b`, naming all it can be.
 In `internal/stub` and `cmd/uishots`, one package each for all pages, start the
 names you declare with the page's.

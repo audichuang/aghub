@@ -103,8 +103,11 @@ MyGo 沒有的，與因此和現在不同的地方：
 還沒做（畫面上是「Not ported yet」，這句沒翻譯）：MCP、推理 Provider、子代理、覆蓋、外掛、skills.sh、專案、設定各頁，
 新增專案對話框，切換與管理連線。`connection-gate.tsx` 的「連線中」與「版本不相容」畫面沒做：原生版還不會自己啟動
 API 或切換連線。主題與語言的偏好啟動時沒套用。共用元件的限制：`McpList` 搜尋不照 Fuse 分數排序；`AgentSelector`
-的錯誤只有文字、沒有紅框。新的 toast 只在原生版截圖（`uishots -scene toast`），沒跟 HeroUI 並排比過，
-`cmd/kitgallery` 也沒加對應狀態。
+的錯誤只有文字、沒有紅框。
+
+toast 的說明、動作按鈕、不自動關閉三種狀態跟真的 HeroUI 並排比過：不同像素 0.40–0.56%，都是文字低約 1px
+（圖是 U7-shell 的 `toast-*.side.png`）。比對用的是 `cmd/kitgallery` 的暫存副本：那個目錄不在這張票的可改範圍，
+狀態還沒加進去，repo 裡目前只有 `uishots -scene toast`。
 
 ## 刻意與 React 版不同
 
@@ -118,7 +121,8 @@ API 或切換連線。主題與語言的偏好啟動時沒套用。共用元件�
 - 清單還沒到之前，清單與右側都只顯示轉圈，不宣稱沒有安裝任何技能。
 - SKILL.md 或檔案樹讀不到：在原位置顯示錯誤卡與重試。
 - 「開啟資料夾」與開來源連結失敗：詳情上方顯示錯誤卡，可重試或關閉。
-- 錯誤原因只有請求與 HTTP 狀態，API 回應內文裡的訊息沒顯示（`internal/api` 把它丟掉了）。
+- 錯誤原因照 `src/lib/api.ts`：API 有回訊息就顯示訊息，沒有才是 `Request failed with status code …` 加網址。假 API 的 500
+  沒標成 JSON，所以截圖裡是後者。原型曾自己拼成 `GET 路徑: 500 …`，改用 `internal/api` 後就沒有了。
 - 用量（`skills/usage`）讀不到仍不提示，只是不顯示那一行（同 React）。
 
 ## 疑似 Rust 問題
