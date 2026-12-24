@@ -355,6 +355,17 @@ func small(variant kit.Variant, icon, label string, click func()) ui.Element {
 	return kit.Button(variant, kit.ButtonXS, icon, label, click).Style(s.Height(28), s.PaddingX(kit.Space2), s.Gap(kit.Space2))
 }
 
+// mutedText is the plain button of source-detail.tsx, grey until hovered.
+func mutedText(label string, click func()) ui.Element {
+	b := ui.ButtonBase().Label(label).OnClick(click)
+	b.Style(
+		s.Height(28), s.PaddingX(kit.Space2), s.Align(s.Center), s.Radius(kit.RadiusSm), s.NoShrink(true),
+		s.Cursor(s.CursorPointer), s.TextColor(kit.Muted), s.Hover(s.TextColor(kit.Foreground)), s.Disabled(s.Opacity(.5)),
+	)
+	b.Children(func() { ui.Text(label).Style(s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS)) })
+	return b
+}
+
 // busySmall is small with a label that says what is running.
 func busySmall(variant kit.Variant, icon string, label func() string, disabled func() bool, click func()) {
 	ui.DynamicOn(label, func(text string) {
@@ -431,7 +442,7 @@ func (v *sourceView) sectionActions(data api.SourceDiffResponse, g states) {
 			if every {
 				label = t.T("sourceClearSelection")
 			}
-			small(kit.Ghost, "", label, func() {
+			mutedText(label, func() {
 				if every {
 					v.picked.Set(nil)
 				} else {

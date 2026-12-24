@@ -27,7 +27,8 @@ func TestGitImport(t *testing.T) {
 	shows(t, p, "請輸入 URL。")
 	fill(t, p, "倉庫網址", "http://github.com/acme/agent-skills")
 	click(t, p, "掃描")
-	shows(t, p, "請輸入有效的 URL。")
+	// The reason it is refused shows: only https will do.
+	shows(t, p, "請輸入有效的 URL。 https://github.com/owner/repo")
 	if n := len(rec.sent("POST", "skills/git/scan")); n != 0 {
 		t.Fatalf("a bad address sent %d scans", n)
 	}
@@ -61,6 +62,18 @@ func TestGitImportFlow(t *testing.T) {
 	hides(t, p, "再次匯入", "release-checklist")
 	click(t, p, "掃描")
 	wait(t, p, "the second scan", func() bool { return p.HasText("release-checklist") })
+}
+
+func TestGitImportNotAnAddress(t *testing.T) {
+	p, rec := open(t, stub.Options{}, func(e *page.Env) {
+		skillimport.ImportGitPanel(e, skillimport.GitOptions{InitialURL: "acme/agent-skills"})
+	}, nil)
+	click(t, p, "掃描")
+	shows(t, p, "請輸入有效的 URL。")
+	hides(t, p, "https://github.com/owner/repo")
+	if n := len(rec.sent("POST", "skills/git/scan")); n != 0 {
+		t.Fatalf("a bad address sent %d scans", n)
+	}
 }
 
 // The box, the row and the preview button sit on one another.
