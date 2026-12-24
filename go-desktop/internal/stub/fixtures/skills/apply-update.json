@@ -1,0 +1,10 @@
+{
+	"success": true,
+	"name": "pdf",
+	"scope": "global",
+	"updatedHash": "288800e4b040c86e",
+	"paths": [
+		"/Users/demo/.aghub/pdf"
+	],
+	"error": null
+}

@@ -1,0 +1,8 @@
+{
+	"success": false,
+	"name": "pdf",
+	"scope": "global",
+	"updatedHash": null,
+	"paths": [],
+	"error": "上游已經移動到另一個 commit，請重新檢查"
+}
