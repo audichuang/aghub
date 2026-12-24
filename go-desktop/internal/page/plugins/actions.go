@@ -60,11 +60,12 @@ func (v *view) toggle(p api.CCPluginResponse) {
 // updatedVersion is what the update answer ends with.
 var updatedVersion = regexp.MustCompile(`\(version: ([^()]+)\)$`)
 
-// updatedTitle names the version now installed. The React app named the one
-// from before the update, and wrote "vv1.0.0" or "v#abc1234".
+// updatedTitle names the version now installed, or says there was nothing
+// newer. The React app named the version from before the update either way, and
+// wrote "vv1.0.0" or "v#abc1234".
 func (v *view) updatedTitle(answer api.CCPluginUpdateResponse, installed string) string {
 	if !answer.RestartRequired {
-		return v.e.T.T("updateAllSkillsNone")
+		return v.e.T.T("sourceStateCurrent")
 	}
 	if m := updatedVersion.FindStringSubmatch(answer.Message); m != nil {
 		installed = m[1]
@@ -92,7 +93,7 @@ func (v *view) update(p api.CCPluginResponse, scope string) {
 		return err
 	}, func(err error) {
 		if err != nil {
-			v.danger(err.Error(), p.Name)
+			v.danger(err.Error(), "")
 			return
 		}
 		hint := ""
@@ -112,7 +113,7 @@ func (v *view) reinstall(p api.CCPluginResponse, scope string) {
 		return err
 	}, func(err error) {
 		if err != nil {
-			v.danger(err.Error(), p.Name)
+			v.danger(err.Error(), "")
 			return
 		}
 		v.success(v.e.T.T("pluginReinstalled"), "")
@@ -127,7 +128,7 @@ func (v *view) uninstall(p api.CCPluginResponse, scope string) {
 		return err
 	}, func(err error) {
 		if err != nil {
-			v.danger(err.Error(), p.Name)
+			v.danger(err.Error(), "")
 			return
 		}
 		v.success(v.e.T.T("pluginUninstalled"), "")

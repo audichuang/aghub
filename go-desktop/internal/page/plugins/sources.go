@@ -70,7 +70,7 @@ func (v *view) addForm(listed *page.Query[api.CCMarketplaceListResponse]) {
 	blank := func() bool { return strings.TrimSpace(m.text.Get()) == "" }
 	held := func() bool { v.e.Version(); return m.locked() }
 	ui.Column().Style(
-		s.Padding(kit.Space2_5), s.Align(s.Stretch), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Separator),
+		s.Padding(kit.Space2_5), s.Align(s.Stretch), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Separator.Alpha(.5)),
 	).Children(func() {
 		kit.Form(func() {
 			ui.Row().Style(s.Gap(kit.Space2), s.Align(s.End)).Children(func() {
@@ -84,10 +84,10 @@ func (v *view) addForm(listed *page.Query[api.CCMarketplaceListResponse]) {
 					})
 				})
 				// React dims the button while it adds, with no spinner.
-				kit.Button(kit.Primary, kit.ButtonMd, "Plus", t.T("marketplaceAddSubmit"), v.addMarketplace).
+				kit.Button(kit.Primary, kit.ButtonSm, "Plus", t.T("marketplaceAddSubmit"), v.addMarketplace).Style(s.Height(36), s.NoShrink(true)).
 					Disabled(func() bool { return blank() || held() || m.adding })
-				kit.BusyButton(kit.Secondary, kit.ButtonMd, "ArrowPath", t.T("marketplaceRefreshAll"),
-					func() bool { v.e.Version(); return m.updatingAll }, func() { v.refreshAll(listed.State().Data.Marketplaces) }).
+				kit.BusyButton(kit.Secondary, kit.ButtonSm, "ArrowPath", t.T("marketplaceRefreshAll"),
+					func() bool { v.e.Version(); return m.updatingAll }, func() { v.refreshAll(listed.State().Data.Marketplaces) }).Style(s.Height(36), s.NoShrink(true)).
 					Disabled(func() bool { return held() || len(listed.State().Data.Marketplaces) == 0 })
 			})
 		}, v.addMarketplace)
@@ -125,7 +125,7 @@ func (v *view) marketplaces(listed *page.Query[api.CCMarketplaceListResponse]) {
 		middle(func() { note("CircleStack", kit.Muted, t.T("marketplaceNoneTitle")) })
 		return
 	}
-	ui.Column().Style(s.Padding(kit.Space2, 0), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+	ui.Column().Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 		kit.Table(t.T("pluginMarketTabMarketplaces"),
 			[]kit.Column{{Title: t.T("name")}, {Title: t.T("actions"), Width: 104, End: true, HideTitle: true}},
 			rows, func(m api.CCMarketplaceEntryResponse) string { return m.Name },
@@ -141,7 +141,7 @@ func (v *view) marketplaces(listed *page.Query[api.CCMarketplaceListResponse]) {
 
 func (v *view) marketplaceName(entry api.CCMarketplaceEntryResponse) {
 	c := ui.Current()
-	ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Stretch), s.MinWidth(s.Px(0))).Children(func() {
+	ui.Column().Style(s.PaddingY(kit.Space0_5), s.Gap(kit.Space0_5), s.Align(s.Stretch), s.MinWidth(s.Px(0))).Children(func() {
 		ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 			kit.Line(entry.Name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Shrink(1), s.MinWidth(s.Px(0)))
 			link := logic.MarketplaceSourceLink(entry.Name, entry.Source)
@@ -171,7 +171,8 @@ func (v *view) marketplaceName(entry api.CCMarketplaceEntryResponse) {
 				kit.Line(link.Text, kit.TextXS, kit.LineXS, kit.Muted)
 			})
 		})
-		kit.Line(entry.InstallLocation, 11, kit.LineXS, kit.Muted.Alpha(.8)).Style(s.Font("monospace"))
+		// 16.5 inherited, less the row's border, which HeroUI lays over the cell.
+		kit.Line(entry.InstallLocation, 11, 15.5, kit.Muted.Alpha(.8)).Style(s.Font("monospace"))
 	})
 }
 
