@@ -502,8 +502,11 @@ func TestUpdateOffline(t *testing.T) {
 	add(forms, "forms",
 		"check skills", "check skills --json", "check skills -g", "check skills -p --json", "check skills -a claude",
 		"source list", "source list --json", "source list -g --json", "source list -p",
-		"source diff x/y -g -p", "source diff /abs/e -g --json", "source diff grp/d -g", "source diff git@github.com:o/r.git -p",
+		"source diff x/y -g -p", "source diff /abs/e -g --json", "source diff grp/d -g",
 		"source diff ftp://example.invalid/g -g --json", "source diff file:///tmp/r -g", "source diff ssh://git@example.invalid/o/r --json -g")
+	// This one reaches the fetch, which here needs git on PATH (gix did not).
+	// gitSandbox also keeps the machine's own credential helpers out.
+	add(func(s *sandbox) { forms(s); gitSandbox(s, nil) }, "forms", "source diff git@github.com:o/r.git -p")
 	add(two, "ambiguous", "source diff x", "source diff x --json", "source list")
 	add(corrupt, "corrupt", "check skills", "check skills --json", "check skills -p", "source list --json", "source diff o/r --json")
 	add(corruptProject, "corrupt project", "check skills --json", "check skills -g", "source list", "source diff o/r -p")
@@ -546,13 +549,20 @@ func TestUpdateOffline(t *testing.T) {
 	}
 
 	sidecar := func(s *sandbox) { forms(s); s.write(filepath.Join(s.Project, "file"), "") }
+	// Windows drops a trailing separator from a file name; unix refuses it.
+	trailing := 1
+	if runtime.GOOS == "windows" {
+		trailing = 0
+	}
 	for _, c := range []netCase{
 		{name: "sidecar written", args: "check skills --write-result=sub/out.json --json", fixture: sidecar, after: []string{"proj/sub/out.json"}},
 		{name: "sidecar global scope", args: "check skills -g --write-result=sub/out.json", fixture: sidecar, after: []string{"proj/sub/out.json"}},
 		{name: "sidecar empty path", args: "check skills --write-result=", fixture: sidecar, code: 2},
 		{name: "sidecar empty path json", args: "check skills --write-result= --json", fixture: sidecar, code: 2},
-		{name: "sidecar trailing slash", args: "check skills --write-result=out.json/", fixture: sidecar, code: 1},
-		{name: "sidecar trailing slash json", args: "check skills --write-result sub/out.json/ --json", fixture: sidecar, code: 1},
+		{name: "sidecar trailing slash", args: "check skills --write-result=out.json/", fixture: sidecar, code: trailing, after: []string{"proj/out.json"}},
+		{name: "sidecar trailing slash json", args: "check skills --write-result sub/out.json/ --json", fixture: sidecar, code: trailing, after: []string{"proj/sub/out.json"}},
+		{name: "sidecar two trailing slashes", args: "check skills --write-result=out.json//", fixture: sidecar, code: trailing, after: []string{"proj/out.json"}},
+		{name: "sidecar trailing dot", args: "check skills --write-result=out.json/.", fixture: sidecar, code: trailing, after: []string{"proj/out.json"}},
 		{name: "sidecar parent is a file", args: "check skills --write-result=file/out.json --json", fixture: sidecar, code: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -212,6 +212,31 @@ func TestResources(t *testing.T) {
 			files(true, map[string]string{"~/.claude.json": `{"mcpServers":{"a":{"command":"` + escape + `"}}}`}))
 	}
 
+	// A directory where a file is read: Windows refuses to open it at all.
+	for name, where := range map[string]func(*sandbox) string{
+		"mcp is a folder":              func(s *sandbox) string { return filepath.Join(s.Home, ".claude.json") },
+		"project mcp is a folder":      func(s *sandbox) string { return filepath.Join(s.Project, ".mcp.json") },
+		"agent choice is a folder":     func(s *sandbox) string { return filepath.Join(s.Vars["AGHUB_DATA_DIR"], "agents.json") },
+		"project lock is a folder":     func(s *sandbox) string { return filepath.Join(s.Project, "skills-lock.json") },
+		"claude settings are a folder": func(s *sandbox) string { return filepath.Join(s.Home, ".claude", "settings.json") },
+	} {
+		fixture := func(s *sandbox) {
+			s.mkdir(where(s))
+			s.mkdir(filepath.Join(s.Project, ".claude"))
+			s.Dir = s.Project
+		}
+		for _, args := range []string{"get mcps", "get mcps --json -v", "-a all get sub-agents", "doctor --json", "get skills -v"} {
+			add(name+" "+args, args, fixture)
+		}
+	}
+	// A project config dir linked out of the project is not read.
+	add("linked config dir", "-p get sub-agents --json", func(s *sandbox) {
+		outside := filepath.Join(s.Root, "outside")
+		s.write(filepath.Join(outside, "agents", "leak.md"), "---\nname: leak\n---\n")
+		dirLink(s, outside, filepath.Join(s.Project, ".claude"))
+		s.Dir = s.Project
+	})
+
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { check(t, c) })
 	}
@@ -238,12 +263,11 @@ func TestUnreadable(t *testing.T) {
 		}
 	}
 	fixtures := map[string]func(*sandbox){
-		"mcp config":      deny(".claude.json", "{}"),
-		"skill manifest":  deny(".claude/skills/s/SKILL.md", "x"),
-		"skills dir":      deny(".claude/skills", ""),
-		"sub-agent dir":   deny(".claude/agents", ""),
-		"sub-agent file":  deny(".claude/agents/a.md", "x"),
-		"mcp is a folder": func(s *sandbox) { s.mkdir(filepath.Join(s.Home, ".claude.json")) },
+		"mcp config":     deny(".claude.json", "{}"),
+		"skill manifest": deny(".claude/skills/s/SKILL.md", "x"),
+		"skills dir":     deny(".claude/skills", ""),
+		"sub-agent dir":  deny(".claude/agents", ""),
+		"sub-agent file": deny(".claude/agents/a.md", "x"),
 	}
 	for name, fixture := range fixtures {
 		for _, args := range []string{"get mcps", "get mcps --json -v", "-a all get sub-agents"} {

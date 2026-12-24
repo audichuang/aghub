@@ -120,8 +120,15 @@ func newSandbox(t *testing.T, base, name string) *sandbox {
 
 func tempBase(t *testing.T) string {
 	t.Helper()
+	// Not t.TempDir: it puts the test name in the path, and cmd.exe's mklink
+	// splits its arguments on the commas in it.
+	dir, err := os.MkdirTemp("", "parity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	// The binaries see the physical cwd, so fixtures must use it too.
-	base, err := filepath.EvalSymlinks(t.TempDir())
+	base, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,10 +227,18 @@ func (s *sandbox) exec(bin string, args ...string) result {
 	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}
 }
 
-// normalize replaces the sandbox root, plain and as JSON escapes it.
+// normalize replaces the sandbox root, plain and as JSON escapes it. On Windows
+// the temp dir is inside the profile, so the CLI also prints it as ~/….
 func (s *sandbox) normalize(out string) string {
-	out = strings.ReplaceAll(out, s.Root, "<ROOT>")
-	return strings.ReplaceAll(out, strings.ReplaceAll(s.Root, `\`, `\\`), "<ROOT>")
+	replace := func(path, with string) {
+		out = strings.ReplaceAll(out, path, with)
+		out = strings.ReplaceAll(out, strings.ReplaceAll(path, `\`, `\\`), with)
+	}
+	replace(s.Root, "<ROOT>")
+	if rel, ok := strings.CutPrefix(s.Root, s.Home+string(os.PathSeparator)); ok {
+		replace("~/"+rel, "~<ROOT>")
+	}
+	return out
 }
 
 type parityCase struct {

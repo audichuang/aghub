@@ -3,7 +3,6 @@ package subagent
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -152,9 +151,6 @@ func TestUnmodelledFrontmatterKeysSurvive(t *testing.T) {
 }
 
 func TestSymlinks(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlinks need privileges")
-	}
 	dir := t.TempDir()
 	put(t, dir, "secret.md", "TOP_SECRET")
 	put(t, dir, "outside.toml", "name = \"outside\"\ndeveloper_instructions = \"secret\"\n")
@@ -163,7 +159,7 @@ func TestSymlinks(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(target, name); err != nil {
-			t.Fatal(err)
+			t.Skip("symlinks unavailable: ", err) // Windows without the privilege
 		}
 	}
 	link(filepath.Join(dir, "secret.md"), filepath.Join(dir, "agents", "leak.md"))
@@ -178,10 +174,11 @@ func TestSymlinks(t *testing.T) {
 	// Project containment: a config dir linked out of the project is refused,
 	// a project root reached through a link is not.
 	project := filepath.Join(dir, "project")
-	link(filepath.Join(dir, "outside-dir"), filepath.Join(project, ".claude"))
+	// Windows picks a file or directory link by what the target is now.
 	if err := os.Mkdir(filepath.Join(dir, "outside-dir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	link(filepath.Join(dir, "outside-dir"), filepath.Join(project, ".claude"))
 	if within(filepath.Join(project, ".claude", "agents"), project) {
 		t.Error("an escaping .claude was accepted")
 	}

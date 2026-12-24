@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -350,10 +351,18 @@ func TestAtomicWrite(t *testing.T) {
 	}
 }
 
-// The write fails, and must not leave the target behind as a directory.
+// The write fails, and must not leave the target behind as a directory. Windows
+// drops the separator and writes the file, as the Rust build does there.
 func TestAtomicWriteTrailingSeparator(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"out.json/", "out.json//", "out.json/.", "out.json/./"} {
+		if runtime.GOOS == "windows" {
+			must(t, AtomicWrite(dir+"/"+name, []byte(name)))
+			if got := read(t, filepath.Join(dir, "out.json")); got != name {
+				t.Errorf("%s: wrote %q", name, got)
+			}
+			continue
+		}
 		if AtomicWrite(dir+"/"+name, []byte("x")) == nil {
 			t.Errorf("%s: no error", name)
 		}
