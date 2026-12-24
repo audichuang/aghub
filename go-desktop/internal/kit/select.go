@@ -13,7 +13,14 @@ type SelectOptions struct {
 	Secondary   bool
 	// Name is what an option is called, the value itself when nil.
 	Name func(value string) string
+	// Action, unless "", is a last row under a line that runs OnAction and
+	// leaves the choice as it was, as the app's "add token".
+	Action   string
+	OnAction func()
 }
+
+// actionValue is what the Action row stands for among the values.
+const actionValue = "\x00action"
 
 // SelectBox is HeroUI's Select of one of options, "" while nothing is chosen.
 // It is as wide as its room; Label and Invalid go on the result.
@@ -58,6 +65,7 @@ func SelectBox(selected *ui.Signal[string], options []string, o SelectOptions) u
 	})
 	sel.Popup(func(panel ui.Element) {
 		popoverLook(panel)
+		before := selected.Peek()
 		for _, v := range options {
 			item := sel.Item(v).Label(name(v))
 			optionLook(item)
@@ -69,6 +77,24 @@ func SelectBox(selected *ui.Signal[string], options []string, o SelectOptions) u
 				}
 			})
 		}
+		if o.Action == "" {
+			return
+		}
+		ui.Column().Style(
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(Border), s.PaddingTop(Space1), s.Align(s.Stretch),
+		).Children(func() {
+			item := sel.Item(actionValue).Label(o.Action)
+			optionLook(item)
+			item.Style(s.PaddingX(Space2_5))
+			// Choosing has just put actionValue in selected.
+			item.OnClick(func() {
+				selected.Set(before)
+				if o.OnAction != nil {
+					o.OnAction()
+				}
+			})
+			item.Children(func() { optionText(o.Action) })
+		})
 	}, ui.Placement{Offset: 8, MatchWidth: true})
 	return trigger
 }
@@ -120,7 +146,7 @@ func toggle(selected *ui.Signal[[]string], id string, multiple bool) {
 
 // choices makes the options of a list or a tag group: each a button, the group
 // one stop of Tab, and Escape clearing the choice.
-func choices(options []Option, selected *ui.Signal[[]string], multiple bool, prev, next []ui.Key, look func(el ui.Element, on func() bool), body func(o Option, on func() bool)) {
+func choices(options []Option, selected *ui.Signal[[]string], multiple bool, prev, next []ui.Key, look func(el ui.Element, on func() bool), body func(o Option, on func() bool)) []ui.Element {
 	els := make([]ui.Element, len(options))
 	entry := 0
 	if chosen := selected.Peek(); len(chosen) > 0 {
@@ -143,6 +169,7 @@ func choices(options []Option, selected *ui.Signal[[]string], multiple bool, pre
 		els[i] = el
 	}
 	rove(els, entry, prev, next)
+	return els
 }
 
 // ListBox is HeroUI's ListBox of options, named by label.
@@ -150,7 +177,7 @@ func ListBox(label string, options []Option, selected *ui.Signal[[]string], mult
 	list := ui.Column().Style(s.Padding(Space1), s.Gap(Space1), s.Align(s.Stretch)).Role(ui.RoleList).Label(label).Multiselectable(multiple)
 	list.Children(func() {
 		up, down := []ui.Key{ui.KeyUp}, []ui.Key{ui.KeyDown}
-		choices(options, selected, multiple, up, down, func(el ui.Element, on func() bool) {
+		els := choices(options, selected, multiple, up, down, func(el ui.Element, on func() bool) {
 			optionLook(el)
 			el.Style(s.PaddingRight(28))
 		}, func(o Option, on func() bool) {
@@ -165,6 +192,11 @@ func ListBox(label string, options []Option, selected *ui.Signal[[]string], mult
 				})
 			})
 		})
+		labels := make([]string, len(options))
+		for i, o := range options {
+			labels[i] = o.Label
+		}
+		typeSelect(els, labels)
 	})
 	return list
 }

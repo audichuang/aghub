@@ -2,48 +2,133 @@ package kit
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// MenuItem is one row of a Dropdown.
+// MenuItem is one row of a Dropdown: an item, or with Header or Separator
+// set, what divides them.
 type MenuItem struct {
 	Label, Icon string
 	// Danger shows it red, as a delete.
 	Danger, Disabled bool
 	OnClick          func()
+
+	// Header titles the section of the items after it, up to the next
+	// Separator or Header. Icon, when set, gives it the unified add menu's
+	// look: an icon and the title in capitals.
+	Header    string
+	Separator bool
+	// Checked, when set, makes the item one choice of its section, marked
+	// while it returns true.
+	Checked func() bool
+	// Leading draws before the label, as a connection's status dot.
+	Leading func()
+	// Description is muted text after the label.
+	Description string
+	// Indent sets the item in under a header with an icon, in regular weight.
+	Indent bool
 }
 
 // Dropdown makes trigger, a button that keeps its look, open HeroUI's dropdown
-// menu at its end.
-func Dropdown(trigger ui.Element, items []MenuItem) {
+// menu at its end, 220 DIPs wide at least or minWidth.
+func Dropdown(trigger ui.Element, items []MenuItem, minWidth ...float32) {
 	menu := trigger.MenuBase(ui.NewSignal(false))
+	width := float32(220)
+	if len(minWidth) > 0 {
+		width = minWidth[0]
+	}
 	menu.Popup(func(panel ui.Element) {
 		popoverLook(panel)
-		panel.Style(s.MinWidth(220), s.Gap(Space0_5))
-		for _, item := range items {
-			fg, mark := Foreground, Muted
-			if item.Danger {
-				fg, mark = Danger, Danger
-			}
-			row := menu.Item().Label(item.Label)
-			optionLook(row)
-			row.Style(s.PaddingX(Space2_5), s.Focused(s.Background(Default))).Disabled(item.Disabled)
-			if item.OnClick != nil {
-				row.OnClick(item.OnClick)
-			}
-			// React Aria keeps Tab inside the menu; MyGo's closes on it.
-			row.OnKey(func(k ui.KeyEvent) bool { return k.Key == ui.KeyTab })
-			row.Children(func() {
-				if item.Icon != "" {
-					Icon(item.Icon, Space4, mark)
+		panel.Style(s.MinWidth(width), s.Gap(Space0_5))
+		for i := 0; i < len(items); i++ {
+			switch item := items[i]; {
+			case item.Separator:
+				menu.Separator().Style(s.Height(1), s.Margin(0, Space1_5), s.Background(Separator))
+			case item.Header != "":
+				end := i + 1
+				for end < len(items) && !items[end].Separator && items[end].Header == "" {
+					end++
 				}
-				Line(item.Label, TextSm, LineSm, fg).Style(s.FontWeight(s.Medium), s.Grow(1))
-			})
+				// A section's items have no gap between them.
+				ui.Column().Role(ui.RoleGroup).Label(item.Header).Style(s.Align(s.Stretch)).Children(func() {
+					menuHeader(item)
+					for _, child := range items[i+1 : end] {
+						menuRow(menu, child)
+					}
+				})
+				i = end - 1
+			default:
+				menuRow(menu, item)
+			}
 		}
 	}, ui.Placement{Align: s.End, Offset: 8})
+}
+
+func menuHeader(item MenuItem) {
+	row := ui.Row().Style(s.Padding(Space1_5, Space2, Space1, Space2), s.Align(s.Center))
+	row.Children(func() {
+		if item.Icon == "" {
+			Line(item.Header, TextXS, LineXS, Muted).Style(s.FontWeight(s.Medium))
+			return
+		}
+		ui.Row().Style(s.Padding(Space1_5, Space2), s.Gap(Space2), s.Align(s.Center)).Children(func() {
+			Icon(item.Icon, Space4, Muted)
+			Line(strings.ToUpper(item.Header), TextXS, LineXS, Muted).Style(s.FontWeight(s.Medium), s.LetterSpacing(.6))
+		})
+	})
+}
+
+func menuRow(menu *ui.MenuParts, item MenuItem) {
+	fg, mark, weight := Foreground, Muted, s.Medium
+	if item.Danger {
+		fg, mark = Danger, Danger
+	}
+	if item.Indent {
+		mark, weight = fg, s.Regular
+	}
+	row := menu.Item().Label(item.Label)
+	optionLook(row)
+	row.Style(s.PaddingX(Space2_5), s.Focused(s.Background(Default))).Disabled(item.Disabled)
+	if item.Checked != nil {
+		row.Role(ui.RoleMenuItemRadio).Checked(item.Checked).Style(s.PaddingLeft(28))
+	}
+	if item.OnClick != nil {
+		row.OnClick(item.OnClick)
+	}
+	// React Aria keeps Tab inside the menu; MyGo's closes on it.
+	row.OnKey(func(k ui.KeyEvent) bool { return k.Key == ui.KeyTab })
+	row.Children(func() {
+		if item.Checked != nil {
+			ui.Show(item.Checked, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Left(Space2), s.Top(13), s.Padding(0, 3)).Children(func() {
+					Icon("Check", 10, Muted)
+				})
+			})
+		}
+		if item.Leading != nil {
+			item.Leading()
+		}
+		content := ui.Row().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Align(s.Center), s.Gap(Space3))
+		if item.Indent {
+			content.Style(s.Gap(Space2), s.PaddingLeft(Space6))
+		}
+		content.Children(func() {
+			if item.Icon != "" {
+				Icon(item.Icon, Space4, mark)
+			}
+			// The app's Label and Description are inline, so they share a line.
+			ui.Row().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Align(s.Baseline)).Children(func() {
+				Line(item.Label, TextSm, LineSm, fg).Style(s.FontWeight(weight))
+				if item.Description != "" {
+					Line(item.Description, TextXS, LineXS, Muted)
+				}
+			})
+		})
+	})
 }
 
 // DialogWidth is HeroUI's default (sm:max-w-md).
