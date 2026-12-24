@@ -1,16 +1,18 @@
 # go-desktop 原型結論（MyGo v1.0.0-beta.15）
 
-基準圖用 verify-desktop-ui 的腳本在 headless Chromium 拍（不是 WKWebView）。兩邊資料都來自
-`internal/stub`（依 Rust DTO 手寫）：這台沒有 `/Applications/aghub.app`，也沒編 Rust，**沒接過真的 aghub-api**。
+React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WKWebView，關掉 react-grab 浮鈕）。兩邊都接
+這台既有的 aghub-api 2.44.3（`~/.local/bin`，沒在本機編 Rust），資料是 `scripts/real-api.sh` 在暫存 HOME 種的技能。
+隔離環境沒有鑰匙圈：更新檢查只回 `uncheckable`（credentials 端點回 503），所以圖裡 pdf 的「有更新」是
+轉送層改寫的（`-outdated pdf`），**沒看過真 API 自己回 updateAvailable**。loading／error 由同一轉送層延遲或回 500。
 圖在 `.agent-work/go-rewrite/ui-shots`（`react/`、`native/*.side.png`：左 React、中原生、右差異）。
-重拍：`go run ./cmd/uishots -react <react 圖目錄> -out <輸出目錄>`。
+重拍：`scripts/real-api.sh bash -c 'go run ./cmd/uishots -api "$API" -empty-api "$EMPTY_API" -outdated pdf -react <圖> -out <輸出>'`。
 
 ## 像素差（1200x800，任一色版差 >16 算不同；淺色 / 深色）
 
 | 狀態     | 不同像素      | 狀態          | 不同像素      |
 | -------- | ------------- | ------------- | ------------- |
-| 選取技能 | 2.90% / 2.82% | 載入中        | 0.74% / 0.72% |
-| 搜尋 doc | 2.57% / 2.53% | 清單 500 錯誤 | 0.89% / 0.87% |
+| 選取技能 | 3.64% / 3.53% | 載入中        | 0.73% / 0.72% |
+| 搜尋 doc | 3.43% / 3.34% | 清單 500 錯誤 | 0.89% / 0.87% |
 | 沒有技能 | 0.77% / 0.75% | 連不上 API    | 0.24% / 0.24% |
 
 一致的部分：版面尺寸、顏色（取樣點 RGB 相同）、圓角、陰影、圖示、字串、分組與排序、淺深色。
@@ -20,7 +22,8 @@
 | 差異                                         | 原因                                                      | 能修嗎                         |
 | -------------------------------------------- | --------------------------------------------------------- | ------------------------------ |
 | 字形邊緣、部分文字低約 1px（紅點大多是這個） | 文字排版與柵格化引擎不同                                  | 大致不能；並排 100% 看不太出來 |
-| 按鈕寬度差 1-3px                             | 文字量測與 padding 取整                                   | 可逐一調                       |
+| 按鈕寬度差 1-3px；長來源名截斷點差一個字     | 文字量測與 padding 取整                                   | 可逐一調                       |
+| 重新整理圖示轉到的角度不同（載入中）         | 兩邊動畫截圖時間點不同                                    | 不需要                         |
 | 下拉選單、tooltip、捲軸、焦點框              | 用 MyGo 自己畫的樣子；基準圖沒拍打開狀態，**沒比過**      | 多半可改樣式，未驗證           |
 | hover／按下動畫                              | HeroUI 的過場沒移植                                       | 可部分補                       |
 | 紅綠燈位置                                   | 實際開窗一次正常（關閉鈕左上約 16,10）；沒跟 Tauri 版對照 | 改一個數字                     |
@@ -40,7 +43,7 @@
 ## 刻意沒做
 
 多選與批次列、新增選單、所有對話框（刪除、標籤、複製、管理代理）、來源頁、全部更新／套用／從來源同步、
-憑證綁定、skills.sh 搜尋、編輯器開啟、專案清單與專案範圍、連線切換與 SSH、toast、收藏持久化、
+憑證綁定、更新檢查的 `healError` 提示、skills.sh 搜尋、編輯器開啟、專案清單與專案範圍、連線切換與 SSH、toast、收藏持久化、
 沒有 `sourceUrl` 時由 `source` 推網址。這些按鈕照樣顯示但按了沒反應。「開啟資料夾」失敗目前不提示。
 
 ## React 版的疑似問題（原生版照抄）
@@ -51,5 +54,7 @@
 
 ## 測試對照
 
+`internal/api/testdata` 是真 aghub-api 2.44.3 的回應（說明文字截短），型別要解得出來；更新檢查是
+`{"results":[…]}` 物件，也收舊版遠端的裸陣列（同 `src/lib/api.ts`）。
 `internal/app/testdata/vectors.golden` 由 `gen/vectors.mjs` 跑 React 版自己的 Fuse.js 搜尋、context 成本估算與
 `localeCompare` 產生，Go 版要逐筆相同。React 改這些邏輯後要重產。
