@@ -87,7 +87,7 @@ func View(e *page.Env, _ *ui.Route) {
 				ui.Column().Style(s.Grow(1), s.Align(s.Stretch), s.Justify(s.Center)).Children(func() {
 					ui.Dynamic(func() {
 						if err := v.list.State().Err; err != nil {
-							kit.ErrorState(kit.ErrorLabels{
+							errorState(kit.ErrorLabels{
 								Title: e.T.T("errorBoundaryTitle"), Description: e.T.T("errorBoundaryDescription"),
 								Retry: e.T.T("retry"), Details: e.T.T("errorBoundaryDetailsToggle"),
 							}, err.Error(), v.list.Refetch)

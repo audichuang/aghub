@@ -83,9 +83,9 @@ func (v *view) addForm(listed *page.Query[api.CCMarketplaceListResponse]) {
 						return in.Element
 					})
 				})
-				kit.PendingButton(kit.Primary, kit.ButtonMd, "Plus", t.T("marketplaceAddSubmit"),
-					func() bool { v.e.Version(); return m.adding }, v.addMarketplace).
-					Disabled(func() bool { return blank() || held() })
+				// React dims the button while it adds, with no spinner.
+				kit.Button(kit.Primary, kit.ButtonMd, "Plus", t.T("marketplaceAddSubmit"), v.addMarketplace).
+					Disabled(func() bool { return blank() || held() || m.adding })
 				kit.BusyButton(kit.Secondary, kit.ButtonMd, "ArrowPath", t.T("marketplaceRefreshAll"),
 					func() bool { v.e.Version(); return m.updatingAll }, func() { v.refreshAll(listed.State().Data.Marketplaces) }).
 					Disabled(func() bool { return held() || len(listed.State().Data.Marketplaces) == 0 })

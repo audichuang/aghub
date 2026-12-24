@@ -176,7 +176,8 @@ func (v *view) pluginsTab(all *page.Query[[]api.CCPluginMarketResponse]) {
 				if joined != "" {
 					options = append(options, strings.Split(joined, "\x00")...)
 				}
-				ui.Box().Style(s.Width(160), s.NoShrink(true), s.Align(s.Stretch)).Children(func() {
+				// min-w-32 max-w-40
+				ui.Box().Style(s.MinWidth(128), s.MaxWidth(160), s.NoShrink(true), s.Align(s.Stretch)).Children(func() {
 					kit.SelectBox(m.category, options, kit.SelectOptions{Secondary: true, NoMark: true, Name: v.categoryLabel}).
 						Label(t.T("pluginMarketCategory"))
 				})
