@@ -1,0 +1,56 @@
+[
+	{
+		"id": "openai",
+		"name": "OpenAI",
+		"api_base_url": "https://api.openai.com/v1",
+		"format": "openai_responses",
+		"models": [
+			"gpt-5.2",
+			"gpt-5.2-codex",
+			"gpt-5-mini",
+			"gpt-5-nano"
+		],
+		"logo": "openai",
+		"homepage": "https://platform.openai.com/api-keys",
+		"description": "Official OpenAI API"
+	},
+	{
+		"id": "anthropic",
+		"name": "Anthropic",
+		"api_base_url": "https://api.anthropic.com",
+		"format": "anthropic",
+		"models": [
+			"claude-sonnet-4-5",
+			"claude-haiku-4-5"
+		],
+		"logo": "anthropic",
+		"homepage": "https://console.anthropic.com/settings/keys",
+		"description": "Official Claude API"
+	},
+	{
+		"id": "deepseek",
+		"name": "DeepSeek",
+		"api_base_url": "https://api.deepseek.com/anthropic",
+		"format": "anthropic",
+		"models": [
+			"deepseek-chat",
+			"deepseek-reasoner"
+		],
+		"logo": "deepseek",
+		"homepage": "https://platform.deepseek.com/api_keys",
+		"description": "DeepSeek Anthropic-compatible endpoint"
+	},
+	{
+		"id": "openrouter",
+		"name": "OpenRouter",
+		"api_base_url": "https://openrouter.ai/api/v1",
+		"format": "openai_completions",
+		"models": [
+			"anthropic/claude-sonnet-4.5",
+			"openai/gpt-5.2"
+		],
+		"logo": "openrouter",
+		"homepage": "https://openrouter.ai/keys",
+		"description": "Unified gateway to many model providers with one key and one bill"
+	}
+]
