@@ -1,0 +1,109 @@
+// Turns the React app's locale tables and icon components into the files the
+// native app embeds, so no string or path is retyped by hand.
+//
+//   node gen/gen.mjs <crates/desktop> [outdir]
+//
+// Locales need only node (>= 22.18, which strips types). Icons also need that
+// directory's node_modules (bun install) and are skipped without it.
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const desktop = path.resolve(process.argv[2] ?? "../crates/desktop");
+const out = path.resolve(process.argv[3] ?? "internal/assets");
+const load = (file) => import(pathToFileURL(path.join(desktop, file)).href);
+
+mkdirSync(path.join(out, "locales"), { recursive: true });
+for (const lang of ["en", "zh-Hans", "zh-Hant"]) {
+	const { default: table } = await load(`src/lib/locales/${lang}.ts`);
+	writeFileSync(
+		path.join(out, "locales", `${lang}.json`),
+		JSON.stringify(table, null, "\t") + "\n",
+	);
+}
+
+if (!existsSync(path.join(desktop, "node_modules"))) {
+	console.log("locales written; icons skipped (no node_modules)");
+	process.exit(0);
+}
+
+const require = createRequire(path.join(desktop, "package.json"));
+const { createElement } = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const solid = require("@heroicons/react/24/solid");
+const outline = require("@heroicons/react/24/outline");
+const { siGithub } = require("simple-icons");
+const heroui = await load(
+	"node_modules/@heroui/react/dist/components/icons.js",
+);
+const { SpinnerRoot } = await load(
+	"node_modules/@heroui/react/dist/components/spinner/spinner.js",
+);
+
+const svg = (component) => {
+	// HeroUI's spinner wraps its <svg> in a <span>.
+	let markup = renderToStaticMarkup(createElement(component));
+	markup = markup.slice(
+		markup.indexOf("<svg"),
+		markup.lastIndexOf("</svg>") + 6,
+	);
+	if (!markup.includes("xmlns="))
+		markup = markup.replace(
+			"<svg",
+			'<svg xmlns="http://www.w3.org/2000/svg"',
+		);
+	return markup + "\n";
+};
+
+const icons = {};
+for (const name of [
+	"ArrowPath",
+	"ArrowTopRightOnSquare",
+	"BookOpen",
+	"CheckCircle",
+	"ChevronDown",
+	"ChevronRight",
+	"ChevronUp",
+	"ChevronUpDown",
+	"CodeBracket",
+	"Cog6Tooth",
+	"CpuChip",
+	"Document",
+	"EllipsisVertical",
+	"ExclamationTriangle",
+	"Folder",
+	"GlobeAlt",
+	"Hashtag",
+	"Key",
+	"Link",
+	"LockClosed",
+	"MagnifyingGlass",
+	"Plus",
+	"PuzzlePiece",
+	"QuestionMarkCircle",
+	"RectangleStack",
+	"Server",
+	"SquaresPlus",
+	"Star",
+	"TableCells",
+	"Tag",
+	"Trash",
+	"UserGroup",
+	"Users",
+	"XMark",
+]) {
+	icons[name] = svg(solid[`${name}Icon`]);
+}
+icons.StarOutline = svg(outline.StarIcon);
+icons.SelectChevron = svg(heroui.IconChevronDown);
+icons.Search = svg(heroui.IconSearch);
+icons.Close = svg(heroui.CloseIcon);
+icons.Info = svg(heroui.InfoIcon);
+icons.Spinner = svg(SpinnerRoot);
+icons.GitHub = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="${siGithub.path}"/></svg>\n`;
+
+mkdirSync(path.join(out, "icons"), { recursive: true });
+for (const [name, markup] of Object.entries(icons))
+	writeFileSync(path.join(out, "icons", `${name}.svg`), markup);
+console.log(`locales and ${Object.keys(icons).length} icons written to ${out}`);

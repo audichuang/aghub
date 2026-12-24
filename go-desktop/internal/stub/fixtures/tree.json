@@ -1,0 +1,38 @@
+{
+	"name": "pdf",
+	"path": "/Users/demo/.claude/skills/pdf",
+	"kind": "directory",
+	"children": [
+		{
+			"name": "scripts",
+			"path": "/Users/demo/.claude/skills/pdf/scripts",
+			"kind": "directory",
+			"children": [
+				{
+					"name": "extract.py",
+					"path": "/Users/demo/.claude/skills/pdf/scripts/extract.py",
+					"kind": "file",
+					"children": []
+				},
+				{
+					"name": "fill_form.py",
+					"path": "/Users/demo/.claude/skills/pdf/scripts/fill_form.py",
+					"kind": "file",
+					"children": []
+				}
+			]
+		},
+		{
+			"name": "reference.md",
+			"path": "/Users/demo/.claude/skills/pdf/reference.md",
+			"kind": "file",
+			"children": []
+		},
+		{
+			"name": "SKILL.md",
+			"path": "/Users/demo/.claude/skills/pdf/SKILL.md",
+			"kind": "file",
+			"children": []
+		}
+	]
+}
