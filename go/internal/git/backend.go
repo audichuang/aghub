@@ -375,29 +375,19 @@ func (g *GitShallow) Materialize(snapshot RepoSnapshot, paths []string, dest str
 	if err != nil {
 		return err
 	}
-	// Contents go through files: a whole repository may be selected.
+	// Contents go through files: a whole repository may be selected. Rust needs
+	// no temp dir here, so without one they stay in memory.
 	spool, err := tempDir()
-	if err != nil {
-		return err
+	if err == nil {
+		defer os.RemoveAll(spool)
 	}
-	defer os.RemoveAll(spool)
 	return stageSelected(tree, paths, dest, func(oids []string) (map[string]blobSource, error) {
 		repo, err := g.cached(snapshot)
 		if err != nil {
 			return nil, err
 		}
-		blobs := make(map[string]blobSource, len(oids))
-		var spoolErr error
-		err = catFileEach(repo.gitDir, slices.Compact(slices.Sorted(slices.Values(oids))), true, func(oid string, _ object, body io.Reader) error {
-			file, err := spoolFile(spool, body)
-			spoolErr = err
-			blobs[oid] = blobSource{file: file}
-			return err
-		})
-		switch {
-		case spoolErr != nil:
-			return nil, cloneFailed("Staging materialize failed: " + stageErr(StageIO, spoolErr.Error()).Error())
-		case err != nil:
+		blobs, err := loadBlobs(repo.gitDir, slices.Compact(slices.Sorted(slices.Values(oids))), spool)
+		if err != nil {
 			return nil, cloneFailed("Looking up entry " + oids[0] + " failed: " + err.Error())
 		}
 		for _, oid := range oids {
@@ -407,6 +397,32 @@ func (g *GitShallow) Materialize(snapshot RepoSnapshot, paths []string, dest str
 		}
 		return blobs, nil
 	})
+}
+
+// loadBlobs copies the objects to files under spool, or into memory when spool is
+// "" or cannot be written, say because its disk is full.
+func loadBlobs(gitDir string, oids []string, spool string) (map[string]blobSource, error) {
+	blobs := make(map[string]blobSource, len(oids))
+	if spool != "" {
+		err := catFileEach(gitDir, oids, true, func(oid string, _ object, body io.Reader) error {
+			file, err := spoolFile(spool, body)
+			if err != nil {
+				return errSpool
+			}
+			blobs[oid] = blobSource{file: file}
+			return nil
+		})
+		if err != errSpool {
+			return blobs, err
+		}
+		os.RemoveAll(spool)
+	}
+	clear(blobs)
+	objects, err := catFile(gitDir, oids, true)
+	for oid, o := range objects {
+		blobs[oid] = blobSource{data: o.data}
+	}
+	return blobs, err
 }
 
 // AdvertiseTip has no system-git tail: a miss is soft and the fetch that follows

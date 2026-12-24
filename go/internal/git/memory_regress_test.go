@@ -642,4 +642,24 @@ func TestMaterializeWithoutUsableTempDir(t *testing.T) {
 		}
 		clean()
 	})
+	t.Run("git missing", func(t *testing.T) {
+		origin := buildOrigin(t)
+		g, snap := resolveT(t, origin)
+		dir := t.TempDir()
+		for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+			t.Setenv(k, filepath.Join(dir, "gone"))
+		}
+		check(t, g.Materialize(snap, []string{"skills/music"}, filepath.Join(dir, "d")))
+		sameTree(t, filepath.Join(dir, "d", "skills/music"), filepath.Join(origin, "skills/music"))
+	})
+	t.Run("git failing", func(t *testing.T) {
+		origin := buildOrigin(t)
+		g, snap := resolveT(t, origin)
+		oid := gitT(t, origin, "rev-parse", "HEAD:skills/music/SKILL.md")
+		repo := must(g.cached(snap))
+		blobs := must(loadBlobs(repo.gitDir, []string{oid}, filepath.Join(t.TempDir(), "gone")))
+		if got := string(blobs[oid].data); got != skillBody {
+			t.Error(got)
+		}
+	})
 }
