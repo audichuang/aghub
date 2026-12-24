@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"embed"
 	"errors"
+	"image/png"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +22,25 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
 )
+
+// Stand-ins for the team's avatars, which the React run is given too.
+//
+//go:embed avatars
+var settingsAvatars embed.FS
+
+// settingsPicture is the stand-in for the avatar of the GitHub user in url.
+func settingsPicture(url string) ui.ImageSource {
+	id, _, _ := strings.Cut(filepath.Base(url), "?")
+	b, err := settingsAvatars.ReadFile("avatars/" + id + ".png")
+	if err != nil {
+		log.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		log.Fatal(err)
+	}
+	return ui.NewBitmap(img)
+}
 
 // settingsHost stands in for the desktop: no screenshot reads the real logs or
 // fetches a picture.
@@ -33,13 +56,28 @@ type settingsHost struct {
 	schedule  settings.Schedule
 	// hang, once true, leaves the log folder unanswered: a clear that never ends.
 	hang *atomic.Bool
+	// checking and installing never end; unread is why the scheduled check
+	// cannot be read.
+	checking, installing bool
+	unread               error
 }
 
-func (h settingsHost) CanUpdate() bool                      { return !h.noUpdater }
-func (h settingsHost) CheckUpdate() (string, error)         { return h.offered, h.fail }
-func (settingsHost) InstallUpdate(func(int)) error          { return nil }
+func (h settingsHost) CanUpdate() bool { return !h.noUpdater }
+func (h settingsHost) CheckUpdate() (string, error) {
+	if h.checking {
+		select {}
+	}
+	return h.offered, h.fail
+}
+func (h settingsHost) InstallUpdate(progress func(int)) error {
+	progress(40)
+	if h.installing {
+		select {}
+	}
+	return nil
+}
 func (settingsHost) Restart()                               {}
-func (h settingsHost) Schedule() (settings.Schedule, error) { return h.schedule, nil }
+func (h settingsHost) Schedule() (settings.Schedule, error) { return h.schedule, h.unread }
 func (settingsHost) ResolveCLI(path string) (string, error) { return path, nil }
 func (h settingsHost) SetSchedule(bool, string) (settings.Schedule, error) {
 	return h.schedule, nil
@@ -60,8 +98,9 @@ func (h settingsHost) LogDir() (string, error) {
 func (settingsHost) SavePath(string) (string, error) { return "", nil }
 func (settingsHost) Reveal(string)                   {}
 func (settingsHost) OpenURL(string) error            { return nil }
-func (settingsHost) Picture(string) func() ui.ImageSource {
-	return func() ui.ImageSource { return nil }
+func (settingsHost) Picture(url string) func() ui.ImageSource {
+	picture := settingsPicture(url)
+	return func() ui.ImageSource { return picture }
 }
 
 // settingsUpstream answers with the recordings what handle does not take.
@@ -208,6 +247,20 @@ func init() {
 	add("agents-disabled", "agents", scene{act: settingsClicks("已停用")})
 	add("agents-none", "agents", scene{act: settingsFill("搜尋代理...", "zzz")})
 	add("agents-empty", "agents", scene{stub: stub.Options{Empty: true}})
+	// The window waits for the agents, so these two are of the whole of it.
+	add("agents-loading", "agents", scene{stub: holding("agents/availability"), loading: true, gated: true})
+	// The reads are tried again before they give up.
+	add("agents-error", "agents", scene{stub: stub.Options{Broken: "agents/availability"}, act: settingsSteps(func(m *app.Model, tt *ui.Tester) error {
+		return m.Settle(tt, nil)
+	})})
+	codex := settingsClicks("切換 Codex")
+	add("agents-saving", "agents", scene{stub: stub.Options{Upstream: hang}, act: settingsSteps(codex)})
+	broken := writes(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte(`{"error":"stub failure","code":"INTERNAL"}`))
+	})
+	add("agents-save-failed", "agents", scene{stub: stub.Options{Upstream: broken}, act: settingsSteps(codex)})
 
 	add("integrations", "integrations", scene{})
 	add("integrations-empty", "integrations", scene{stub: stub.Options{Empty: true}})
@@ -246,6 +299,11 @@ func init() {
 	add("logs-error", "logs", scene{prefs: on(settingsHost{logDir: filepath.Join(dir, "missing")}), act: settingsSteps(wait)})
 	add("logs-config", "logs", scene{act: settingsSteps(settingsClicks("日誌輪轉"))})
 	add("logs-clear", "logs", scene{act: settingsSteps(settingsClicks("清除日誌"))})
+	add("logs-config-invalid", "logs", scene{act: settingsSteps(settingsClicks("日誌輪轉"), settingsFill("最大檔案大小 (MB)", ""), func(_ *app.Model, tt *ui.Tester) error {
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Type("0")
+		return nil
+	})})
 
 	hanging := host
 	hanging.hang = new(atomic.Bool)
@@ -290,6 +348,15 @@ func init() {
 	add("application-update-available", "application", scene{prefs: on(offered), act: check})
 	add("application-update-current", "application", scene{prefs: on(current), act: check})
 	add("application-update-error", "application", scene{prefs: on(failed), act: check})
+	slow, downloading, unread := offered, offered, host
+	slow.checking = true
+	downloading.installing = true
+	unread.unread = errors.New("schtasks is stuck")
+	install := settingsSteps(settingsClicks("檢查更新"), settingsClicks("下載並安裝"))
+	add("application-checking", "application", scene{prefs: on(slow), act: check})
+	add("application-downloading", "application", scene{prefs: on(downloading), act: install})
+	add("application-installed", "application", scene{prefs: on(offered), act: install})
+	add("application-schedule-error", "application", scene{prefs: on(unread), act: settingsSteps()})
 	// What a build with neither an updater nor a scheduler shows.
 	unavailable := host
 	unavailable.noUpdater, unavailable.schedule.Unavailable = true, true
