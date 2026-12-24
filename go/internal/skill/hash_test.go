@@ -154,7 +154,8 @@ func TestCoveringAll(t *testing.T) {
 		must(t, err)
 		t.Cleanup(func() { os.RemoveAll(dir) })
 		put(t, filepath.Join(dir, "a.txt"), "a")
-		p := filepath.Join(dir, skipped)
+		p := filepath.Join(dir, "sub", skipped)
+		must(t, os.Mkdir(filepath.Dir(p), 0o755))
 		switch {
 		case runtime.GOOS == "windows" && (skipped == "link" || skipped == "socket"):
 			continue

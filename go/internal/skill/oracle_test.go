@@ -2,6 +2,7 @@ package skill
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -284,5 +285,60 @@ func TestOracleYAML(t *testing.T) {
 	}
 	if described == 0 {
 		t.Error("no case was accepted")
+	}
+}
+
+// Rust's {:?} escapes by its own Unicode version. The error for a mistagged
+// scalar quotes it whole, so one call compares thousands of characters.
+func TestOracleQuote(t *testing.T) {
+	run := oracle(t)
+	source := filepath.Join(t.TempDir(), "quote")
+	for first := rune(0); first < 0x110000; first += 0x10000 {
+		var chars strings.Builder
+		for r := first; r < first+0x10000; r++ {
+			// Skip most of the uniform Han, private-use and empty planes.
+			if utf8.ValidRune(r) && (r < 0x3400 || r > 0xA000 && r < 0xAC10 || r > 0xD700 && r < 0x20000 || r%97 == 0) {
+				fmt.Fprintf(&chars, `\U%08X`, r)
+			}
+		}
+		content := "---\nname: quote\ndescription: d\nx: !!bool \"" + chars.String() + "\"\n---\n"
+		put(t, filepath.Join(source, "SKILL.md"), content)
+		out, _ := run("add", "skill", "--from", source)
+		_, err := ParseSkillMD(content)
+		if err == nil || !strings.Contains(string(out), err.Error()) {
+			t.Errorf("plane %X: rust and go quote differently", first>>16)
+		} else if n := chars.Len() / 10; len(err.Error()) < n {
+			t.Errorf("plane %X: %d characters, message %.200q", first>>16, n, err)
+		}
+	}
+}
+
+// A repeated skill key is refused or accepted, and rewritten, as Rust does.
+func TestOracleRepeatedKeys(t *testing.T) {
+	run := oracle(t)
+	const entry = `{"source":"s","sourceType":"github","sourceUrl":"u","skillFolderHash":"","installedAt":"i","updatedAt":"u"}`
+	source := filepath.Join(t.TempDir(), "bytes")
+	put(t, filepath.Join(source, "SKILL.md"), md("bytes"))
+	for _, first := range []string{"{}", "null", strings.Replace(entry, `"s"`, `"t"`, 1), strings.Replace(entry, "{", `{"ref":1,`, 1),
+		strings.Replace(entry, "{", `{"source":"s",`, 1)} {
+		raw := `{"version":3,"skills":{"a":` + first + `,"a":` + entry + `},"x":1,"x":2}`
+		put(t, lock.GlobalPath(), raw)
+		out, rustErr := run("add", "skill", "--from", source)
+		rust, err := os.ReadFile(lock.GlobalPath())
+		must(t, err)
+		if (rustErr != nil) != (string(rust) == raw) {
+			t.Fatalf("%s: %v\n%s", first, rustErr, out)
+		}
+		put(t, lock.GlobalPath(), raw)
+		goErr := lock.ModifyGlobal(func(l *lock.GlobalFile) { l.Extra["touched"] = true })
+		if (goErr != nil) != (rustErr != nil) {
+			t.Errorf("%s: rust %v, go %v", first, rustErr, goErr)
+		}
+		if goErr == nil && !strings.Contains(string(rust), `"x": 2`) || goErr == nil && lock.ReadGlobal().Skills["a"].Source != "s" {
+			t.Error("the last value of a repeated key wins")
+		}
+	}
+	if err := os.Remove(lock.GlobalPath()); err != nil {
+		t.Error(err)
 	}
 }
