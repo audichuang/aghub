@@ -1,0 +1,27 @@
+{
+  "id": "context7@claude-plugins-official",
+  "name": "context7",
+  "version": "1.0.2",
+  "display_scope": "global",
+  "description": "Up-to-date documentation lookup for any library, straight from the source.",
+  "enabled": true,
+  "source": "claude-plugins-official",
+  "has_skills": false,
+  "has_hooks": false,
+  "has_mcp": true,
+  "source_info": {
+    "label": "anthropics/claude-plugins-official",
+    "url": "https://github.com/anthropics/claude-plugins-official",
+    "is_github": true,
+    "can_reinstall": true
+  },
+  "scopes": [
+    {
+      "scope": "global",
+      "folder_path": "~/.claude/plugins/cache/claude-plugins-official/context7/1.0.2",
+      "version": "1.0.2",
+      "installed_at": "2026-11-02T09:12:00Z",
+      "updated_at": "2026-12-01T17:40:00Z"
+    }
+  ]
+}
