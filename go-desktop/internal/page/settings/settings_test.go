@@ -821,7 +821,7 @@ func TestLogsClearedOnlyPartlySaySo(t *testing.T) {
 	s.click("清除日誌")
 	s.named(ui.RoleButton, "清除日誌")
 	// The dialog stays for another try, over what is left of the list.
-	s.shows("1 log file cleared before failure", "將刪除所有日誌檔案。此操作無法復原。", "顯示 1 / 1 條")
+	s.shows("1 log file cleared before failure", "將刪除所有日誌檔案。此操作無法復原。", "顯示 1 / 1 條", "1 條 · ")
 }
 
 func TestLogsThatCannotBeReadSayWhy(t *testing.T) {
