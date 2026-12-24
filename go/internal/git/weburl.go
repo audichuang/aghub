@@ -18,6 +18,7 @@ var (
 	errIPv4        = errors.New("invalid IPv4 address")
 	errIPv6        = errors.New("invalid IPv6 address")
 	errDomain      = errors.New("invalid domain character")
+	errIDNA        = errors.New("invalid international domain name")
 )
 
 type webURL struct {
@@ -81,7 +82,7 @@ func percentDecode(s string) string {
 }
 
 const (
-	setPath        = " \"<>`#?{}"
+	setPath        = " \"<>`#?^{}"
 	setPathSegment = setPath + "/%\\"
 	setUserinfo    = setPath + "/:;=@[\\]^|"
 )
@@ -110,34 +111,66 @@ func parseWebURL(input string) (webURL, error) {
 	}
 
 	var authority string
-	hasAuthority := false
 	switch {
-	case special && u.scheme != "file":
-		authority, hasAuthority = strings.TrimLeft(rest, "/"), true
+	case u.scheme == "file":
+		return u.parseFile(rest)
+	case special:
+		authority = strings.TrimLeft(rest, "/")
 	case strings.HasPrefix(rest, "//"):
-		authority, hasAuthority = rest[2:], true
-	case !special && !strings.HasPrefix(rest, "/"):
+		authority = rest[2:]
+	case !strings.HasPrefix(rest, "/"):
 		u.path = percentEncode(rest, "")
 		return u, nil
 	default:
-		u.path = normalizePath(rest)
+		u.path = normalizePath(rest, false)
 		return u, nil
 	}
 	path := ""
-	if hasAuthority {
-		if i := strings.IndexByte(authority, '/'); i >= 0 {
-			authority, path = authority[:i], authority[i:]
-		}
-		if err := u.parseAuthority(authority, special); err != nil {
-			return webURL{}, err
-		}
+	if i := strings.IndexByte(authority, '/'); i >= 0 {
+		authority, path = authority[:i], authority[i:]
+	}
+	if err := u.parseAuthority(authority, special); err != nil {
+		return webURL{}, err
 	}
 	if path == "" && special {
 		path = "/"
 	}
 	if path != "" {
-		u.path = normalizePath(path)
+		u.path = normalizePath(path, false)
 	}
+	return u, nil
+}
+
+func isDriveLetter(s string) bool {
+	return len(s) == 2 && isAlpha(s[0]) && (s[1] == ':' || s[1] == '|')
+}
+
+// parseFile is the file state: no userinfo or port, and Windows drive letters
+// are path, not host, on every platform.
+func (u webURL) parseFile(rest string) (webURL, error) {
+	u.hasHost = true
+	if after, ok := strings.CutPrefix(rest, "//"); ok {
+		host, path := after, ""
+		if i := strings.IndexByte(after, '/'); i >= 0 {
+			host, path = after[:i], after[i:]
+		}
+		switch {
+		case isDriveLetter(host):
+			rest = after
+		case host == "":
+			rest = path
+		default:
+			h, err := parseSpecialHost(host)
+			if err != nil {
+				return webURL{}, err
+			}
+			if h != "localhost" {
+				u.host = h
+			}
+			rest = path
+		}
+	}
+	u.path = normalizePath("/"+strings.TrimPrefix(rest, "/"), true)
 	return u, nil
 }
 
@@ -152,50 +185,39 @@ func (u *webURL) parseAuthority(authority string, special bool) error {
 		}
 	}
 	u.hasHost = true
-	var port string
-	if strings.HasPrefix(hostport, "[") {
-		end := strings.IndexByte(hostport, ']')
-		if end < 0 {
-			return errIPv6
-		}
-		addr, err := netip.ParseAddr(hostport[1:end])
-		if err != nil || !addr.Is6() || addr.Zone() != "" {
-			return errIPv6
-		}
-		u.host = "[" + addr.String() + "]"
-		if tail := hostport[end+1:]; tail != "" {
-			if tail[0] != ':' {
-				return errPort
+	// The port starts at the first ':' outside brackets.
+	host, port, hasPort := hostport, "", false
+	inBrackets := false
+scan:
+	for i := 0; i < len(hostport); i++ {
+		switch hostport[i] {
+		case '[':
+			inBrackets = true
+		case ']':
+			inBrackets = false
+		case ':':
+			if !inBrackets {
+				host, port, hasPort = hostport[:i], hostport[i+1:], true
+				break scan
 			}
-			port = tail[1:]
 		}
-	} else {
-		var host string
-		var hasPort bool
-		host, port, hasPort = strings.Cut(hostport, ":")
-		if host == "" && (hasPort || (special && u.scheme != "file")) {
-			return errEmptyHost
-		}
-		if special {
-			// shortcut: no IDNA/punycode (needs a third-party module), add it if
-			// non-ASCII http hosts ever matter.
-			host = strings.ToLower(percentDecode(host))
-			if strings.IndexFunc(host, func(r rune) bool {
-				return r <= 0x20 || r == 0x7f || strings.ContainsRune("#%/:<>?@[\\]^|", r)
-			}) >= 0 {
-				return errDomain
-			}
-			v4, err := parseIPv4(host)
-			if err != nil {
-				return err
-			}
-			u.host = v4
-		} else {
-			if strings.ContainsAny(host, "\x00\t\n\r #/:<>?@[\\]^|") {
-				return errDomain
-			}
-			u.host = percentEncode(host, "")
-		}
+	}
+	if host == "" && (hasPort || special) {
+		return errEmptyHost
+	}
+	var err error
+	switch {
+	case special:
+		u.host, err = parseSpecialHost(host)
+	case strings.HasPrefix(host, "["):
+		u.host, err = parseIPv6Host(host)
+	case strings.ContainsAny(host, "\x00\t\n\r #/:<>?@[\\]^|"):
+		err = errDomain
+	default:
+		u.host = percentEncode(host, "")
+	}
+	if err != nil {
+		return err
 	}
 	if port != "" {
 		n, err := strconv.ParseUint(port, 10, 16)
@@ -207,6 +229,61 @@ func (u *webURL) parseAuthority(authority string, special bool) error {
 		}
 	}
 	return nil
+}
+
+func parseIPv6Host(host string) (string, error) {
+	if !strings.HasSuffix(host, "]") || len(host) < 2 || !isIPv6(host[1:len(host)-1]) {
+		return "", errIPv6
+	}
+	addr := netip.MustParseAddr(host[1 : len(host)-1])
+	// WHATWG never writes the dotted IPv4 tail netip.Addr.String does.
+	b := addr.As16()
+	var seg [8]uint16
+	for i := range seg {
+		seg[i] = uint16(b[2*i])<<8 | uint16(b[2*i+1])
+	}
+	start, length := -1, 1
+	for i := 0; i < 8; i++ {
+		n := 0
+		for i+n < 8 && seg[i+n] == 0 {
+			n++
+		}
+		if n > length {
+			start, length = i, n
+		}
+	}
+	var out strings.Builder
+	out.WriteByte('[')
+	for i := 0; i < 8; i++ {
+		if i == start {
+			out.WriteString(":")
+			if i == 0 {
+				out.WriteString(":")
+			}
+			i += length - 1
+			continue
+		}
+		out.WriteString(strconv.FormatUint(uint64(seg[i]), 16))
+		if i < 7 {
+			out.WriteByte(':')
+		}
+	}
+	out.WriteByte(']')
+	return out.String(), nil
+}
+
+func parseSpecialHost(host string) (string, error) {
+	if strings.HasPrefix(host, "[") {
+		return parseIPv6Host(host)
+	}
+	ascii, err := domainToASCII(percentDecode(host))
+	if err != nil {
+		return "", err
+	}
+	if ascii == "" {
+		return "", errEmptyHost
+	}
+	return parseIPv4(ascii)
 }
 
 // parseIPv4 returns host unchanged unless its last label is a number, in which
@@ -257,14 +334,14 @@ func parseIPv4(host string) (string, error) {
 }
 
 // normalizePath resolves dot segments and percent-encodes; path starts with '/'.
-func normalizePath(path string) string {
+func normalizePath(path string, file bool) string {
 	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	var out []string
 	for i, seg := range segments {
 		last := i == len(segments)-1
 		switch strings.ReplaceAll(asciiLower(seg), "%2e", ".") {
 		case "..":
-			if len(out) > 0 {
+			if len(out) > 0 && !(file && len(out) == 1 && isDriveLetter(out[0])) {
 				out = out[:len(out)-1]
 			}
 			if last {
@@ -275,10 +352,17 @@ func normalizePath(path string) string {
 				out = append(out, "")
 			}
 		default:
+			if file && len(out) == 0 && i == 0 && isDriveLetter(seg) {
+				seg = seg[:1] + ":"
+			}
 			out = append(out, percentEncode(seg, setPath))
 		}
 	}
-	return "/" + strings.Join(out, "/")
+	joined := strings.Join(out, "/")
+	if file {
+		joined = strings.TrimLeft(joined, "/")
+	}
+	return "/" + joined
 }
 
 func (u webURL) String() string {

@@ -188,7 +188,7 @@ func NormalizeRepoSourceFromURL(sourceURL string) (string, bool) {
 		return normalizeRepoPath(u.path)
 	}
 	u, err := parseGitURL(trimmed)
-	if err != nil || u.scheme == "file" {
+	if err != nil || u.isFile() {
 		return "", false
 	}
 	return normalizeRepoPath(strings.ToValidUTF8(u.path, "\uFFFD"))
@@ -240,8 +240,8 @@ func ResolveRemoteSource(source string) (ResolvedRemoteSource, error) {
 		}
 	}
 
-	if u, err := parseGitURL(parseInput); err == nil && u.scheme != "file" {
-		ssh := u.scheme == "ssh"
+	if u, err := parseGitURL(parseInput); err == nil && !u.isFile() {
+		ssh := !u.helper && u.scheme == "ssh"
 		hadSecret := u.password != nil || (!ssh && u.user != nil)
 		u.password = nil
 		if !ssh {

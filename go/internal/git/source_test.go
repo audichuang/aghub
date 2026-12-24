@@ -97,8 +97,9 @@ func TestResolveRejects(t *testing.T) {
 func TestParseWebURLErrors(t *testing.T) {
 	for in, want := range map[string]error{
 		"git@github.com:o/r":           errRelativeURL,
-		"https://ho st/o":              errDomain,
-		"https://exa%mple/o":           errDomain,
+		"https://ho st/o":              errIDNA,
+		"https://exa%mple/o":           errIDNA,
+		"foo://ho st/o":                errDomain,
 		"https://999.999.999.999/o/r":  errIPv4,
 		"https://u:p@/o/r":             errEmptyHost,
 		"https://":                     errEmptyHost,
