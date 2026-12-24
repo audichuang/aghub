@@ -13,7 +13,10 @@ import {
 	TrashIcon,
 	UserGroupIcon,
 	XMarkIcon,
+	FolderIcon,
+	GlobeAltIcon,
 } from "@heroicons/react/24/solid";
+import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import {
 	Accordion,
 	Alert,
@@ -60,7 +63,7 @@ import {
 	Tooltip,
 } from "@heroui/react";
 import type { ReactNode } from "react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/lib/i18n";
 import {
@@ -552,9 +555,13 @@ function Listing(props: {
 			defaultSelectedKeys={props.selected}
 		>
 			{agents.map((a) => (
-				<ListBox.Item key={a} id={a} textValue={a}>
+				<ListBox.Item
+					key={a}
+					id={a}
+					textValue={a}
+					className="data-selected:bg-surface"
+				>
 					<Label>{a}</Label>
-					<ListBox.ItemIndicator />
 				</ListBox.Item>
 			))}
 		</ListBox>
@@ -1407,6 +1414,490 @@ function SelectAction() {
 	);
 }
 
+// The accordions and the lists of the plugin and the provider pages.
+function PluginFolds({ open }: { open: string[] }) {
+	return (
+		<Accordion
+			allowsMultipleExpanded
+			defaultExpandedKeys={open}
+			className="p-2"
+		>
+			{["anthropics/skills", "acme/tools", "local"].map((title, i) => (
+				<Accordion.Item key={title} id={title}>
+					<Accordion.Heading>
+						<Accordion.Trigger>
+							<div className="flex w-full items-center gap-2">
+								<GlobeAltIcon className="size-3.5 shrink-0 text-muted" />
+								<span className="min-w-0 flex-1 truncate text-left text-xs font-medium text-muted">
+									{title}
+								</span>
+								<span className="shrink-0 text-xs text-muted">
+									{i + 2}
+								</span>
+								<Accordion.Indicator>
+									<ChevronDownIcon className="size-4" />
+								</Accordion.Indicator>
+							</div>
+						</Accordion.Trigger>
+					</Accordion.Heading>
+					<Accordion.Panel>
+						<Listing mode="multiple" selected={["Codex"]} />
+					</Accordion.Panel>
+				</Accordion.Item>
+			))}
+		</Accordion>
+	);
+}
+
+function ModelFolds() {
+	return (
+		<Accordion
+			allowsMultipleExpanded
+			defaultExpandedKeys={["GPT"]}
+			hideSeparator
+			className="rounded-lg bg-surface-secondary"
+		>
+			{["GPT", "Other"].map((title) => (
+				<Accordion.Item key={title} id={title}>
+					<Accordion.Heading>
+						<Accordion.Trigger className="hover:bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-0 focus-visible:outline-none">
+							<span className="flex-1 text-left font-medium">
+								{title}
+							</span>
+							<span className="mx-2 text-xs text-muted">
+								4 models
+							</span>
+							<Accordion.Indicator />
+						</Accordion.Trigger>
+					</Accordion.Heading>
+					<Accordion.Panel>
+						<Accordion.Body>No models yet.</Accordion.Body>
+					</Accordion.Panel>
+				</Accordion.Item>
+			))}
+		</Accordion>
+	);
+}
+
+function Accordions() {
+	return (
+		<>
+			<At x={24} y={24} w={360}>
+				<PluginFolds open={["anthropics/skills"]} />
+			</At>
+			<At x={416} y={24} w={420}>
+				<ModelFolds />
+			</At>
+			<At x={24} y={360} w={360} force="focus" on=".accordion__trigger">
+				<PluginFolds open={[]} />
+			</At>
+		</>
+	);
+}
+
+// The same markup is in lists.go.
+const photo =
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40"><path fill="#d97757" d="M0 0h40v40H0z"/><path fill="#2456a6" d="M0 20h40v20H0z"/></svg>';
+const mark =
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M2 2h20v20H2z"/><path fill="#d97757" d="M8 8h8v8H8z"/></svg>';
+const url = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
+
+function Mark({ src }: { src: string }) {
+	return (
+		<Avatar
+			className="size-4 shrink-0 rounded-none bg-transparent"
+			aria-hidden
+		>
+			<Avatar.Image
+				alt=""
+				className="size-4 rounded-none object-contain dark:invert"
+				src={src}
+			/>
+			<Avatar.Fallback className="size-4 rounded-none bg-transparent" />
+		</Avatar>
+	);
+}
+
+function AgentRow(props: {
+	name: string;
+	selected?: boolean;
+	disabled?: boolean;
+	tint: string;
+}) {
+	return (
+		<Checkbox
+			defaultSelected={props.selected}
+			isDisabled={props.disabled}
+			variant="secondary"
+			className={`group relative flex w-full flex-col items-stretch gap-2 rounded-2xl bg-surface px-3 py-2.5 transition-all ${props.tint}`}
+		>
+			<Checkbox.Content>
+				<Checkbox.Control className="absolute top-1/2 right-0 -translate-y-1/2 rounded-full before:rounded-full">
+					<Checkbox.Indicator />
+				</Checkbox.Control>
+				<div className="flex w-full flex-row items-start justify-start gap-3">
+					<FolderIcon className="size-8" />
+					<div className="flex flex-1 flex-col gap-0.5">
+						<Label className="truncate text-sm">{props.name}</Label>
+						<Description className="text-xs text-muted">
+							Not installed
+						</Description>
+					</div>
+				</div>
+			</Checkbox.Content>
+		</Checkbox>
+	);
+}
+
+function Follow({ keys }: { keys: string[] }) {
+	return (
+		<ListBox
+			aria-label="Coding agents"
+			selectionMode="single"
+			selectionBehavior="replace"
+			defaultSelectedKeys={keys}
+			className="p-2"
+		>
+			{agents.map((a) => (
+				<ListBox.Item
+					key={a}
+					id={a}
+					textValue={a}
+					className="data-selected:bg-surface"
+				>
+					<div className="flex min-w-0 items-center gap-2">
+						<FolderIcon className="size-4 shrink-0 text-muted" />
+						<Label className="block truncate">{a}</Label>
+					</div>
+				</ListBox.Item>
+			))}
+		</ListBox>
+	);
+}
+
+function Filter() {
+	return (
+		<ToggleButtonGroup
+			defaultSelectedKeys={["all"]}
+			selectionMode="single"
+			disallowEmptySelection
+			size="sm"
+			aria-label="Filter"
+		>
+			{["All", "Enabled", "Disabled"].map((name) => (
+				<ToggleButton
+					key={name}
+					id={name.toLowerCase()}
+					variant="ghost"
+					className="bg-surface"
+				>
+					{name}
+				</ToggleButton>
+			))}
+		</ToggleButtonGroup>
+	);
+}
+
+function Lists() {
+	const option = "[role=option]:nth-child(2)";
+	const secondary = "data-[selected=true]:bg-surface-secondary";
+	const accent = "data-[selected=true]:bg-accent/10";
+	return (
+		<>
+			<At x={24} y={24} w={248}>
+				<Follow keys={["Codex"]} />
+			</At>
+			<At x={296} y={24} w={248} force="hover" on={option}>
+				<Follow keys={["Codex"]} />
+			</At>
+			<At x={568} y={24} w={280}>
+				<div className="flex flex-col gap-0.5">
+					<AgentRow name="Claude Code" selected tint={secondary} />
+					<AgentRow name="Codex" tint={secondary} />
+					<AgentRow name="Cursor" disabled tint={secondary} />
+				</div>
+			</At>
+			<At x={568} y={224} w={280}>
+				<AgentRow name="Claude Code" selected tint={accent} />
+			</At>
+			<At
+				x={568}
+				y={296}
+				w={280}
+				force="focus"
+				on='[data-slot="checkbox-content"]'
+			>
+				<AgentRow name="Codex" tint={accent} />
+			</At>
+			<At x={24} y={192}>
+				<Avatar size="lg">
+					<Avatar.Image src={url(photo)} alt="egoist" />
+				</Avatar>
+			</At>
+			<At x={96} y={192}>
+				<Avatar size="lg" />
+			</At>
+			<At x={168} y={208}>
+				<Mark src={url(mark)} />
+			</At>
+			<At x={208} y={208}>
+				<Mark src="" />
+			</At>
+			<At x={296} y={196}>
+				<Filter />
+			</At>
+			<At x={24} y={264} w={248}>
+				<SearchField
+					aria-label="Search models"
+					variant="secondary"
+					className="w-full"
+					isDisabled
+				>
+					<SearchField.Group>
+						<SearchField.SearchIcon />
+						<SearchField.Input placeholder="Search models" />
+						<SearchField.ClearButton />
+					</SearchField.Group>
+				</SearchField>
+			</At>
+			<At x={296} y={264} w={248}>
+				<PresetSelect chosen="cerebras" />
+			</At>
+			<At x={24} y={384} w={520}>
+				<Table>
+					<Table.ScrollContainer>
+						<Table.Content aria-label="Credentials">
+							<Table.Header>
+								<Table.Column isRowHeader>Name</Table.Column>
+								<Table.Column>Type</Table.Column>
+							</Table.Header>
+							<Table.Body
+								items={[] as { id: string }[]}
+								renderEmptyState={() => (
+									<div className="py-8 text-center text-sm text-muted">
+										No credentials yet
+									</div>
+								)}
+							>
+								{(row) => <Table.Row id={row.id} />}
+							</Table.Body>
+						</Table.Content>
+					</Table.ScrollContainer>
+				</Table>
+			</At>
+		</>
+	);
+}
+
+const presets = [
+	{ id: "anthropic", name: "Anthropic", about: "Claude models" },
+	{ id: "cerebras", name: "Cerebras", about: "" },
+	{ id: "openai", name: "OpenAI", about: "GPT models" },
+];
+
+function PresetSelect(props: {
+	chosen?: string;
+	query?: string;
+	loading?: boolean;
+}) {
+	const [query, setQuery] = useState(props.query ?? "");
+	const match = presets.filter((p) =>
+		p.name.toLowerCase().includes(query.toLowerCase()),
+	);
+	const none = (
+		<ListBox.Item id="none" textValue="No preset">
+			<span className="text-muted">No preset</span>
+			<ListBox.ItemIndicator />
+		</ListBox.Item>
+	);
+	return (
+		<Select
+			className="w-full"
+			variant="secondary"
+			aria-label="Preset"
+			defaultValue={props.chosen ?? "none"}
+			defaultOpen={props.query !== undefined || props.loading}
+		>
+			<Select.Trigger>
+				<Select.Value>
+					{props.chosen ? (
+						<span className="flex min-w-0 items-center gap-2">
+							<Mark src={url(mark)} />
+							<span className="truncate">Cerebras</span>
+						</span>
+					) : (
+						<span className="text-muted">No preset</span>
+					)}
+				</Select.Value>
+				<Select.Indicator />
+			</Select.Trigger>
+			<Select.Popover>
+				{props.loading ? (
+					<ListBox>
+						{none}
+						<ListBox.Item
+							id="loading"
+							textValue="Loading"
+							className="pointer-events-none"
+						>
+							<div className="flex items-center gap-2 text-sm text-muted">
+								<Spinner color="current" size="sm" />
+								<span>Loading presets</span>
+							</div>
+						</ListBox.Item>
+					</ListBox>
+				) : (
+					<>
+						<div className="sticky top-0 z-10 bg-overlay p-2">
+							<SearchField
+								value={query}
+								onChange={setQuery}
+								aria-label="Search presets"
+								variant="secondary"
+								className="w-full"
+							>
+								<SearchField.Group>
+									<SearchField.SearchIcon />
+									<SearchField.Input placeholder="Search by name" />
+									<SearchField.ClearButton />
+								</SearchField.Group>
+							</SearchField>
+						</div>
+						<ListBox>
+							{none}
+							{match.map((p) => (
+								<ListBox.Item
+									key={p.id}
+									id={p.id}
+									textValue={p.name}
+								>
+									<div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+										<div className="flex min-w-0 items-center gap-2">
+											<Mark src={url(mark)} />
+											<div className="min-w-0 grid gap-0.5">
+												<span className="truncate">
+													{p.name}
+												</span>
+												{p.about && (
+													<span className="truncate text-xs text-muted">
+														{p.about}
+													</span>
+												)}
+											</div>
+										</div>
+										<span className="shrink-0 text-xs text-muted">
+											OpenAI format
+										</span>
+									</div>
+									<ListBox.ItemIndicator />
+								</ListBox.Item>
+							))}
+						</ListBox>
+						{match.length === 0 && (
+							<p className="px-3 py-2 text-sm text-muted">
+								No matching preset
+							</p>
+						)}
+					</>
+				)}
+			</Select.Popover>
+		</Select>
+	);
+}
+
+// A select narrower than its options, whose popup takes their width.
+function NarrowSelect() {
+	return (
+		<At x={24} y={24} w={112}>
+			<Select
+				className="w-full"
+				variant="secondary"
+				aria-label="Transport"
+				defaultValue="a"
+				defaultOpen
+			>
+				<Select.Trigger>
+					<Select.Value />
+					<Select.Indicator />
+				</Select.Trigger>
+				<Select.Popover>
+					<ListBox>
+						<ListBox.Item id="a" textValue="stdio">
+							stdio
+						</ListBox.Item>
+						<ListBox.Item id="b" textValue="Streamable HTTP">
+							Streamable HTTP transport
+						</ListBox.Item>
+					</ListBox>
+				</Select.Popover>
+			</Select>
+		</At>
+	);
+}
+
+const presetSheet = (props: { query?: string; loading?: boolean }) => () => (
+	<At x={24} y={24} w={420}>
+		<PresetSelect {...props} />
+	</At>
+);
+
+function PluginConfirm() {
+	return (
+		<AlertDialog.Backdrop isOpen>
+			<AlertDialog.Container>
+				<AlertDialog.Dialog className="sm:max-w-[420px]">
+					<AlertDialog.Header>
+						<AlertDialog.Icon status="warning" />
+						<AlertDialog.Heading>
+							Disable this plugin?
+						</AlertDialog.Heading>
+					</AlertDialog.Header>
+					<AlertDialog.Body>
+						<p className="text-sm text-muted">
+							Its skills stop showing until you enable it.
+						</p>
+					</AlertDialog.Body>
+					<AlertDialog.Footer>
+						<Button variant="tertiary">Cancel</Button>
+						<Button isDisabled>Disable</Button>
+					</AlertDialog.Footer>
+				</AlertDialog.Dialog>
+			</AlertDialog.Container>
+		</AlertDialog.Backdrop>
+	);
+}
+
+// More to operate, for behaviour.mjs: a list whose choice follows the focus, a
+// select with a search field and a form.
+function LiveForms() {
+	return (
+		<div className="flex flex-col items-start gap-3 p-6">
+			<Button>Before</Button>
+			<Follow keys={[]} />
+			<Button>After</Button>
+			<div className="w-80">
+				<PresetSelect />
+			</div>
+			<Form
+				onSubmit={(e) => {
+					e.preventDefault();
+					console.log("submitted");
+				}}
+			>
+				<Field />
+				<Field area />
+				<Search />
+				<Port />
+				<Secret />
+				<Box label="Include" />
+				<Toggle label="Autostart" />
+				<Button type="button">Other</Button>
+				<Button type="submit">Save</Button>
+			</Form>
+		</div>
+	);
+}
+
 // The components wired up to be operated, for behaviour.mjs.
 function Live() {
 	const items = (
@@ -1521,6 +2012,14 @@ const sheets: Record<string, () => ReactNode> = {
 	"menu-sections": () => <SectionMenu />,
 	"menu-add": () => <SectionMenu add />,
 	"select-action": SelectAction,
+	accordions: Accordions,
+	lists: Lists,
+	"select-search": presetSheet({ query: "" }),
+	"select-none": presetSheet({ query: "zz" }),
+	"select-loading": presetSheet({ loading: true }),
+	"select-narrow": NarrowSelect,
+	"confirm-warning": PluginConfirm,
+	"live-forms": LiveForms,
 };
 
 function App() {

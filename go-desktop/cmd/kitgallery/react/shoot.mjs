@@ -39,6 +39,13 @@ export const sheets = [
 	"menu-sections",
 	"menu-add",
 	"select-action",
+	"accordions",
+	"lists",
+	"select-search",
+	"select-none",
+	"select-loading",
+	"select-narrow",
+	"confirm-warning",
 ];
 
 await mkdir(out, { recursive: true });

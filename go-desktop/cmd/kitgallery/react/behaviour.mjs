@@ -273,6 +273,86 @@ try {
 		"search: type doc, Escape",
 		`value=${await page.locator(search).inputValue()}`,
 	);
+
+	// A list whose choice follows the focus.
+	const forms = async () => {
+		await page.goto("http://gallery/?sheet=live-forms");
+		await page.waitForSelector("body[data-ready]", { state: "attached" });
+	};
+	await forms();
+	const followed = () =>
+		page
+			.locator("[role=listbox] [aria-selected=true]")
+			.first()
+			.innerText({ timeout: 200 })
+			.catch(() => "");
+	await to("button:has-text('Before')");
+	for (const k of [
+		"Tab",
+		"ArrowDown",
+		"ArrowDown",
+		"ArrowDown",
+		"c",
+		"Enter",
+		"End",
+		"Home",
+		"Tab",
+		"Shift+Tab",
+	]) {
+		await press(k);
+		await log(`follow: ${k}`, `chosen=${await followed()}`);
+	}
+	await forms();
+	await to("button:has-text('After')");
+	await press("Shift+Tab");
+	await log("follow: Shift+Tab into it", `chosen=${await followed()}`);
+
+	// The search field in a select's popup.
+	await forms();
+	await to(select);
+	for (const k of [
+		"Enter",
+		"Tab",
+		"o",
+		"ArrowDown",
+		"Enter",
+		"Tab",
+		"ArrowDown",
+		"o",
+		"Shift+Tab",
+		"Escape",
+		"Escape",
+		"ArrowDown",
+		"Tab",
+		"c",
+		"Tab",
+		"ArrowDown",
+		"Enter",
+	]) {
+		await press(k);
+		const popup = page.locator("[role=listbox]:not([aria-label])");
+		await log(
+			`search select: ${k}`,
+			`value=${(await value()).trim()} options=${(await popup.locator("[role=option]").count()) || "closed"}`,
+		);
+	}
+
+	// Enter in the controls of a form.
+	for (const control of [
+		"input[type=text]",
+		"textarea",
+		"input[type=search]",
+		".number-field__input",
+		"input[type=password]",
+		".checkbox input",
+		".switch input",
+		"button:has-text('Other')",
+	]) {
+		await forms();
+		await to(`form ${control}`);
+		await press("Enter");
+		await log(`form: Enter in ${control}`);
+	}
 } finally {
 	await browser.close();
 }
