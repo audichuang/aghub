@@ -466,3 +466,39 @@ func TestJSONNestingStopsWhereSerdeDoes(t *testing.T) {
 		}
 	}
 }
+
+// The heap while a 14 MB listing is being decoded holds neither the body nor a
+// copy of it, whether it arrives fresh or from the ETag store.
+func TestTreeBodyIsNeverHeldWhole(t *testing.T) {
+	h := newMemHub(t, memTreeBytes, 1<<20)
+	root := t.TempDir()
+	for _, name := range []string{"fresh", "304"} {
+		g := h.backend(root)
+		base := liveHeap()
+		var peak uint64
+		decoded := 0
+		_, err := g.getJSON("https://api.github.com/repos/o/r0/git/trees/x", "", false, time.Time{}, "tree", func(d *json.Decoder) error {
+			_, err := members(d, func(key string) error {
+				if key != "tree" {
+					return skipValue(d)
+				}
+				_, err := elements(d, '[', func() error {
+					if decoded%10000 == 0 {
+						peak = max(peak, liveHeap())
+					}
+					decoded++
+					return skipValue(d)
+				})
+				return err
+			})
+			return err
+		})
+		check(t, err)
+		if decoded < 50000 {
+			t.Fatal(name, "only", decoded, "entries")
+		}
+		if grown := peak - min(peak, base); grown > 4<<20 {
+			t.Errorf("%s: %d KB live while decoding a 14 MB body", name, grown>>10)
+		}
+	}
+}
