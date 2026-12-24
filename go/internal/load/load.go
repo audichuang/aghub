@@ -90,6 +90,13 @@ func All(scope model.ResourceScope, root string, log output.Log) []AgentResource
 	return out
 }
 
+// Annotated is one agent under Both: each resource carries its source, and a
+// scope that cannot be read is left out.
+func Annotated(d *agents.Descriptor, root string, log output.Log) Resources {
+	r, _ := merge(d, root, log, true) // the annotated merge never fails
+	return r
+}
+
 // Managed is All without the agents the user turned off: the set a fan-out that
 // writes may touch. "Who else holds this?" must keep asking All. An unreadable
 // selection manages every agent.

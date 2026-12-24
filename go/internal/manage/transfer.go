@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"slices"
@@ -176,16 +177,29 @@ func ReconcilePlans(added, removed []model.AgentType, root string) (copies, dele
 func PreflightError(operation string, failures []batch.Failure[Plan]) error {
 	unsupported := len(failures) > 0
 	rows := make([]string, len(failures))
+	var rejected []model.RejectedTarget // only the API answers with these
 	for i, f := range failures {
 		var coded *model.Error
-		unsupported = unsupported && errors.As(f.Reason, &coded) && coded.Code == model.CodeUnsupportedOperation
-		rows[i] = f.Target.Action + " " + string(f.Target.Target.Agent) + " (" + f.Target.Target.Label() + "): " + f.Reason.Error()
+		is := errors.As(f.Reason, &coded)
+		unsupported = unsupported && is && coded.Code == model.CodeUnsupportedOperation
+		agent := string(f.Target.Target.Agent)
+		rows[i] = f.Target.Action + " " + agent + " (" + f.Target.Target.Label() + "): " + f.Reason.Error()
+		if !is || len(coded.Rejected) == 0 {
+			rejected = append(rejected, model.RejectedTarget{Agent: agent, Reason: f.Reason.Error()})
+			continue
+		}
+		for _, t := range coded.Rejected {
+			t.Agent = cmp.Or(t.Agent, agent)
+			rejected = append(rejected, t)
+		}
 	}
 	message := operation + " preflight failed; nothing was written: " + strings.Join(rows, "; ")
+	err := model.InvalidConfig(message)
 	if unsupported {
-		return model.Unsupported(message)
+		err = model.Unsupported(message)
 	}
-	return model.InvalidConfig(message)
+	err.Rejected = rejected
+	return err
 }
 
 // LogOutcome is the per-row commentary.

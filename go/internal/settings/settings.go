@@ -1,15 +1,18 @@
-// Package settings reads which agents the user manages.
+// Package settings reads and stores which agents the user manages.
 package settings
 
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"slices"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 var (
@@ -18,6 +21,34 @@ var (
 		{Name: "enabled", Type: agentList}, {Name: "disabled", Type: agentList},
 	}}
 )
+
+// WriteDisabled stores the selection as the allow-list of every other agent, by
+// a temp file and a rename: a half-written file would read as "manage
+// everything".
+func WriteDisabled(disabled []string) error {
+	on := []string{}
+	for _, id := range model.AllAgents {
+		if !slices.Contains(disabled, string(id)) {
+			on = append(on, string(id))
+		}
+	}
+	slices.Sort(on)
+	dir := paths.AppDataDir()
+	if err := lock.MkdirAll(dir); err != nil {
+		return err
+	}
+	text, err := output.Marshal(struct {
+		Enabled []string `json:"enabled"`
+	}{on})
+	if err != nil {
+		return err
+	}
+	path := paths.Join(dir, "agents.json")
+	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
 
 // ReadDisabled returns the agents that are off in <app data>/agents.json.
 // configured is false when nobody has chosen yet (every agent is managed).

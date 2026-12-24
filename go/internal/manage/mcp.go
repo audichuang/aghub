@@ -3,6 +3,7 @@ package manage
 import (
 	"errors"
 	"maps"
+	"os"
 	"slices"
 
 	"github.com/audichuang/aghub/go/internal/batch"
@@ -128,7 +129,7 @@ func (m *Manager) AddMCP(server model.McpServer) error {
 }
 
 // UpdateMCP edits the server as it is on disk now and returns what was written.
-// change must not rename it.
+// change may rename it, unless that would lose native fields.
 func (m *Manager) UpdateMCP(name string, change func(*model.McpServer) error) (model.McpServer, error) {
 	var updated model.McpServer
 	if !m.supportsMCP() {
@@ -145,8 +146,27 @@ func (m *Manager) UpdateMCP(name string, change func(*model.McpServer) error) (m
 		if err := change(&updated); err != nil {
 			return nil, err
 		}
+		renamed := updated.Name != name
+		if renamed && indexMCP(servers, updated.Name) >= 0 {
+			return nil, model.ResourceExists("MCP server", updated.Name)
+		}
 		if updated.Timeout != nil || format.FitOf(m.D, updated) != format.Exact {
 			return nil, m.unsupported("update without losing fields", "MCP server")
+		}
+		if renamed {
+			// A serializer merges native fields by entry name, so a new name
+			// would drop what McpServer does not hold.
+			content, err := os.ReadFile(m.MCPPath())
+			if err != nil {
+				return nil, model.IOError(err)
+			}
+			extra, err := format.UnmanagedSourceFields(m.D.MCP, servers[i], string(content))
+			if err != nil {
+				return nil, err
+			}
+			if extra {
+				return nil, model.InvalidConfig("MCP server '" + name + "' has unmanaged native fields that cannot be preserved by renaming it")
+			}
 		}
 		m.Log.Debugf("updating MCP '%s' for agent '%s'", name, m.agent())
 		servers[i] = updated

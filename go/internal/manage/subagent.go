@@ -79,16 +79,29 @@ func (m *Manager) AddSubAgent(a model.SubAgent) error {
 
 // UpdateSubAgent overwrites the fields given.
 func (m *Manager) UpdateSubAgent(name string, description, instruction *string) error {
+	_, err := m.PatchSubAgent(name, name, description, instruction)
+	return err
+}
+
+// PatchSubAgent is UpdateSubAgent that can also rename: the definition moves to
+// the file of newName. The result still names the file it was read from.
+func (m *Manager) PatchSubAgent(name, newName string, description, instruction *string) (model.SubAgent, error) {
+	var none model.SubAgent
 	guard, err := m.lockSubAgents()
 	if err != nil {
-		return err
+		return none, err
 	}
 	defer guard.Release()
+	renamed := newName != name
+	if renamed && indexSubAgent(m.Res.SubAgents, newName) >= 0 {
+		return none, model.ResourceExists("sub_agent", newName)
+	}
 	i := indexSubAgent(m.Res.SubAgents, name)
 	if i < 0 {
-		return model.ResourceNotFound("sub_agent", name)
+		return none, model.ResourceNotFound("sub_agent", name)
 	}
 	a := m.Res.SubAgents[i]
+	a.Name = newName
 	if description != nil {
 		a.Description = description
 	}
@@ -97,10 +110,28 @@ func (m *Manager) UpdateSubAgent(name string, description, instruction *string) 
 	}
 	m.Log.Debugf("updated sub-agent '%s', saving for agent '%s' in scope %s", name, m.agent(), scopeDebug(m.Scope()))
 	if err := m.save(a); err != nil {
-		return err
+		return none, err
 	}
 	m.Res.SubAgents[i] = a
-	return nil
+	// Saving leaves other files alone, so the old one would come back as a
+	// second definition. It goes only once the new one reads back.
+	if renamed && a.SourcePath != nil {
+		current, err := subagent.Load(m.D, m.Root, m.Scope())
+		if err != nil {
+			return none, err
+		}
+		j := indexSubAgent(current, newName)
+		if j < 0 || current[j].SourcePath == nil {
+			return none, model.InvalidConfig("Renamed sub-agent '" + newName + "' could not be read back")
+		}
+		if !samePath(a.SourcePath, current[j].SourcePath) {
+			if err := os.Remove(*a.SourcePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				m.Log.Warnf("failed to delete stale sub-agent file '%s': %s", *a.SourcePath, model.IOMessage(err))
+				return none, model.IOError(err)
+			}
+		}
+	}
+	return a, nil
 }
 
 // unchanged is what a reconcile requires of the source it is about to delete.
