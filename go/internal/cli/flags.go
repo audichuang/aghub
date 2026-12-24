@@ -103,6 +103,23 @@ func oneOf(allowed ...string) func(string) error {
 	}
 }
 
+// clap refuses an empty path, as a flag value or as an argument.
+func nonEmpty(s string) error {
+	if s == "" {
+		return errors.New("a value is required but none was supplied")
+	}
+	return nil
+}
+
+func pathArg(cmd *cobra.Command, args []string) error {
+	for _, arg := range args {
+		if err := nonEmpty(arg); err != nil {
+			return err
+		}
+	}
+	return cobra.ExactArgs(1)(cmd, args)
+}
+
 // aliasFlag makes --alias another spelling of --name.
 func aliasFlag(cmd *cobra.Command, alias, name string) {
 	cmd.Flags().SetNormalizeFunc(func(_ *pflag.FlagSet, got string) pflag.NormalizedName {

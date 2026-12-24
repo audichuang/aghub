@@ -2,8 +2,6 @@
 package settings
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -30,24 +28,18 @@ func ReadDisabled() (disabled []model.AgentType, configured bool, err error) {
 	if !utf8.Valid(text) {
 		return nil, false, errors.New("stream did not contain valid UTF-8")
 	}
-	var file struct {
-		Enabled  *[]string `json:"enabled"`
-		Disabled *[]string `json:"disabled"`
-	}
-	if !bytes.HasPrefix(bytes.TrimLeft(text, " \t\r\n"), []byte("{")) {
-		return nil, false, errors.New("invalid type: expected struct AgentSettingsFile")
-	}
-	if err := json.Unmarshal(text, &file); err != nil {
+	file, err := parseAgentFile(text)
+	if err != nil {
 		return nil, false, err
 	}
 	for _, id := range model.AllAgents {
 		switch {
-		case file.Enabled != nil:
-			if !slices.Contains(*file.Enabled, string(id)) {
+		case file.enabled != nil:
+			if !slices.Contains(*file.enabled, string(id)) {
 				disabled = append(disabled, id)
 			}
-		case file.Disabled != nil:
-			if slices.Contains(*file.Disabled, string(id)) {
+		case file.disabled != nil:
+			if slices.Contains(*file.disabled, string(id)) {
 				disabled = append(disabled, id)
 			}
 		}

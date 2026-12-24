@@ -1,6 +1,7 @@
 package parity
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -119,6 +120,40 @@ func TestCases(t *testing.T) {
 		parityCase{name: "padded agent", args: []string{"-a", " claude ", "coverage", "--all"}},
 		parityCase{name: "spaced list", args: []string{"-a", "claude, codex", "coverage", "--json"}},
 	)
+
+	// agents.json follows serde_json: what it accepts, and every message.
+	for _, text := range []string{
+		`{"ENABLED":[]}`, `{"Disabled":["codex"]}`, `{"enabled":null,"disabled":["codex"]}`,
+		`[]`, `[["codex"]]`, `[null,["codex"]]`, `[null,null,null]`, `[[],]`, `[[] []]`, `[`, `[[]`,
+		`{"x":{"y":[1,-2.5e+3,true,false,null,"\ud800"]},"enabled":["co\u0064ex"]}`,
+		`{"enabled":["\ud83d\ude00","\n"]}`,
+		`{"enabled":[],"enabled":["codex"]}`, "{\"enabled\":null,\n\"enabled\" }",
+		`{"enabled":[null]}`, `{"disabled":[null]}`, `{"enabled":["\ud800"]}`, `{"enabled":["\udc00"]}`,
+		`{"enabled":["\ud800\n"]}`, `{"enabled":["\ud800\u0041"]}`, `{"enabled":["\u12"]}`, `{"enabled":["\q"]}`,
+		"{\"enabled\":[\"a\tb\"]}", "{\"x\":\"a\tb\"}", `{"x":"\q"}`, `{"x":"abc`,
+		`{`, "", "  \n ", "null", "nul", "true", "5", "-7", "-0", "1.5", "1e30", "1.5e-7", "0.00001", "18446744073709551616", "1e999", "01", "-", "1.", "1e", "-l", "-\r", "1e+",
+		"\ufeff{}", `"a\"b"`, `{"enabled":"x"}`, `{"enabled":true}`, `{"enabled":{}}`, `{"enabled":[5]}`,
+		`{"enabled":[["a"]]}`, `{} junk`, `{}{}`, `{,}`, `{"a":1,}`, `{"a" 1}`, `{a:1}`, `{"a":1 "b":2}`,
+		`{"a":}`, `{"a":[1,]}`, `{"a":[1 2]}`, `{"a":{1:2}}`, `{"a":[}`, `{"a":-x}`, "{\n\n  \"enabled\": 1\n}",
+		`{"enabled":[],`, `{"enabled":["a",`, `{"enabled":["a",]}`, `{"enabled":["a" "b"]}`, "\xff",
+	} {
+		cases = append(cases, parityCase{name: fmt.Sprintf("agents.json %q", text),
+			args: line("agents list --json"), fixture: settings(text)})
+	}
+
+	// Words a greedy flag takes, and paths that may not be empty.
+	const transfer = "transfer skill --from-agent claude --name x"
+	for _, args := range []string{
+		transfer + " --to=codex cursor", transfer + " --to codex bogus", transfer + " extra --to codex",
+		transfer + " --to codex -a claude cursor", transfer + " --to codex -- cursor",
+		"plugin marketplace add x y", "plugin marketplace add --sparse a x", "plugin marketplace add x --sparse=a b",
+		"plugin marketplace add x --sparse a -a claude b", "check skills --write-result",
+		"check skills --write-result --online", "check skills --write-result=",
+		"add mcps --name x --command c --from=",
+	} {
+		cases = append(cases, parityCase{name: "args " + args, args: line(args)})
+	}
+	cases = append(cases, parityCase{name: "empty plugin path", args: []string{"plugin", "validate", ""}})
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { check(t, c) })

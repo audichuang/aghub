@@ -43,7 +43,7 @@ func TestUnportedCommandsFail(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, args := range [][]string{
 		{"get", "skills"}, {"-a", "all", "get", "mcps"}, {"-a", "claude,codex", "add", "mcps", "-n", "x", "-c", "y"},
-		{"check", "skills", "--write-result"}, {"check", "skills", "--write-result", "out.json", "--check-remote"},
+		{"check", "skills", "--write-result", "out.json", "--check-remote"},
 		{"apply-update", "skills", "--outdated"}, {"-g", "source", "install", "o/r", "--git-ref", "v1", "--skill", "a", "--skill", "b"},
 		{"inference", "add", "--latin-name", "n", "--display-name", "d", "--format", " OpenAI_Completion", "--api-base-url", "u"},
 		{"transfer", "sub-agent", "--from-agent", "jb", "--name", "x", "--to", "codex", "cursor"},

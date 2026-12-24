@@ -6,11 +6,11 @@ import (
 
 func (a *app) transferCmd() *cobra.Command {
 	leaf := func(use, short string) *cobra.Command {
-		// --to takes several values: the extra positionals belong to it.
-		cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ArbitraryArgs, RunE: a.run(stub)}
+		cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: a.run(stub)}
 		sourceFlags(cmd)
 		var to []string
 		cmd.Flags().Var(checked{list: &to, check: isAgent}, "to", "Target agent (repeatable)")
+		greedy(cmd, "to")
 		require(cmd, "to")
 		return cmd
 	}

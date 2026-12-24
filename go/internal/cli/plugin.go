@@ -23,9 +23,9 @@ func (a *app) pluginCmd() *cobra.Command {
 	prune := scoped(leaf("prune", "Remove auto-installed dependencies that are no longer needed", cobra.NoArgs), "global")
 	prune.Flags().Bool("dry-run", false, "List what would be removed without removing")
 
-	add := scoped(leaf("add <SOURCE>", "Add a marketplace", cobra.MinimumNArgs(1)), "global")
-	// --sparse takes several values: the extra positionals belong to it.
+	add := scoped(leaf("add <SOURCE>", "Add a marketplace", cobra.ExactArgs(1)), "global")
 	add.Flags().StringArray("sparse", nil, "Limit checkout to these `PATHS`")
+	greedy(add, "sparse")
 	marketplace := a.group(&cobra.Command{Use: "marketplace", Short: "Manage plugin marketplaces"},
 		leaf("list", "List configured marketplaces", cobra.NoArgs),
 		add,
@@ -41,7 +41,7 @@ func (a *app) pluginCmd() *cobra.Command {
 		scoped(leaf("enable <PLUGIN_ID>", "Enable a plugin", cobra.ExactArgs(1)), ""),
 		scoped(leaf("disable <PLUGIN_ID>", "Disable a plugin", cobra.ExactArgs(1)), ""),
 		prune,
-		leaf("validate <PATH>", "Validate a plugin or marketplace manifest", cobra.ExactArgs(1)),
+		leaf("validate <PATH>", "Validate a plugin or marketplace manifest", pathArg),
 		marketplace,
 	)
 }

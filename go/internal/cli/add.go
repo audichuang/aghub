@@ -15,7 +15,8 @@ func (a *app) addCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringP("name", "n", "", "Resource name (required unless --from is used)")
-	f.String("from", "", "For skill: import from a file, directory or .skill package `PATH`")
+	var from string
+	f.Var(checked{one: &from, check: nonEmpty}, "from", "For skill: import from a file, directory or .skill package `PATH`")
 	mcpFlags(cmd, model.DefaultRemoteTransport)
 	f.Bool("universal", false, "Deprecated no-op")
 	hidden(cmd, "universal")
