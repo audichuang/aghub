@@ -2,8 +2,11 @@ package settings_test
 
 import (
 	"archive/zip"
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/draw"
 	"io"
 	"net/http"
 	"os"
@@ -31,6 +34,7 @@ type fake struct {
 	autostart, windows bool
 	autostartError     error
 	logDir, save       string
+	logHold            chan struct{} // when set, reading the logs waits for it
 
 	// The update check and the scheduled check. mu guards what the calls made
 	// off the UI thread touch.
@@ -116,12 +120,21 @@ func (f *fake) Version() string                 { return "9.9.9" }
 func (f *fake) ApplyTheme(theme string)         { f.theme = theme }
 func (f *fake) ApplyLanguage(tag string)        { f.language = tag }
 func (f *fake) Autostart() (bool, bool)         { return f.autostart, f.windows }
-func (f *fake) LogDir() (string, error)         { return f.logDir, nil }
 func (f *fake) SavePath(string) (string, error) { return f.save, nil }
 func (f *fake) Reveal(path string)              { f.revealed = append(f.revealed, path) }
 func (f *fake) OpenURL(url string) error        { f.opened = append(f.opened, url); return nil }
 func (f *fake) Picture(string) func() ui.ImageSource {
 	return func() ui.ImageSource { return nil }
+}
+
+func (f *fake) LogDir() (string, error) {
+	f.mu.Lock()
+	hold := f.logHold
+	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	return f.logDir, nil
 }
 
 func (f *fake) SetAutostart(on bool) error {
@@ -752,6 +765,99 @@ func TestLogsThatCannotBeReadSayWhy(t *testing.T) {
 	}
 	s.click("重新整理")
 	s.shows("沒有找到日誌條目")
+}
+
+// control is the last button of this name.
+func (s session) control(name string) ui.AccessInfo {
+	s.t.Helper()
+	all := s.AccessAll()
+	for i := len(all) - 1; i >= 0; i-- {
+		if all[i].Role == ui.RoleButton && all[i].Name == name {
+			return all[i]
+		}
+	}
+	s.t.Fatalf("no button %q", name)
+	return ui.AccessInfo{}
+}
+
+// turns reports that what the button draws changes with time alone.
+func (s session) turns(name string) bool {
+	s.t.Helper()
+	b := s.control(name).Bounds
+	at := image.Rect(int(b.X), int(b.Y), int(b.X+b.W), int(b.Y+b.H))
+	first := image.NewRGBA(at)
+	draw.Draw(first, at, s.Image(), at.Min, draw.Src)
+	s.Advance(130 * time.Millisecond)
+	second := image.NewRGBA(at)
+	draw.Draw(second, at, s.Image(), at.Min, draw.Src)
+	return !bytes.Equal(first.Pix, second.Pix)
+}
+
+func TestLogsShowThatTheyAreBeingRead(t *testing.T) {
+	host := logs(t)
+	s := open(t, "logs", stub.Options{}, host, nil)
+	s.shows("顯示 3 / 3 條")
+	s.MoveTo(ui.Point{X: 600, Y: 20})
+	s.Advance(time.Second)
+	if s.turns("重新整理") {
+		t.Error("the refresh icon turns with nothing being read")
+	}
+
+	// A refresh that fails keeps what was read, under both errors.
+	if err := os.Rename(host.logDir, host.logDir+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	s.click("重新整理")
+	s.shows("無法讀取日誌統計資料: failed to read log directory", "日誌載入失敗: failed to read log directory")
+	retries := func(disabled bool) func() bool {
+		return func() bool {
+			n := 0
+			for _, a := range s.AccessAll() {
+				if a.Role == ui.RoleButton && a.Name == "重試" && a.Disabled == disabled {
+					n++
+				}
+			}
+			return n == 2
+		}
+	}
+	s.until("offered both retries", retries(false))
+
+	hold := make(chan struct{})
+	host.set(func() { host.logHold = hold })
+	s.click("重新整理")
+	s.until("held both retries back", retries(true))
+	if !s.turns("重新整理") {
+		t.Error("the refresh icon stands still while the logs are read")
+	}
+	if err := os.Rename(host.logDir+"-away", host.logDir); err != nil {
+		t.Fatal(err)
+	}
+	close(hold)
+	s.shows("顯示 3 / 3 條")
+	s.MoveTo(ui.Point{X: 600, Y: 20})
+	s.Advance(time.Second)
+	if s.turns("重新整理") {
+		t.Error("the refresh icon goes on turning")
+	}
+}
+
+// React's Card.Content keeps 4 between the filters and what is under them.
+func TestLogsStandOffTheFilters(t *testing.T) {
+	s := open(t, "logs", stub.Options{}, nil, nil)
+	s.shows("沒有找到日誌條目")
+	var field, empty ui.Rect
+	for _, a := range s.AccessAll() {
+		switch {
+		case a.Role == ui.RoleTextField:
+			field = a.Bounds
+		case a.Name == "沒有找到日誌條目":
+			empty = a.Bounds
+		}
+	}
+	// 8 left of the field's group, 12 of padding, the line, 4, and 48 of room.
+	if got := empty.Y - (field.Y + field.H); got != 73 {
+		t.Errorf("the text is %v under the search field, want 73", got)
+	}
 }
 
 func TestLogRotationSettings(t *testing.T) {

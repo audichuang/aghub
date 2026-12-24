@@ -237,6 +237,10 @@ func init() {
 
 	add("logs", "logs", scene{act: settingsSteps()})
 	add("logs-empty", "logs", scene{prefs: on(settingsHost{logDir: none}), act: settingsSteps()})
+	reading := host
+	reading.hang = new(atomic.Bool)
+	reading.hang.Store(true)
+	add("logs-loading", "logs", scene{prefs: on(reading), loading: true, act: settingsSteps()})
 	// The read is retried after a second.
 	wait := func(*app.Model, *ui.Tester) error { time.Sleep(1500 * time.Millisecond); return nil }
 	add("logs-error", "logs", scene{prefs: on(settingsHost{logDir: filepath.Join(dir, "missing")}), act: settingsSteps(wait)})

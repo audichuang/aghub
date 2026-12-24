@@ -120,7 +120,10 @@ func (v *view) logs() {
 				})
 				action("ArrowDownTray", t.T("exportLogs"), func() { v.export(exporting) }).Disabled(exporting.Get)
 				action("Trash", t.T("clearLogs"), func() { clearing.Set(true) })
-				action("ArrowPath", t.T("refresh"), refresh)
+				kit.IconOnlyBusy(kit.Ghost, kit.ButtonSm, "ArrowPath", t.T("refresh"), func() bool {
+					q := current.Get()
+					return q != nil && q.State().Fetching
+				}, refresh).Tooltip(t.T("refresh"))
 			})
 		})
 		statsError := func() string {
@@ -138,34 +141,37 @@ func (v *view) logs() {
 				s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Border),
 			).Children(func() {
 				kit.Text(message, kit.TextXS, kit.LineXS, kit.Danger).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
-				kit.Button(kit.Secondary, kit.ButtonSm, "", t.T("retry"), stats.Refetch)
+				kit.Button(kit.Secondary, kit.ButtonSm, "", t.T("retry"), stats.Refetch).
+					Disabled(func() bool { return stats.State().Fetching })
 			})
 		})
-		ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center), s.Padding(kit.Space3), s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Border)).Children(func() {
-			kit.SearchFieldSecondary(search, t.T("searchLogs"))
-			ui.Box().Style(s.Width(112), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-				draw := func(name string) {
-					color, ok := menuColors[name]
-					if !ok {
-						color = kit.Foreground
+		kit.CardContent(func() {
+			ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center), s.Padding(kit.Space3), s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Border)).Children(func() {
+				kit.SearchFieldSecondary(search, t.T("searchLogs"))
+				ui.Box().Style(s.Width(112), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+					draw := func(name string) {
+						color, ok := menuColors[name]
+						if !ok {
+							color = kit.Foreground
+						}
+						kit.Line(name, kit.TextSm, kit.LineSm, color)
 					}
-					kit.Line(name, kit.TextSm, kit.LineSm, color)
-				}
-				kit.SelectBox(level, logLevels, kit.SelectOptions{Secondary: true, NoMark: true, Content: draw, Value: draw}).Label(t.T("logLevel"))
+					kit.SelectBox(level, logLevels, kit.SelectOptions{Secondary: true, NoMark: true, Content: draw, Value: draw}).Label(t.T("logLevel"))
+				})
 			})
-		})
 
-		type filter struct{ level, search string }
-		ui.DynamicOn(func() filter { return filter{level.Get(), debounced.Get()} }, func(f filter) {
-			wanted := f.level
-			if wanted == "ALL" {
-				wanted = ""
-			}
-			q := page.Use(v.e, logQuery(v.h, append(logEntriesKey, f.level, f.search), func(dir string) (logPage, error) {
-				return readLog(dir, wanted, f.search)
-			}))
-			current.Set(q)
-			v.logList(q)
+			type filter struct{ level, search string }
+			ui.DynamicOn(func() filter { return filter{level.Get(), debounced.Get()} }, func(f filter) {
+				wanted := f.level
+				if wanted == "ALL" {
+					wanted = ""
+				}
+				q := page.Use(v.e, logQuery(v.h, append(logEntriesKey, f.level, f.search), func(dir string) (logPage, error) {
+					return readLog(dir, wanted, f.search)
+				}))
+				current.Set(q)
+				v.logList(q)
+			})
 		})
 		footer := func() string {
 			q := current.Get()
@@ -217,7 +223,8 @@ func (v *view) logList(q *page.Query[logPage]) {
 			message := t.T("logLoadError") + ": " + q.State().Err.Error()
 			room.Role(ui.RoleAlert).Label(message).Children(func() {
 				kit.Text(message, kit.TextSm, kit.LineSm, red500).Style(s.TextAlign(s.Center))
-				kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("retry"), q.Refetch)
+				kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("retry"), q.Refetch).
+					Disabled(func() bool { return q.State().Fetching })
 			})
 		case 2:
 			room.Children(func() { kit.Text(t.T("noLogEntries"), kit.TextSm, kit.LineSm, kit.Muted) })
