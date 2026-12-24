@@ -2,7 +2,9 @@
 // reproduce: every call its own *.test.ts files make, and the cases below for
 // what they leave out.
 //
-//   node gen/logic.mjs <crates/desktop with node_modules> > internal/logic/testdata/vectors.golden
+//   node gen/logic.mjs <crates/desktop with node_modules> 3> internal/logic/testdata/vectors.golden >/dev/null
+//
+// The answers go to descriptor 3: the test files print their own results on 1.
 import { readdirSync, realpathSync, writeSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";

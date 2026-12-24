@@ -50,20 +50,24 @@ func (s *SidebarItem) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-// SidebarEntry is what an item of the sidebar is.
+// SidebarEntry is what an item of the sidebar is, its icon apart.
 type SidebarEntry struct {
-	ID, LabelKey, Href string
+	ID       string `json:"id"`
+	LabelKey string `json:"labelKey"`
+	Href     string `json:"href"`
+	// Tour is the onboarding anchor, "" for none.
+	Tour string `json:"tour,omitzero"`
 }
 
 // SidebarEntries lists every item in its default order.
 var SidebarEntries = []SidebarEntry{
-	{"mcp", "mcpServers", "/mcp"},
-	{"inferenceProviders", "inferenceProviders", "/inference-providers"},
-	{"skills", "skills", "/skills"},
-	{"coverage", "coverage", "/coverage"},
-	{"skillsSh", "skillsSh", "/skills-sh"},
-	{"subAgents", "subAgents", "/sub-agents"},
-	{"plugins", "claudeCodePlugins", "/cc-plugins"},
+	{"mcp", "mcpServers", "/mcp", "nav-mcp"},
+	{"inferenceProviders", "inferenceProviders", "/inference-providers", ""},
+	{"skills", "skills", "/skills", "nav-skills"},
+	{"coverage", "coverage", "/coverage", ""},
+	{"skillsSh", "skillsSh", "/skills-sh", "nav-market"},
+	{"subAgents", "subAgents", "/sub-agents", ""},
+	{"plugins", "claudeCodePlugins", "/cc-plugins", ""},
 }
 
 func DefaultSidebarItems() []SidebarItem {
@@ -90,6 +94,19 @@ func NormalizeSidebarItems(items []SidebarItem) []SidebarItem {
 		}
 	}
 	return out
+}
+
+// ResolvedSidebarItem is an entry in the user's order.
+type ResolvedSidebarItem struct {
+	SidebarEntry
+	Visible bool `json:"visible"`
+}
+
+func ResolveSidebarItems(items []SidebarItem) []ResolvedSidebarItem {
+	return mapped(NormalizeSidebarItems(items), func(i SidebarItem) ResolvedSidebarItem {
+		entry, _ := sidebarEntry(i.ID)
+		return ResolvedSidebarItem{entry, i.Visible}
+	})
 }
 
 // DefaultSidebarHref is the page the app opens on.
