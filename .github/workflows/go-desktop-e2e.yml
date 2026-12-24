@@ -63,13 +63,15 @@ jobs:
                   mkdir -p backend
                   cp target/debug/aghub-api.exe backend/
             - name: The released CLI
-              shell: bash
+              shell: pwsh
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
-                  gh release download "$CLI_RELEASE" -R audichuang/aghub -p aghub-cli-x86_64-pc-windows-msvc.zip -D cli
-                  unzip -j cli/aghub-cli-x86_64-pc-windows-msvc.zip '*.exe' -d backend
-                  ls -l backend
+                  gh release download $env:CLI_RELEASE -R audichuang/aghub -p aghub-cli-x86_64-pc-windows-msvc.zip -D cli
+                  Expand-Archive cli/aghub-cli-x86_64-pc-windows-msvc.zip cli/out
+                  Copy-Item (Get-ChildItem cli/out -Recurse -Filter aghub-cli.exe).FullName backend/
+                  & ./backend/aghub-cli.exe --version
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
             - uses: actions/upload-artifact@v7
               with:
                   name: go-desktop-e2e-backend
