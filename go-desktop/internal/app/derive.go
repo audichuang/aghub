@@ -3,7 +3,6 @@ package app
 import (
 	"slices"
 
-	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
@@ -41,19 +40,6 @@ func (m *Model) groupNamed(name string) func() (group, bool) {
 		}
 		return m.groups[i], true
 	}
-}
-
-// pendingUpdates counts what "update all" would send.
-func (m *Model) pendingUpdates() int {
-	lock := make([]logic.LockSource, len(m.lock))
-	for i, e := range m.lock {
-		lock[i] = logic.LockSource{Name: e.Name, Source: e.Source, SourceURL: e.SourceURL}
-	}
-	var root *string
-	if m.scope.path != "" {
-		root = &m.scope.path
-	}
-	return logic.BatchedSkillCount(logic.GroupUpdatesBySource(m.updates, lock, m.scope.scope, root).Batches)
 }
 
 func deref(p *string) string {

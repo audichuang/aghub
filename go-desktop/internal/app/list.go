@@ -47,7 +47,9 @@ func (m *Model) listColumn() {
 		})
 		m.searchHeader()
 		ui.Dynamic(m.statusStrip)
+		ui.Dynamic(m.tagRow)
 		m.skillList()
+		m.floatingBar()
 	})
 }
 
@@ -124,18 +126,30 @@ func (m *Model) filters() {
 
 func (m *Model) searchHeader() {
 	page.SearchHeader(m.query, m.t.T("searchSkills"), func() {
-		// Multi-select and the add menu lead to dialogs and panels that
-		// are not ported yet.
-		kit.IconButton("RectangleStack", 16, 32, kit.Muted, m.t.T("multiSelect"), nil)
-		kit.IconButton("Plus", 16, 32, kit.DefaultForeground, m.t.T("addSkill"), nil)
+		ui.Dynamic(func() {
+			if m.multi.Get() {
+				kit.IconButton("CheckCircle", 16, 32, kit.Accent, m.t.T("doneSelecting"), m.toggleMulti).
+					Style(s.Background(kit.Accent.Alpha(.1))).Tooltip(m.t.T("doneSelecting"))
+				return
+			}
+			kit.IconButton("RectangleStack", 16, 32, kit.Muted, m.t.T("multiSelect"), m.toggleMulti).Tooltip(m.t.T("multiSelect"))
+		})
+		kit.IconButton("Plus", 16, 32, kit.DefaultForeground, m.t.T("addSkill"), nil).PopoverMenuButton(func(menu *ui.Menu) {
+			menu.Item(m.t.T("createCustomSkill")).OnClick(func() { m.openPanel("create") })
+			menu.Item(m.t.T("importFromFile")).OnClick(func() { m.openPanel("import") })
+			menu.Item(m.t.T("importRemoteSource")).OnClick(func() { m.openPanel("import-github") })
+		})
 		ui.Dynamic(func() {
 			m.version.Get()
-			busy := m.loadingSkills || m.checking
-			b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, m.t.T("refreshSkills"), m.refresh)
-			if busy {
+			busy := m.loadingSkills || m.checking || m.refreshing
+			b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, m.t.T("refreshSkills"), m.refreshSkills).Tooltip(m.refreshTip())
+			switch {
+			case busy:
 				// The React icon's animate-spin. The button is round, so
 				// turning all of it looks the same.
 				kit.Spin(b.Disabled(true), time.Second)
+			case !m.scope.ready():
+				b.Disabled(true)
 			}
 		})
 	})
@@ -152,12 +166,7 @@ func (m *Model) statusStrip() {
 	if m.updateErr != nil {
 		strip("ExclamationTriangle", kit.Danger, m.t.T("skillUpdateCheckError"), reason(m.updateErr), retry)
 	}
-	if n := m.pendingUpdates(); n > 0 {
-		strip("ArrowPath", kit.Warning, m.t.T("updateAllSkills", "count", n), "", func() {
-			// Applying updates mutates skills: not ported.
-			kit.Button(kit.Ghost, kit.ButtonSm, "", m.t.T("sourceUpdateAll"), nil)
-		})
-	}
+	m.statusRows()
 }
 
 // strip is one notice above the list, with an optional line of detail.
@@ -181,8 +190,9 @@ func strip(icon string, color s.Color, text, detail string, action func()) {
 }
 
 // skillListView is the list of the page: its data, and what a row does.
-func (m *Model) skillListView() *page.SkillList {
-	return &page.SkillList{
+func (m *Model) skillListView() *page.TaggedSkillList {
+	c := ui.Current()
+	list := &page.SkillList{
 		T: m.t,
 		Data: func() page.SkillListData {
 			m.version.Get()
@@ -198,22 +208,35 @@ func (m *Model) skillListView() *page.SkillList {
 					starred = append(starred, name)
 				}
 			}
+			groups := m.groups
+			if wanted := m.tagFilter.Get(); len(wanted) > 0 {
+				groups = slices.DeleteFunc(slices.Clone(groups), func(g group) bool {
+					return !logic.MatchesTagFilter(m.tags[g.Name], wanted)
+				})
+			}
 			return page.SkillListData{
-				Groups: m.groups, Sources: sources, Updates: m.updates, Starred: starred,
+				Groups: groups, Sources: sources, Updates: m.updates, Starred: starred,
 				Query: m.query.Get(), Agent: m.agent.Get(),
 			}
 		},
 		Selected: func(name string) bool {
 			m.version.Get()
+			if m.multi.Get() {
+				return m.sel.Has(name)
+			}
 			g, ok := m.active()
 			return ok && g.Name == name
 		},
-		Click:   func(name string, _ []string) { m.selectSkill(name) },
-		Changed: m.changed,
-		// The source view and the group's agent dialog are not ported.
-		OnViewSource:   func(string) {},
-		OnManageAgents: func(string) {},
+		Click:          func(name string, ordered []string) { m.clickSkill(name, ordered, c.Modifiers()) },
+		Changed:        m.changed,
+		OnViewSource:   m.showSource,
+		OnManageAgents: m.manageGroup,
+		OnResolveAuth:  m.resolveAuth,
 	}
+	return &page.TaggedSkillList{SkillList: list, Tags: func(name string) []string {
+		m.version.Get()
+		return m.tags[name]
+	}}
 }
 
 func (m *Model) skillList() {

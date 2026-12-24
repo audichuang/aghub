@@ -97,10 +97,16 @@ func (a actions) sees(texts ...string) {
 }
 
 // wrote waits for one write holding every part.
+// writes are the requests that change something: the layout preview is a POST
+// that does not.
+func (a actions) writes() []string {
+	return slices.DeleteFunc(a.net.Writes(), func(w string) bool { return strings.Contains(w, `"dry_run":true`) })
+}
+
 func (a actions) wrote(parts ...string) {
 	a.t.Helper()
 	a.until("write of "+strings.Join(parts, " "), func() bool {
-		return slices.ContainsFunc(a.net.Writes(), func(w string) bool {
+		return slices.ContainsFunc(a.writes(), func(w string) bool {
 			return !slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(w, p) })
 		})
 	})
@@ -134,7 +140,7 @@ func TestDeleteSkillPending(t *testing.T) {
 	a.Advance(time.Second)
 	a.net.Release()
 	a.until("closed dialog", func() bool { return !a.HasText(zh.T("deleting")) })
-	if w := a.net.Writes(); len(w) != 1 {
+	if w := a.writes(); len(w) != 1 {
 		t.Errorf("a second press while deleting wrote %q", w)
 	}
 }
@@ -145,7 +151,7 @@ func TestDeleteSkillHoldersFail(t *testing.T) {
 	a.sees("no holders", zh.T("retry"))
 	_ = a.Click(zh.T("deleteAll"))
 	a.Advance(time.Second)
-	if w := a.net.Writes(); len(w) != 0 {
+	if w := a.writes(); len(w) != 0 {
 		t.Errorf("deleted without knowing the holders: %q", w)
 	}
 	a.net.Set()
@@ -189,7 +195,7 @@ func TestManageSkillAgents(t *testing.T) {
 	a.sees("− " + zh.T("removing"))
 	a.press(zh.T("applyChanges"))
 	a.sees(zh.T("bulkAgentsConfirmRemoveTitle"), zh.T("manageAgentsConfirmRemoveBody", "count", 1))
-	if w := a.net.Writes(); len(w) != 0 {
+	if w := a.writes(); len(w) != 0 {
 		t.Fatalf("removed before the confirmation: %q", w)
 	}
 	a.press(zh.T("applyChanges"))

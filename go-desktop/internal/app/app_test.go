@@ -165,7 +165,8 @@ func TestOpenFolder(t *testing.T) {
 	sent := make(chan string, 1)
 	base := stub.New(stub.Options{})
 	m, tt := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
+		// The layout preview is a POST too.
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/skills/open") {
 			body, _ := io.ReadAll(r.Body)
 			sent <- r.URL.Path + " " + string(body)
 			return
@@ -289,6 +290,8 @@ func TestFailedRefreshAndUpdateCheck(t *testing.T) {
 			m, tt := open(t, server)
 			server.Set(stub.Options{Broken: route})
 			click(t, m, tt, "重新整理技能")
+			// The toast of the failed check has the notice's title.
+			tt.Advance(time.Minute)
 			if !tt.HasText(title) || !tt.HasText("500") || !tt.HasText("anthropics/skills") {
 				t.Errorf("after a failed refresh: %q", tt.Texts())
 			}
@@ -341,6 +344,8 @@ func TestOpenFolderFailure(t *testing.T) {
 
 func TestOpenURLFailure(t *testing.T) {
 	m, tt := open(t, stub.New(stub.Options{}))
+	// The credential hint's toast has a close button of its own.
+	tt.Advance(time.Minute)
 	tt.FailOpenURL(errors.New("no browser"))
 	click(t, m, tt, m.t.T("openInBrowser"))
 	if !tt.HasText("no browser") {
