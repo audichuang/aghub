@@ -1,0 +1,282 @@
+[
+	{
+		"id": "claude",
+		"display_name": "Claude Code",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": true,
+					"project": true
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": [
+				"/Users/demo/.claude/skills"
+			],
+			"global_write": "/Users/demo/.claude/skills",
+			"project_read": [
+				".claude/skills"
+			],
+			"project_write": ".claude/skills"
+		}
+	},
+	{
+		"id": "codex",
+		"display_name": "Codex",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": true,
+					"project": true
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": [
+				"/Users/demo/.codex/skills"
+			],
+			"global_write": "/Users/demo/.codex/skills",
+			"project_read": [
+				".codex/skills"
+			],
+			"project_write": ".codex/skills"
+		}
+	},
+	{
+		"id": "cursor",
+		"display_name": "Cursor",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": false,
+					"project": false
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": [
+				"/Users/demo/.cursor/skills"
+			],
+			"global_write": "/Users/demo/.cursor/skills",
+			"project_read": [
+				".cursor/skills"
+			],
+			"project_write": ".cursor/skills"
+		}
+	},
+	{
+		"id": "gemini",
+		"display_name": "Gemini CLI",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": false,
+					"project": false
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": [
+				"/Users/demo/.gemini/skills"
+			],
+			"global_write": "/Users/demo/.gemini/skills",
+			"project_read": [
+				".gemini/skills"
+			],
+			"project_write": ".gemini/skills"
+		}
+	},
+	{
+		"id": "opencode",
+		"display_name": "OpenCode",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": false,
+					"project": false
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": [
+				"/Users/demo/.opencode/skills"
+			],
+			"global_write": "/Users/demo/.opencode/skills",
+			"project_read": [
+				".opencode/skills"
+			],
+			"project_write": ".opencode/skills"
+		}
+	},
+	{
+		"id": "windsurf",
+		"display_name": "Windsurf",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": false,
+					"project": false
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": [
+				"/Users/demo/.windsurf/skills"
+			],
+			"global_write": "/Users/demo/.windsurf/skills",
+			"project_read": [
+				".windsurf/skills"
+			],
+			"project_write": ".windsurf/skills"
+		}
+	},
+	{
+		"id": "acme-internal",
+		"display_name": "企業內部代理 Ünïcödé Agent with a remarkably long display name that cannot fit",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": false,
+					"project": false
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": [
+				"/Users/demo/.acme-internal/skills"
+			],
+			"global_write": "/Users/demo/.acme-internal/skills",
+			"project_read": [
+				".acme-internal/skills"
+			],
+			"project_write": ".acme-internal/skills"
+		}
+	}
+]

@@ -1,0 +1,44 @@
+[
+	{
+		"id": "claude",
+		"has_global_directory": false,
+		"has_cli": false,
+		"is_available": false
+	},
+	{
+		"id": "codex",
+		"has_global_directory": false,
+		"has_cli": false,
+		"is_available": false
+	},
+	{
+		"id": "cursor",
+		"has_global_directory": false,
+		"has_cli": false,
+		"is_available": false
+	},
+	{
+		"id": "gemini",
+		"has_global_directory": false,
+		"has_cli": false,
+		"is_available": false
+	},
+	{
+		"id": "opencode",
+		"has_global_directory": false,
+		"has_cli": false,
+		"is_available": false
+	},
+	{
+		"id": "windsurf",
+		"has_global_directory": false,
+		"has_cli": false,
+		"is_available": false
+	},
+	{
+		"id": "acme-internal",
+		"has_global_directory": false,
+		"has_cli": false,
+		"is_available": false
+	}
+]
