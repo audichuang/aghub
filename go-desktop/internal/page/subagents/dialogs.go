@@ -268,9 +268,10 @@ func (v *view) transferDialog(key string) dialog {
 				st.lists[p.Path] = page.Use(v.e, query.SubAgentList(v.e.API, "project", p.Path))
 			}
 			// While copying, React's line stands outside the body and the footer
-			// loses its margin: 8 lies under the line, not 16 and the footer's 20.
+			// loses its margin: 8 lies under the line, not the body's 16 and the
+			// footer's 20. The body clips, so the buttons take the other 12.
 			ui.Column().Style(
-				bodyInset, s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true), s.When(st.applying.Get, s.MarginBottom(-28)),
+				bodyInset, s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true), s.When(st.applying.Get, s.PaddingBottom(0)),
 			).Children(func() {
 				kit.Text(t.T("transferDescription", "name", source.Name), kit.TextSm, kit.LineSm, kit.Muted)
 				if len(st.projects) == 0 {
@@ -284,9 +285,10 @@ func (v *view) transferDialog(key string) dialog {
 			})
 		}, func() {
 			st := st
-			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) })
+			underLine := s.When(st.applying.Get, s.MarginTop(-12))
+			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Style(underLine)
 			copyButton(t.T("transfer"), st.applying.Get, func() { transfer(st) }).
-				Disabled(func() bool { return !st.ready(source.Name) })
+				Disabled(func() bool { return !st.ready(source.Name) }).Style(underLine)
 		})
 	}
 	return dialog{show, build}

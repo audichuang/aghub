@@ -186,7 +186,7 @@ func skeleton() {
 func (v *view) failure() {
 	t := v.e.T
 	ui.Column().Style(s.Grow(1), s.Align(s.Stretch), s.Justify(s.Center)).Children(func() {
-		kit.ErrorState(kit.ErrorLabels{
+		errorState(kit.ErrorLabels{
 			Title: t.T("errorBoundaryTitle"), Description: t.T("errorBoundaryDescription"),
 			Retry: t.T("retry"), Details: t.T("errorBoundaryDetailsToggle"),
 		}, v.data.Peek().err.Error(), v.retry)
