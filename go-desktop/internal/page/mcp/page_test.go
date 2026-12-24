@@ -446,6 +446,28 @@ func TestEnvFromClipboard(t *testing.T) {
 	}
 }
 
+// React names the first refusal alone.
+func TestEveryRefusalIsNamed(t *testing.T) {
+	b := &backend{}
+	h := open(t, "/mcp", b, stub.Options{}, nil)
+	b.script(func(call string) (int, string) {
+		if strings.Contains(call, " agents/codex/") {
+			return 403, `{"error":"read only","code":"INTERNAL"}`
+		}
+		return 500, `{"error":"disk full","code":"INTERNAL"}`
+	})
+	h.click(h.tr("deleteTooltip"))
+	h.button(h.tr("deleteMcpServer"))
+	h.shows("claude: disk full\ncodex: read only")
+
+	// A page of its own: the toast stands over the form's button.
+	h = open(t, "/mcp", b, stub.Options{}, nil)
+	h.click(h.tr("editTooltip"))
+	h.down()
+	h.click(h.tr("save"))
+	h.shows(h.tr("saveError", "error", "claude: disk full; codex: read only"))
+}
+
 func TestEdit(t *testing.T) {
 	b := &backend{}
 	h := open(t, "/mcp", b, stub.Options{}, nil)
