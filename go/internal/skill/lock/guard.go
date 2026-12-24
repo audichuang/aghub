@@ -1,0 +1,231 @@
+package lock
+
+import (
+	"cmp"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DefaultTimeout bounds the wait for other processes, one deadline for all scopes.
+const DefaultTimeout = 10 * time.Second
+
+const (
+	pollInterval = 25 * time.Millisecond
+	// Same file name and primitive as the Rust build, so the two exclude each other.
+	mutationLockFile = ".aghub-mutation.lock"
+)
+
+// Scope is what a mutation lock protects: the global lock file and ~/.agents,
+// or one project.
+type Scope struct {
+	project string
+	local   bool
+}
+
+// Global is the global scope.
+var Global = Scope{}
+
+// Project is the scope of the project at root.
+func Project(root string) Scope { return Scope{project: root, local: true} }
+
+// LockPath is the file whose OS lock guards the scope, and the scope's one identity.
+func (s Scope) LockPath() string {
+	if !s.local {
+		return join(parent(GlobalPath()), mutationLockFile)
+	}
+	return join(join(ResolveExisting(s.project), ".agents"), mutationLockFile)
+}
+
+// ResolveExisting canonicalizes the longest existing prefix of path, so the
+// filesystem answers ".." after a symlink, and treats only the rest lexically.
+func ResolveExisting(path string) string {
+	if path == "" {
+		return ""
+	}
+	root, parts := components(path)
+	apply := func(base string, tail []string) string {
+		for _, part := range tail {
+			if part == ".." {
+				base = filepath.Dir(base)
+			} else {
+				base = join(base, part)
+			}
+		}
+		return base
+	}
+	for split := len(parts); split >= 0; split-- {
+		prefix := root + strings.Join(parts[:split], string(os.PathSeparator))
+		if resolved, err := filepath.EvalSymlinks(prefix); err == nil {
+			return apply(resolved, parts[split:])
+		}
+	}
+	return apply(root, parts)
+}
+
+// components splits path, made absolute, into its root and names. Unix keeps
+// ".." (std::path::absolute does); Windows resolves it lexically, likewise.
+func components(path string) (root string, parts []string) {
+	if runtime.GOOS == "windows" {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+	} else if !strings.HasPrefix(path, "/") {
+		if wd, err := os.Getwd(); err == nil {
+			path = wd + "/" + path
+		}
+	}
+	volume := filepath.VolumeName(path)
+	rest := path[len(volume):]
+	root = volume
+	if rest != "" && os.IsPathSeparator(rest[0]) {
+		root += string(os.PathSeparator)
+	}
+	for _, part := range strings.FieldsFunc(rest, func(r rune) bool { return r < 128 && os.IsPathSeparator(byte(r)) }) {
+		if part != "." {
+			parts = append(parts, part)
+		}
+	}
+	return root, parts
+}
+
+type rank struct {
+	local int
+	path  string
+}
+
+// compare orders global first, then by path component as Rust's PathBuf does,
+// so both builds take two project locks in the same order.
+func (r rank) compare(other rank) int {
+	split := func(p string) []string { return strings.Split(filepath.ToSlash(p), "/") }
+	return cmp.Or(cmp.Compare(r.local, other.local), slices.Compare(split(r.path), split(other.path)))
+}
+
+// shortcut: reentrancy is per process, not per thread as in Rust, so two
+// goroutines do not exclude each other across a whole flow (single writes are
+// still serialized by rmw). Give flows their own mutex if the Go build ever runs
+// mutations concurrently.
+var state struct {
+	sync.Mutex
+	held    map[string]*os.File
+	depth   int
+	highest *rank
+}
+
+// Guard holds the mutation lock until released.
+type Guard struct{ released bool }
+
+// Acquire takes the interprocess mutation lock of every scope, waiting up to
+// DefaultTimeout for other processes. op names the operation in errors. Scopes
+// this process already holds are free, so lock writers compose with a flow that
+// holds the guard.
+func Acquire(op string, scopes ...Scope) (*Guard, error) {
+	return AcquireTimeout(op, DefaultTimeout, scopes...)
+}
+
+// AcquireTimeout is Acquire with an explicit bound on the wait.
+func AcquireTimeout(op string, timeout time.Duration, scopes ...Scope) (*Guard, error) {
+	state.Lock()
+	defer state.Unlock()
+	state.depth++
+	if state.held == nil {
+		state.held = map[string]*os.File{}
+	}
+	deadline := time.Now().Add(timeout)
+	ranks := make([]rank, len(scopes))
+	for i, s := range scopes {
+		ranks[i] = rank{path: s.LockPath()}
+		if s.local {
+			ranks[i].local = 1
+		}
+	}
+	slices.SortFunc(ranks, rank.compare)
+	for _, r := range slices.Compact(ranks) {
+		if state.held[r.path] != nil {
+			continue
+		}
+		err := checkOrder(r, op)
+		var file *os.File
+		if err == nil {
+			file, err = lockFile(r.path, op, deadline)
+		}
+		if err != nil {
+			release()
+			return nil, err
+		}
+		state.held[r.path] = file
+		state.highest = &r
+	}
+	return &Guard{}, nil
+}
+
+func checkOrder(r rank, op string) error {
+	if state.highest == nil || r.compare(*state.highest) >= 0 {
+		return nil
+	}
+	return &Error{Kind: KindOther, Msg: fmt.Sprintf("'%s' tried to take a lower-ordered skill mutation lock while "+
+		"already holding a higher one; acquire every scope in ONE `mutation_guard` call instead, "+
+		"so the ordering is applied for you", op)}
+}
+
+// Release drops the guard; the last one releases everything. Safe to call twice.
+func (g *Guard) Release() {
+	state.Lock()
+	defer state.Unlock()
+	if !g.released {
+		g.released = true
+		release()
+	}
+}
+
+func release() {
+	if state.depth--; state.depth > 0 {
+		return
+	}
+	for path, file := range state.held {
+		file.Close() // closing the handle releases the lock
+		delete(state.held, path)
+	}
+	state.highest = nil
+}
+
+// lockFile opens path and takes its OS lock before deadline. Every failure is an
+// error: there is no "proceed unlocked".
+func lockFile(path, op string, deadline time.Time) (*os.File, error) {
+	unavailable := func(detail string, err error) error {
+		Warnf("skill mutation lock unavailable for '%s' at '%s': %s: %v", op, path, detail, IOError(err))
+		return &Error{Kind: KindOther, err: err, Msg: fmt.Sprintf("the skill mutation lock could not be acquired, "+
+			"so '%s' was refused rather than run without protecting concurrent aghub processes; "+
+			"check that aghub's state directory is writable and supports file locking", op)}
+	}
+	if err := os.MkdirAll(parent(path), 0o777); err != nil {
+		return nil, unavailable("cannot create its directory", err)
+	}
+	// Read+write, never truncated: the file stays empty and may be locked by another process.
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o666)
+	if err != nil {
+		return nil, unavailable("cannot open it", err)
+	}
+	for {
+		ok, err := tryLock(file)
+		if err != nil {
+			file.Close()
+			return nil, unavailable("this filesystem rejected the lock", err)
+		}
+		if ok {
+			return file, nil
+		}
+		if !time.Now().Before(deadline) {
+			file.Close()
+			Warnf("skill mutation lock held, '%s' gave up on '%s'", op, path)
+			return nil, &Error{Kind: KindWouldBlock, Msg: fmt.Sprintf("another aghub mutation is still in progress, "+
+				"so '%s' timed out waiting for the skill mutation lock; retry once it finishes", op)}
+		}
+		time.Sleep(pollInterval)
+	}
+}

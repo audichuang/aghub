@@ -1,0 +1,233 @@
+package lock
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestHolderChild is the other process: goroutines share the in-process state,
+// so only a second process tests the OS lock.
+func TestHolderChild(t *testing.T) {
+	root := os.Getenv("LOCK_TEST_ROOT")
+	if root == "" {
+		return
+	}
+	hold, err := time.ParseDuration(os.Getenv("LOCK_TEST_HOLD"))
+	must(t, err)
+	g, err := Acquire("child hold", Project(root))
+	must(t, err)
+	defer g.Release()
+	put(t, filepath.Join(root, "lock-acquired"), "")
+	time.Sleep(hold)
+}
+
+func spawnHolder(t *testing.T, root string, hold time.Duration) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHolderChild$")
+	cmd.Env = append(os.Environ(), "LOCK_TEST_ROOT="+root, "LOCK_TEST_HOLD="+hold.String())
+	must(t, cmd.Start())
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(root, "lock-acquired")); err == nil {
+			return cmd
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("holder child never acquired the lock")
+		}
+	}
+}
+
+func TestSecondProcessWaits(t *testing.T) {
+	root := t.TempDir()
+	spawnHolder(t, root, 1200*time.Millisecond)
+	started := time.Now()
+	g, err := Acquire("install", Project(root))
+	must(t, err)
+	g.Release()
+	if waited := time.Since(started); waited < 700*time.Millisecond {
+		t.Errorf("waited only %v", waited)
+	}
+}
+
+func TestKilledHolderReleases(t *testing.T) {
+	root := t.TempDir()
+	cmd := spawnHolder(t, root, time.Minute)
+	must(t, cmd.Process.Kill())
+	cmd.Wait()
+	g, err := AcquireTimeout("prune", 1500*time.Millisecond, Project(root))
+	must(t, err)
+	g.Release()
+}
+
+func TestHeldLockTimesOut(t *testing.T) {
+	root := t.TempDir()
+	spawnHolder(t, root, 30*time.Second)
+	_, err := AcquireTimeout("source sync", 200*time.Millisecond, Project(root))
+	var own *Error
+	want := "another aghub mutation is still in progress, so 'source sync' timed out waiting for the skill mutation lock; retry once it finishes"
+	if !errors.As(err, &own) || own.Kind != KindWouldBlock || err.Error() != want {
+		t.Fatalf("got %v", err)
+	}
+	if state.depth != 0 || len(state.held) != 0 {
+		t.Error("a failed acquire left state behind")
+	}
+}
+
+func TestNestedAcquireAndPartialRelease(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	outer, err := Acquire("rename", Project(a), Project(b))
+	must(t, err)
+	inner, err := AcquireTimeout("modify project lock", 200*time.Millisecond, Project(a))
+	must(t, err)
+	outer.Release()
+	outer.Release()
+	if len(state.held) != 2 {
+		t.Error("the inner guard still relies on the locks")
+	}
+	inner.Release()
+	if len(state.held) != 0 {
+		t.Error("the last release frees everything")
+	}
+}
+
+func TestWrongOrderRefused(t *testing.T) {
+	dir := t.TempDir()
+	outer, err := Acquire("outer", Project(filepath.Join(dir, "b-project")))
+	must(t, err)
+	defer outer.Release()
+	_, err = Acquire("inner", Project(filepath.Join(dir, "a-project")))
+	if err == nil || !strings.Contains(err.Error(), "lower-ordered") {
+		t.Errorf("got %v", err)
+	}
+	_, err = Acquire("inner", Global)
+	if err == nil {
+		t.Error("global orders first")
+	}
+}
+
+func TestUnlockableLocationRefuses(t *testing.T) {
+	root := t.TempDir()
+	put(t, filepath.Join(root, ".agents"), "not a directory")
+	_, err := Acquire("degrade", Project(root))
+	want := "the skill mutation lock could not be acquired, so 'degrade' was refused rather than run without protecting concurrent aghub processes; check that aghub's state directory is writable and supports file locking"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestDuplicateScopes(t *testing.T) {
+	root := t.TempDir()
+	g, err := AcquireTimeout("dup", 200*time.Millisecond, Project(root), Project(root))
+	must(t, err)
+	g.Release()
+}
+
+func TestLockPaths(t *testing.T) {
+	root := t.TempDir()
+	real, err := filepath.EvalSymlinks(root)
+	must(t, err)
+	want := filepath.Join(real, ".agents", ".aghub-mutation.lock")
+	sep := string(os.PathSeparator)
+	must(t, os.Mkdir(filepath.Join(root, "sub"), 0o755))
+	spellings := []string{root, root + sep, root + sep + "sub" + sep + "..", root + sep + "never-created" + sep + ".."}
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(t.TempDir(), "link")
+		must(t, os.Symlink(root, link))
+		spellings = append(spellings, link)
+		// ".." after a symlink is the parent of its target.
+		hop := filepath.Join(t.TempDir(), "hop")
+		must(t, os.Symlink(filepath.Join(root, "sub"), hop))
+		spellings = append(spellings, hop+"/..")
+	}
+	for _, s := range spellings {
+		if got := Project(s).LockPath(); got != want {
+			t.Errorf("Project(%q) = %q, want %q", s, got, want)
+		}
+	}
+	missing := Project(filepath.Join(root, "not-yet"))
+	before := missing.LockPath()
+	g, err := Acquire("create", missing)
+	must(t, err)
+	defer g.Release()
+	if after := missing.LockPath(); after != before {
+		t.Errorf("identity moved: %q -> %q", before, after)
+	}
+	if got, want := Global.LockPath(), filepath.Join(filepath.Dir(GlobalPath()), ".aghub-mutation.lock"); got != want {
+		t.Errorf("global = %q, want %q", got, want)
+	}
+	if (rank{1, "/p/a/x"}).compare(rank{1, "/p/a-b/x"}) >= 0 {
+		t.Error("order must be by component, as Rust's PathBuf")
+	}
+}
+
+// Interop with the released Rust binary: set AGHUB_ORACLE to its path.
+func TestInteropWithRust(t *testing.T) {
+	oracle := os.Getenv("AGHUB_ORACLE")
+	if oracle == "" || runtime.GOOS == "windows" {
+		t.Skip("set AGHUB_ORACLE to the released aghub-cli")
+	}
+	home := t.TempDir()
+	env := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "XDG_CONFIG_HOME=" + home + "/config",
+		"XDG_DATA_HOME=" + home + "/data", "XDG_STATE_HOME=" + home + "/state", "AGHUB_DATA_DIR=" + home + "/aghub"}
+	t.Setenv("XDG_STATE_HOME", home+"/state")
+	source := filepath.Join(t.TempDir(), "interop")
+	put(t, filepath.Join(source, "SKILL.md"), "---\nname: interop\ndescription: lock interop probe\n---\n")
+	add := func() *exec.Cmd {
+		cmd := exec.Command(oracle, "-g", "-a", "claude", "add", "skill", "--from", source)
+		cmd.Env, cmd.Dir = env, home
+		return cmd
+	}
+
+	// Go holds, Rust is refused after its own 10s bound.
+	g, err := Acquire("interop", Global)
+	must(t, err)
+	started := time.Now()
+	out, err := add().CombinedOutput()
+	g.Release()
+	t.Logf("Go holds %s; oracle after %v: %v\n%s", Global.LockPath(), time.Since(started).Round(time.Millisecond), err, out)
+	if err == nil || !strings.Contains(string(out), "another aghub mutation is still in progress") {
+		t.Fatal("the Rust process did not respect the Go lock")
+	}
+
+	// Rust holds, Go is refused. Make the install long by giving it bulk, catch
+	// it holding the lock and freeze it there.
+	big := filepath.Join(source, "assets", "big.bin")
+	put(t, big, "")
+	must(t, os.Truncate(big, 200<<20))
+	cmd := add()
+	must(t, cmd.Start())
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	for {
+		select {
+		case err := <-exited:
+			t.Fatalf("oracle finished (%v) before it was seen holding the lock", err)
+		default:
+		}
+		probe, err := AcquireTimeout("probe", 0, Global)
+		if err != nil {
+			break
+		}
+		probe.Release()
+		time.Sleep(time.Millisecond)
+	}
+	must(t, cmd.Process.Signal(stopSignal))
+	_, err = AcquireTimeout("interop", 500*time.Millisecond, Global)
+	t.Logf("oracle (pid %d) frozen while holding; Go: %v", cmd.Process.Pid, err)
+	must(t, cmd.Process.Signal(contSignal))
+	if err == nil {
+		t.Fatal("Go acquired a lock the Rust process holds")
+	}
+	after, err := Acquire("after", Global)
+	must(t, err)
+	after.Release()
+	if err := <-exited; err != nil {
+		t.Fatal(err)
+	}
+}
