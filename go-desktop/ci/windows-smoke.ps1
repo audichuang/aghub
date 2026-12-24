@@ -81,6 +81,8 @@ function HanDifference([string]$a, [string]$b) {
 }
 
 $exe = Join-Path $Bin 'aghub.exe'
+# Preferences of someone who has finished the welcome and the tours.
+$welcomed = '"version":7,"onboardingProgress":{"hasSeenWelcome":true,"completedTours":{"productMap":true,"projectWorkflow":true}}'
 # Where the app keeps the window's size and position.
 $stateFile = Join-Path $env:APPDATA 'aghub-go-dev\window-state.json'
 $logFile = Join-Path $env:APPDATA 'aghub-go-dev\logs\aghub.log'
@@ -327,7 +329,7 @@ function StartAtLogin {
 function StoredPreferences {
     $store = Join-Path $env:APPDATA 'com.akrc.aghub\store.json'
     New-Item -ItemType Directory -Force (Split-Path $store) | Out-Null
-    Set-Content $store '{"version":7,"theme":"dark","language":"zh-TW"}'
+    Set-Content $store "{$welcomed,`"theme`":`"dark`",`"language`":`"zh-TW`"}"
     $p = StartApp 'stored-theme' @()
     try {
         $hwnd = MainWindow $p
@@ -424,6 +426,11 @@ try {
     foreach ($try in 1..50) {
         try { Invoke-RestMethod http://127.0.0.1:8899/api/v1/agents | Out-Null; break } catch { Start-Sleep -Milliseconds 200 }
     }
+
+    # The welcome dialog of a first start would cover what the checks look for.
+    $store = Join-Path $env:APPDATA 'com.akrc.aghub\store.json'
+    New-Item -ItemType Directory -Force (Split-Path $store) | Out-Null
+    Set-Content $store "{$welcomed}"
 
     Theme 1
     Run '100-light' @('-lang', 'zh-Hant') 'button' 96 -type -maximize
