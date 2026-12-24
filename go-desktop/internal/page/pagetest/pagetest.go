@@ -4,6 +4,7 @@ package pagetest
 
 import (
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -27,12 +28,25 @@ type Page struct {
 }
 
 // Open shows view at the location at, and waits for what it reads. prepare,
-// which may be nil, seeds the preferences.
+// which may be nil, seeds the preferences. Unless o names a page, the stub
+// answers for the one in the directory the test runs in. With a Delay it does
+// not wait for what the stub holds back, so that the loading state shows.
 func Open(t *testing.T, at string, view func(*page.Env, *ui.Route), o stub.Options, prepare func(*store.Store) error) Page {
 	t.Helper()
+	if o.Page == "" {
+		dir, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.Page = filepath.Base(dir)
+	}
 	handler := stub.New(o)
 	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
+	// Close waits for the requests a Delay is still holding.
+	t.Cleanup(func() {
+		server.CloseClientConnections()
+		server.Close()
+	})
 	prefs := store.Open(filepath.Join(t.TempDir(), "store.json"))
 	// Migrating a file with no version empties it, so before seeding.
 	if err := prefs.Migrate(); err != nil {
@@ -51,23 +65,31 @@ func Open(t *testing.T, at string, view func(*page.Env, *ui.Route), o stub.Optio
 		env.Mount()
 		kit.Toasts("Close")
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-			env.Router.View(func(r *ui.Route) { view(env, r) }).Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch))
+			env.Router.View(func(r *ui.Route) {
+				r.Match(page.ProjectRoute) // for r.Param
+				view(env, r)
+			}).Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch))
 		})
 	}, 1200, 800)
 	t.Cleanup(tt.Close)
 	p := Page{Tester: tt, Env: env, Stub: handler}
-	p.Settle(t)
+	p.settle(t, o.Delay > 0)
 	return p
 }
 
 // Settle advances the window until nothing is being fetched.
 func (p Page) Settle(t *testing.T) {
 	t.Helper()
+	p.settle(t, false)
+}
+
+func (p Page) settle(t *testing.T, held bool) {
+	t.Helper()
 	quiet := 0
 	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); {
 		p.Advance(50 * time.Millisecond)
 		a := p.Env.Agents()
-		if (a.Loaded || a.Err != nil) && !p.Env.Busy() {
+		if (a.Loaded || a.Err != nil) && (held || !p.Env.Busy()) {
 			// A page opens its queries a frame after it may.
 			quiet++
 		} else {

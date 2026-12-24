@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,8 +26,11 @@ var fixtures embed.FS
 // Options selects the state the stub puts the UI in.
 type Options struct {
 	Empty bool          // no skill is installed
-	Fail  bool          // the skill list answers 500
-	Delay time.Duration // held back: the skill list and the locks
+	Fail  bool          // reading the skill list and Page's routes answers 500
+	Delay time.Duration // held back: reading the skill list, the locks and Page's routes
+	// Page is the page whose recordings win where two pages, or a page and the
+	// built-in ones, record the same route.
+	Page string
 	// Broken is a route, as "skills/lock/global", that answers 500.
 	Broken string
 	// OpenError is why skills/open fails. It answers 200 with it, as the Rust
@@ -56,21 +61,53 @@ func (s *Server) Set(o Options) {
 	s.opts = o
 }
 
-// pageRoutes holds the routes page_<page>.go files add, so that a page needs
-// no edit here: its recordings are fixtures/<page>/<name>.json, and
-// <name>.empty.json is what Options.Empty answers, where there is one.
-var pageRoutes = http.NewServeMux()
+// pageRoutes holds what page_<page>.go files add, so that a page needs no edit
+// here: its recordings are fixtures/<page>/<name>.json, and <name>.empty.json
+// is what Options.Empty answers, where there is one. Each page has a mux of its
+// own: in a shared one, two pages reading one route panic once both are merged.
+var pageRoutes = map[string]*http.ServeMux{}
 
-// recording is a fixture name, kept in pageRoutes as if it were a handler.
+// recording is a fixture name, kept in a ServeMux as if it were a handler.
 type recording string
 
 func (recording) ServeHTTP(http.ResponseWriter, *http.Request) {}
 
 // serve answers pattern, as "GET agents/{agent}/sub-agents", with the fixture
-// of that name.
+// of that name, whose directory is the page.
 func serve(pattern, fixture string) {
 	method, route, _ := strings.Cut(pattern, " ")
-	pageRoutes.Handle(method+" /api/v1/"+route, recording(fixture))
+	page, _, _ := strings.Cut(fixture, "/")
+	if pageRoutes[page] == nil {
+		pageRoutes[page] = http.NewServeMux()
+	}
+	pageRoutes[page].Handle(method+" /api/v1/"+route, recording(fixture))
+}
+
+func pageRecording(page string, r *http.Request) (string, bool) {
+	mux := pageRoutes[page]
+	if mux == nil {
+		return "", false
+	}
+	h, _ := mux.Handler(r)
+	name, ok := h.(recording)
+	return string(name), ok
+}
+
+// lookup names the recording answering r: the page's own, else the built-in
+// one, else another page's. own reports the first.
+func lookup(page, path string, r *http.Request) (name string, own, ok bool) {
+	if name, ok = pageRecording(page, r); ok {
+		return name, true, true
+	}
+	if name, ok = routes[path]; ok {
+		return name, false, true
+	}
+	for _, other := range slices.Sorted(maps.Keys(pageRoutes)) {
+		if name, ok = pageRecording(other, r); ok {
+			return name, false, true
+		}
+	}
+	return "", false, false
 }
 
 var routes = map[string]string{
@@ -112,13 +149,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
-	name, ok := routes[path]
-	if !ok {
-		h, _ := pageRoutes.Handler(r)
-		var page recording
-		page, ok = h.(recording)
-		name = string(page)
-	}
+	name, own, ok := lookup(o.Page, path, r)
 	if path == "skills/open" && r.Method == http.MethodPost && o.Upstream == nil {
 		io.WriteString(w, o.OpenError)
 		return
@@ -128,14 +159,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if o.Delay > 0 && r.Method == http.MethodGet && (name == "skills" || strings.HasPrefix(name, "lock-")) {
+	get := r.Method == http.MethodGet
+	if o.Delay > 0 && get && (own || name == "skills" || strings.HasPrefix(name, "lock-")) {
 		select {
 		case <-time.After(o.Delay):
 		case <-r.Context().Done():
 			return
 		}
 	}
-	if (o.Fail && name == "skills" || o.Broken != "" && o.Broken == path) && r.Method == http.MethodGet {
+	if o.Fail && get && (own || name == "skills") || o.Broken != "" && o.Broken == path {
 		cors()
 		http.Error(w, `{"error":"stub failure","code":"INTERNAL"}`, http.StatusInternalServerError)
 		return

@@ -17,6 +17,9 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
 
+// ProjectRoute is the one route of the app with a parameter.
+const ProjectRoute = "/projects/{id}"
+
 // Env is what every page is given. It is used on the UI thread, Post and Toast
 // apart.
 type Env struct {

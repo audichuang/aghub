@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // A route a page file adds answers like the built-in ones.
@@ -26,5 +27,46 @@ func TestPageRoute(t *testing.T) {
 	s.Set(Options{Broken: "test/1"})
 	if code, _ := get(http.MethodGet, "test/1"); code != http.StatusInternalServerError {
 		t.Errorf("broken GET test/1 = %d", code)
+	}
+}
+
+// Two pages may record one route, a built-in one too, and each gets its own,
+// which Fail and Delay reach. The fixtures stand for pages "disabled" and "usage".
+func TestPagesShareARoute(t *testing.T) {
+	serve("GET test/shared", "disabled")
+	serve("GET test/shared", "usage")
+	serve("GET agents", "usage")
+	s := New(Options{})
+	get := func(o Options, path string) (int, string) {
+		s.Set(o)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/"+path, nil))
+		return w.Code, w.Body.String()
+	}
+	fixture := func(name string) string {
+		b, err := fixtures.ReadFile("fixtures/" + name + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for _, c := range []struct{ page, path, want string }{
+		{"disabled", "test/shared", "disabled"},
+		{"usage", "test/shared", "usage"},
+		{"", "test/shared", "disabled"},
+		{"usage", "agents", "usage"},
+		{"disabled", "agents", "agents"},
+	} {
+		if _, body := get(Options{Page: c.page}, c.path); body != fixture(c.want) {
+			t.Errorf("page %q, %s: not %s.json: %.60s", c.page, c.path, c.want, body)
+		}
+	}
+	if code, _ := get(Options{Page: "usage", Fail: true}, "test/shared"); code != http.StatusInternalServerError {
+		t.Errorf("Fail on a page's route = %d", code)
+	}
+	start := time.Now()
+	get(Options{Page: "usage", Delay: 50 * time.Millisecond}, "test/shared")
+	if time.Since(start) < 50*time.Millisecond {
+		t.Error("Delay did not hold a page's route back")
 	}
 }

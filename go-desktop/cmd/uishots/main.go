@@ -66,6 +66,9 @@ func main() {
 		for _, theme := range []string{"light", "dark"} {
 			name := sc.name + "-" + theme
 			o := sc.stub
+			if o.Page == "" {
+				o.Page, _, _ = strings.Cut(sc.name, "-") // <page>-<state>
+			}
 			if *full != "" {
 				base := *full
 				if o.Empty {
