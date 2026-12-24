@@ -7,9 +7,10 @@ import (
 func (a *app) transferCmd() *cobra.Command {
 	leaf := func(use, short string) *cobra.Command {
 		cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: a.run(stub)}
-		sourceFlags(cmd)
+		sourceFlags(cmd, "copy")
 		var to []string
-		cmd.Flags().Var(checked{list: &to, check: isAgent}, "to", "Target agent (repeatable)")
+		cmd.Flags().Var(checked{list: &to, check: isAgent}, "to", "Target agent (repeatable) to copy the resource into. At least one is required — a transfer to no destinations is meaningless (the core guard rejects it too; this just fails fast at parse with a usage error)")
+		valued(cmd, "to", "<TO>...")
 		greedy(cmd, "to")
 		require(cmd, "to")
 		return cmd
@@ -22,9 +23,9 @@ func (a *app) transferCmd() *cobra.Command {
 }
 
 // sourceFlags declares what transfer and reconcile share.
-func sourceFlags(cmd *cobra.Command) {
+func sourceFlags(cmd *cobra.Command, verb string) {
 	var from string
 	cmd.Flags().Var(checked{one: &from, check: isAgent}, "from-agent", "Source agent the resource is read from")
-	cmd.Flags().String("name", "", "Name of the resource")
+	cmd.Flags().String("name", "", "Name of the resource to "+verb)
 	require(cmd, "from-agent", "name")
 }

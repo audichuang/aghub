@@ -15,6 +15,7 @@ func (a *app) coverageCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "coverage",
 		Short: "Show which agents share a skills directory and which need a per-agent link (read-only)",
+		Long:  "A static per-agent CAPABILITY matrix — it does not name skills or count them, and its output is identical for an empty project and a full one. For per-skill link state use `doctor --verify-links`.",
 		Args:  cobra.NoArgs,
 		RunE:  a.run(coverage),
 	}

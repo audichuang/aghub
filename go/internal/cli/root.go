@@ -19,27 +19,6 @@ var Version = "dev"
 
 const about = "Manage Code Agent configurations"
 
-const scopeHelp = `Scope flags (-g / -p / --all) are mutually exclusive and may appear before or after the subcommand:
-  -g/--global   global config only (default)
-  -p/--project  the current project only; ANY command (reads included) fails
-                if no project root is found from the current directory
-  --all         both scopes. Accepted by the read-only commands and by
-                prune-lock, which then writes BOTH locks. Rejected by
-                add/update/delete/enable/disable, transfer, reconcile,
-                coverage, apply-update and 'source sync'.
-
-'inference' and 'plugin' manage a shared store, not per-scope agent config, so
-they ignore the scope flags entirely.
-
-Output:
-  Human-readable by default; --json emits the machine-readable shape.
-  A --json FAILURE is JSON too: an 'error' object carrying code, message and
-  retryable, on stdout, exit 1. A usage error stays exit 2 with prose instead.
-
-Destructive commands (delete, apply-update, prune-lock, source sync, source
-accept-rename, reconcile with --remove) preview by default and only write with
---yes.`
-
 const agentAllError = "--agent all is accepted by `get`, `doctor --verify-links` and `source sync` only. " +
 	"This command takes a single agent (or ignores -a entirely)."
 
@@ -53,6 +32,7 @@ type app struct {
 	globals
 	stdout, stderr io.Writer
 	answered       bool
+	longHelp       bool // --help or the help subcommand, not -h
 }
 
 // Context is what a command gets once the shared checks have passed.
@@ -86,7 +66,7 @@ var errHelpShown = errors.New("help shown")
 func Run(args []string, stdout, stderr io.Writer) int {
 	a := &app{stdout: stdout, stderr: stderr}
 	root := a.newRoot()
-	args, version, err := precheck(root, args)
+	args, version, err := a.precheck(root, args)
 	if err == nil {
 		if version {
 			fmt.Fprintf(stdout, "aghub-cli %s\n", Version)
@@ -142,15 +122,14 @@ func (a *app) newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:                "aghub-cli",
 		Short:              about,
-		Long:               about + "\n\n" + scopeHelp,
 		SilenceErrors:      true,
 		SilenceUsage:       true,
 		DisableSuggestions: true,
 		CompletionOptions:  cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	flags := root.PersistentFlags()
-	flags.StringVarP(&a.agent, "agent", "a", "claude", `Target agent: one id, a comma-separated list, or "all"`)
-	flags.BoolVarP(&a.global, "global", "g", false, "Read AND write global config only")
+	flags.StringVarP(&a.agent, "agent", "a", "claude", "Target agent: one id, a comma-separated list, or \"all\".\n\nA LIST fans the command out across those agents (get, add, update, delete, enable, disable, `source sync`, `doctor --verify-links`). \"all\" is accepted by `get`, `doctor --verify-links` and `source sync` (which fans install/relink out to every agent that can hold a skill in the scope); add/update/delete/enable/disable REJECT it — pass a comma-separated list there. Every other command is single-agent or agent-independent and ignores it.")
+	flags.BoolVarP(&a.global, "global", "g", false, "Read AND write global config only.\n\nThis is the default for every command EXCEPT the cross-scope diagnostics `doctor`, `check`, `source list` and `source diff`, which span global + the current project unless you narrow them, and `source sync`, which needs an explicit -g or -p.")
 	flags.BoolVarP(&a.project, "project", "p", false, "Read AND write the current project's config only")
 	flags.BoolVar(&a.all, "all", false, "Read both project and global scopes (read-only commands only)")
 	flags.BoolVar(&a.json, "json", false, "Emit machine-readable JSON instead of human-readable output")
@@ -164,16 +143,20 @@ func (a *app) newRoot() *cobra.Command {
 		a.inferenceCmd(), a.agentsCmd(), a.transferCmd(), a.reconcileCmd(),
 		a.coverageCmd(), a.doctorCmd(), a.skillUsageCmd(),
 	)
-	root.SetHelpCommand(a.helpCmd())
+	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
+		fmt.Fprint(cmd.OutOrStdout(), helpText(cmd, a.longHelp))
+	})
 	return root
 }
 
 // group makes cmd a parent of subs: run without one it prints help and exits 2.
 func (a *app) group(cmd *cobra.Command, subs ...*cobra.Command) *cobra.Command {
 	cmd.AddCommand(subs...)
-	if cmd.Name() != "aghub-cli" { // the root's help is set in newRoot
-		cmd.AddCommand(a.helpCmd())
-	}
+	// precheck resolves "help <COMMAND>"; this is only its own help and listing.
+	help := &cobra.Command{Use: "help [COMMAND]...", Short: "Print this message or the help of the given subcommand(s)"}
+	argHelp(help, "[COMMAND]...", "Print help for the subcommand(s)")
+	cmd.AddCommand(help)
+	cmd.SetHelpCommand(help)
 	cmd.Args = cobra.ArbitraryArgs
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {
@@ -186,21 +169,6 @@ func (a *app) group(cmd *cobra.Command, subs ...*cobra.Command) *cobra.Command {
 		return errHelpShown
 	}
 	return cmd
-}
-
-func (a *app) helpCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "help [COMMAND]",
-		Short: "Print this message or the help of the given subcommand(s)",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			target, rest, err := cmd.Parent().Find(args)
-			if err != nil || len(rest) > 0 {
-				return fmt.Errorf("unrecognized subcommand '%s'", strings.Join(args, " "))
-			}
-			target.InitDefaultHelpFlag()
-			return target.Help()
-		},
-	}
 }
 
 // run wraps a command with the checks shared by all of them, in the Rust

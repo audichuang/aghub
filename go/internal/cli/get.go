@@ -11,5 +11,6 @@ func (a *app) getCmd() *cobra.Command {
 		Args:  resourceArgs(0, anyResource),
 		RunE:  a.run(stub),
 	}
+	argHelp(cmd, "<RESOURCE>", "", "skills", "mcps", "sub-agents")
 	return cmd
 }

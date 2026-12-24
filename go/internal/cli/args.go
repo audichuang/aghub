@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -20,22 +21,40 @@ func greedy(cmd *cobra.Command, name string) {
 
 // precheck walks the arguments once for what clap does and pflag does not:
 // reject a flag given twice at one command level, a value on a boolean and a
-// value starting with "-"; answer --version before the subcommand; and hand a
-// greedy flag the words that follow it.
+// value starting with "-"; answer --version before the subcommand; hand a greedy
+// flag the words that follow it; and act on a help request where it stands, so
+// that only what comes before it can be an error.
 //
 // It stops at anything it does not know and leaves the error to cobra.
-func precheck(root *cobra.Command, args []string) (out []string, version bool, err error) {
+func (a *app) precheck(root *cobra.Command, args []string) (out []string, version bool, err error) {
 	out = append([]string{}, args...) // never nil: cobra would read os.Args
 	cmd, seen := root, map[string]bool{}
+	var words []string // cmd's positional arguments so far
 	for i := 0; i < len(out); i++ {
 		tok := out[i]
 		if tok == "--" {
 			break
 		}
 		if len(tok) < 2 || tok[0] != '-' {
-			if sub := subcommand(cmd, tok); sub != nil {
-				cmd, seen = sub, map[string]bool{}
+			if !cmd.HasSubCommands() {
+				words = append(words, tok)
+				continue
 			}
+			sub := subcommand(cmd, tok)
+			if sub == nil {
+				return out, false, fmt.Errorf("unrecognized subcommand '%s'", tok)
+			}
+			if sub.Name() == "help" {
+				for _, name := range out[i+1:] {
+					if sub = subcommand(cmd, name); sub == nil {
+						return out, false, fmt.Errorf("unrecognized subcommand '%s'", name)
+					}
+					cmd = sub
+				}
+				a.longHelp = true
+				return append(out[:i], append(out[i+1:], "--help")...), false, nil
+			}
+			cmd, seen = sub, map[string]bool{}
 			continue
 		}
 
@@ -48,13 +67,17 @@ func precheck(root *cobra.Command, args []string) (out []string, version bool, e
 				name, _, inline = strings.Cut(tok[2:], "=")
 				flag = lookup(cmd, func(f *pflag.FlagSet) *pflag.Flag { return f.Lookup(name) })
 				if name == "help" {
-					break
+					if inline {
+						return out, false, errors.New("unexpected value for '--help' found; no more were expected")
+					}
+					a.longHelp = true
+					return append(out[:i], "--help"), false, checkWords(cmd, words)
 				}
 			} else {
 				inline = j+1 < len(tok) && tok[j+1] == '='
 				flag = lookup(cmd, func(f *pflag.FlagSet) *pflag.Flag { return f.ShorthandLookup(tok[j : j+1]) })
 				if tok[j] == 'h' {
-					break
+					return append(out[:i], "--help"), false, checkWords(cmd, words)
 				}
 			}
 			if flag == nil {
@@ -98,6 +121,18 @@ func precheck(root *cobra.Command, args []string) (out []string, version bool, e
 		}
 	}
 	return out, false, nil
+}
+
+// checkWords validates the positionals seen before a help flag; missing ones are
+// fine there, so stand-ins fill them up.
+func checkWords(cmd *cobra.Command, words []string) error {
+	if len(words) == 0 {
+		return nil
+	}
+	for len(words) < len(strings.Fields(cmd.Use))-1 {
+		words = append(words, "x")
+	}
+	return cmd.Args(cmd, words)
 }
 
 func subcommand(cmd *cobra.Command, name string) *cobra.Command {

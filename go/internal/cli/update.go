@@ -12,5 +12,6 @@ func (a *app) updateCmd() *cobra.Command {
 		RunE:  a.run(stub),
 	}
 	mcpFlags(cmd, "")
+	argHelp(cmd, "<RESOURCE>", "", "skills", "mcps", "sub-agents")
 	return cmd
 }

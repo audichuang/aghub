@@ -6,13 +6,13 @@ import (
 
 func (a *app) applyUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "apply-update <RESOURCE> <NAME>",
+		Use:   "apply-update <RESOURCE> [NAME]",
 		Short: "Apply an available skill update from the lock's source/ref/skillPath",
 		RunE:  a.run(stub),
 	}
 	f := cmd.Flags()
-	f.Bool("outdated", false, "Update EVERY skill that `check --online` reports as update-available")
-	f.BoolP("yes", "y", false, "Actually overwrite installed skill files")
+	f.Bool("outdated", false, "Update EVERY skill in the selected scope that `check --online` reports as update-available, across all sources. Without --yes it only lists them. Renamed skills are skipped (use `source accept-rename`). One scope per run: `-g` (default) or `-p`")
+	f.BoolP("yes", "y", false, "Actually overwrite installed skill files. Without it apply-update refuses outright for a single name, and only previews with --outdated")
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		names := 1
 		if outdated, _ := cmd.Flags().GetBool("outdated"); outdated {
@@ -20,5 +20,7 @@ func (a *app) applyUpdateCmd() *cobra.Command {
 		}
 		return resourceArgs(names, skillsOnly)(cmd, args)
 	}
+	argHelp(cmd, "<RESOURCE>", "Skills only", "skills")
+	argHelp(cmd, "[NAME]", "The skill to update. Omit it and pass --outdated to update every skill `check --online` reports as update-available")
 	return cmd
 }

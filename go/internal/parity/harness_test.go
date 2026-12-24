@@ -248,6 +248,10 @@ func check(t *testing.T, c parityCase) {
 	if got.stdout != want.stdout {
 		t.Errorf("%q: stdout differs\n--- oracle\n%s\n--- go\n%s", c.args, want.stdout, got.stdout)
 	}
+	// A group without a subcommand prints its help to stderr.
+	if want.code == 2 && !strings.HasPrefix(want.stderr, "error:") && got.stderr != want.stderr {
+		t.Errorf("%q: stderr differs\n--- oracle\n%s--- go\n%s", c.args, want.stderr, got.stderr)
+	}
 	if want.code == 1 && strings.Count(want.stderr, "\n") == 1 && got.stderr != want.stderr {
 		t.Errorf("%q: stderr differs\n--- oracle\n%s--- go\n%s", c.args, want.stderr, got.stderr)
 	}

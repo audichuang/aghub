@@ -13,13 +13,20 @@ import (
 )
 
 func (a *app) agentsCmd() *cobra.Command {
-	leaf := func(use, short string, args int, h handler) *cobra.Command {
-		return &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(args), RunE: a.run(h)}
+	toggle := func(use, short string) *cobra.Command {
+		cmd := &cobra.Command{
+			Use:   use,
+			Short: short,
+			Long:  "Reversible preference toggle (no preview / `--yes` needed). `-a all`, `source sync -a all`, repair, rename, and delete-from-all skip unmanaged agents.",
+			Args:  cobra.ExactArgs(1),
+			RunE:  a.run(stub),
+		}
+		return argHelp(cmd, "<AGENTS>", "Agent id, alias, comma-separated list, or 'all'")
 	}
-	return a.group(&cobra.Command{Use: "agents", Short: "Show or change which agents aghub manages"},
-		leaf("list", "List all known agents and whether aghub manages them", 0, agentsList),
-		leaf("enable <AGENTS>", "Turn one or more agents on (managed=true)", 1, stub),
-		leaf("disable <AGENTS>", "Turn one or more agents off (managed=false)", 1, stub),
+	return a.group(&cobra.Command{Use: "agents", Short: "Show or change which agents aghub manages (the selection `-a all` and other fan-outs read)"},
+		&cobra.Command{Use: "list", Short: "List all known agents and whether aghub manages them", Args: cobra.NoArgs, RunE: a.run(agentsList)},
+		toggle("enable <AGENTS>", "Turn one or more agents on (managed=true)"),
+		toggle("disable <AGENTS>", "Turn one or more agents off (managed=false)"),
 	)
 }
 

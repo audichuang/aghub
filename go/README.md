@@ -6,7 +6,8 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
 
 - `cmd/aghub-cli` entry point; stamp the version with
   `-ldflags "-X github.com/audichuang/aghub/go/internal/cli.Version=X.Y.Z"`
-- `internal/cli` global flags, shared checks, `scope.go` (the one scope table), one file per command
+- `internal/cli` global flags, shared checks, `scope.go` (the one scope table), `help.go`
+  (clap's help layout; its texts are the commands' `Short`/`Long` and flag usages), one file per command
 - `internal/model` shared types, agent roster and `--agent` parsing, wire error codes
 - `internal/paths` app data root, home/config dirs, project root, path resolution
 - `internal/agents` one descriptor per agent (paths, skill dirs, capabilities, dialects)
