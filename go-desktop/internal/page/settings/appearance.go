@@ -43,7 +43,7 @@ func (v *view) theme() {
 		{Icon: "Sun", Label: t.T("light")},
 		{Icon: "Moon", Label: t.T("dark")},
 		{Icon: "ComputerDesktop", Label: t.T("system")},
-	})
+	}).Style(s.AlignSelf(s.Center))
 	// Watch runs at once too, which must neither apply nor save anything.
 	last := chosen.Peek()
 	ui.Watch(chosen.Get, func(i, _ int) {
