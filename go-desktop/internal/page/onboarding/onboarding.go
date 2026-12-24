@@ -139,10 +139,10 @@ func (c *controller) save(change func(*logic.OnboardingProgress)) {
 	}
 }
 
-// close ends the welcome, the tour and whatever waits to start one.
+// close ends the welcome, the tour and whatever waits to start one. The wait
+// for the first project stays: only starting a tour ends it.
 func (c *controller) close() {
 	c.waiting++
-	c.awaiting = false
 	c.welcome.Set(false)
 	c.tour.Set(nil)
 }
@@ -177,6 +177,7 @@ func (c *controller) when(id string, then func()) {
 
 func (c *controller) productTour() {
 	c.close()
+	c.awaiting = false
 	c.e.Go("/mcp")
 	c.when("sidebar", func() {
 		t := c.e.T
@@ -209,6 +210,7 @@ func (c *controller) projectTour(id string) {
 		}
 		id = projects[0].ID
 	}
+	c.awaiting = false
 	c.e.Go("/projects/" + id)
 	c.when("project-resources", func() {
 		t := c.e.T

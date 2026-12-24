@@ -163,6 +163,33 @@ func TestProjectTourAndSetupGuide(t *testing.T) {
 	}
 }
 
+// Leaving the guide does not give up on the first project: its text promises the
+// tour goes on once there is one.
+func TestGuideLeftThenFirstProject(t *testing.T) {
+	for name, leave := range map[string]func(*testing.T, *harness){
+		"done":   func(t *testing.T, h *harness) { h.click(t, "完成") },
+		"escape": func(t *testing.T, h *harness) { h.Key(0, ui.KeyEscape); h.settle() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := open(t, true)
+			StartProjectTour(h.Env)
+			h.settle()
+			h.see(t, "完成")
+			leave(t, h)
+			if h.HasText("完成") {
+				t.Fatalf("the guide stays: %q", h.Texts())
+			}
+			if _, err := h.Env.Store.AddProject(logic.LocalConnectionID, "demo", "/srv/demo"); err != nil {
+				t.Fatal(err)
+			}
+			h.Env.Queries.ProjectsChanged(logic.LocalConnectionID)
+			h.settle()
+			h.settle()
+			h.see(t, "第 1 步，共 5 步")
+		})
+	}
+}
+
 func TestEscapeLeavesATour(t *testing.T) {
 	h := open(t, true)
 	StartProductTour(h.Env)
