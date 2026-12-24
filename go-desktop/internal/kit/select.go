@@ -454,8 +454,9 @@ func listBox(label string, options []Option, selected *ui.Signal[[]string], mode
 }
 
 // TagGroup is HeroUI's TagGroup: tags of which some are chosen. surface is the
-// variant for tags on the page rather than on a card.
-func TagGroup(label string, options []Option, selected *ui.Signal[[]string], multiple, surface bool) ui.Element {
+// variant for tags on the page rather than on a card. invalid, when given and
+// true, frames every tag red.
+func TagGroup(label string, options []Option, selected *ui.Signal[[]string], multiple, surface bool, invalid ...bool) ui.Element {
 	g := ui.Row().Style(s.Wrap(true), s.Gap(Space1_5), s.Align(s.Center)).Role(ui.RoleList).Label(label).Multiselectable(multiple)
 	mode := pickOne
 	if multiple {
@@ -473,6 +474,9 @@ func TagGroup(label string, options []Option, selected *ui.Signal[[]string], mul
 				s.Background(bg), s.Hover(s.Background(hover)),
 				s.When(on, s.Background(AccentSoft), s.Hover(s.Background(AccentSoftHover))),
 			)
+			if len(invalid) > 0 && invalid[0] {
+				el.Style(s.BorderWidth(1), s.BorderColor(Danger))
+			}
 		}, func(o Option, on func() bool) {
 			if o.Content != nil {
 				o.Content()
