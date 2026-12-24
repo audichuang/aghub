@@ -30,7 +30,6 @@ func TestParseID(t *testing.T) {
 // Concurrent updates must not lose each other's plugin.
 func TestUpdateSettingsKeepsConcurrentChanges(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	writeFile(t, path, `{"theme":"dark","pluginConfig":{},"after":1}`)
 	var ids []ID
 	for _, text := range []string{"alpha@example", "beta@example", "gamma@example", "delta@example"} {
 		id, err := ParseID(text)
@@ -68,7 +67,14 @@ func TestUpdateSettingsKeepsConcurrentChanges(t *testing.T) {
 			t.Errorf("%s: %v", id, v)
 		}
 	}
-	// Other settings survive, in place.
+}
+
+func TestUpdateSettingsKeepsOtherKeysInPlace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	writeFile(t, path, `{"theme":"dark","pluginConfig":{},"after":1}`)
+	if err := UpdateSettings(path, Log{}, func(o *Object) { o.Set("alpha@example", &Object{}) }); err != nil {
+		t.Fatal(err)
+	}
 	if o := value(t, readFile(t, path)).(*Object); !slices.Equal(o.Keys, []string{"theme", "pluginConfig", "after"}) {
 		t.Errorf("keys: %v", o.Keys)
 	}
@@ -133,7 +139,8 @@ func TestCapabilities(t *testing.T) {
 }
 
 func cliEntry(enabled bool) InstalledPlugin {
-	return InstalledPlugin{ID: "foo@bar", Version: "1.0.0", Scope: "user", Enabled: enabled, InstallPath: "/tmp/x"}
+	return InstalledPlugin{ID: "foo@bar", Version: "1.0.0", Scope: "user", Enabled: enabled, InstallPath: "/tmp/x",
+		InstalledAt: "2026-01-01T00:00:00.000Z", LastUpdated: "2026-01-02T00:00:00.000Z"}
 }
 
 func TestBuildInfo(t *testing.T) {

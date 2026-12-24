@@ -62,8 +62,10 @@ func TestExtractTarballRejectsUnsafeEntries(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.entry.name, err)
 		}
-		if _, err := os.Lstat(filepath.Join(target, c.escaped)); err == nil {
-			t.Errorf("%s was written", c.escaped)
+		for _, path := range []string{c.escaped, c.entry.name} {
+			if _, err := os.Lstat(filepath.Join(target, path)); err == nil {
+				t.Errorf("%s was written", path)
+			}
 		}
 	}
 }
@@ -88,14 +90,16 @@ func TestExtractTarballStaysInsideTheTarget(t *testing.T) {
 
 func TestExtractTarball(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "target")
-	data := tarball(t, rootManifest,
+	const manifest = `{"name":"repo-root","description":"test","author":{"name":"A"}}`
+	data := tarball(t, tarEntry{name: "repo-root-abc123/.claude-plugin/plugin.json", body: manifest},
 		tarEntry{name: "repo-root-abc123/README.md", body: "# Test"},
 		tarEntry{name: "repo-root-abc123/deep/nested/dir/file.txt", body: "nested content"})
 	commit, err := extractTarball(data, target)
 	if err != nil || commit != "abc123" {
 		t.Fatalf("%q %v", commit, err)
 	}
-	if readFile(t, filepath.Join(target, "deep/nested/dir/file.txt")) != "nested content" ||
+	if readFile(t, filepath.Join(target, ".claude-plugin/plugin.json")) != manifest ||
+		readFile(t, filepath.Join(target, "deep/nested/dir/file.txt")) != "nested content" ||
 		readFile(t, filepath.Join(target, "README.md")) != "# Test" {
 		t.Error("content")
 	}
@@ -103,12 +107,25 @@ func TestExtractTarball(t *testing.T) {
 		t.Error(err)
 	}
 
-	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(target, link); err != nil {
+}
+
+// The target's real path differs from the one given, as under macOS's /var.
+func TestExtractTarballIntoSymlinkedTargetDir(t *testing.T) {
+	tmp := t.TempDir()
+	real, link := filepath.Join(tmp, "real"), filepath.Join(tmp, "link")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
 		t.Skip("symlinks unavailable: ", err)
 	}
-	if _, err := extractTarball(data, filepath.Join(link, "through")); err != nil {
-		t.Errorf("symlinked parent: %v", err)
+	data := tarball(t, rootManifest, tarEntry{name: "repo-root-abc123/deep/nested/file.txt", body: "nested"})
+	if _, err := extractTarball(data, filepath.Join(link, "extract")); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, filepath.Join(real, "extract/.claude-plugin/plugin.json")) != rootManifest.body ||
+		readFile(t, filepath.Join(real, "extract/deep/nested/file.txt")) != "nested" {
+		t.Error("content")
 	}
 	if _, err := extractTarball(data, link); err == nil {
 		t.Error("symlinked target accepted")
@@ -116,8 +133,11 @@ func TestExtractTarball(t *testing.T) {
 }
 
 func TestCommonPrefix(t *testing.T) {
-	const dir = "anthropics-claude-plugins-abc123/plugins/vercel/"
-	if got := commonPrefix([]string{dir + "plugin.json", dir + "README.md", dir + "skills/x"}); got != dir {
+	if got := commonPrefix([]string{
+		"anthropics-claude-plugins-abc123/plugins/vercel/plugin.json",
+		"anthropics-claude-plugins-abc123/plugins/vercel/README.md",
+		"anthropics-claude-plugins-abc123/plugins/vercel/skills/",
+	}); got != "anthropics-claude-plugins-abc123/plugins/vercel/" {
 		t.Error(got)
 	}
 	// Pins the Rust behaviour with a listed top directory: nothing matches.

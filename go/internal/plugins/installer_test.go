@@ -55,7 +55,7 @@ func TestCatalogUpdateReplacesASnapshot(t *testing.T) {
 	}
 	t.Setenv("PATH", filepath.Dir(gitBin))
 	source := t.TempDir()
-	if err := os.Mkdir(filepath.Join(source, "plugins"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(source, "plugins/demo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeMarketplace(t, source, "")
@@ -113,27 +113,49 @@ func TestRepositoryURLs(t *testing.T) {
 
 func TestMarketplacePath(t *testing.T) {
 	const manifest = `{"name":"m","owner":{"name":"o"},"plugins":[]}`
-	home := setHome(t)
-	pluginsDir := filepath.Join(home, ".claude/plugins")
-	sibling := filepath.Join(pluginsDir, "marketplaces", "ui-test-market")
-	writeFile(t, filepath.Join(sibling, ".claude-plugin/marketplace.json"), manifest)
-	in, err := NewInstaller(testGit, Log{})
-	if err != nil {
-		t.Fatal(err)
+	setup := func(t *testing.T) (in *Installer, home, marketplaces string) {
+		home = setHome(t)
+		in, err := NewInstaller(testGit, Log{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in, home, filepath.Join(home, ".claude/plugins/marketplaces")
 	}
-	// The conventional sibling, for a known or unknown name.
-	if filepath.Clean(in.marketplacePath("ui-test-market")) != sibling ||
-		filepath.Clean(in.marketplacePath("nowhere")) != filepath.Join(pluginsDir, "marketplaces", "nowhere") ||
-		in.isMarketplace("nowhere") {
-		t.Errorf("conventional layout: %s", in.marketplacePath("ui-test-market"))
+	register := func(t *testing.T, home string) string {
+		external := filepath.Join(home, "elsewhere", "market")
+		writeFile(t, filepath.Join(external, ".claude-plugin/marketplace.json"), manifest)
+		writeFile(t, filepath.Join(home, ".claude/plugins/known_marketplaces.json"), registryJSON(t, external))
+		return external
 	}
-	// The registry outranks it.
-	external := filepath.Join(home, "elsewhere", "market")
-	writeFile(t, filepath.Join(external, ".claude-plugin/marketplace.json"), manifest)
-	writeFile(t, filepath.Join(pluginsDir, "known_marketplaces.json"), registryJSON(t, external))
-	if in.marketplacePath("ui-test-market") != external || !in.isMarketplace("ui-test-market") {
-		t.Errorf("registry: %s", in.marketplacePath("ui-test-market"))
-	}
+	t.Run("external marketplace found through the registry", func(t *testing.T) {
+		in, home, marketplaces := setup(t)
+		external := register(t, home)
+		if err := os.MkdirAll(filepath.Join(marketplaces, "claude-plugins-official"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := in.marketplacePath("ui-test-market"); got != external || !in.isMarketplace("ui-test-market") {
+			t.Error(got)
+		}
+	})
+	t.Run("registry outranks a stale conventional copy", func(t *testing.T) {
+		in, home, marketplaces := setup(t)
+		writeFile(t, filepath.Join(marketplaces, "ui-test-market/.claude-plugin/marketplace.json"), manifest)
+		external := register(t, home)
+		if got := in.marketplacePath("ui-test-market"); got != external {
+			t.Error(got)
+		}
+	})
+	t.Run("conventional layout still wins", func(t *testing.T) {
+		in, _, marketplaces := setup(t)
+		sibling := filepath.Join(marketplaces, "in-place")
+		writeFile(t, filepath.Join(sibling, ".claude-plugin/marketplace.json"), manifest)
+		if got := in.marketplacePath("in-place"); filepath.Clean(got) != sibling {
+			t.Error(got)
+		}
+		if got := in.marketplacePath("nowhere"); filepath.Clean(got) != filepath.Join(marketplaces, "nowhere") || in.isMarketplace("nowhere") {
+			t.Error(got)
+		}
+	})
 }
 
 func TestLifecycle(t *testing.T) {
@@ -195,7 +217,7 @@ func TestResolvePluginDir(t *testing.T) {
 	} {
 		tmp := t.TempDir()
 		dir := filepath.Join(tmp, c.manifestDir)
-		writeFile(t, filepath.Join(dir, ".claude-plugin/plugin.json"), `{"name":"demo-plugin"}`)
+		writeFile(t, filepath.Join(dir, ".claude-plugin/plugin.json"), `{"name":"demo-plugin","description":"test","author":{"name":"A"}}`)
 		resolve := resolvePluginDir
 		if c.wrapped {
 			resolve = resolveWrapped

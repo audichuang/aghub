@@ -9,7 +9,7 @@ import (
 
 func TestDisplayAuthorAndURL(t *testing.T) {
 	plugin := func(source CatalogSource) *PluginInfo {
-		return &PluginInfo{ID: "plugin@claude-plugins-official", Source: source, Marketplace: "claude-plugins-official"}
+		return &PluginInfo{ID: "plugin@claude-plugins-official", Name: "plugin", Source: source, Marketplace: "claude-plugins-official"}
 	}
 	p := plugin(CatalogSource{Kind: "github", Location: "obra/superpowers"})
 	p.Author = &CatalogAuthor{Name: "Anthropic"}
@@ -50,6 +50,15 @@ func registryJSON(t *testing.T, location string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestRegistryFixtureSurvivesAWindowsPath(t *testing.T) {
+	const win = `C:\Users\a\Temp\market`
+	pluginsDir := t.TempDir()
+	writeFile(t, filepath.Join(pluginsDir, "known_marketplaces.json"), registryJSON(t, win))
+	if known := knownMarketplaces(pluginsDir, Log{}); known["ui-test-market"] != win {
+		t.Errorf("%v", known)
+	}
 }
 
 func scan(t *testing.T, pluginsDir string) *Registry {
@@ -141,8 +150,8 @@ func TestMarketplaceParsing(t *testing.T) {
 	c, err = parseMarketplace([]byte(`{"$schema":"https://anthropic.com/claude-code/marketplace.schema.json",
 		"name":"test-marketplace","description":"Test marketplace","owner":{"name":"Test"},"plugins":[
 		{"name":"local-plugin","description":"A local plugin","source":"./plugins/local-plugin"},
-		{"name":"github-plugin","source":{"source":"github","repo":"owner/repo","ref":"v1"}},
-		{"name":"url-plugin","source":{"source":"url","url":"https://example.com/repo.git"}}]}`), Log{})
+		{"name":"github-plugin","description":"A GitHub plugin","source":{"source":"github","repo":"owner/repo"}},
+		{"name":"url-plugin","description":"A URL plugin","source":{"source":"url","url":"https://example.com/repo.git"}}]}`), Log{})
 	if err != nil || c.Name != "test-marketplace" || len(c.Plugins) != 3 {
 		t.Fatalf("%+v %v", c, err)
 	}
@@ -151,8 +160,13 @@ func TestMarketplaceParsing(t *testing.T) {
 		names = append(names, p.Source.listed().DisplayName())
 	}
 	want := []string{"local:./plugins/local-plugin", "github:owner/repo", "git:https://example.com/repo.git"}
-	if !slices.Equal(names, want) || *c.Plugins[1].Source.Ref != "v1" || c.Plugins[1].Source.listed().Ref != nil {
+	if !slices.Equal(names, want) {
 		t.Errorf("%q", names)
+	}
+	c, err = parseMarketplace([]byte(`{"name":"m","owner":{"name":"o"},"plugins":[
+		{"name":"pinned","source":{"source":"github","repo":"owner/repo","ref":"v1"}}]}`), Log{})
+	if err != nil || len(c.Plugins) != 1 || *c.Plugins[0].Source.Ref != "v1" || c.Plugins[0].Source.listed().Ref != nil {
+		t.Errorf("the catalog must not show the ref: %+v %v", c, err)
 	}
 }
 
@@ -162,7 +176,8 @@ func TestEnrichFromManifest(t *testing.T) {
 		"description":"test plugin","author":{"name":"Anthropic","email":"team@example.com"},
 		"homepage":"https://example.com","repository":"https://github.com/example/superpowers",
 		"keywords":["testing","debugging"],"skills":"skills","mcpServers":{"docs":{"command":"node"}}}`)
-	p := &PluginInfo{}
+	p := &PluginInfo{ID: "superpowers@test", Name: "superpowers", Marketplace: "test",
+		Source: CatalogSource{Kind: "local", Location: "./superpowers"}}
 	enrichFromManifest(dir, p, Log{})
 	if *p.Version != "5.0.7" || p.Author.Name != "Anthropic" || *p.Homepage != "https://example.com" ||
 		*p.Repository != "https://github.com/example/superpowers" ||
