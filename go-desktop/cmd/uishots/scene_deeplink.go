@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,8 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/app"
+	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page/deeplink"
+	"github.com/audichuang/aghub/go-desktop/internal/platform"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
 )
@@ -23,12 +26,12 @@ const (
 	linkHTTP  = "aghub://import?type=mcp&payload=eyJuYW1lIjoi5paH5Lu25pCc5bCL5pyN5YuZLei2hemVt-WQjeeoseeUqOS-hueiuuiqjeaPm-ihjOiIh-aIquaWt-ihjOeCuuaYr-WQpuWSjOe2sumggeeJiOS4gOiHtCIsInRyYW5zcG9ydCI6eyJ0eXBlIjoic3RyZWFtYWJsZV9odHRwIiwidXJsIjoiaHR0cHM6Ly9tY3AuZXhhbXBsZS5jb20vYXBpL3YxL3NlYXJjaD93b3Jrc3BhY2U9ZGVzaWduLXN5c3RlbSZsb2NhbGU9emgtSGFudCIsImhlYWRlcnMiOnsiQXV0aG9yaXphdGlvbiI6IkJlYXJlciBleGFtcGxlLXRva2VuLW5vdC1yZWFsIn19fQ"
 )
 
-// linkHanging is the stub with an install that never answers.
-var linkHanging = sync.OnceValue(func() *url.URL {
+// linkServer is the stub with an install that answer answers.
+func linkServer(answer http.HandlerFunc) *url.URL {
 	recorded := stub.New(stub.Options{Page: "deeplink"})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/skills/install") {
-			<-r.Context().Done()
+			answer(w, r)
 			return
 		}
 		recorded.ServeHTTP(w, r)
@@ -38,7 +41,21 @@ var linkHanging = sync.OnceValue(func() *url.URL {
 		panic(err)
 	}
 	return u
-})
+}
+
+var (
+	linkHanging = sync.OnceValue(func() *url.URL {
+		return linkServer(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	})
+	// As aghub-api refuses; stub.Options.Broken answers text/plain.
+	linkRefused = sync.OnceValue(func() *url.URL {
+		return linkServer(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			io.WriteString(w, `{"error":"stub failure","code":"INTERNAL"}`)
+		})
+	})
+)
 
 func linkScene(name, link string, o stub.Options, seed func(*store.Store) error, steps ...connStep) {
 	o.Page = "deeplink"
@@ -87,8 +104,15 @@ func init() {
 	linkScene("skill-selected", linkSkill, stub.Options{}, project, connClick("Codex", "安裝到專案"))
 	linkScene("skill-installing", linkSkill, stub.Options{Upstream: linkHanging()}, nil, connClick("Claude Code"), install)
 	linkScene("skill-done", linkSkill, stub.Options{}, nil, connClick("Claude Code", "Codex"), install)
-	linkScene("skill-failed", linkSkill, stub.Options{Broken: "skills/install"}, nil, connClick("Claude Code"), install)
+	linkScene("skill-failed", linkSkill, stub.Options{Upstream: linkRefused()}, nil, connClick("Claude Code"), install)
 	linkScene("mcp-stdio", linkStdio, stub.Options{}, nil)
 	linkScene("mcp-consent", linkStdio, stub.Options{}, nil, linkBottom, connClick("Claude Code", "我了解此匯入會持久保存一個可執行命令，供代理稍後執行。"))
 	linkScene("mcp-http", linkHTTP, stub.Options{}, nil)
+	connView("deeplink-invalid", nil, func(model *app.Model) func(int) {
+		var links platform.Links
+		links.Receive(logic.ParseDeepLink("aghub://import?type=mcp&payload=bm90"))
+		links.Ready(ui.Current(), i18n.Load("zh-Hant"))
+		model.View()
+		return nil
+	})
 }
