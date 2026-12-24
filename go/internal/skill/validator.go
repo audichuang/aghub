@@ -1,8 +1,8 @@
 package skill
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"unicode"
@@ -68,11 +68,13 @@ func validateSpec(dir string) []string {
 	if md == "" {
 		return []string{"Missing required file: SKILL.md"}
 	}
-	content, err := os.ReadFile(md)
+	content, err := readText(md)
 	if err != nil {
-		return []string{"Failed to read SKILL.md: " + ioError(err).Detail}
+		var readErr *Error
+		errors.As(err, &readErr)
+		return []string{"Failed to read SKILL.md: " + readErr.Detail}
 	}
-	f, _, err := ParseFrontmatter(string(content))
+	f, _, err := ParseFrontmatter(content)
 	if err != nil {
 		return []string{err.Error()}
 	}

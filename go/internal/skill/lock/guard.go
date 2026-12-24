@@ -203,7 +203,7 @@ func lockFile(path, op string, deadline time.Time) (*os.File, error) {
 			"so '%s' was refused rather than run without protecting concurrent aghub processes; "+
 			"check that aghub's state directory is writable and supports file locking", op)}
 	}
-	if err := os.MkdirAll(parent(path), 0o777); err != nil {
+	if err := MkdirAll(parent(path)); err != nil {
 		return nil, unavailable("cannot create its directory", err)
 	}
 	// Read+write, never truncated: the file stays empty and may be locked by another process.

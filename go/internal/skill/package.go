@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // What Pack leaves out.
@@ -46,7 +48,7 @@ func Pack(skillDir, output string) error {
 		return &Error{Kind: ErrMissingSkillMD, Detail: skillDir}
 	}
 	if dir := parentDir(output); dir != "" {
-		if err := os.MkdirAll(dir, 0o777); err != nil {
+		if err := lock.MkdirAll(dir); err != nil {
 			return ioError(err)
 		}
 	}
@@ -270,7 +272,7 @@ func Unpack(skillFile, outputDir string) error {
 	if !exists(skillFile) {
 		return failf(ErrNotFound, "Skill file not found: %s", skillFile)
 	}
-	if err := os.MkdirAll(outputDir, 0o777); err != nil {
+	if err := lock.MkdirAll(outputDir); err != nil {
 		return ioError(err)
 	}
 	entries, closer, err := openArchive(skillFile)
@@ -292,13 +294,13 @@ func Unpack(skillFile, outputDir string) error {
 	for _, e := range entries {
 		out := join(outputDir, filepath.FromSlash(mangledName(e.name, runtime.GOOS == "windows")))
 		if strings.HasSuffix(e.name, "/") {
-			if err := os.MkdirAll(out, 0o777); err != nil {
+			if err := lock.MkdirAll(out); err != nil {
 				return ioError(err)
 			}
 			continue
 		}
 		if dir := parentDir(out); dir != "" && !exists(dir) {
-			if err := os.MkdirAll(dir, 0o777); err != nil {
+			if err := lock.MkdirAll(dir); err != nil {
 				return ioError(err)
 			}
 		}

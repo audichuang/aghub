@@ -39,6 +39,25 @@ func parent(path string) string {
 	return path[:i]
 }
 
+// MkdirAll is Rust's create_dir_all: a file in the way of the last component
+// reports mkdir's "File exists", where os.MkdirAll says "not a directory".
+func MkdirAll(path string) error {
+	if path == "" {
+		return nil
+	}
+	err := os.Mkdir(path, 0o777)
+	if errors.Is(err, fs.ErrNotExist) && parent(path) != path {
+		if err := MkdirAll(parent(path)); err != nil {
+			return err
+		}
+		err = os.Mkdir(path, 0o777)
+	}
+	if info, statErr := os.Stat(path); err != nil && statErr == nil && info.IsDir() {
+		return nil
+	}
+	return err
+}
+
 // GlobalPath is $XDG_STATE_HOME/skills/.skill-lock.json when that variable is
 // set, else ~/.agents/.skill-lock.json.
 func GlobalPath() string {
@@ -149,7 +168,7 @@ func AtomicWrite(path string, content []byte) (err error) {
 		}
 	}()
 	dir := parent(path)
-	if err := os.MkdirAll(dir, 0o777); err != nil {
+	if err := MkdirAll(dir); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".lock.*")
