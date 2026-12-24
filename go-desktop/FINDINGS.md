@@ -70,7 +70,7 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 
 重拍：`PLAYWRIGHT=<playwright-core> cmd/kitgallery/react/build.sh <react>`（真的 HeroUI 元件，在暫存目錄建置），
 再 `go run ./cmd/kitgallery -react <react> -out <native>`。圖在 `.agent-work/go-rewrite/ui-shots/U2-kit`。
-兩邊同一座標，880x560、淺深各 29 張；不同像素淺色 0.11–4.71%、深色 0.11–3.62%（門檻同上），剩下的多是文字
+兩邊同一座標，880x560、淺深各 29 張；不同像素淺色 0.11–4.71%、深色 0.11–3.81%（門檻同上），剩下的多是文字
 低約 1px；分組選單與 `select-action` 的浮層也低 1px。
 滑鼠開的 `select-open`、`select-action`、`select-narrow` 在 React 圖多一圈焦點環（`defaultOpen` 拍法造成）。
 鍵盤與焦點行為的基準是 `react/behaviour.mjs` 在 Chromium 實測，`internal/kit/behaviour_test.go`、`forms_test.go` 照它斷言。
@@ -115,6 +115,7 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 - env 編輯器的「從剪貼簿匯入」是頁面自己的按鈕，呼叫 `KeyValues.Set`。
 - React 版疑似小毛病（照抄）：SSH alias 選單項的主機位址跟別名黏在同一行。
 - React 版的 `ToggleButtonGroup.Separator` 畫在整組左緣（看起來是它的小毛病），原生版沒畫。
+- 無效的白底欄位只畫紅框，少了 HeroUI 還留著的淡陰影（淺色才有，肉眼幾乎看不出）。
 - 沒做：螢幕閱讀器實測、真的輸入法打字（只有 Tester 的 `Compose`）、Windows 執行、開真視窗。
 
 MyGo 的坑（改元件前看）：
@@ -122,6 +123,8 @@ MyGo 的坑（改元件前看）：
 - `s.LightDark(a, a)` 回傳一般色，`Pair()` 給零值；拿去混色會變透明或灰。
 - `DrawOver` 只在那個元素自己重畫時更新：焦點環要畫在拿焦點的元素上，不能畫在它的子元素。
 - `s.Invalid`、`s.Focused` 等狀態只收常數、不能互相套；後面的狀態蓋前面的（Invalid 蓋 Focused）。
+- 對一組元件呼叫 `Invalid`，狀態會落在裡面的輸入框，外框的 `s.Invalid` 永遠不生效。所以 `NumberField`、`InputGroup` 回傳
+  `GroupElement`：單獨用時呼叫它自己的 `Invalid(func() bool)`，放進 `Field` 時傳 `.Element`，兩種都會畫紅框。
 - `Selected()` 會畫主題的選取底色，自訂外觀用 `AccessSelected`。
 
 ## 測試對照
