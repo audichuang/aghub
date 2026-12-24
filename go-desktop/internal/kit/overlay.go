@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -329,39 +330,76 @@ func (st Status) icon() string {
 	return "Info"
 }
 
-// toastTypes carry a Status through ui.Toast.Type.
-var toastTypes = [...]string{"", "info", "success", "warning", "danger"}
+// ToastOptions describe a toast as HeroUI's toast() options do.
+type ToastOptions struct {
+	Status Status
+	Title  string
+	// Description is muted text under the title; "\n" starts a new line.
+	Description string
+	// Action labels a button running OnAction, which closes the toast.
+	// ActionVariant is its look, HeroUI's primary unless said otherwise.
+	Action        string
+	OnAction      func()
+	ActionVariant Variant
+	// Persist keeps the toast until closed, the app's timeout: 0.
+	Persist bool
+}
 
 // Toast shows message near the bottom right for four seconds: HeroUI's
 // toast.info is StatusAccent, toast.success StatusSuccess and so on. The
 // window's view must call Toasts.
 func Toast(c *ui.Context, status Status, message string) string {
-	return c.AddToast(ui.Toast{Title: message, Type: toastTypes[status]})
+	return ShowToast(c, ToastOptions{Status: status, Title: message})
+}
+
+// ShowToast is Toast with more than a message.
+func ShowToast(c *ui.Context, o ToastOptions) string {
+	t := ui.Toast{
+		Title: o.Title, Description: o.Description, Action: o.Action, OnAction: o.OnAction,
+		// ui.Toast has no member of its own for the two, so Type carries them.
+		Type: fmt.Sprintf("%d %d", o.Status, o.ActionVariant),
+	}
+	if o.Persist {
+		t.Timeout = -1
+	}
+	return c.AddToast(t)
 }
 
 // Toasts places HeroUI's toasts, the newest in front of the older ones, which
-// peek out above it; close names each one's X.
+// peek out above it, cut to its height; close names each one's X.
 func Toasts(close string) {
+	type shown struct {
+		id   string
+		size ui.Reader[ui.Size]
+	}
 	// The toasts showing, oldest first, from which each knows how deep it is.
-	live := ui.NewSignalFunc[[]string](nil, nil).OwnedWrite()
+	live := ui.NewSignalFunc[[]shown](nil, nil).OwnedWrite()
 	ui.ToastViewportBase(func(v ui.Element) {
 		v.Style(s.Position(s.Absolute), s.Right(Space4), s.Bottom(Space4), s.Width(460))
 	}, func(t ui.ToastParts) {
-		status := StatusDefault
-		for i, name := range toastTypes {
-			if name == t.Type {
-				status = Status(i)
-			}
-		}
+		var status Status
+		var variant Variant
+		// A toast of ui's own has no Type to read: it stays plain.
+		_, _ = fmt.Sscan(t.Type, &status, &variant)
 		color := status.text()
 		id := t.ID
-		live.Set(append(slices.Clone(live.Peek()), id))
+		// A toast changed under its ID is made anew before the old one goes.
+		same := func(other shown) bool { return other.id == id }
+		me := shown{id, t.Root.Size()}
+		live.Set(append(slices.DeleteFunc(slices.Clone(live.Peek()), same), me))
 		ui.OnCleanup(func() {
-			live.Set(slices.DeleteFunc(slices.Clone(live.Peek()), func(other string) bool { return other == id }))
+			live.Set(slices.DeleteFunc(slices.Clone(live.Peek()), func(other shown) bool { return other == me }))
 		})
 		depth := func() int {
-			ids := live.Get()
-			return max(0, len(ids)-1-slices.Index(ids, id))
+			list := live.Get()
+			return max(0, len(list)-1-slices.IndexFunc(list, same))
+		}
+		// behind is the height of the front toast, for those behind it.
+		behind := func(otherwise float32) float32 {
+			if list := live.Get(); depth() > 0 {
+				return list[len(list)-1].size.Get().Height
+			}
+			return otherwise
 		}
 		t.Root.Group()
 		t.Root.Style(
@@ -371,17 +409,34 @@ func Toasts(close string) {
 			s.Scale(func() float32 { return 1 - .055*float32(depth()) }),
 			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: 350 * time.Millisecond}}),
 			s.Enter(s.Opacity(0), s.Y(48)), s.Exit(s.Opacity(0)),
+			s.MinHeight(func() float32 { return behind(0) }), s.MaxHeight(func() float32 { return behind(10000) }),
 		)
-		ui.Row().Style(s.Gap(Space1_5), s.Align(s.Center), s.Opacity(func() float32 {
+		// A message alone sits level with its icon; with more under it, all
+		// three columns start at the top.
+		align := s.Align(s.Center)
+		if t.Description != "" || t.Action != "" {
+			align = s.Align(s.Start)
+		}
+		ui.Row().Style(s.Gap(Space1_5), align, s.Overflow(s.Clip), s.MinHeight(s.Px(0)), s.Shrink(1), s.Opacity(func() float32 {
 			if depth() > 0 {
 				return 0
 			}
 			return 1
 		})).Children(func() {
 			ui.Box().Style(s.Padding(Space1), s.NoShrink(true)).Children(func() { Icon(status.icon(), Space4, color) })
-			ui.Text(t.Title).Style(
-				s.Grow(1), s.MinWidth(s.Px(0)), s.FontSize(TextSm), s.FixedLineHeight(LineSm), s.FontWeight(s.Medium), s.TextColor(color),
-			)
+			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
+				ui.Text(t.Title).Style(s.FontSize(TextSm), s.FixedLineHeight(LineSm), s.FontWeight(s.Medium), s.TextColor(color))
+				if t.Description != "" {
+					ui.Text(t.Description).Style(s.FontSize(TextSm), s.FixedLineHeight(LineSm), s.TextColor(Muted))
+				}
+			})
+			if t.Action != "" {
+				bg, hover, _ := variant.colors()
+				t.ActionButton().Style(
+					s.Height(ButtonMd), s.PaddingX(Space4), s.Gap(Space2), s.Radius(RadiusCard), s.NoShrink(true), s.Align(s.Center),
+					s.Justify(s.Center), s.Background(bg), s.Hover(s.Background(hover)), s.Pressed(s.Scale(.97)), s.Cursor(s.CursorPointer),
+				).Children(func() { buttonContent(variant, ButtonMd, 0, "", t.Action) })
+			}
 		})
 		x := t.CloseButton()
 		x.Label(close).Style(
