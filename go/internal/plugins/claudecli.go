@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
@@ -346,7 +347,7 @@ func (c *CLI) spawn(args ...string) ([]byte, error) {
 	case err != nil && !errors.As(err, &exit) && !errors.Is(err, exec.ErrWaitDelay):
 		return nil, wrap(osError(err), "failed to spawn claude %s", line)
 	case !cmd.ProcessState.Success():
-		text := strings.ToValidUTF8(stderr.String(), "\uFFFD")
+		text := Lossy(stderr.String())
 		message := cliError(text)
 		if message == "" {
 			message = strings.TrimSpace(text)
@@ -354,6 +355,23 @@ func (c *CLI) spawn(args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("claude %s: %s", line, message)
 	}
 	return stdout.Bytes(), nil
+}
+
+// Lossy is Rust's from_utf8_lossy: one U+FFFD per maximal invalid sequence.
+// strings.ToValidUTF8 collapses a run of them, ranging gives one per byte.
+func Lossy(s string) string {
+	var b strings.Builder
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && n == 1 {
+			for n < len(s) && !utf8.FullRuneInString(s[:n+1]) {
+				n++
+			}
+		}
+		b.WriteRune(r)
+		s = s[n:]
+	}
+	return b.String()
 }
 
 // cliError extracts the message after the "✘" of a claude error line.
@@ -456,7 +474,7 @@ func (c *CLI) PluginPrune(scope InstallScope, dryRun bool) (string, error) {
 		args = append(args, "--dry-run")
 	}
 	out, err := c.spawn(args...)
-	return strings.TrimSpace(string(out)), err
+	return strings.TrimSpace(Lossy(string(out))), err
 }
 
 // PluginValidate checks the manifest at path.
@@ -510,11 +528,8 @@ func (c *CLI) MarketplaceRemove(name string) error {
 	return c.run("plugin", "marketplace", "remove", name)
 }
 
-// MarketplaceUpdate refreshes one marketplace, or all when name is "".
-func (c *CLI) MarketplaceUpdate(name string) error {
-	args := []string{"plugin", "marketplace", "update"}
-	if name != "" {
-		args = append(args, name)
-	}
-	return c.run(args...)
+// MarketplaceUpdate refreshes the named marketplace, or all when none is named.
+// An empty name is still a name, as the Rust build passes it on.
+func (c *CLI) MarketplaceUpdate(name ...string) error {
+	return c.run(append([]string{"plugin", "marketplace", "update"}, name...)...)
 }

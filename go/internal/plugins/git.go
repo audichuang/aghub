@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/git"
 )
 
 // Remote is a parsed repository reference (aghub_git::ResolvedRemoteSource).
@@ -32,10 +34,17 @@ type Git interface {
 	Run(dir string, args ...string) (GitResult, error)
 }
 
-// SystemGit runs the git binary. Parsing references belongs to
-// go/internal/git, so it is handed in.
+// SystemGit runs the git binary and parses references with Resolve.
 type SystemGit struct {
 	Resolve func(reference string) (Remote, bool)
+}
+
+// NewSystemGit reads references as go/internal/git does.
+func NewSystemGit() SystemGit {
+	return SystemGit{Resolve: func(reference string) (Remote, bool) {
+		r, err := git.ResolveRemoteSource(reference)
+		return Remote{Source: r.Source, URL: r.SourceURL, GitHub: r.SourceType == git.SourceGithub}, err == nil
+	}}
 }
 
 // ResolveSource calls Resolve.

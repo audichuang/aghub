@@ -109,7 +109,7 @@ func (in *Installer) UpdateMarketplaces() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := cli.MarketplaceUpdate(""); err != nil {
+	if err := cli.MarketplaceUpdate(); err != nil {
 		return nil, err
 	}
 	entries, err := cli.MarketplaceList()
