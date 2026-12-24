@@ -88,8 +88,24 @@ func sheets() []sheet {
 	add("menu", menu, func(tt *ui.Tester) error { return tt.Click("More") })
 	add("select-open", openSelect, func(tt *ui.Tester) error { return tt.Click("Agent") })
 	add("tooltip", tip, func(tt *ui.Tester) error { return tt.Hover("Refresh") })
-	add("toasts", toasts("Skill installed", "One agent was skipped", "Failed to delete skill"), nil)
-	add("toast", toasts("Skill installed"), nil)
+	add("toasts", toasts(
+		kit.ToastOptions{Status: kit.StatusSuccess, Title: "Skill installed"},
+		kit.ToastOptions{Status: kit.StatusWarning, Title: "One agent was skipped"},
+		kit.ToastOptions{Status: kit.StatusDanger, Title: "Failed to delete skill"},
+	), nil)
+	add("toast", toasts(kit.ToastOptions{Status: kit.StatusSuccess, Title: "Skill installed"}), nil)
+	// One at a time: behind the front toast a collapsed stack shows nothing.
+	add("toast-action", toasts(kit.ToastOptions{
+		Status: kit.StatusSuccess, Title: "Update installed", Description: "Restart to use the new version.",
+		Action: "Restart now", ActionVariant: kit.Tertiary, Persist: true,
+	}), nil)
+	add("toast-lines", toasts(kit.ToastOptions{
+		Status: kit.StatusWarning, Title: "2 skills could not be checked",
+		Description: "release-checklist: authentication required\ndataviz: network unreachable", Persist: true,
+	}), nil)
+	add("toast-error", toasts(kit.ToastOptions{
+		Status: kit.StatusDanger, Title: "Connection lost", Description: "Switched back to this computer.", Action: "Reconnect",
+	}), nil)
 	add("patterns", patterns, nil)
 	add("extras", extras, nil,
 		forced{how: focus, name: "Port", nth: 2, margin: 48},
@@ -410,13 +426,13 @@ func tip() {
 	})
 }
 
-func toasts(messages ...string) func() {
+func toasts(raised ...kit.ToastOptions) func() {
 	return func() {
 		c := ui.Current()
 		kit.Toasts("Close toast")
 		ui.Effect(func() {
-			for i, m := range messages {
-				kit.Toast(c, []kit.Status{kit.StatusSuccess, kit.StatusWarning, kit.StatusDanger}[i], m)
+			for _, o := range raised {
+				kit.ShowToast(c, o)
 			}
 		})
 	}

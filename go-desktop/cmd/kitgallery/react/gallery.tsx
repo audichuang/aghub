@@ -1016,11 +1016,17 @@ function Toasts() {
 	return <Toast.Provider placement="bottom end" />;
 }
 
-function Single({ kind }: { kind: "success" | "danger" | "warning" | "info" }) {
-	useEffect(() => {
-		toast[kind]("Skill installed", { timeout: 0 });
-	}, [kind]);
-	return <Toast.Provider placement="bottom end" />;
+function single(
+	kind: "success" | "danger" | "warning" | "info",
+	title: string,
+	options?: Parameters<typeof toast.success>[1],
+) {
+	return function Single() {
+		useEffect(() => {
+			toast[kind](title, { timeout: 0, ...options });
+		}, []);
+		return <Toast.Provider placement="bottom end" />;
+	};
 }
 
 function Patterns() {
@@ -2053,7 +2059,24 @@ const sheets: Record<string, () => ReactNode> = {
 	"select-open": OpenSelect,
 	tooltip: Tip,
 	toasts: Toasts,
-	toast: () => <Single kind="success" />,
+	toast: single("success", "Skill installed"),
+	"toast-action": single("success", "Update installed", {
+		description: "Restart to use the new version.",
+		actionProps: { children: "Restart now", variant: "tertiary" },
+	}),
+	"toast-lines": single("warning", "2 skills could not be checked", {
+		description: (
+			<span className="whitespace-pre-line">
+				{
+					"release-checklist: authentication required\ndataviz: network unreachable"
+				}
+			</span>
+		),
+	}),
+	"toast-error": single("danger", "Connection lost", {
+		description: "Switched back to this computer.",
+		actionProps: { children: "Reconnect" },
+	}),
 	patterns: Patterns,
 	extras: Extras,
 	"menu-sections": () => <SectionMenu />,

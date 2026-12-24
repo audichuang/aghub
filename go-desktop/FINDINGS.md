@@ -105,9 +105,9 @@ MyGo 沒有的，與因此和現在不同的地方：
 API 或切換連線。主題與語言的偏好啟動時沒套用。共用元件的限制：`McpList` 搜尋不照 Fuse 分數排序；`AgentSelector`
 的錯誤只有文字、沒有紅框。
 
-toast 的說明、動作按鈕、不自動關閉三種狀態跟真的 HeroUI 並排比過：不同像素 0.40–0.56%，都是文字低約 1px
-（圖是 U7-shell 的 `toast-*.side.png`）。比對用的是 `cmd/kitgallery` 的暫存副本：那個目錄不在這張票的可改範圍，
-狀態還沒加進去，repo 裡目前只有 `uishots -scene toast`。
+toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-action`、`toast-lines`、`toast-error`，跟真的 HeroUI
+並排比過：不同像素 0.40–0.69%，都是文字低約 1px（圖是 U7-shell 的 `toast-*.side.png`）。不自動關閉看不出畫面差別，
+由 `internal/kit/toast_test.go` 斷言。
 
 ## 刻意與 React 版不同
 
@@ -134,7 +134,7 @@ toast 的說明、動作按鈕、不自動關閉三種狀態跟真的 HeroUI 並
 
 重拍：`PLAYWRIGHT=<playwright-core> cmd/kitgallery/react/build.sh <react>`（真的 HeroUI 元件，在暫存目錄建置），
 再 `go run ./cmd/kitgallery -react <react> -out <native>`。圖在 `.agent-work/go-rewrite/ui-shots/U2-kit`。
-兩邊同一座標，880x560、淺深各 29 張；不同像素淺色 0.11–4.71%、深色 0.11–3.81%（門檻同上），剩下的多是文字
+兩邊同一座標，880x560、淺深各 32 張；不同像素淺色 0.11–4.71%、深色 0.11–3.81%（門檻同上），剩下的多是文字
 低約 1px；分組選單與 `select-action` 的浮層也低 1px。
 滑鼠開的 `select-open`、`select-action`、`select-narrow` 在 React 圖多一圈焦點環（`defaultOpen` 拍法造成）。
 鍵盤與焦點行為的基準是 `react/behaviour.mjs` 在 Chromium 實測，`internal/kit/behaviour_test.go`、`forms_test.go` 照它斷言。
