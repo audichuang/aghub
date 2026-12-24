@@ -97,7 +97,9 @@ func (v *view) addForm(listed *page.Query[api.CCMarketplaceListResponse]) {
 func (v *view) marketplaces(listed *page.Query[api.CCMarketplaceListResponse]) {
 	t := v.e.T
 	middle := func(body func()) {
-		ui.Column().Style(s.Padding(kit.Space12), s.Gap(kit.Space6), s.Align(s.Center)).Children(body)
+		ui.Column().Style(
+			s.MinHeight(s.Fill), s.Padding(kit.Space12), s.Gap(kit.Space6), s.Align(s.Center), s.Justify(s.Center),
+		).Children(body)
 	}
 	note := func(icon string, color s.Color, text string) {
 		ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Center)).Children(func() {

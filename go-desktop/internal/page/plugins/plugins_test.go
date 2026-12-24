@@ -757,6 +757,30 @@ func (f fixture) sourcesTab() {
 	f.Settle(f.t)
 }
 
+func TestSourcesLoadingIsNotEmpty(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.set(func() { f.holdReads = "plugins/marketplaces" })
+	f.click(f.tr("installFromMarket"))
+	f.click(f.tr("pluginMarketTabMarketplaces"))
+	f.until("the request", func() bool { return f.count("GET plugins/marketplaces") == 1 })
+	f.Advance(time.Second)
+	if !f.says(f.tr("marketplaceAddLabel")) || f.says(f.tr("marketplaceNoneTitle")) {
+		t.Fatalf("loading shows %q", f.Texts())
+	}
+}
+
+func TestSourcesEmpty(t *testing.T) {
+	f := open(t, stub.Options{Empty: true})
+	f.sourcesTab()
+	f.see(f.tr("marketplaceNoneTitle"))
+	// There is nothing to refresh.
+	f.Click(f.tr("marketplaceRefreshAll"))
+	f.Advance(200 * time.Millisecond)
+	if w := f.writes(); len(w) != 0 {
+		t.Fatalf("sent %q", w)
+	}
+}
+
 func TestAddMarketplace(t *testing.T) {
 	f := open(t, stub.Options{})
 	f.sourcesTab()

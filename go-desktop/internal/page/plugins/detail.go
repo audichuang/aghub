@@ -50,8 +50,9 @@ func (v *view) detailPane() {
 func (v *view) emptyDetail() {
 	t := v.e.T
 	kit.Centered().Style(s.Padding(kit.Space12), s.Gap(kit.Space4)).Children(func() {
+		// EmptyMedia's mb-2 adds to the gap.
 		ui.Box().Style(
-			s.Width(64), s.Height(64), s.Radius(32), s.Background(kit.SurfaceSecondary), s.Align(s.Center), s.Justify(s.Center),
+			s.MarginBottom(kit.Space2), s.Width(64), s.Height(64), s.Radius(32), s.Background(kit.SurfaceSecondary), s.Align(s.Center), s.Justify(s.Center),
 		).Children(func() { kit.Icon("PuzzlePiece", 32, kit.Muted) })
 		ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 			kit.Text(t.T("plugins"), kit.TextLg, kit.LineLg, kit.Foreground).Style(s.FontWeight(s.Medium))

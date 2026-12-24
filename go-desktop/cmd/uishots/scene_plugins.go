@@ -94,8 +94,8 @@ func init() {
 		}},
 		{name: "plugins-empty", stub: stub.Options{Empty: true}},
 		{name: "plugins-loading", stub: stub.Options{Delay: time.Hour}, loading: true},
-		{name: "plugins-error", stub: stub.Options{Fail: true}},
-		{name: "plugins-detail-error", stub: stub.Options{Broken: "plugins/detail"}},
+		{name: "plugins-error", stub: pluginsBackend("", "GET plugins ")},
+		{name: "plugins-detail-error", stub: pluginsBackend("", "GET plugins/detail ")},
 		{name: "plugins-multiselect", act: click(t.T("multiSelect"), "context7")},
 		{name: "plugins-bulk-confirm", act: click(t.T("multiSelect"), "context7", t.T("deleteSelected"))},
 		{name: "plugins-confirm-uninstall", act: click(t.T("uninstallPlugin"))},
@@ -115,13 +115,14 @@ func init() {
 			return nil
 		}},
 		{name: "plugins-market-empty", stub: stub.Options{Empty: true}, act: click(open)},
-		{name: "plugins-market-error", stub: stub.Options{Broken: "plugins-market"}, act: click(open)},
+		{name: "plugins-market-error", stub: pluginsBackend("", "GET plugins-market "), act: click(open)},
 		{name: "plugins-market-uninstall", act: click(open, t.T("uninstallPlugin")+" "+design)},
 		{name: "plugins-sources", act: click(open, sources)},
 		{name: "plugins-sources-typed", act: typed},
 		{name: "plugins-long-name", stub: pluginsBackend("", ""), act: click(long)},
 		{name: "plugins-detail-loading", stub: pluginsBackend("GET plugins/detail", ""), loading: true},
 		{name: "plugins-market-loading", stub: pluginsBackend("GET plugins-market", ""), act: press(open)},
+		{name: "plugins-sources-loading", stub: pluginsBackend("GET plugins/marketplaces", ""), act: press(sources, open)},
 		{name: "plugins-pending-update", stub: pluginsBackend("POST plugins/update", ""), act: press(t.T("updatePlugin"))},
 		{name: "plugins-pending-uninstall", stub: pluginsBackend("POST plugins/uninstall", ""), act: press(t.T("uninstall"), t.T("uninstallPlugin"))},
 		{name: "plugins-pending-bulk", stub: pluginsBackend("POST plugins/uninstall", ""), act: press(t.T("deleteSelected"), t.T("multiSelect"), "context7", t.T("deleteSelected"))},
@@ -135,7 +136,7 @@ func init() {
 		{name: "plugins-partial-install", stub: pluginsBackend("", `"security-guidance@`), act: after(open, t.T("pluginInstallAll"))},
 		{name: "plugins-partial-uninstall", stub: pluginsBackend("", `"context7@`), act: after(t.T("multiSelect"), "context7", t.T("deleteSelected"), t.T("deleteSelected"))},
 		{name: "plugins-sources-empty", stub: stub.Options{Empty: true}, act: click(open, sources)},
-		{name: "plugins-sources-error", stub: stub.Options{Broken: "plugins/marketplaces"}, act: click(open, sources)},
+		{name: "plugins-sources-error", stub: pluginsBackend("", "GET plugins/marketplaces "), act: click(open, sources)},
 	} {
 		sc.at = at
 		scenes = append(scenes, sc)
@@ -144,7 +145,8 @@ func init() {
 
 // pluginsBackend is an API for the states the stub's options cannot make:
 // requests starting with hold, as "POST plugins/update", are never answered and
-// those holding fail in their path or body answer 400.
+// those holding fail in their path or body answer 400, as JSON like aghub-api,
+// where stub.Options.Fail and Broken answer text, which shows no reason.
 func pluginsBackend(hold, fail string) stub.Options {
 	inner := stub.PluginDetails(stub.New(stub.Options{Page: "plugins"}))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
