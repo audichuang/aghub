@@ -1,19 +1,21 @@
 package skill
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The subset of the Rust `ignore` crate that discovery with RespectGitignore
 // uses: .ignore, .gitignore, .git/info/exclude and core.excludesFile, including
 // those of parent directories; git's files only inside a repository.
 //
-// shortcut: no {a,b} alternates or core.ignorecase; nothing outside tests asks
-// discovery to respect ignore files yet.
+// The crate does not read core.ignorecase, so matching is case-sensitive here too.
 
 type pattern struct {
 	re              *regexp.Regexp
@@ -56,7 +58,12 @@ func newIgnoreRules(base string) *ignoreRules {
 	if err != nil {
 		abs = base
 	}
-	r := &ignoreRules{global: loadPatterns(abs, globalExcludes())}
+	// The crate anchors the global file's patterns at the working directory.
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = abs
+	}
+	r := &ignoreRules{global: loadPatterns(cwd, globalExcludes())}
 	var parents []string
 	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
 		parents = append(parents, dir)
@@ -117,24 +124,27 @@ func (r *ignoreRules) ignored(path string, dir bool) bool {
 	return ignored
 }
 
+// The crate's "lazy" reading of core.excludesFile, not an INI parser.
+var excludesFile = regexp.MustCompile(`(?im)^\s*excludesfile\s*=\s*"?\s*(\S+?)\s*"?\s*$`)
+
 func globalExcludes() string {
 	home, _ := os.UserHomeDir()
 	config := os.Getenv("XDG_CONFIG_HOME")
 	if config == "" {
 		config = filepath.Join(home, ".config")
 	}
-	excludes := regexp.MustCompile(`(?im)^\s*excludesfile\s*=\s*(.+?)\s*$`)
-	for _, file := range []string{filepath.Join(home, ".gitconfig"), filepath.Join(config, "git", "config")} {
+	system := os.Getenv("GIT_CONFIG_SYSTEM")
+	if system == "" {
+		system = "/etc/gitconfig"
+	}
+	for _, file := range []string{os.Getenv("GIT_CONFIG_GLOBAL"), filepath.Join(home, ".gitconfig"),
+		filepath.Join(config, "git", "config"), system} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			continue
 		}
-		if m := excludes.FindSubmatch(data); m != nil {
-			path := strings.Trim(string(m[1]), `"`)
-			if rest, ok := strings.CutPrefix(path, "~/"); ok {
-				path = filepath.Join(home, rest)
-			}
-			return path
+		if m := excludesFile.FindSubmatch(data); m != nil {
+			return strings.ReplaceAll(string(m[1]), "~", home)
 		}
 	}
 	return filepath.Join(config, "git", "ignore")
@@ -154,23 +164,40 @@ func loadPatterns(dir, file string) patterns {
 	return out
 }
 
+// compilePattern translates one line as the ignore crate and its globset do. A
+// line globset rejects is dropped.
 func compilePattern(line string) (pattern, bool) {
 	var p pattern
 	if !strings.HasSuffix(line, `\ `) {
-		line = strings.TrimRight(line, " \t")
+		line = strings.TrimRightFunc(line, unicode.IsSpace)
 	}
 	if line == "" || line[0] == '#' {
 		return p, false
 	}
 	line, p.negate = strings.CutPrefix(line, "!")
-	line, p.dirOnly = strings.CutSuffix(line, "/")
-	anchored := strings.Contains(line, "/")
+	anchored := strings.HasPrefix(line, "/")
 	line = strings.TrimPrefix(line, "/")
+	if line, p.dirOnly = strings.CutSuffix(line, "/"); p.dirOnly {
+		line = strings.TrimSuffix(line, `\`)
+	}
 
 	re := "^"
-	if !anchored {
+	if !anchored && !strings.Contains(line, "/") {
 		re += "(?:.*/)?"
 	}
+	type group struct {
+		before       string
+		alternatives []string
+	}
+	var groups []group
+	// closeBranch moves re into the innermost group; empty branches are dropped.
+	closeBranch := func() {
+		if g := &groups[len(groups)-1]; re != "" {
+			g.alternatives = append(g.alternatives, re)
+		}
+		re = ""
+	}
+	unclosedClass := false
 	for i := 0; i < len(line); i++ {
 		switch c := line[i]; {
 		case strings.HasPrefix(line[i:], "**/") && (i == 0 || line[i-1] == '/'):
@@ -181,24 +208,93 @@ func compilePattern(line string) (pattern, bool) {
 			re += "[^/]*"
 		case c == '?':
 			re += "[^/]"
-		case c == '\\' && i+1 < len(line):
-			i++
-			re += regexp.QuoteMeta(line[i : i+1])
-		case c == '[':
-			end := strings.IndexByte(line[i+1:], ']')
-			if end < 0 {
+		case c == '{':
+			groups = append(groups, group{before: re})
+			re = ""
+		case c == ',' && len(groups) > 0:
+			closeBranch()
+		case c == '}':
+			if len(groups) == 0 {
 				return p, false
 			}
-			class := line[i+1 : i+1+end]
-			if rest, ok := strings.CutPrefix(class, "!"); ok {
-				class = "^" + rest
+			closeBranch()
+			g := groups[len(groups)-1]
+			groups, re = groups[:len(groups)-1], g.before
+			if len(g.alternatives) > 0 {
+				re += "(?:" + strings.Join(g.alternatives, "|") + ")"
 			}
-			re, i = re+"["+strings.ReplaceAll(class, `\`, `\\`)+"]", i+1+end
+		case c == '\\':
+			if i++; i == len(line) {
+				return p, false
+			}
+			r, size := utf8.DecodeRuneInString(line[i:])
+			re, i = re+regexp.QuoteMeta(string(r)), i+size-1
+		case c == '[' && !unclosedClass:
+			class, size, ok := compileClass(line[i+1:])
+			switch {
+			case size == 0:
+				unclosedClass = true
+				re += `\[`
+			case !ok:
+				return p, false
+			default:
+				re, i = re+class, i+size
+			}
 		default:
-			re += regexp.QuoteMeta(line[i : i+1])
+			r, size := utf8.DecodeRuneInString(line[i:])
+			re, i = re+regexp.QuoteMeta(string(r)), i+size-1
 		}
+	}
+	if len(groups) > 0 {
+		return p, false
 	}
 	compiled, err := regexp.Compile(re + "$")
 	p.re = compiled
 	return p, err == nil
+}
+
+// compileClass reads a class after its "["; size is 0 when it is never closed,
+// and ok is false for a reversed range.
+func compileClass(s string) (class string, size int, ok bool) {
+	body := s
+	negate := len(body) > 0 && (body[0] == '!' || body[0] == '^')
+	if negate {
+		body = body[1:]
+	}
+	// A leading "]" is a member.
+	end := -1
+	if len(body) > 0 {
+		if i := strings.IndexByte(body[1:], ']'); i >= 0 {
+			end = i + 1
+		}
+	}
+	if end < 0 {
+		return "", 0, false
+	}
+	var ranges [][2]rune
+	inRange := false
+	for i, r := range body[:end] {
+		switch {
+		case r == '-' && i > 0 && !inRange:
+			inRange = true
+		case inRange:
+			if r < ranges[len(ranges)-1][0] {
+				return "", end, false
+			}
+			ranges[len(ranges)-1][1], inRange = r, false
+		default:
+			ranges = append(ranges, [2]rune{r, r})
+		}
+	}
+	if inRange {
+		ranges = append(ranges, [2]rune{'-', '-'})
+	}
+	class = "["
+	if negate {
+		class += "^"
+	}
+	for _, r := range ranges {
+		class += fmt.Sprintf(`\x{%x}-\x{%x}`, r[0], r[1])
+	}
+	return class + "]", len(s) - len(body) + end + 1, true
 }
