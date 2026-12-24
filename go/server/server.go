@@ -1,0 +1,170 @@
+// Package server runs the aghub HTTP API on the loopback interface, embedded in
+// the desktop app or as the aghub-api binary.
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/audichuang/aghub/go/internal/api"
+	"github.com/audichuang/aghub/go/internal/model"
+)
+
+// Options configures a server. The zero value binds a free port and uses the
+// shared app data directory.
+type Options struct {
+	Port       uint16    // 0 = a free one, see Server.Port
+	AppDataDir string    // "" = the one every aghub surface uses
+	Log        io.Writer // request lines and warnings, nil = none
+}
+
+// Server is a running API server.
+type Server struct {
+	http *http.Server
+	port int
+	done chan struct{}
+	err  error
+}
+
+// grace is how long a shutdown waits for the requests in flight.
+const grace = 5 * time.Second
+
+// Start binds 127.0.0.1 and serves in the background until ctx ends or Close is
+// called. The port is bound when it returns.
+func Start(ctx context.Context, o Options) (*Server, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(int(o.Port)))
+	if err != nil {
+		return nil, fmt.Errorf("binding failed: %s", model.IOMessage(err))
+	}
+	s := &Server{
+		http: &http.Server{
+			Handler:           api.Handler(api.Config{AppDataDir: o.AppDataDir, Log: o.Log}),
+			ReadHeaderTimeout: 30 * time.Second,
+			IdleTimeout:       2 * time.Minute,
+		},
+		port: listener.Addr().(*net.TCPAddr).Port,
+		done: make(chan struct{}),
+	}
+	served := make(chan error, 1)
+	go func() { served <- s.http.Serve(listener) }()
+	go func() {
+		defer close(s.done)
+		select {
+		case err := <-served:
+			if !errors.Is(err, http.ErrServerClosed) {
+				s.err = err
+			}
+		case <-ctx.Done():
+			s.shutdown()
+			<-served
+		}
+	}()
+	return s, nil
+}
+
+// Port is the bound port.
+func (s *Server) Port() int { return s.port }
+
+// Done is closed once the server has stopped.
+func (s *Server) Done() <-chan struct{} { return s.done }
+
+// Wait blocks until the server has stopped and reports why, nil after a
+// shutdown.
+func (s *Server) Wait() error {
+	<-s.done
+	return s.err
+}
+
+// Close lets the requests in flight finish, then stops.
+func (s *Server) Close() error {
+	s.shutdown()
+	return s.Wait()
+}
+
+func (s *Server) shutdown() {
+	ctx, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	if s.http.Shutdown(ctx) != nil {
+		s.http.Close()
+	}
+}
+
+// ── the aghub-api binary ────────────────────────────────────────────────────
+
+// Lines other programs read: the desktop's remote bring-up greps them out of
+// the log.
+const (
+	portLine         = "AGHUB_API_PORT="
+	capabilitiesLine = "AGHUB_API_CAPABILITIES=git-credential-forwarding"
+)
+
+type flags struct {
+	port                  uint16
+	version, capabilities bool
+}
+
+func parseFlags(args []string) (f flags, err error) {
+	for i := 0; i < len(args); i++ {
+		value, hasValue := strings.CutPrefix(args[i], "--port=")
+		switch {
+		case args[i] == "--version" || args[i] == "-V":
+			f.version = true
+			continue
+		case args[i] == "--capabilities":
+			f.capabilities = true
+			continue
+		case args[i] == "--port":
+			if i++; i == len(args) {
+				return f, errors.New("missing value for --port")
+			}
+			value = args[i]
+		case !hasValue:
+			return f, errors.New("unknown flag: " + args[i])
+		}
+		digits := value
+		if len(digits) > 1 && digits[0] == '+' {
+			digits = digits[1:]
+		}
+		port, err := strconv.ParseUint(digits, 10, 16)
+		if err != nil {
+			return f, errors.New("invalid port value: " + value)
+		}
+		f.port = uint16(port)
+	}
+	return f, nil
+}
+
+// Main is the aghub-api command: it serves until ctx ends and returns the exit
+// code.
+func Main(ctx context.Context, args []string, stdout, stderr io.Writer, version string) int {
+	f, err := parseFlags(args)
+	switch {
+	case err != nil:
+		fmt.Fprintln(stderr, err)
+		return 1
+	case f.version:
+		fmt.Fprintln(stdout, "aghub-api "+version)
+		return 0
+	case f.capabilities:
+		fmt.Fprintln(stdout, capabilitiesLine)
+		return 0
+	}
+	s, err := Start(ctx, Options{Port: f.port, Log: stderr})
+	if err == nil {
+		// Only now is the port known, and known to be free.
+		fmt.Fprintf(stdout, "%s%d\n", portLine, s.Port())
+		err = s.Wait()
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "server error: "+err.Error())
+		return 1
+	}
+	return 0
+}
