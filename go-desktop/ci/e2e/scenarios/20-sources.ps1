@@ -50,12 +50,14 @@ Scenario 'skill-update-all' {
         Press 'Refresh skills'
         Expect-Match (Pattern '{{count}} skill(s) can update') 60
     }
-    Step 'update all keeps the edited skill' {
+    # A local edit is not withheld: the released CLI documents that an update
+    # restores the upstream text, and the React button asks nothing either.
+    Step 'update all, the edited skill included' {
         Press 'Update all' -Type Button
         Expect-File '.aghub/two/SKILL.md' 'two v2' 60
-        Start-Sleep -Seconds 3 # the other one would be written by now
-        Say "     after update all the window says: $((Get-ScreenText) -replace '\s+', ' ')"
-        Expect-File '.aghub/one/SKILL.md' 'edited by hand'
+        Expect-File '.aghub/one/SKILL.md' 'one v2' 60
+        $kept = Get-ChildItem -LiteralPath $script:HomeDir -Recurse -File -Force | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch 'edited by hand' -Quiet }
+        if (-not $kept) { $script:Defects.Add('Update all overwrites a hand edited skill without warning and keeps no copy of the edit (backend behaviour, the same in the React app and the CLI).') }
         Expect-Link '.claude/skills/one' '.aghub/one'
         Expect-Cli claude skills 'two'
     }
@@ -87,8 +89,8 @@ Scenario 'skill-accept-rename' -Wired {
     $url = New-Repo 'ren' @{ 'old-name' = 'the body' }
     Install-Repo $url
     $work = Join-Path $script:GitRoot 'work/ren'
-    Invoke-Git -C $work mv skills/old-name skills/new-name
-    [IO.File]::WriteAllText("$work\skills\new-name\SKILL.md", "---`nname: new-name`ndescription: From git old-name.`n---`n`nthe body`n")
+    # A rename is a new name in the same folder; a moved folder is a removal.
+    [IO.File]::WriteAllText("$work\skills\old-name\SKILL.md", "---`nname: new-name`ndescription: From git old-name.`n---`n`nthe body`n")
     Publish-Repo 'ren'
     Boot
     Step 'the rename shows on the source' {

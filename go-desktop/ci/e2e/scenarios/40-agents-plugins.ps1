@@ -1,6 +1,6 @@
 # Sub-agents, Claude Code plugins and the coverage table.
 
-Scenario 'sub-agents' {
+Scenario 'sub-agents' -StateHome {
     Write-Text '.claude/agents/seed-agent.md' "---`nname: seed-agent`ndescription: A seeded sub-agent.`n---`n`nYou help.`n"
     $seed = Read-Text '.claude/agents/seed-agent.md'
     Boot
@@ -11,7 +11,7 @@ Scenario 'sub-agents' {
         Fill 'Name' 'helper-bot' -Last
         Fill 'Description' 'Helps a little.'
         Fill 'Instruction' 'Do the thing.'
-        Press 'Create' -Type Button -Last
+        Press 'Create sub-agent' -Type Button -Last
         Expect-File '.claude/agents/helper-bot.md' 'Helps a little\.[\s\S]*Do the thing\.'
         Expect-Cli claude sub-agents 'helper-bot'
     }
@@ -67,7 +67,9 @@ Scenario 'plugins' {
 Scenario 'coverage' {
     New-Granted 'alpha-notes'
     Boot
-    function Cell([string]$agent, [string]$state) { "alpha-notes $([char]0x2014) $($agent): $(K $state)" }
+    function Cell([string]$agent, [string]$state) {
+        (K 'coverageCellLabel').Replace('{{resource}}', 'alpha-notes').Replace('{{agent}}', $agent).Replace('{{state}}', (K $state))
+    }
     Step 'the table' {
         Press 'Coverage' -Type Button
         Expect (Cell 'Claude Code' 'coverageStateInstalled')

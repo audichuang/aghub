@@ -1,0 +1,18 @@
+// Built only by the e2e workflow while main.go does not hand a deep link to the
+// import dialog itself. Not shipped.
+package main
+
+import (
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page/deeplink"
+	"github.com/audichuang/aghub/go-desktop/internal/platform"
+)
+
+func wiredLink(links *platform.Links) func(*logic.DeepLinkIntent, string) {
+	return func(intent *logic.DeepLinkIntent, errKey string) {
+		if intent != nil {
+			deeplink.Deliver(*intent)
+		}
+		links.Receive(intent, errKey)
+	}
+}

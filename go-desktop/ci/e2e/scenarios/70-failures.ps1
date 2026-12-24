@@ -9,9 +9,10 @@ function Add-Server([string]$name) {
     Press 'Create' -Type Button -Last
 }
 # Something new on screen that reads as a failure, the form's error or a toast.
-function Expect-Complaint($textBefore) {
+function Expect-Complaint($textBefore, [string]$Server) {
     $said = Wait-For {
-        $new = (Get-ScreenText) -split "`n" | Where-Object { $_ -and $textBefore -cnotcontains $_ }
+        $new = (Get-ScreenText) -split "`n" | Where-Object { $_ -and $textBefore -cnotcontains $_ } |
+            ForEach-Object { $Server ? $_.Replace($Server, '') : $_ } # a name is not a complaint
         $hit = $new | Where-Object { $_ -match 'denied|being used|read.only|failed|error|could not|couldn|refused|unreachable|失敗|錯誤|無法|拒絕|被' }
         if ($hit) { $hit -join ' / ' }
     } 'the window to say what went wrong' 30
@@ -19,7 +20,7 @@ function Expect-Complaint($textBefore) {
 }
 function Get-Lines { (Get-ScreenText) -split "`n" }
 
-Scenario 'failure-config-locked' {
+Scenario 'failure-config-locked' -StateHome {
     New-McpFiles
     Boot
     $hash = (Get-FileHash (P '.claude.json')).Hash
@@ -30,7 +31,7 @@ Scenario 'failure-config-locked' {
         try {
             $seen = Get-Lines
             Add-Server 'while-locked'
-            Expect-Complaint $seen
+            Expect-Complaint $seen 'while-locked'
         }
         finally { $lock.Dispose() }
         if ((Get-FileHash (P '.claude.json')).Hash -ne $hash) { throw '.claude.json changed' }
@@ -43,7 +44,7 @@ Scenario 'failure-config-locked' {
     }
 }
 
-Scenario 'failure-read-only' {
+Scenario 'failure-read-only' -StateHome {
     New-McpFiles
     Boot
     $hash = (Get-FileHash (P '.claude.json')).Hash
@@ -54,7 +55,7 @@ Scenario 'failure-read-only' {
         $seen = Get-Lines
         Add-Server 'into-read-only'
         Start-Sleep -Seconds 3
-        if ((Get-FileHash (P '.claude.json')).Hash -eq $hash) { Expect-Complaint $seen }
+        if ((Get-FileHash (P '.claude.json')).Hash -eq $hash) { Expect-Complaint $seen 'into-read-only' }
         else {
             # Replacing the file is a choice the backend may make; losing content is not.
             $script:Defects.Add('A read-only .claude.json is replaced by a save without any warning.')
@@ -65,7 +66,7 @@ Scenario 'failure-read-only' {
     }
 }
 
-Scenario 'failure-backend-killed' {
+Scenario 'failure-backend-killed' -StateHome {
     New-McpFiles
     Boot
     $hash = (Get-FileHash (P '.claude.json')).Hash
@@ -80,7 +81,7 @@ Scenario 'failure-backend-killed' {
         $seen = Get-Lines
         Press 'Create' -Type Button -Last
         Stop-Backend
-        Expect-Complaint $seen
+        Expect-Complaint $seen 'during-crash'
         if ((Get-FileHash (P '.claude.json')).Hash -ne $hash) { throw '.claude.json changed' }
     }
     Step 'started again, the window recovers' {
@@ -92,7 +93,7 @@ Scenario 'failure-backend-killed' {
     }
 }
 
-Scenario 'failure-backend-slow' {
+Scenario 'failure-backend-slow' -StateHome {
     New-McpFiles
     Boot
     Step 'the backend does not answer' {
@@ -137,7 +138,7 @@ Scenario 'failure-two-starts' {
     }
 }
 
-Scenario 'failure-concurrent-cli' {
+Scenario 'failure-concurrent-cli' -StateHome {
     New-McpFiles
     Boot
     Step 'the CLI writes the same file while the window saves' {
@@ -159,5 +160,35 @@ Scenario 'failure-concurrent-cli' {
         $servers = (Read-Json '.claude.json').mcpServers
         $missing = @(@('seed-stdio', 'from-window') + @(1..40 | ForEach-Object { "from-cli-$_" }) | Where-Object { -not $servers.ContainsKey($_) })
         if ($missing) { throw "lost by the concurrent writes: $($missing -join ', ')" }
+    }
+}
+
+# No XDG_STATE_HOME, as on a user's machine. The backend locks its state folder
+# once under the home it was given and once under the canonical home, which on
+# Windows is always spelled \\?\..., so it waits for its own lock and gives up
+# (crates/skill/src/lock/guard.rs, MutationScope::lock_path). Either the write
+# works, or exactly that failure shows and nothing changes; anything else fails.
+Scenario 'mcp-global-write-real-home' {
+    New-McpFiles
+    Boot
+    $hash = (Get-FileHash (P '.claude.json')).Hash
+    Step 'a global MCP server is added, or the lock defect is reported' {
+        Press 'MCP Servers' -Type Button
+        Expect 'seed-stdio'
+        $seen = Get-Lines
+        Add-Server 'on-a-real-home'
+        $outcome = Wait-For {
+            if ((Read-Text '.claude.json') -match 'on-a-real-home') { 'written' }
+            elseif (@((Get-ScreenText) -split "`n" | Where-Object { $seen -cnotcontains $_ -and $_ -match 'deadline exceeded|still in progress|mutation lock' })) { 'refused' }
+        } 'the server to be written or refused' 60
+        if ($outcome -eq 'written') { Expect-Kept; Expect-Cli claude mcps 'on-a-real-home'; return }
+        if ((Get-FileHash (P '.claude.json')).Hash -ne $hash) { throw '.claude.json changed although the save failed' }
+        Expect-Complaint $seen 'on-a-real-home'
+        $log = Join-Path $script:Out "$($script:Current).backend1.log"
+        $null = Wait-For { (Get-Content -Raw $log) -match "skill mutation lock held, 'MCP write' gave up" } 'the backend to log that it gave up on the lock' 30
+        $cli = (& $env:AGHUB_E2E_CLI -g -a claude add mcps -n 'from-the-cli' -c 'node x.js' 2>&1) -join ' '
+        Say "     the released CLI says: $cli"
+        if ($LASTEXITCODE -eq 0 -or $cli -notmatch 'mutation lock') { throw 'the CLI does not fail the same way: this is not the known defect' }
+        $script:Defects.Add('WINDOWS: adding, editing or deleting a global MCP server or sub-agent always fails ("context deadline exceeded" in the window, "timed out waiting for the skill mutation lock" from aghub-cli). The process deadlocks against its own lock (crates/skill/src/lock/guard.rs: the global lock path is not canonicalized, the home-as-project one is).')
     }
 }

@@ -6,6 +6,7 @@ $script:LongName = 'l' * 200
 
 Scenario 'names-odd' {
     Set-Home (Join-Path $script:Root '使用者 王 小明')
+    $env:XDG_STATE_HOME = "$script:HomeDir\.state" # as -StateHome, for this home
     Set-Prefs
     New-Granted $script:OddName
     New-Granted $script:LongName

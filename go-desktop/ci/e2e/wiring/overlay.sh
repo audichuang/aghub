@@ -1,18 +1,35 @@
 #!/usr/bin/env bash
-# Writes a go build -overlay file to $2 that fills the skills page's panel seam
-# with wiring.go.txt. Prints nothing and exits 3 once the app fills it itself.
+# Writes a go build -overlay file to $2 that connects what the app does not
+# connect yet: the skills page's panel seam (wiring.go.txt) and the deep link
+# import dialog (wiring_main.go.txt). Prints nothing and exits 3 once the app
+# does both itself.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-app=$(cd "$here/../../.." && pwd)/internal/app
+root=$(cd "$here/../../.." && pwd)
 work=$1
 out=$2
-grep -q 'page.NotPorted' "$app/list_actions.go" || exit 3
 mkdir -p "$work"
-# The seam keeps its body under another name, so its imports stay used.
-sed 's/^func (m \*Model) skillImportPanel(/func (m *Model) skillImportSeam(/' "$app/list_actions.go" >"$work/list_actions.go"
-cp "$here/wiring.go.txt" "$work/zz_wired.go"
 # Windows go wants drive paths, not the shell's /d/... form.
 native() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
-printf '{"Replace":{"%s":"%s","%s":"%s"}}' \
-	"$(native "$app/list_actions.go")" "$(native "$work/list_actions.go")" \
-	"$(native "$app/zz_wired.go")" "$(native "$work/zz_wired.go")" >"$out"
+entries=()
+replace() { entries+=("\"$(native "$1")\":\"$(native "$2")\""); }
+
+app=$root/internal/app
+if grep -q 'page.NotPorted' "$app/list_actions.go"; then
+	# The seam keeps its body under another name, so its imports stay used.
+	sed 's/^func (m \*Model) skillImportPanel(/func (m *Model) skillImportSeam(/' "$app/list_actions.go" >"$work/list_actions.go"
+	cp "$here/wiring.go.txt" "$work/zz_wired.go"
+	replace "$app/list_actions.go" "$work/list_actions.go"
+	replace "$app/zz_wired.go" "$work/zz_wired.go"
+fi
+if grep -q 'platform.Prepare(logs, links.Receive)' "$root/main.go"; then
+	sed 's/platform.Prepare(logs, links.Receive)/platform.Prepare(logs, wiredLink(\&links))/' "$root/main.go" >"$work/main.go"
+	cp "$here/wiring_main.go.txt" "$work/zz_wired_main.go"
+	replace "$root/main.go" "$work/main.go"
+	replace "$root/zz_wired_main.go" "$work/zz_wired_main.go"
+fi
+[ ${#entries[@]} -gt 0 ] || exit 3
+(
+	IFS=,
+	printf '{"Replace":{%s}}' "${entries[*]}"
+) >"$out"

@@ -52,7 +52,7 @@ Scenario 'settings-theme-language' {
     Step 'switch the language' {
         $to = $script:Lang -eq 'en' ? 'zh-Hant' : 'en'
         $name = K ($to -eq 'en' ? 'english' : 'chineseTraditional')
-        Press (K 'language')
+        Press (K 'language') -Type ComboBox
         Press $name -Last
         $null = Wait-For { (Read-Prefs).language -ceq ($to -eq 'en' ? 'en' : 'zh-TW') } 'the language in store.json'
         $want = $to -eq 'en' ? 'Appearance' : '外觀'
@@ -154,7 +154,7 @@ Scenario 'connection-dialog' {
     }
 }
 
-Scenario 'deeplink-cancel-confirm' {
+Scenario 'deeplink-cancel-confirm' -Wired -StateHome {
     New-McpFiles
     Boot
     $before = Get-Snapshot

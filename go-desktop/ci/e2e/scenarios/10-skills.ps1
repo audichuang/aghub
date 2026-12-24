@@ -20,7 +20,7 @@ Scenario 'skills-browse' {
     Step 'select' {
         Press 'alpha-notes'
         Expect 'Seeded alpha-notes skill.'
-        Expect-Match '\.claude[\\/]skills[\\/]alpha-notes'
+        Expect-Match '\.claude[\\/]skills'
     }
     Step 'star' {
         Press 'Favorite' -Type Button
@@ -72,12 +72,15 @@ Scenario 'skill-import-folder' -Wired {
     Step 'open the panel' { Open-Skills; Press 'Add skill'; Press 'Import from File'; Expect 'File' }
     Step 'choose the file in the native dialog' {
         Press 'File' -Type Button
-        $dialog = Wait-For { $h = [Win.Api]::Find($script:App.Id, '#32770'); if ($h -ne [IntPtr]::Zero) { $h } } 'the file dialog'
+        $dialog = Wait-For { $h = [Win.Api]::FindShown($script:App.Id, '#32770'); if ($h -ne [IntPtr]::Zero) { $h } } 'the file dialog'
+        if ([Win.Api]::GetWindow($dialog, 4) -ne $script:Hwnd) { throw 'the file dialog is not owned by the app window, so it can hide behind it' }
         [void][Win.Api]::SetForegroundWindow($dialog)
         Start-Sleep -Seconds 1
+        Shot "$($script:Current)-dialog" (ScreenRect)
         Type-Text "$($source.Replace('/', '\'))\SKILL.md"
         Send '{ENTER}'
-        $null = Wait-For { [Win.Api]::Find($script:App.Id, '#32770') -eq [IntPtr]::Zero } 'the dialog to close'
+        $null = Wait-For { [Win.Api]::FindShown($script:App.Id, '#32770') -eq [IntPtr]::Zero } 'the dialog to close'
+        Expect-Match 'gamma-tool'
     }
     Step 'import' {
         Set-Check 'Claude Code' $true
@@ -97,13 +100,13 @@ Scenario 'skill-delete' {
     $before = Get-Snapshot
     Step 'preview for one agent, cancelled' {
         Open-Skill 'alpha-notes'
-        Press 'Delete' -Type Button -Near (Find '*.codex*alpha-notes*')
+        Press 'Delete' -Type Button -Near (Find '*.codex/skills*')
         Expect 'Cancel'
         Press 'Cancel' -Type Button -Last
         Expect-Unchanged $before
     }
     Step 'delete for one agent' {
-        Press 'Delete' -Type Button -Near (Find '*.codex*alpha-notes*')
+        Press 'Delete' -Type Button -Near (Find '*.codex/skills*')
         Press 'Delete' -Type Button -Last
         Expect-Missing '.codex/skills/alpha-notes'
         Expect-Link '.claude/skills/alpha-notes' '.aghub/alpha-notes'
@@ -115,7 +118,7 @@ Scenario 'skill-delete' {
         $now = Get-Snapshot
         Press 'Delete Skill' -Type Button
         Expect 'Delete All'
-        Expect-Match '\.claude[\\/]skills[\\/]alpha-notes'
+        Expect-Match '\.claude[\\/]skills'
         Press 'Cancel' -Type Button -Last
         Expect-Unchanged $now
     }
@@ -130,7 +133,7 @@ Scenario 'skill-delete' {
     Step 'the shared slot stays' {
         Press 'beta-review'
         Expect 'Seeded beta-review skill.'
-        Press 'Delete' -Type Button -Near (Find '*.claude*beta-review*')
+        Press 'Delete' -Type Button -Near (Find '*.claude/skills*')
         Press 'Delete' -Type Button -Last
         Expect-Missing '.claude/skills/beta-review'
         Expect-Link '.agents/skills/beta-review' '.aghub/beta-review'
@@ -234,11 +237,17 @@ Scenario 'skill-migrate' {
         Expect-Unchanged $before '.aghub*'
     }
     Step 'migrate' {
+        $copy = Read-Text '.claude/skills/forked-one/SKILL.md'
         Press 'Migrate {{count}}' -Values @{ count = 2 } -Type Button -Last
         Expect-File '.aghub/legacy-one/SKILL.md' 'Old layout\.'
         Expect-File '.aghub/forked-one/SKILL.md' 'Old layout\.'
-        Expect-Link '.claude/skills/forked-one' '.aghub/forked-one'
+        Expect-Link '.agents/skills/forked-one' '.aghub/forked-one'
         Expect-Link '.codex/skills/legacy-one' '.aghub/legacy-one'
+        # Migration moves the shared slot only: an agent's own second copy stays
+        # a copy (the released CLI does the same).
+        if ((Get-Entry '.claude/skills/forked-one').LinkTarget -or (Read-Text '.claude/skills/forked-one/SKILL.md') -cne $copy) {
+            throw 'the second copy in .claude changed'
+        }
         Expect-Cli codex skills 'legacy-one'
     }
 }

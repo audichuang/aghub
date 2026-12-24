@@ -28,7 +28,7 @@ function Set-Transport([string]$kind) {
     Press $kind -Last
 }
 
-Scenario 'mcp-add-three-transports' {
+Scenario 'mcp-add-three-transports' -StateHome {
     New-McpFiles
     Boot
     Step 'stdio for Claude Code' {
@@ -74,7 +74,7 @@ Scenario 'mcp-add-three-transports' {
     }
 }
 
-Scenario 'mcp-edit-delete-transfer' {
+Scenario 'mcp-edit-delete-transfer' -StateHome {
     New-McpFiles
     Boot
     $toml = Read-Text '.codex/config.toml'

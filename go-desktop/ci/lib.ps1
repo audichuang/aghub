@@ -41,6 +41,18 @@ public delegate bool EnumProc(IntPtr hwnd, IntPtr lp);
 [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lp);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, char[] name, int max);
+[DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint relation);
+public static IntPtr FindShown(uint process, string className) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr hwnd, IntPtr lp) {
+        uint owner;
+        GetWindowThreadProcessId(hwnd, out owner);
+        char[] name = new char[64];
+        if (owner == process && IsWindowVisible(hwnd) && new string(name, 0, GetClassName(hwnd, name, name.Length)) == className) found = hwnd;
+        return found == IntPtr.Zero;
+    }, IntPtr.Zero);
+    return found;
+}
 // The top level window of a class in a process, shown or not.
 public static IntPtr Find(uint process, string className) {
     IntPtr found = IntPtr.Zero;

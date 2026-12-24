@@ -11,8 +11,11 @@ Add-Type -Namespace Win -Name Nt -MemberDefinition @'
 $script:Scenarios = [Collections.Generic.List[object]]::new()
 # -Wired: the scenario needs a page this branch does not mount yet, so it runs
 # the exe built with wiring/overlay.sh.
-function Scenario([string]$Name, [scriptblock]$Body, [switch]$Wired) {
-    $script:Scenarios.Add(@{ Name = $Name; Body = $Body; Wired = [bool]$Wired })
+# -StateHome: give the backend and the CLI an XDG_STATE_HOME. Without it every
+# global MCP or sub-agent write fails on Windows (see the scenario
+# mcp-global-write-real-home), and nothing behind such a write could be tested.
+function Scenario([string]$Name, [scriptblock]$Body, [switch]$Wired, [switch]$StateHome) {
+    $script:Scenarios.Add(@{ Name = $Name; Body = $Body; Wired = [bool]$Wired; StateHome = [bool]$StateHome })
 }
 
 # ---- language: scenarios name things in English -------------------------------
@@ -54,6 +57,34 @@ function Pattern([string]$English) {
 
 # ---- the window ---------------------------------------------------------------
 
+# FindAll over a window. When it keeps failing, the tree is walked node by node,
+# so that one broken node costs only itself; the failure is reported as a defect.
+function Get-Descendants($window, $all) {
+    foreach ($try in 1, 2) {
+        try { return $window.FindAll([Windows.Automation.TreeScope]::Descendants, $all) }
+        catch { $why = "$_"; Start-Sleep -Milliseconds 300 }
+    }
+    $defect = "$($script:Current): UI Automation FindAll over the window fails ($why), so a screen reader's scan of this view may fail too."
+    if (-not ($script:Defects -like "$($script:Current): UI Automation FindAll*")) { $script:Defects.Add($defect) }
+    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+    $todo = [Collections.Generic.Stack[object]]::new()
+    $todo.Push($window)
+    $seen = 0
+    while ($todo.Count -and $seen -lt 2000) {
+        $parent = $todo.Pop()
+        $children = [Collections.Generic.List[object]]::new()
+        try {
+            for ($child = $walker.GetFirstChild($parent); $child; $child = $walker.GetNextSibling($child)) {
+                $children.Add($child)
+                if ($children.Count -gt 500) { break }
+            }
+        }
+        catch { }
+        for ($i = $children.Count - 1; $i -ge 0; $i--) { $todo.Push($children[$i]) }
+        if ($parent -ne $window) { $seen++; $parent }
+    }
+}
+
 # Every node of every top level window of the app, so that a native file dialog
 # and a native menu are found like anything else.
 function Get-Nodes {
@@ -61,7 +92,7 @@ function Get-Nodes {
         [Windows.Automation.AutomationElement]::ProcessIdProperty, $script:App.Id)
     $all = [Windows.Automation.Condition]::TrueCondition
     foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $mine)) {
-        foreach ($element in @($window) + @($window.FindAll([Windows.Automation.TreeScope]::Descendants, $all))) {
+        foreach ($element in @($window) + @(Get-Descendants $window $all)) {
             try {
                 $c = $element.Current
                 [pscustomobject]@{
@@ -300,14 +331,14 @@ function Expect-Unchanged($Before, [string[]]$Except = @()) {
 
 # ---- the released CLI, for a second opinion ------------------------------------
 
-function Cli {
+function Invoke-Cli { # not "Cli": that is a built in alias of Clear-Item
     $errors = Join-Path $script:Out 'cli.err.log'
     $out = & $env:AGHUB_E2E_CLI @args --json 2>$errors
     if ($LASTEXITCODE -ne 0) { throw "aghub-cli $args exit ${LASTEXITCODE}: $out $(Get-Content -Raw $errors)" }
     ($out -join "`n") | ConvertFrom-Json
 }
 function Expect-Cli([string]$Agent, [string]$Resource, [string]$Name, [bool]$There = $true) {
-    $names = @(Cli -g -a $Agent get $Resource | ForEach-Object { $_.name })
+    $names = @(Invoke-Cli -g -a $Agent get $Resource | ForEach-Object { $_.name })
     if (($names -ccontains $Name) -ne $There) {
         throw "aghub-cli lists $Resource of $Agent as [$($names -join ', ')], '$Name' there should be $There"
     }
@@ -418,6 +449,7 @@ function Invoke-Scenario($scenario) {
     Say "== $($script:Current)$($script:Wired ? " (on $($script:WiredExe))" : '')"
     try {
         Set-Home (Join-Path $script:Root "$($script:Current)")
+        if ($scenario.StateHome) { $env:XDG_STATE_HOME = "$script:HomeDir\.state" }
         Set-Prefs
         & $scenario.Body
         if ($script:App -and -not $script:App.HasExited) {

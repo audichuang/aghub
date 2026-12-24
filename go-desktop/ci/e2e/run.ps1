@@ -47,7 +47,7 @@ Say "$os ($arch), $Lang, $ThemeName, shard $Shard of $Shards, screen $((ScreenRe
 Say "cli: $(& $env:AGHUB_E2E_CLI --version)"
 
 $saved = @{}
-foreach ($name in 'USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PATH', 'TEMP', 'TMP') {
+foreach ($name in 'USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PATH', 'TEMP', 'TMP', 'XDG_STATE_HOME') {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 $profilePath = (Get-ItemProperty -LiteralPath $script:ProfileKey).ProfileImagePath
@@ -90,12 +90,14 @@ finally {
         "## e2e: $os ($arch), $Lang, $ThemeName, shard $Shard/$Shards", ''
         (Get-Content $script:ReportFile | Where-Object { $_ -match '^(ok |FAIL |== )' } | ForEach-Object { "- $_" })
         '', '| scenario | app at start, MB | at end, MB |', '| --- | --- | --- |', $script:Memory
-        '', '### Defects found, not failing the run', ($script:Defects | ForEach-Object { "- $_" })
+        '', '### Product defects seen by this run (they do not fail it)', ($script:Defects | ForEach-Object { "- $_" })
         '', '### not covered'
         '- skills.sh search and install: a public service, blocked'
         '- Inference providers, Projects and Add Project: "Not ported yet" in this build'
         '- Connecting to or testing a remote host: there is none; only the dialog''s validation and saving'
         '- Confirming a skill deep link: it fetches from github.com'
+        '- aghub:// import **in the shipped exe**: main.go never hands the parsed link to the import dialog. The dialog''s scenario ran on aghub-wired.exe.'
+        '- Global MCP and sub-agent writes **under a real Windows home**: they fail (see the scenario mcp-global-write-real-home), so every other scenario that writes them runs with XDG_STATE_HOME set.'
     )
     if ($script:WiredExe -ne 'aghub.exe') {
         $summary += '- Create skill, import from folder, import from git, the source view and accept rename **in the shipped exe**: it says "Not ported yet". Their scenarios ran on aghub-wired.exe, built with ci/e2e/wiring/overlay.sh, which is CI only.'
