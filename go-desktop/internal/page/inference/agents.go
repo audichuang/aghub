@@ -513,7 +513,8 @@ func (a *agentView) deleteDialog() {
 		kit.AlertDialog(a.removing, kit.AlertOptions{
 			Title: t.T(title), Body: t.T(confirm, "name", name), //keys: deleteClaudeProvider deleteCodexProvider deleteOpenCodeProvider
 			Width: 420, Danger: true, Cancel: t.T("cancel"), Confirm: t.T("delete"), Close: t.T("menu.close"),
-			Pending: func() bool { return a.deleting.Get() != "" },
+			// Not Pending, which would put a spinner in place of the label.
+			Disabled: func() bool { return a.deleting.Get() != "" },
 			OnConfirm: func() {
 				id := a.target.Peek().ID
 				if a.deleting.Peek() != "" {
@@ -539,7 +540,7 @@ func (a *agentView) dialogFooter(open *ui.Signal[bool], label string, pending, d
 	t := a.v.e.T
 	ui.Row().Style(s.PaddingTop(kit.Space1), s.Gap(kit.Space2), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 		kit.Button(kit.Tertiary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Disabled(pending)
-		b := kit.PendingButton(kit.Primary, kit.ButtonMd, "", label, pending, submit)
+		b := pendingButton(label, pending, submit)
 		if disabled != nil {
 			b.Disabled(disabled)
 		}

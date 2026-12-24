@@ -561,7 +561,7 @@ func (f *form) fields() {
 			if f.create() {
 				label = t.T("create")
 			}
-			kit.PendingButton(kit.Primary, kit.ButtonMd, "", label, f.saving.Get, submit)
+			pendingButton(label, f.saving.Get, submit)
 		})
 	}, submit)
 }
@@ -674,7 +674,7 @@ func (f *form) syncPrompt() {
 								f.save(f.values(), false)
 							}
 						}).Disabled(f.saving.Get)
-						kit.PendingButton(kit.Primary, kit.ButtonMd, "", t.T("saveAndSyncAgentProviders"), f.saving.Get, func() {
+						pendingButton(t.T("saveAndSyncAgentProviders"), f.saving.Get, func() {
 							f.save(f.values(), true)
 						})
 					})

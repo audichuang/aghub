@@ -19,8 +19,8 @@ type button struct {
 	mark             s.Color // the foreground when unset
 	hover            s.Color // the mark's under the pointer
 	filled           bool    // the tertiary variant
-	// disabled greys the button out; pending shows a spinner and takes no
-	// press; turn turns the icon.
+	// disabled greys the button out; pending does too and takes no press, but
+	// keeps the focus; turn turns the icon.
 	disabled, pending, turn func() bool
 	click                   func()
 }
@@ -49,29 +49,36 @@ func iconButton(o button) ui.Element {
 	pending := func() bool { return o.pending != nil && o.pending() }
 	b.Disabled(disabled)
 	b.AccessDisabled(func() bool { return disabled() || pending() })
+	b.Style(s.When(func() bool { return pending() && !disabled() }, s.Opacity(.5), s.Hover(s.Background(bg))))
 	b.OnClick(func() {
 		if !pending() && o.click != nil {
 			o.click()
 		}
 	})
 	b.Children(func() {
-		ui.DynamicOn(pending, func(busy bool) {
-			if busy {
-				kit.SpinnerColor(kit.Space4, o.mark)
-				return
+		ui.DynamicOn(func() bool { return o.turn != nil && o.turn() }, func(turning bool) {
+			mark := kit.Icon(o.icon, kit.Space4, o.mark)
+			if o.hover.IsSet() {
+				mark.Style(s.GroupHover(s.TextColor(o.hover)))
 			}
-			ui.DynamicOn(func() bool { return o.turn != nil && o.turn() }, func(turning bool) {
-				mark := kit.Icon(o.icon, kit.Space4, o.mark)
-				if o.hover.IsSet() {
-					mark.Style(s.GroupHover(s.TextColor(o.hover)))
-				}
-				if turning {
-					kit.Spin(mark, time.Second)
-				}
-			})
+			if turning {
+				kit.Spin(mark, time.Second)
+			}
 		})
 	})
 	return b
+}
+
+// pendingButton is a primary kit.PendingButton that keeps its label while
+// pending, as this page's buttons do in React: only faded, without the hover of
+// the pointer that pressed it, and as wide as before.
+func pendingButton(label string, pending func() bool, click func()) ui.Element {
+	b := kit.Button(kit.Primary, kit.ButtonMd, "", label, func() {
+		if !pending() {
+			click()
+		}
+	})
+	return b.AccessDisabled(pending).Style(s.When(pending, s.Opacity(.5), s.Hover(s.Background(kit.Accent))))
 }
 
 // twoLineSelect is a select whose options, and the choice it shows, have a

@@ -221,7 +221,8 @@ func (v *view) detail(latinName string) {
 		kit.AlertDialog(confirm, kit.AlertOptions{
 			Title: t.T("deleteInferenceProvider"), Body: t.T("deleteInferenceProviderConfirm", "name", p.DisplayName),
 			Width: 420, Danger: true, Cancel: t.T("cancel"), Confirm: t.T("delete"), Close: t.T("menu.close"),
-			OnConfirm: remove, Pending: deleting.Get,
+			// Not Pending, which would put a spinner in place of the label.
+			OnConfirm: remove, Disabled: deleting.Get,
 		})
 	})
 }
