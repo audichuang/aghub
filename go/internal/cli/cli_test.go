@@ -64,7 +64,6 @@ func TestUnportedCommandsFail(t *testing.T) {
 		{"apply-update", "skills", "--outdated"}, {"-g", "source", "install", "o/r", "--git-ref", "v1", "--skill", "a", "--skill", "b"},
 		{"transfer", "skill", "--from-agent", "jb", "--name", "x", "--to", "codex", "cursor"},
 		{"reconcile", "skill", "--from-agent", "claude", "--name", "x", "--add", "codex,cursor", "--add", "kiro"},
-		{"migrate"},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := Run(append([]string{"--json"}, args...), &stdout, &stderr)
