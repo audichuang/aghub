@@ -150,8 +150,8 @@ func mutable(agents []api.AgentInfo, scope string) []api.AgentInfo {
 // framed red with problem() under it while it returns one.
 func agentTags(e *page.Env, label string, agents []api.AgentInfo, chosen *ui.Signal[[]string], problem func() string) {
 	ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
-		kit.Label(label)
 		if len(agents) == 0 {
+			kit.Label(label)
 			kit.Text(e.T.T("noAgentsAvailable"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium))
 			kit.Text(e.T.T("noAgentsAvailableHelp"), kit.TextXS, kit.LineXS, kit.Muted)
 			return
@@ -160,7 +160,11 @@ func agentTags(e *page.Env, label string, agents []api.AgentInfo, chosen *ui.Sig
 		for i, a := range agents {
 			options[i] = kit.Option{ID: a.ID, Label: a.DisplayName}
 		}
-		kit.InvalidTagGroup(label, options, chosen, func() bool { return problem() != "" })
+		// HeroUI's tag group sets its label closer than the field's error.
+		ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
+			kit.Label(label)
+			kit.InvalidTagGroup(label, options, chosen, func() bool { return problem() != "" })
+		})
 		ui.DynamicOn(problem, func(message string) {
 			if message != "" {
 				kit.ErrorText(message)

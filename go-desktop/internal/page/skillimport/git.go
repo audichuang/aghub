@@ -156,7 +156,8 @@ func card(c step, body func()) {
 	).Children(func() {
 		ui.Row().Style(s.Gap(kit.Space3), s.Align(s.Center)).Children(func() {
 			head := ui.ButtonBase().OnClick(c.toggle).Expanded(c.open.Get).Disabled(func() bool { return !c.reached() })
-			head.Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Start), s.Cursor(s.CursorPointer), s.Radius(kit.RadiusSm))
+			// The card already fades; MyGo would fade a disabled header again.
+			head.Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Start), s.Cursor(s.CursorPointer), s.Radius(kit.RadiusSm), s.Disabled(s.Opacity(1)))
 			head.Children(func() {
 				ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Start), s.Gap(kit.Space0_5)).Children(func() {
 					ui.Text(c.title).Style(s.FontSize(kit.TextBase), s.FixedLineHeight(kit.LineBase), s.FontWeight(s.Semibold), s.TextColor(kit.Foreground))
@@ -422,7 +423,7 @@ func (g *gitPanel) selectCard(coverage *page.Query[[]api.AgentSkillCoverageDto],
 					})
 					return
 				}
-				ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
+				ui.Column().Style(s.Gap(kit.Space2), s.Padding(kit.Space1, 0, 0, 0), s.Align(s.Stretch)).Children(func() {
 					for i := range res.Skills {
 						g.skillRow(res.Skills[i])
 					}
@@ -792,9 +793,9 @@ func (g *gitPanel) resultList() {
 			}
 			ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Start), s.Padding(kit.Space1_5, kit.Space2)).Children(func() {
 				if len(failed) == 0 {
-					kit.Icon("CheckCircle", 16, kit.Success).Style(s.MarginTop(kit.Space0_5)).Label(g.e.T.T("installSuccess"))
+					kit.Icon("CheckCircle", 16, kit.Success).Style(s.MarginTop(kit.Space0_5), s.AlignSelf(s.Start)).Label(g.e.T.T("installSuccess"))
 				} else {
-					kit.Icon("XCircle", 16, kit.Danger).Style(s.MarginTop(kit.Space0_5)).Label(g.e.T.T("installFailed"))
+					kit.Icon("XCircle", 16, kit.Danger).Style(s.MarginTop(kit.Space0_5), s.AlignSelf(s.Start)).Label(g.e.T.T("installFailed"))
 				}
 				ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 					kit.Text(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
