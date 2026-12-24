@@ -165,20 +165,26 @@ func (v *view) detail(latinName string) {
 					})
 				})
 				ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
-					section(t.T("providerFormat"), func() { monoValue(func() string { return v.formatLabel(p.Format) }) })
-					section(t.T("providerApiBaseUrl"), func() { monoValue(func() string { return p.APIBaseURL }) })
+					section(t.T("providerFormat"), func() {
+						monoValue(func() string { return v.formatLabel(p.Format) }).Tooltip(v.formatLabel(p.Format))
+					})
+					section(t.T("providerApiBaseUrl"), func() {
+						monoValue(func() string { return p.APIBaseURL }).Tooltip(p.APIBaseURL)
+					})
 					section(t.T("providerApiKey"), func() {
 						ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 							preview := p.MaskedAPIKey
 							if preview == "" {
 								preview = noKey
 							}
+							// The tooltip keeps the masked form: a revealed key is not
+							// put into a second place.
 							monoValue(func() string {
 								if key := revealed.Get(); key != "" {
 									return key
 								}
 								return preview
-							}).Style(s.Grow(1), s.Basis(s.Px(0)))
+							}).Tooltip(preview).Style(s.Grow(1), s.Basis(s.Px(0)))
 							ui.DynamicOn(func() bool { return revealed.Get() != "" }, func(shown bool) {
 								label, icon := t.T("revealProviderApiKey"), "Eye"
 								if shown {
@@ -263,7 +269,7 @@ func monoValue(value func() string) ui.Element {
 	box := ui.Row().Style(
 		s.PaddingX(kit.Space3), s.PaddingY(kit.Space2), s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary),
 		s.MinWidth(s.Px(0)), s.NoShrink(true),
-	).Tooltip(value)
+	)
 	box.Children(func() {
 		ui.Text(value).Style(
 			s.Font("monospace"), s.FontSize(kit.TextXS), s.FixedLineHeight(20), s.TextColor(kit.Foreground),
