@@ -1,0 +1,20 @@
+[
+	{
+		"id": "claude",
+		"has_global_directory": true,
+		"has_cli": false,
+		"is_available": true
+	},
+	{
+		"id": "codex",
+		"has_global_directory": true,
+		"has_cli": false,
+		"is_available": true
+	},
+	{
+		"id": "openclaw",
+		"has_global_directory": false,
+		"has_cli": false,
+		"is_available": false
+	}
+]

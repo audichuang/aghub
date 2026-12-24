@@ -1,0 +1,22 @@
+{
+	"sources": [
+		{
+			"source": "anthropics/skills",
+			"sourceUrl": "https://github.com/anthropics/skills.git",
+			"sourceType": "github",
+			"scope": "global",
+			"skillCount": 3,
+			"isPrivate": false,
+			"credentialStatus": "notRequired"
+		},
+		{
+			"source": "audichuang/aghub",
+			"sourceUrl": "https://github.com/audichuang/aghub.git",
+			"sourceType": "github",
+			"scope": "global",
+			"skillCount": 2,
+			"isPrivate": false,
+			"credentialStatus": "notRequired"
+		}
+	]
+}
