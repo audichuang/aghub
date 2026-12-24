@@ -2,8 +2,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"log"
+	"log/slog"
 	"runtime"
 
 	mygo "github.com/egoist/mygo"
@@ -18,6 +20,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
+	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
 
 func main() {
@@ -41,10 +44,16 @@ func main() {
 		}
 		return
 	}
+	// Only read here: the file belongs to the installed app too.
+	prefs, prefsErr := store.OpenDefault()
+	if prefsErr != nil {
+		prefs = store.Open("") // the defaults
+	}
+	logs, logsErr := prefs.LogConfig()
 	// The import dialog is not ported: a link only brings the window back.
-	first := platform.Prepare(func(intent *logic.DeepLinkIntent, errKey string) {
+	first := platform.Prepare(logs, func(intent *logic.DeepLinkIntent, errKey string) {
 		if intent == nil {
-			log.Printf("deep link: %s", errKey)
+			slog.Warn("deep link: " + errKey)
 			return
 		}
 		// Not the URL: an MCP link can carry secrets.
@@ -52,6 +61,11 @@ func main() {
 	})
 	if !first {
 		return
+	}
+	theme, themeErr := prefs.Theme()
+	mygo.Theme.SetSource(mygo.ThemeSource(theme))
+	if err := errors.Join(prefsErr, logsErr, themeErr); err != nil {
+		slog.Warn("preferences not applied", "error", err)
 	}
 
 	mygo.App.WhenReady(func() {

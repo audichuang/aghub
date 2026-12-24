@@ -1,7 +1,11 @@
 package platform
 
 import (
+	"encoding/json"
+	"log"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -12,7 +16,10 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
+
+var logs = store.LogConfig{MaxFileSizeMB: 1, MaxArchives: 2}
 
 // A fake desktop: nothing is shown or registered.
 func TestMain(m *testing.M) { os.Exit(apptest.Run(m)) }
@@ -21,6 +28,7 @@ func TestMain(m *testing.M) { os.Exit(apptest.Run(m)) }
 type fakeApp struct {
 	running, atLogin, openAtLogin bool
 	quits                         int
+	logs                          string
 	languages, schemes            []string
 	menu                          *mygo.Menu
 	second                        func([]string, string)
@@ -28,7 +36,10 @@ type fakeApp struct {
 	activate                      func(bool)
 }
 
-func (a *fakeApp) SetName(string)                  {}
+func (a *fakeApp) SetName(string) {}
+func (a *fakeApp) Path(mygo.PathName) (string, error) {
+	return a.logs, nil
+}
 func (a *fakeApp) RequestSingleInstanceLock() bool { return !a.running }
 func (a *fakeApp) OnSecondInstance(fn func([]string, string)) func() {
 	a.second = fn
@@ -55,14 +66,23 @@ func (f *fakeTray) OnClick(fn func()) func() { f.click = fn; return nil }
 
 // standIn has the package run as on system, against a fake app and tray.
 func standIn(t *testing.T, system string) (*fakeApp, *fakeTray) {
-	a, tray := &fakeApp{}, &fakeTray{}
-	oldGOOS, oldApp, oldTray := goos, app, newTray
+	a, tray := &fakeApp{logs: t.TempDir()}, &fakeTray{}
+	oldGOOS, oldApp, oldTray, oldLog := goos, app, newTray, slog.Default()
+	flags, out := log.Flags(), log.Writer()
 	goos, app = system, a
 	newTray = func(o mygo.TrayOptions) (trayIconClicks, error) {
 		tray.options = append(tray.options, o)
 		return tray, nil
 	}
-	t.Cleanup(func() { goos, app, newTray, window = oldGOOS, oldApp, oldTray, nil })
+	t.Cleanup(func() {
+		if logging != nil {
+			logging.Close()
+		}
+		goos, app, newTray, window, logging = oldGOOS, oldApp, oldTray, nil, nil
+		slog.SetDefault(oldLog)
+		log.SetFlags(flags)
+		log.SetOutput(out)
+	})
 	return a, tray
 }
 
@@ -75,46 +95,79 @@ func newWindow(t *testing.T) *mygo.Window {
 func TestSecondInstanceExits(t *testing.T) {
 	a, _ := standIn(t, "windows")
 	a.running = true
-	if Prepare(nil) {
+	if Prepare(logs, nil) {
 		t.Error("a second instance goes on")
 	}
 	if len(a.schemes) != 0 {
 		t.Errorf("a second instance registered %q", a.schemes)
 	}
+	if _, err := os.Stat(filepath.Join(a.logs, "aghub.log")); err == nil {
+		t.Error("a second instance opened the first one's log")
+	}
 }
 
 func TestLaunchesBringTheWindowBack(t *testing.T) {
-	a, _ := standIn(t, "windows")
-	var links []string
-	if !Prepare(func(intent *logic.DeepLinkIntent, _ string) { links = append(links, intent.Name) }) {
-		t.Fatal("the first instance exits")
+	for _, system := range []string{"windows", "darwin", "linux"} {
+		t.Run(system, func(t *testing.T) {
+			a, _ := standIn(t, system)
+			var links []string
+			if !Prepare(logs, func(intent *logic.DeepLinkIntent, _ string) { links = append(links, intent.Name) }) {
+				t.Fatal("the first instance exits")
+			}
+			w := newWindow(t)
+			Attach(w, i18n.Load("en"), nil)
+			for from, launch := range map[string]func(){
+				"a second start": func() { a.second(nil, "") },
+				"a link":         func() { a.openURL("aghub://import?type=skill&source=owner/repo&name=probe") },
+				"the Dock":       func() { a.activate(false) },
+			} {
+				w.Hide()
+				if launch(); !w.IsVisible() {
+					t.Errorf("%s leaves the window hidden", from)
+				}
+				w.Show()
+				w.Minimize()
+				if launch(); !w.IsVisible() || w.IsMinimized() {
+					t.Errorf("%s leaves the window minimized", from)
+				}
+			}
+			if want := []string{"probe", "probe"}; !slices.Equal(links, want) {
+				t.Errorf("links %q, want %q", links, want)
+			}
+			w.Hide()
+			// The Dock with a window already up is the system's to handle.
+			if a.activate(true); w.IsVisible() {
+				t.Error("activation with a visible window shows the hidden one")
+			}
+		})
 	}
-	w := newWindow(t)
-	Attach(w, i18n.Load("en"), nil)
-	for from, launch := range map[string]func(){
-		"a second start": func() { a.second(nil, "") },
-		"a link":         func() { a.openURL("aghub://import?type=skill&source=owner/repo&name=probe") },
-		"the Dock":       func() { a.activate(false) },
-	} {
-		w.Hide()
-		if launch(); !w.IsVisible() {
-			t.Errorf("%s leaves the window hidden", from)
-		}
+}
+
+// macOS takes the scheme from the bundle, so its configuration has to name it.
+func TestMacBundleDeclaresTheScheme(t *testing.T) {
+	b, err := os.ReadFile("../../ci/macos/mygo.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if want := []string{"probe"}; !slices.Equal(links, want) {
-		t.Errorf("links %q, want %q", links, want)
+	var c struct {
+		Name, Identifier string
+		URLSchemes       []string
 	}
-	w.Hide()
-	// The Dock with a window already up is the system's to handle.
-	if a.activate(true); w.IsVisible() {
-		t.Error("activation with a visible window shows the hidden one")
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(c.URLSchemes, []string{scheme}) {
+		t.Errorf("the bundle declares %q", c.URLSchemes)
+	}
+	if c.Name != name || c.Identifier == "com.akrc.aghub" {
+		t.Errorf("%s (%s) is not apart from the installed app", c.Name, c.Identifier)
 	}
 }
 
 func TestURLScheme(t *testing.T) {
 	for system, want := range map[string][]string{"windows": {"aghub"}, "linux": {"aghub"}, "darwin": nil} {
 		a, _ := standIn(t, system)
-		Prepare(nil)
+		Prepare(logs, nil)
 		if !slices.Equal(a.schemes, want) {
 			t.Errorf("%s registers %q, want %q", system, a.schemes, want)
 		}
@@ -227,16 +280,25 @@ func TestQuitClosesTheWindow(t *testing.T) {
 	}
 }
 
-func TestElsewhereCloseCloses(t *testing.T) {
-	_, tray := standIn(t, "linux")
-	w := newWindow(t)
-	Attach(w, i18n.Load("en"), nil)
-	w.Close()
-	if !w.IsDestroyed() {
-		t.Error("the window outlived its close")
-	}
-	if len(tray.options) != 0 {
-		t.Error("a tray outside Windows")
+func TestElsewhereTheSystemClosesAndMinimizes(t *testing.T) {
+	for _, system := range []string{"darwin", "linux"} {
+		t.Run(system, func(t *testing.T) {
+			_, tray := standIn(t, system)
+			w := newWindow(t)
+			Attach(w, i18n.Load("en"), nil)
+			w.Minimize()
+			if !w.IsVisible() || !w.IsMinimized() {
+				t.Errorf("minimize: visible %v, minimized %v", w.IsVisible(), w.IsMinimized())
+			}
+			w.Restore()
+			w.Close()
+			if !w.IsDestroyed() {
+				t.Error("the window outlived its close")
+			}
+			if len(tray.options) != 0 {
+				t.Error("a tray outside Windows")
+			}
+		})
 	}
 }
 

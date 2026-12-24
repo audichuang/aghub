@@ -5,7 +5,8 @@ package platform
 import (
 	_ "embed"
 	"errors"
-	"log"
+	"io"
+	"log/slog"
 	"runtime"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
 
 const (
@@ -34,6 +36,7 @@ var window *mygo.Window
 // outside MyGo nothing can activate the app or hand it another launch.
 type desktop interface {
 	SetName(string)
+	Path(mygo.PathName) (string, error)
 	RequestSingleInstanceLock() bool
 	OnSecondInstance(func(args []string, workingDir string)) (off func())
 	OnOpenURL(func(url string)) (off func())
@@ -49,20 +52,27 @@ type desktop interface {
 type trayIconClicks interface{ OnClick(func()) (off func()) }
 
 var (
-	goos            = runtime.GOOS
-	app     desktop = mygo.App
-	newTray         = func(o mygo.TrayOptions) (trayIconClicks, error) { return mygo.NewTray(o) }
+	goos              = runtime.GOOS
+	app     desktop   = mygo.App
+	logging io.Closer // for the tests, which remove its directory
+	newTray = func(o mygo.TrayOptions) (trayIconClicks, error) { return mygo.NewTray(o) }
 )
 
 // Prepare claims the single instance and the deep links; call it on the main
 // goroutine before App.Run. It returns false in a second instance, which has
-// handed its command line over and must exit. link gets what ParseDeepLink says
+// handed its command line over and must exit. logs limits the log file; link gets what ParseDeepLink says
 // of each URL the app is opened with.
-func Prepare(link func(intent *logic.DeepLinkIntent, errKey string)) bool {
+func Prepare(logs store.LogConfig, link func(intent *logic.DeepLinkIntent, errKey string)) bool {
 	app.SetName(name)
 	if !app.RequestSingleInstanceLock() {
 		return false
 	}
+	// Not in a second instance, which would rotate the first one's file.
+	var err error
+	if logging, err = startLog(logs); err != nil {
+		slog.Warn("no log file", "error", err)
+	}
+	slog.Info("aghub desktop application setup started")
 	app.OnSecondInstance(func([]string, string) { restore() })
 	app.OnOpenURL(func(raw string) {
 		restore()
@@ -77,7 +87,7 @@ func Prepare(link func(intent *logic.DeepLinkIntent, errKey string)) bool {
 	// bundle's configuration instead.
 	if goos == "windows" || goos == "linux" {
 		if err := app.RegisterURLScheme(scheme); err != nil {
-			log.Printf("register %s://: %v", scheme, err)
+			slog.Warn("failed to register deep-link schemes", "error", err)
 		}
 	}
 	return true
@@ -151,7 +161,7 @@ func addTray() {
 		}),
 	})
 	if err != nil {
-		log.Printf("tray: %v", err)
+		slog.Error("tray", "error", err)
 		return
 	}
 	tray.OnClick(doubleClick(time.Now, restore))
