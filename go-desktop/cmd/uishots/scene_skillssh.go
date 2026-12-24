@@ -59,15 +59,16 @@ const (
 	skillsshRefused   = `{"error":"source github/anthropics/skills has no skill named pptx","code":"INVALID_INPUT"}`
 )
 
-// skillsshNextFails answers a first page of a hundred and no second one.
-func skillsshNextFails() stub.Options {
+// skillsshNext answers a first page of a hundred, and status and body in place
+// of a second one.
+func skillsshNext(status int, body string) stub.Options {
 	return skillsshAnswering(func(r *http.Request) (int, string, bool) {
 		if !strings.HasSuffix(r.URL.Path, "/skills-market/search") {
 			return 0, "", false
 		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 		if limit > 100 {
-			return http.StatusInternalServerError, `{"error":"skills.sh answered 429 Too Many Requests","code":"INTERNAL"}`, true
+			return status, body, true
 		}
 		rows := make([]map[string]any, limit)
 		for i := range rows {
@@ -119,7 +120,8 @@ func init() {
 		scene{name: "skillssh-search-empty", at: search, stub: stub.Options{Empty: true}},
 		scene{name: "skillssh-search-loading", at: search, stub: stub.Options{Delay: time.Hour}, loading: true},
 		scene{name: "skillssh-search-error", at: search, stub: stub.Options{Broken: "skills-market/search"}},
-		scene{name: "skillssh-search-nexterror", at: search, stub: skillsshNextFails(), act: skillsshBottom},
+		scene{name: "skillssh-search-nextloading", at: search, stub: skillsshNext(0, ""), act: skillsshBottom},
+		scene{name: "skillssh-search-nexterror", at: search, stub: skillsshNext(http.StatusInternalServerError, `{"error":"skills.sh answered 429 Too Many Requests","code":"INTERNAL"}`), act: skillsshBottom},
 		scene{name: "skillssh-dialog", at: market, act: skillsshAct("pptx")},
 		scene{name: "skillssh-dialog-selected", at: market, act: skillsshAct("pptx", "Claude Code", "安裝所有技能")},
 		scene{name: "skillssh-dialog-project", at: market, prefs: project, act: skillsshAct("pptx", "Claude Code", "安裝到專案")},
