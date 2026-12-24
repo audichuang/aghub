@@ -1,0 +1,61 @@
+package kit
+
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// rove makes items one stop of Tab, as React Aria's composites are: Tab enters
+// at items[entry] or at the one that had the focus last, the arrows move the
+// focus without wrapping (ui.Element.FocusGroup wraps), and Home and End go to
+// the ends. prev and next are the arrows that move.
+func rove(items []ui.Element, entry int, prev, next []ui.Key) {
+	for i, el := range items {
+		el.TabStop(i == entry)
+		el.OnFocus(func(in bool) {
+			if in {
+				for j, other := range items {
+					other.TabStop(j == i)
+				}
+			}
+		})
+		el.OnKey(func(k ui.KeyEvent) bool {
+			if k.Mods != 0 {
+				return false
+			}
+			to := i
+			switch {
+			case slices.Contains(prev, k.Key):
+				to--
+			case slices.Contains(next, k.Key):
+				to++
+			case k.Key == ui.KeyHome:
+				to = 0
+			case k.Key == ui.KeyEnd:
+				to = len(items) - 1
+			default:
+				return false
+			}
+			items[max(0, min(to, len(items)-1))].Focus()
+			return true
+		})
+	}
+}
+
+// ringAtStart draws el's focus ring round the w by h mark it starts with rather
+// than round its label too. It paints on el, which alone repaints as its focus
+// changes.
+func ringAtStart(el ui.Element, w, h, radius float32) {
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if el.FocusVisible() {
+			p.FocusRing(ui.Rect{X: r.X, Y: r.Y + (r.H-h)/2, W: w, H: h}, radius)
+		}
+	})
+}
+
+// enterDoesNothing keeps Enter from a check box or a switch, which HeroUI
+// toggles with Space alone; MyGo toggles with both.
+func enterDoesNothing(el ui.Element) {
+	el.OnKey(func(k ui.KeyEvent) bool { return k.Key == ui.KeyEnter && k.Mods == 0 })
+}
