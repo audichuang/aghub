@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -276,8 +277,8 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 		}, func(now state) {
 			switch {
 			case now.loading:
-				ui.Column().Style(s.PaddingY(kit.Space6), s.Align(s.Center)).Label(t.T("loadingDestinations")).Children(func() {
-					kit.Spinner(20)
+				ui.Column().Style(s.PaddingY(32), s.Align(s.Center)).Label(t.T("loadingDestinations")).Children(func() {
+					kit.Spin(kit.Icon("ArrowPath", 20, kit.Muted), time.Second)
 				})
 				return
 			case now.why != "":

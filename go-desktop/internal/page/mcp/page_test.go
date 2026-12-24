@@ -254,6 +254,19 @@ func TestStates(t *testing.T) {
 	failing := open(t, "/mcp", nil, stub.Options{Fail: true}, nil)
 	failing.has(failing.tr("errorBoundaryTitle"))
 	failing.lacks(failing.tr("noServersMatch"))
+	// The details start where a 448 column centered in the card does.
+	var center, details float32
+	for _, a := range failing.AccessAll() {
+		if a.Name == failing.tr("retry") {
+			center = a.Bounds.X + a.Bounds.W/2
+		}
+		if a.Name == failing.tr("errorBoundaryDetailsToggle") {
+			details = a.Bounds.X
+		}
+	}
+	if off := center - details - 224; off < -1 || off > 1 {
+		t.Errorf("details at %v, the button's middle at %v", details, center)
+	}
 	failing.click(failing.tr("errorBoundaryDetailsToggle"))
 	failing.has("status code 500")
 	failing.Stub.Set(stub.Options{Page: "mcp"})
@@ -625,6 +638,16 @@ func TestBulk(t *testing.T) {
 	if got := b.sent(); len(got) != 2 {
 		t.Errorf("sent %q", got)
 	}
+
+	// So does an agent refused within an answer of 200.
+	h.click(h.tr("manageAgents"))
+	h.tag("Codex")
+	b.script(func(string) (int, string) {
+		return 200, `{"success_count":0,"failed_count":1,"results":[{"agent":"codex","success":false,"error":"config is read-only"}]}`
+	})
+	h.click(h.tr("bulkAgentsApply"))
+	h.shows("codex: config is read-only")
+	h.has(h.tr("bulkAgentsSomeFailed", "success", 0, "failed", 1))
 
 	b.script(func(call string) (int, string) {
 		if strings.Contains(call, "filesystem") {
