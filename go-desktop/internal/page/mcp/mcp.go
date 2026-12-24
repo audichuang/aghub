@@ -288,7 +288,7 @@ func (v *view) actions() {
 // shown are the groups the list shows, in Fuse's order with the starred first.
 func (v *view) shown() []page.McpGroup {
 	listed := page.GroupMcps(v.mcps.State().Data, v.e.Agents().Usable)
-	return page.ShownMcps(rank(listed, v.search.Get()), "", v.stars.State().Data)
+	return page.ShownMcps(listed, v.search.Get(), v.stars.State().Data)
 }
 
 // click is use-multi-select.ts over the page's two modes.
@@ -316,7 +316,7 @@ func (v *view) detailPane() {
 		}
 		outside := func() bool {
 			q := strings.TrimSpace(v.search.Get())
-			return q != "" && !slices.ContainsFunc(rank(v.groups(), q), func(g page.McpGroup) bool { return g.Key == key })
+			return q != "" && !slices.ContainsFunc(page.RankMcps(v.groups(), q), func(g page.McpGroup) bool { return g.Key == key })
 		}
 		ui.Show(outside, func() {
 			ui.Column().Style(

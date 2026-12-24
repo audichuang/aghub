@@ -1,4 +1,4 @@
-package mcp
+package page
 
 // lib/mcp-search.ts: the list is ordered by Fuse 7.5.0's score, so its scoring
 // is ported as it is, UTF-16 units included. testdata/search.mjs records what
@@ -10,8 +10,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf16"
-
-	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
 const (
@@ -24,14 +22,15 @@ const (
 // The keys items.name, items.source and items.agent, weights 2, 1 and 1.
 var searchWeights = [3]float64{.5, .25, .25}
 
-// rank keeps the groups query finds, best score first; a blank query keeps all.
-func rank(groups []page.McpGroup, query string) []page.McpGroup {
+// RankMcps keeps the groups query finds, best score first; a blank query keeps
+// all.
+func RankMcps(groups []McpGroup, query string) []McpGroup {
 	if strings.TrimSpace(query) == "" {
 		return groups
 	}
 	pattern := units(query)
 	type found struct {
-		group page.McpGroup
+		group McpGroup
 		score float64
 	}
 	var out []found
@@ -39,7 +38,7 @@ func rank(groups []page.McpGroup, query string) []page.McpGroup {
 		score, any := 1.0, false
 		for key, weight := range searchWeights {
 			for _, m := range g.Items {
-				value := [3]string{m.Name, "", deref(m.Agent)}[key]
+				value := [3]string{m.Name, "", text(m.Agent)}[key]
 				if key == 1 && m.Source != nil {
 					value = string(*m.Source)
 				}
@@ -69,7 +68,7 @@ func rank(groups []page.McpGroup, query string) []page.McpGroup {
 		}
 		return 0
 	})
-	shown := make([]page.McpGroup, len(out))
+	shown := make([]McpGroup, len(out))
 	for i, f := range out {
 		shown[i] = f.group
 	}
