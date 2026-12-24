@@ -16,9 +16,6 @@ func (a *app) transferCmd() *cobra.Command {
 		sourceFlags(cmd, "copy")
 		var to []string
 		cmd.RunE = a.run(func(c *Context, args []string) error {
-			if use == "skill" {
-				return runSkillCommand(c, cmd, args)
-			}
 			return runTransfer(c, cmd, use, to)
 		})
 		cmd.Flags().Var(checked{list: &to, check: isAgent}, "to", "Target agent (repeatable) to copy the resource into. At least one is required — a transfer to no destinations is meaningless (the core guard rejects it too; this just fails fast at parse with a usage error)")
@@ -79,11 +76,15 @@ func runTransfer(c *Context, cmd *cobra.Command, leaf string, to []string) error
 	for _, id := range agentIDs(to) {
 		destinations = append(destinations, manage.Target{Agent: id, Root: source.Root})
 	}
-	run := manage.TransferMCP
-	if leaf == "sub-agent" {
-		run = manage.TransferSubAgent
+	var view manage.BatchView
+	switch leaf {
+	case "skill":
+		view, err = transferSkill(c, source, destinations)
+	case "sub-agent":
+		view, err = manage.TransferSubAgent(source, destinations, c.Log())
+	default:
+		view, err = manage.TransferMCP(source, destinations, c.Log())
 	}
-	view, err := run(source, destinations, c.Log())
 	if err != nil {
 		return err
 	}

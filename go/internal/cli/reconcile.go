@@ -18,9 +18,6 @@ func (a *app) reconcileCmd() *cobra.Command {
 		sourceFlags(cmd, "reconcile")
 		var add, remove []string
 		cmd.RunE = a.run(func(c *Context, args []string) error {
-			if use == "skill" {
-				return runSkillCommand(c, cmd, args)
-			}
 			return runReconcile(c, cmd, use, agentIDs(add), agentIDs(remove))
 		})
 		f := cmd.Flags()
@@ -47,8 +44,16 @@ func runReconcile(c *Context, cmd *cobra.Command, leaf string, add, remove []mod
 		return err
 	}
 	preview, run := manage.ReconcileMCPPreview, manage.ReconcileMCP
-	if leaf == "sub-agent" {
+	switch leaf {
+	case "sub-agent":
 		preview, run = manage.ReconcileSubAgentPreview, manage.ReconcileSubAgent
+	case "skill":
+		preview = func(source manage.Locator, add, remove []model.AgentType, _ output.Log) error {
+			return previewReconcileSkill(c, source, add, remove)
+		}
+		run = func(source manage.Locator, add, remove []model.AgentType, confirm bool, _ output.Log) (manage.BatchView, error) {
+			return reconcileSkill(c, source, add, remove, confirm)
+		}
 	}
 	yes, _ := cmd.Flags().GetBool("yes")
 	// Removing needs --yes; adding alone runs like a transfer.
