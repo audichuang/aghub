@@ -42,6 +42,10 @@ func (m *Model) activePath() string {
 func (m *Model) panel() {
 	ui.Dynamic(func() {
 		m.version.Get()
+		if m.skills == nil {
+			kit.Centered().Children(func() { kit.Spinner(32) })
+			return
+		}
 		g, ok := m.active()
 		if !ok {
 			m.emptyPanel()
@@ -50,6 +54,7 @@ func (m *Model) panel() {
 		if !matchesSearch(g, m.query.Get()) {
 			m.outsideSearch()
 		}
+		m.failedAction()
 		m.detail(g)
 	})
 }
@@ -74,18 +79,47 @@ func (m *Model) outsideSearch() {
 	})
 }
 
+// failedAction stays above the scrolled detail, where it is seen whichever row
+// the action was on.
+func (m *Model) failedAction() {
+	f := m.actionErr
+	if f == nil {
+		return
+	}
+	ui.Box().Style(s.Padding(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		errorCard(m.t.T("connStatusError"), f.title, f.reason, func() {
+			kit.IconButton("XMark", 16, 36, kit.Muted, m.t.T("menu.close"), func() {
+				m.actionErr = nil
+				m.changed()
+			})
+			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("retry"), f.retry)
+		})
+	})
+}
+
+// readFailed stands where a part of the detail would, had it been read.
+func (m *Model) readFailed(title string, err error) {
+	errorCard(m.t.T("connStatusError"), title, reason(err), func() {
+		kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("retry"), func() { m.loadDetail(m.detailPath) })
+	})
+}
+
 func (m *Model) detail(g group) {
 	ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Padding(kit.Space6), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			m.detailCard(g)
-			if m.content != "" {
+			if m.contentErr != nil {
+				m.readFailed(m.t.T("skillContent"), m.contentErr)
+			} else if m.content != "" {
 				kit.Accordion(m.t.T("skillContent"), "", m.showContent, func() {
 					ui.Box().Style(s.Padding(kit.Space3), s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary)).Children(func() {
 						ui.Text(m.content).Style(s.Font("monospace"), s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS)).Selectable()
 					})
 				})
 			}
-			if m.tree != nil && supplementary(*m.tree) {
+			if m.treeErr != nil {
+				m.readFailed(m.t.T("skillFiles"), m.treeErr)
+			} else if m.tree != nil && supplementary(*m.tree) {
 				kit.Accordion(m.t.T("skillFiles"), m.t.T("skillFilesDescription", "count", countNodes(*m.tree)), m.showFiles, func() {
 					m.treeRows(*m.tree, 1)
 				})
@@ -252,7 +286,7 @@ func (m *Model) locationRow(l location) {
 			// Which editor to open is a preference of the React app's store.
 			kit.IconButton("CodeBracket", 16, 32, kit.Muted, m.t.T("editInEditor"), nil)
 			kit.IconButton("Folder", 16, 32, kit.Muted, m.t.T("openFolder"), func() {
-				m.send("skills/open", map[string]string{"skill_path": l.path})
+				m.openFolder(l.path)
 			})
 		})
 	})
@@ -305,10 +339,22 @@ func (m *Model) sourceSection(g group) {
 				if entry.SourceURL != "" {
 					kit.IconButton("ArrowPath", 16, 32, kit.Muted, m.t.T("syncFromSource"), nil)
 					c := ui.Current()
-					kit.IconButton("Link", 16, 32, kit.Muted, m.t.T("openInBrowser"), func() { c.OpenURL(entry.SourceURL) })
+					kit.IconButton("Link", 16, 32, kit.Muted, m.t.T("openInBrowser"), func() { m.openURL(c, entry.SourceURL) })
 				}
 			})
 		})
+	})
+}
+
+func (m *Model) openURL(c *ui.Context, link string) {
+	m.actionErr = nil
+	m.changed()
+	shown := m.detailPath
+	c.OpenURLThen(link, func(err error) {
+		if err != nil && m.detailPath == shown {
+			m.actionErr = &failure{m.t.T("openInBrowser"), err.Error(), func() { m.openURL(c, link) }}
+			m.changed()
+		}
 	})
 }
 

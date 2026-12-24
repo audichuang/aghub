@@ -160,20 +160,24 @@ func (m *Model) connectionError() {
 		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
 		s.PaddingX(kit.Space6), s.Background(kit.Background),
 	).Children(func() {
-		ui.Column().Role(ui.RoleAlert).Style(
-			s.Width(576), s.MaxWidth(s.Fill), s.Align(s.Stretch), s.Padding(kit.Space5), s.Radius(kit.Radius),
-			s.Background(kit.Surface), s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.3)), s.Shadow(kit.ShadowSm),
-		).Children(func() {
-			kit.Text(strings.ToUpper(m.t.T("connStatusError")), kit.TextXS, kit.LineXS, kit.Danger).Style(s.FontWeight(s.Medium))
-			kit.Text(m.t.T("connErrorTitle", "label", m.t.T("connLocal")), kit.TextLg, kit.LineLg, kit.Foreground).
-				Style(s.FontWeight(s.Semibold), s.MarginTop(kit.Space1))
-			kit.Text(reason(m.offline), kit.TextSm, 24, kit.Muted).Style(s.MarginTop(kit.Space2)).Selectable()
-			ui.Row().Style(
-				s.MarginTop(kit.Space5), s.PaddingTop(kit.Space4), s.Justify(s.End),
-				s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.Border),
-			).Children(func() {
-				kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("connRetry"), m.load)
-			})
+		errorCard(m.t.T("connStatusError"), m.t.T("connErrorTitle", "label", m.t.T("connLocal")), reason(m.offline), func() {
+			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("connRetry"), m.load)
 		})
+	})
+}
+
+// errorCard is the React app's connection error card, used for every failure.
+func errorCard(kind, title, why string, actions func()) {
+	ui.Column().Role(ui.RoleAlert).Style(
+		s.Width(576), s.MaxWidth(s.Fill), s.Align(s.Stretch), s.NoShrink(true), s.Padding(kit.Space5), s.Radius(kit.Radius),
+		s.Background(kit.Surface), s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.3)), s.Shadow(kit.ShadowSm),
+	).Children(func() {
+		kit.Text(strings.ToUpper(kind), kit.TextXS, kit.LineXS, kit.Danger).Style(s.FontWeight(s.Medium))
+		kit.Text(title, kit.TextLg, kit.LineLg, kit.Foreground).Style(s.FontWeight(s.Semibold), s.MarginTop(kit.Space1))
+		kit.Text(why, kit.TextSm, 24, kit.Muted).Style(s.MarginTop(kit.Space2)).Selectable()
+		ui.Row().Style(
+			s.MarginTop(kit.Space5), s.PaddingTop(kit.Space4), s.Gap(kit.Space2), s.Justify(s.End), s.Align(s.Center),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.Border),
+		).Children(actions)
 	})
 }

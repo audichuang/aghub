@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"time"
@@ -13,6 +14,31 @@ import (
 )
 
 func (m *Model) skillsPage() {
+	ui.DynamicOn(func() bool { m.version.Get(); return m.fatal() != nil }, func(failed bool) {
+		if failed {
+			m.loadFailed()
+			return
+		}
+		m.skillsColumns()
+	})
+}
+
+// loadFailed stands for the whole page: an empty list beside an update banner
+// would read as "no skills installed".
+func (m *Model) loadFailed() {
+	kit.Centered().Style(s.PaddingX(kit.Space6)).Children(func() {
+		ui.Dynamic(func() {
+			m.version.Get()
+			if err := m.fatal(); err != nil {
+				errorCard(m.t.T("connStatusError"), m.t.T("errorBoundaryTitle"), reason(err), func() {
+					kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("retry"), m.load)
+				})
+			}
+		})
+	})
+}
+
+func (m *Model) skillsColumns() {
 	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 		m.listColumn()
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(m.panel)
@@ -134,20 +160,39 @@ func (m *Model) searchHeader() {
 	})
 }
 
+// statusStrip says what of the list could not be read, and what has updates.
 func (m *Model) statusStrip() {
 	m.version.Get()
-	n := pendingUpdates(m.updates, m.lock)
-	if n == 0 {
-		return
+	retry := func() { kit.Button(kit.Ghost, kit.ButtonSm, "", m.t.T("retry"), m.refresh) }
+	// The last answer stays on screen when reading it again fails.
+	if err := cmp.Or(m.skillsErr, m.lockErr); err != nil {
+		strip("ExclamationTriangle", kit.Danger, m.t.T("errorBoundaryTitle"), reason(err), retry)
 	}
+	if m.updateErr != nil {
+		strip("ExclamationTriangle", kit.Danger, m.t.T("skillUpdateCheckError"), reason(m.updateErr), retry)
+	}
+	if n := pendingUpdates(m.updates, m.lock); n > 0 {
+		strip("ArrowPath", kit.Warning, m.t.T("updateAllSkills", "count", n), "", func() {
+			// Applying updates mutates skills: not ported.
+			kit.Button(kit.Ghost, kit.ButtonSm, "", m.t.T("sourceUpdateAll"), nil)
+		})
+	}
+}
+
+// strip is one notice above the list, with an optional line of detail.
+func strip(icon string, color s.Color, text, detail string, action func()) {
 	ui.Row().Role(ui.RoleStatus).Style(
 		s.MarginX(kit.Space3), s.MarginBottom(kit.Space2), s.Padding(kit.Space2, kit.Space3), s.Gap(kit.Space2), s.Align(s.Center), s.NoShrink(true),
 		s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary), s.BorderWidth(1), s.BorderColor(kit.Separator),
 	).Children(func() {
-		kit.Icon("ArrowPath", 16, kit.Warning)
-		kit.Line(m.t.T("updateAllSkills", "count", n), kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)))
-		// Applying updates mutates skills: not ported.
-		kit.Button(kit.Ghost, kit.ButtonSm, "", m.t.T("sourceUpdateAll"), nil)
+		kit.Icon(icon, 16, color)
+		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0))).Children(func() {
+			kit.Line(text, kit.TextXS, kit.LineXS, kit.Foreground)
+			if detail != "" {
+				kit.Line(detail, kit.TextXS, kit.LineXS, kit.Muted).Tooltip(detail)
+			}
+		})
+		action()
 	})
 }
 
@@ -221,7 +266,8 @@ func (m *Model) rows() []listRow {
 }
 
 func (m *Model) skillList() {
-	ui.DynamicOn(func() bool { m.version.Get(); return m.loadingLock }, func(loading bool) {
+	// Until both arrive the list has nothing to say about what is installed.
+	ui.DynamicOn(func() bool { m.version.Get(); return m.loadingLock || m.skills == nil }, func(loading bool) {
 		if loading {
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Spinner(32) })
 			return

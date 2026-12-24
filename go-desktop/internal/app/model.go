@@ -3,7 +3,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/url"
 
 	"github.com/egoist/mygo/ui"
@@ -34,18 +37,49 @@ type Model struct {
 	loadingSkills bool
 	lock          []api.LockEntry
 	loadingLock   bool
+	haveLock      bool // a lock answered at least once
 	updates       []api.Update
 	checking      bool
 	usage         []api.Usage
 
+	// A failed read is kept until it is tried again, so it never passes for
+	// an empty answer.
+	loadErr   error // agents, availability or the disabled set
+	skillsErr error
+	lockErr   error
+	updateErr error
+
 	detailPath   string
 	content      string
+	contentErr   error
 	tree         *api.TreeNode
+	treeErr      error
+	actionErr    *failure // the last action of the detail that did not work
 	collapsed    map[string]bool
 	starred      map[string]bool // shortcut: lives as long as the window, persist with the store port
 	allLocations bool
 	showContent  *ui.Signal[bool]
 	showFiles    *ui.Signal[bool]
+}
+
+// failure is an action that did not work, named by the string of its button.
+type failure struct {
+	title, reason string
+	retry         func()
+}
+
+// fatal is why the skills page has nothing to show, nil when it has.
+func (m *Model) fatal() error {
+	switch {
+	case m.loadErr != nil:
+		return m.loadErr
+	case m.skills == nil && m.skillsErr != nil:
+		return m.skillsErr
+	case !m.haveLock && m.lockErr != nil:
+		// Without the lock every skill would claim an unrecorded source.
+		return m.lockErr
+	}
+	return nil
 }
 
 // New returns the state of a window reading from client, in the language of t.
@@ -84,6 +118,7 @@ func (m *Model) update(fn func()) {
 // knows them, then everything the skills page shows.
 func (m *Model) load() {
 	m.offline, m.ready = nil, false
+	m.loadErr, m.skillsErr, m.lockErr, m.updateErr = nil, nil, nil, nil
 	m.loadingSkills, m.loadingLock, m.checking = true, true, true
 	m.changed()
 	go func() {
@@ -96,10 +131,20 @@ func (m *Model) load() {
 			m.update(func() { m.offline = err })
 			return
 		}
-		// An answered failure leaves a list empty, as react-query's
-		// default does in the React app (see FINDINGS.md).
-		_ = m.api.Get(ctx, "agents/availability", nil, &avail)
-		_ = m.api.Get(ctx, "agents/disabled", nil, &disabled)
+		if err == nil {
+			err = m.api.Get(ctx, "agents/availability", nil, &avail)
+		}
+		if err == nil {
+			err = m.api.Get(ctx, "agents/disabled", nil, &disabled)
+		}
+		if err != nil {
+			// Going on would show every skill as not installed.
+			m.update(func() {
+				m.ready, m.loadErr = true, err
+				m.loadingSkills, m.loadingLock, m.checking = false, false, false
+			})
+			return
+		}
 		m.update(func() {
 			m.ready, m.agents = true, agents
 			off := map[string]bool{}
@@ -122,12 +167,16 @@ func (m *Model) load() {
 func (m *Model) refresh() {
 	ctx := context.Background()
 	global := url.Values{"scope": {"global"}}
-	m.update(func() { m.loadingSkills, m.checking = true, true })
+	m.update(func() {
+		m.loadingSkills, m.checking = true, true
+		m.loadingLock = !m.haveLock
+		m.skillsErr, m.lockErr, m.updateErr = nil, nil, nil
+	})
 	go func() {
 		var skills []api.Skill
 		err := m.api.Get(ctx, "agents/all/skills", url.Values{"scope": {"global"}, "include_managed": {"false"}}, &skills)
 		m.update(func() {
-			m.loadingSkills = false
+			m.loadingSkills, m.skillsErr = false, err
 			if err == nil {
 				m.skills = skills
 			}
@@ -138,9 +187,9 @@ func (m *Model) refresh() {
 		var lock api.Lock
 		err := m.api.Get(ctx, "skills/lock/global", nil, &lock)
 		m.update(func() {
-			m.loadingLock = false
+			m.loadingLock, m.lockErr = false, err
 			if err == nil {
-				m.lock = lock.Skills
+				m.lock, m.haveLock = lock.Skills, true
 			}
 		})
 	}()
@@ -148,7 +197,7 @@ func (m *Model) refresh() {
 		var updates api.Updates
 		err := m.api.Get(ctx, "skills/check-updates", global, &updates)
 		m.update(func() {
-			m.checking = false
+			m.checking, m.updateErr = false, err
 			if err == nil {
 				m.updates = updates
 			}
@@ -165,6 +214,7 @@ func (m *Model) refresh() {
 // loadDetail reads the SKILL.md and the file tree of the skill at path.
 func (m *Model) loadDetail(path string) {
 	m.detailPath, m.content, m.tree = path, "", nil
+	m.contentErr, m.treeErr, m.actionErr = nil, nil, nil
 	m.allLocations = false
 	m.showContent.Set(false)
 	m.showFiles.Set(false)
@@ -183,20 +233,57 @@ func (m *Model) loadDetail(path string) {
 	}
 	go func() {
 		var content string
-		if m.api.Get(context.Background(), "skills/content", q, &content) == nil {
-			apply(func() { m.content = content })
-		}
+		err := m.api.Get(context.Background(), "skills/content", q, &content)
+		apply(func() { m.content, m.contentErr = content, err })
 	}()
 	go func() {
 		var tree api.TreeNode
-		if m.api.Get(context.Background(), "skills/tree", q, &tree) == nil {
-			apply(func() { m.tree = &tree })
+		err := m.api.Get(context.Background(), "skills/tree", q, &tree)
+		apply(func() {
+			if m.treeErr = err; err == nil {
+				m.tree = &tree
+			}
+		})
+	}()
+}
+
+// openFolder shows the folder of the skill at skillPath in the file manager.
+func (m *Model) openFolder(skillPath string) {
+	m.actionErr = nil
+	m.changed()
+	shown := m.detailPath
+	go func() {
+		if why := m.postOpen(skillPath); why != "" {
+			m.update(func() {
+				if m.detailPath == shown {
+					m.actionErr = &failure{m.t.T("openFolder"), why, func() { m.openFolder(skillPath) }}
+				}
+			})
 		}
 	}()
 }
 
-// send posts to the API off the UI thread.
-func (m *Model) send(path string, body any) {
-	// shortcut: a failure is silent, report it once the toast component is in kit.
-	go func() { _ = m.api.Post(context.Background(), path, body) }()
+// postOpen returns why skills/open did not work, "" when it did. It reads the
+// body itself: the route answers 200 with the reason as text when it fails
+// (Rocket's Result<(), String>), so the status says nothing.
+func (m *Model) postOpen(skillPath string) string {
+	body, err := json.Marshal(map[string]string{"skill_path": skillPath})
+	if err != nil {
+		return err.Error()
+	}
+	res, err := m.api.HTTP.Post(m.api.Base+"/skills/open", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return reason(err)
+	}
+	defer res.Body.Close()
+	text, err := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+	switch {
+	case err != nil:
+		return err.Error()
+	case len(text) > 0:
+		return string(text)
+	case res.StatusCode >= 300:
+		return res.Status
+	}
+	return ""
 }
