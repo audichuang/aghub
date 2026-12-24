@@ -1,0 +1,56 @@
+// Built only by the e2e workflow (ci/e2e/build.ps1) while the skills page does
+// not show internal/page/skillimport itself: it fills that seam so the create,
+// import and source panels can be driven on Windows. Not shipped.
+package app
+
+import (
+	"context"
+
+	"github.com/audichuang/aghub/go-desktop/internal/api"
+	"github.com/audichuang/aghub/go-desktop/internal/api/query"
+	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
+	"github.com/audichuang/aghub/go-desktop/internal/page/skillimport"
+)
+
+func (m *Model) skillImportPanel(titleKey string) {
+	done := func() { m.panelMode.Set(""); m.changed() }
+	switch titleKey {
+	case "createCustomSkill":
+		skillimport.CreatePanel(m.env, skillimport.CreateOptions{ProjectPath: m.scope.path, OnDone: done})
+	case "importFromFile":
+		skillimport.ImportFolderPanel(m.env, skillimport.FolderOptions{ProjectPath: m.scope.path, OnDone: done})
+	case "importRemoteSource":
+		skillimport.ImportGitPanel(m.env, skillimport.GitOptions{ProjectPath: m.scope.path, OnDone: done})
+	default:
+		m.wiredSource()
+	}
+}
+
+func (m *Model) wiredSource() {
+	coordinate, scope, root := m.source.Get(), m.scope.scope, m.scope.path
+	rows := page.Use(m.env, query.Options[[]api.SourceSummaryResponse]{
+		Key: query.Key{"sources", "wired", scope, root},
+		Fetch: func(ctx context.Context) ([]api.SourceSummaryResponse, error) {
+			res, err := m.env.API.SkillSources(ctx, scope, root)
+			return res.Sources, err
+		},
+	})
+	importing := m.panelMode.Get() == "import-github"
+	row := logic.ResolveSourceRow(rows.State().Data, coordinate)
+	switch {
+	case row == nil:
+		kit.Centered().Children(func() { kit.Text(m.t.T("sourceNotInCurrentScope"), kit.TextSm, kit.LineSm, kit.Muted) })
+	case importing:
+		skillimport.ImportGitPanel(m.env, skillimport.GitOptions{ProjectPath: root, InitialURL: row.SourceURL, OnDone: func() { m.panelMode.Set(""); m.changed() }})
+	default:
+		skillimport.SourceDetail(m.env, skillimport.SourceOptions{
+			Row: skillimport.SourceRow{
+				Source: row.Source, SourceURL: row.SourceURL, SourceType: row.SourceType, IsPrivate: row.IsPrivate,
+				Scope: scope, ProjectRoot: root,
+			},
+			OnImport: func() { m.panelMode.Set("import-github"); m.changed() },
+		})
+	}
+}
