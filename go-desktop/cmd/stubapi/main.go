@@ -1,10 +1,12 @@
-// Command stubapi serves the recorded aghub-api answers on loopback.
+// Command stubapi serves the recorded aghub-api answers on loopback, or puts
+// the same states in front of a running aghub-api with -upstream.
 package main
 
 import (
 	"flag"
 	"log"
 	"net/http"
+	"net/url"
 
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
 )
@@ -15,6 +17,11 @@ func main() {
 	flag.BoolVar(&o.Empty, "empty", false, "no skill installed")
 	flag.BoolVar(&o.Fail, "fail", false, "skill list answers 500")
 	flag.DurationVar(&o.Delay, "delay", 0, "hold back the skill list and locks")
+	flag.Func("upstream", "aghub-api to forward to, as http://127.0.0.1:port", func(v string) (err error) {
+		o.Upstream, err = url.Parse(v)
+		return err
+	})
+	flag.StringVar(&o.Outdated, "outdated", "", "skill to report as updatable (with -upstream)")
 	flag.Parse()
 	log.Fatal(http.ListenAndServe(*addr, stub.New(o)))
 }
