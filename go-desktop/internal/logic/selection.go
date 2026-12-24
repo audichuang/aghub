@@ -1,11 +1,8 @@
 package logic
 
-// hooks/use-multi-select.ts and hooks/use-plugin-install-state.ts.
+// hooks/use-multi-select.ts.
 
-import (
-	"slices"
-	"time"
-)
+import "slices"
 
 // MultiSelect turns the key set a list reports after a click into the selection
 // the app keeps: a plain click selects one, meta toggles, shift takes a range.
@@ -60,12 +57,4 @@ func (m *MultiSelect) Click(selected, reported, ordered []string, shift, meta, g
 		m.last = clicked
 	}
 	return union(outside, next), clicked
-}
-
-// minInstalling keeps a fast install visible.
-const minInstalling = 800 * time.Millisecond
-
-// InstallFeedbackDelay is how long "installing" stays after the install ended.
-func InstallFeedbackDelay(started, now time.Time) time.Duration {
-	return max(0, minInstalling-now.Sub(started))
 }

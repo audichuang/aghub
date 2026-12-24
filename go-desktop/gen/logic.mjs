@@ -46,6 +46,7 @@ const modules = [
 	"lib/utils",
 	"lib/sidebar-navigation",
 	"lib/plugin-version",
+	"lib/preference-write",
 	"lib/store/disabled-agents",
 	"requests/delete-skill",
 	"pages/skills-sh/installed-set",
@@ -179,3 +180,6 @@ for (const file of [
 }
 
 await import("./logic-cases.mjs").then((m) => m.cases(real, record, encode));
+await import("./plugin-install-cases.mjs").then((m) =>
+	m.cases(desktop, record),
+);
