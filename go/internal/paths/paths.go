@@ -1,0 +1,183 @@
+// Package paths resolves directories exactly as the Rust CLI does (the `dirs`
+// crate plus PathBuf semantics). Printed paths must match byte for byte, so
+// joining here never cleans the result.
+package paths
+
+import (
+	"os"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+// DataDirEnv overrides the app data dir.
+const DataDirEnv = "AGHUB_DATA_DIR"
+
+// Home is the user's home directory, "" when there is none.
+//
+// Deviation: on Windows the Rust CLI asks the Known Folder API, which ignores
+// the environment. USERPROFILE is used here so that tests can isolate it.
+func Home() string {
+	if runtime.GOOS == "windows" {
+		return os.Getenv("USERPROFILE")
+	}
+	if h := os.Getenv("HOME"); h != "" {
+		return h
+	}
+	if u, err := user.Current(); err == nil {
+		return u.HomeDir
+	}
+	return ""
+}
+
+// ConfigDir is dirs::config_dir.
+func ConfigDir() string {
+	switch runtime.GOOS {
+	case "windows":
+		return windowsDir("APPDATA", "Roaming")
+	case "darwin":
+		return underHome("Library/Application Support")
+	}
+	return xdgDir("XDG_CONFIG_HOME", ".config")
+}
+
+// DataDir is dirs::data_dir.
+func DataDir() string {
+	switch runtime.GOOS {
+	case "windows", "darwin":
+		return ConfigDir()
+	}
+	return xdgDir("XDG_DATA_HOME", ".local/share")
+}
+
+// DataLocalDir is dirs::data_local_dir.
+func DataLocalDir() string {
+	if runtime.GOOS == "windows" {
+		return windowsDir("LOCALAPPDATA", "Local")
+	}
+	return DataDir()
+}
+
+// windowsDir follows the same USERPROFILE deviation as Home.
+func windowsDir(env, leaf string) string {
+	if v := os.Getenv(env); v != "" {
+		return v
+	}
+	return underHome("AppData/" + leaf)
+}
+
+func xdgDir(env, fallback string) string {
+	if v := os.Getenv(env); filepath.IsAbs(v) {
+		return v
+	}
+	return underHome(fallback)
+}
+
+func underHome(rel string) string {
+	if h := Home(); h != "" {
+		return Join(h, rel)
+	}
+	return ""
+}
+
+// AppDataDir is the ONE app data root: $AGHUB_DATA_DIR, else DataDir()/aghub.
+// Every surface must use this.
+func AppDataDir() string {
+	if dir, ok := os.LookupEnv(DataDirEnv); ok {
+		return dir
+	}
+	base := DataDir()
+	if base == "" {
+		base = os.TempDir()
+	}
+	return Join(base, "aghub")
+}
+
+// Join is PathBuf::join: an absolute elem replaces base, otherwise it is
+// appended as written (no cleaning, no separator rewriting).
+func Join(base, elem string) string {
+	switch {
+	case filepath.IsAbs(elem):
+		return elem
+	case base == "":
+		return elem
+	case os.IsPathSeparator(base[len(base)-1]):
+		return base + elem
+	}
+	return base + string(os.PathSeparator) + elem
+}
+
+// Getwd is the physical working directory. os.Getwd prefers $PWD, which keeps
+// symlinks that the Rust CLI would have resolved.
+func Getwd() (string, error) {
+	return syscall.Getwd()
+}
+
+// FindProjectRoot walks up from start to the first directory holding a skills
+// lock or one of the agents' project markers. "" when there is none.
+func FindProjectRoot(start string, markers []string) string {
+	for dir := start; ; {
+		if info, err := os.Stat(Join(dir, "skills-lock.json")); err == nil && info.Mode().IsRegular() {
+			return dir
+		}
+		if slices.ContainsFunc(markers, func(m string) bool { return Exists(Join(dir, m)) }) {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// Exists is Path::exists (follows symlinks).
+func Exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// ResolveExisting resolves the longest existing prefix through the filesystem
+// (so ".." after a symlink means what the OS says) and treats only the rest
+// lexically. Use it, never filepath.Clean, to compare two paths.
+func ResolveExisting(path string) string {
+	abs := path
+	if !filepath.IsAbs(abs) {
+		if wd, err := Getwd(); err == nil {
+			abs = Join(wd, abs)
+		}
+	}
+	volume := filepath.VolumeName(abs)
+	parts := strings.FieldsFunc(abs[len(volume):], func(r rune) bool {
+		return r < 0x80 && os.IsPathSeparator(byte(r))
+	})
+	root := volume
+	if len(abs) > len(volume) && os.IsPathSeparator(abs[len(volume)]) {
+		root += string(os.PathSeparator)
+	}
+	for split := len(parts); split >= 0; split-- {
+		prefix := root + strings.Join(parts[:split], string(os.PathSeparator))
+		resolved, err := filepath.EvalSymlinks(prefix)
+		if err != nil {
+			continue
+		}
+		return applyLexically(resolved, parts[split:])
+	}
+	return applyLexically(root, parts)
+}
+
+func applyLexically(out string, parts []string) string {
+	for _, part := range parts {
+		switch part {
+		case ".":
+		case "..":
+			out = filepath.Dir(out)
+		default:
+			out = Join(out, part)
+		}
+	}
+	return out
+}
