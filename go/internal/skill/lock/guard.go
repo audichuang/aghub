@@ -99,6 +99,13 @@ type rank struct {
 	path  string
 }
 
+func (s Scope) rank() rank {
+	if s.local {
+		return rank{1, s.LockPath()}
+	}
+	return rank{0, s.LockPath()}
+}
+
 // compare orders global first, then by path component as Rust's PathBuf does,
 // so both builds take two project locks in the same order.
 func (r rank) compare(other rank) int {
@@ -139,10 +146,7 @@ func AcquireTimeout(op string, timeout time.Duration, scopes ...Scope) (*Guard, 
 	deadline := time.Now().Add(timeout)
 	ranks := make([]rank, len(scopes))
 	for i, s := range scopes {
-		ranks[i] = rank{path: s.LockPath()}
-		if s.local {
-			ranks[i].local = 1
-		}
+		ranks[i] = s.rank()
 	}
 	slices.SortFunc(ranks, rank.compare)
 	for _, r := range slices.Compact(ranks) {

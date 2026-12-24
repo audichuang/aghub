@@ -139,11 +139,13 @@ func decodeSkills[E any](f *fields, decode func(any) (E, error)) map[string]E {
 	}
 	out := map[string]E{}
 	for _, name := range o.Keys {
-		entry, err := decode(o.Values[name])
-		if err != nil {
-			f.err = err
+		for _, v := range append(o.overwritten[name], o.Values[name]) {
+			entry, err := decode(v)
+			if err != nil {
+				f.err = err
+			}
+			out[name] = entry
 		}
-		out[name] = entry
 	}
 	return out
 }

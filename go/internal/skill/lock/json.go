@@ -17,14 +17,17 @@ import (
 type Object struct {
 	Keys   []string
 	Values map[string]any
-	// repeated lists keys that occurred more than once: serde rejects a repeated
-	// struct field but takes the last value of a map key.
-	repeated []string
+	// overwritten holds the earlier values of repeated keys: serde rejects a
+	// repeated struct field, and decodes every value of a map key but keeps the last.
+	overwritten map[string][]any
 }
 
 func (o *Object) set(key string, value any) {
-	if _, ok := o.Values[key]; ok {
-		o.repeated = append(o.repeated, key)
+	if old, ok := o.Values[key]; ok {
+		if o.overwritten == nil {
+			o.overwritten = map[string][]any{}
+		}
+		o.overwritten[key] = append(o.overwritten[key], old)
 	} else {
 		o.Keys = append(o.Keys, key)
 	}
@@ -262,7 +265,7 @@ func structFields(v any) *fields {
 func (f *fields) take(name string) (any, bool) {
 	f.known = append(f.known, name)
 	v, ok := f.o.Values[name]
-	if ok && slices.Contains(f.o.repeated, name) {
+	if len(f.o.overwritten[name]) > 0 {
 		f.err = errJSON
 	}
 	return v, ok
