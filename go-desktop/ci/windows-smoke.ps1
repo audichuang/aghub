@@ -35,6 +35,8 @@ Add-Type -Namespace Win -Name Api -MemberDefinition @'
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT rect, int size);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string className, string title);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wp, IntPtr lp);
 [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(uint process);
@@ -186,6 +188,17 @@ function CheckShown($hwnd, [string]$what) {
     $shown = Until { [Win.Api]::IsWindowVisible($hwnd) -and -not [Win.Api]::IsIconic($hwnd) }
     Check $shown "$what shows the window"
 }
+function CheckFront($hwnd, [string]$what) {
+    Check (Until { [Win.Api]::GetForegroundWindow() -eq $hwnd }) "$what brings the window to the front"
+}
+# The names of everything on the taskbar, buttons of windows and tray icons.
+function TaskbarNames {
+    $bar = [Windows.Automation.AutomationElement]::FromHandle([Win.Api]::FindWindow('Shell_TrayWnd', [NullString]::Value))
+    $bar.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name } | Where-Object { $_ }
+}
+# Windows names a window's button after its title and the number of windows.
+function TaskbarButton { TaskbarNames | Where-Object { $_ -match '^aghub\b.*window' } }
 # A second start hands over to the first one and exits.
 function StartAgain([string]$what) {
     $second = Start-Process $exe -PassThru
@@ -213,7 +226,9 @@ function MainWindow($p) {
 }
 function StopApp($p, [string]$run) {
     if (-not $p.HasExited) { $p.Kill() }
-    Get-Content (Join-Path $Out "$run.stderr.log") | ForEach-Object { Say "     $run stderr: $_" }
+    # A process the shell started has no captured output.
+    $log = Join-Path $Out "$run.stderr.log"
+    if (Test-Path $log) { Get-Content $log | ForEach-Object { Say "     $run stderr: $_" } }
 }
 function Bounds($hwnd) {
     $r = [Win.Api+RECT]::new()
@@ -234,10 +249,23 @@ function TrayAndLinks {
         $command = (Get-Item 'HKCU:\Software\Classes\aghub\shell\open\command' -ErrorAction SilentlyContinue)?.GetValue('')
         Check ($command -eq "`"$exe`" `"%1`"") "aghub:// is registered as $command"
 
+        Say "     taskbar: $((TaskbarNames) -join ' | ')"
+        Check (Until { TaskbarButton }) 'the shown window has a taskbar button'
+        Shot 'tray-taskbar-shown' (ScreenRect)
         ClickCaption $hwnd 2
         CheckHidden $p $hwnd 'tray: the minimize button'
+        Check (Until { -not (TaskbarButton) }) 'the minimized window has no taskbar button'
+        Shot 'tray-taskbar-minimized' (ScreenRect)
         StartAgain 'tray:'
         CheckShown $hwnd 'tray: a second start'
+        CheckFront $hwnd 'tray: a second start'
+        Start-Sleep -Seconds 1
+
+        # As the taskbar and the window menu minimize.
+        [void][Win.Api]::PostMessage($hwnd, 0x112, [IntPtr]0xF020, [IntPtr]::Zero) # SC_MINIMIZE
+        CheckHidden $p $hwnd 'tray: SC_MINIMIZE'
+        TrayDoubleClick $p
+        CheckShown $hwnd 'tray: a double click after SC_MINIMIZE'
         Start-Sleep -Seconds 1
 
         ClickCaption $hwnd 0
@@ -272,27 +300,58 @@ function TrayAndLinks {
         Check $got 'a bad link shows a toast'
         WindowShot 'tray-bad-link' $hwnd
 
+        # Quit from the tray with the window minimized into it, as a user
+        # would: the next start must not take the minimized rectangle.
         [void][Win.Api]::SetWindowPos($hwnd, [IntPtr]::Zero, 120, 40, 1100, 700, 0x14) # keep z order, no activation
         Start-Sleep -Seconds 1
         $before = Bounds $hwnd
+        ClickCaption $hwnd 2
+        CheckHidden $p $hwnd 'tray: the minimize button before quitting'
         Quit $p 'tray'
         Check (-not (Select-String -Quiet 'did not take the tray icon' (Join-Path $Out 'tray.stderr.log'))) 'the notification area took the icon'
     }
     finally { StopApp $p 'tray' }
 
-    # The registered command, with the app not running.
-    $p = StartApp 'restore' @('-lang', 'zh-Hant', '"aghub://import?type=skill&source=owner/repo&name=cold-skill"')
+    # A link with the app not running: the shell starts the registered command.
+    Check (-not (Get-Process aghub -ErrorAction SilentlyContinue)) 'no aghub is running before the cold start'
+    Start-Process 'aghub://import?type=skill&source=owner/repo&name=cold-skill'
+    $null = Until { Get-Process aghub -ErrorAction SilentlyContinue }
+    $p = Get-Process aghub -ErrorAction SilentlyContinue | Select-Object -First 1
+    Check ($null -ne $p) 'a link starts the app'
+    if (-not $p) { return }
+    $null = $p.Handle
     try {
         $hwnd = MainWindow $p
         CheckShown $hwnd 'restore: start'
         Start-Sleep -Seconds 3
         $after = Bounds $hwnd
         Check ($after -eq $before) "the window comes back at $after, was $before"
-        $got = Until { Select-String -Quiet -SimpleMatch 'deep link: skill-market-install "cold-skill"' (Join-Path $Out 'restore.stderr.log') }
-        Check $got 'a link starts the app'
+        $got = Until { Select-String -Quiet -SimpleMatch 'deep link: skill-market-install "cold-skill"' $logFile }
+        Check $got "the link that started the app is in $logFile"
+
+        # Maximized survives the tray and a restart.
+        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x43) # topmost, where it is
+        ClickCaption $hwnd 1
+        Check ([Win.Api]::IsZoomed($hwnd)) 'restore: maximize button maximizes'
+        ClickCaption $hwnd 0
+        CheckHidden $p $hwnd 'restore: closing the maximized window'
+        TrayDoubleClick $p
+        CheckShown $hwnd 'restore: a double click on the icon'
+        Check ([Win.Api]::IsZoomed($hwnd)) 'the window comes back from the tray maximized'
+        Start-Sleep -Seconds 1
         Quit $p 'restore'
     }
     finally { StopApp $p 'restore' }
+
+    $p = StartApp 'maximized' @()
+    try {
+        $hwnd = MainWindow $p
+        CheckShown $hwnd 'maximized: start'
+        Start-Sleep -Seconds 3
+        Check ([Win.Api]::IsZoomed($hwnd)) 'the next start is maximized again'
+        Quit $p 'maximized'
+    }
+    finally { StopApp $p 'maximized' }
 }
 
 function StartAtLogin {
@@ -338,6 +397,30 @@ function StartAtLogin {
     }
     $off = Start-Process $exe -ArgumentList '-autostart', 'off' -PassThru -Wait
     Check ($off.ExitCode -eq 0 -and $null -eq (Get-Item $runKey).GetValue('aghub-go-dev')) '-autostart off removes the Run entry'
+
+    # An entry the Tauri build left behind would keep the app starting.
+    foreach ($value in 'on', 'off') {
+        Set-ItemProperty $runKey 'aghub' "$exe --minimized"
+        Start-Process $exe -ArgumentList '-autostart', $value -Wait
+        $entries = Get-Item $runKey
+        $mine = $null -ne $entries.GetValue('aghub-go-dev')
+        Check ($null -eq $entries.GetValue('aghub') -and $mine -eq ($value -eq 'on')) "-autostart $value removes the Tauri build's entry, own entry: $mine"
+    }
+
+    # Turned off in Task Manager stays off.
+    $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+    if (-not (Test-Path $approved)) { New-Item -Force $approved | Out-Null }
+    Set-ItemProperty $runKey 'aghub' "$exe --minimized"
+    Set-ItemProperty $approved 'aghub' ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
+    $p = StartApp 'login-disabled' @()
+    try {
+        $null = MainWindow $p
+        Start-Sleep -Seconds 3
+        $entries = Get-Item $runKey
+        Check ($null -eq $entries.GetValue('aghub') -and $null -eq $entries.GetValue('aghub-go-dev') -and $null -eq (Get-Item $approved).GetValue('aghub')) 'an entry turned off in Task Manager is removed, not turned on'
+        Quit $p 'login-disabled'
+    }
+    finally { StopApp $p 'login-disabled' }
 }
 
 # The Tauri build's preferences file, with the system in light mode.
@@ -455,7 +538,7 @@ try {
     Theme 1
     Run '100-light' @('-lang', 'zh-Hant') 'button' 96 -type -maximize
     # No -lang: what the system's languages give.
-    Run '100-default-lang' @() 'WM_CLOSE' 96
+    Run '100-default-lang' @() 'WM_CLOSE' 96 -type
     Theme 0
     Run '100-dark' @('-lang', 'zh-Hant') 'WM_CLOSE' 96 -type
 

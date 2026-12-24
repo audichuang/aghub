@@ -76,6 +76,7 @@ jobs:
               run: |
                   go run ./cmd/uishots -out out/headless-100 -locale zh-Hant
                   go run ./cmd/uishots -out out/headless-150 -locale zh-Hant -scale 1.5
+                  go run ./cmd/kitgallery -out out/kit
             - name: Run the window
               if: runner.os == 'Windows' && !cancelled()
               shell: pwsh
