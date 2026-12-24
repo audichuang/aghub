@@ -232,7 +232,6 @@ func TestFiveHundredSkills(t *testing.T) {
 	}
 	body, _ := json.Marshal(skills)
 	base := stub.New(stub.Options{})
-	start := time.Now()
 	m, tt := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/agents/all/skills" {
 			w.Write(body)
@@ -240,7 +239,6 @@ func TestFiveHundredSkills(t *testing.T) {
 		}
 		base.ServeHTTP(w, r)
 	}))
-	t.Logf("loaded and drawn in %v", time.Since(start))
 	made := 0
 	for _, s := range skills {
 		if tt.HasExactText(s.Name) {
@@ -263,7 +261,7 @@ func TestFiveHundredSkills(t *testing.T) {
 		t.Fatal("skill-005 is not in view")
 	}
 	at := ui.Point{X: area.X + area.W/2, Y: area.Y}
-	start = time.Now()
+	start := time.Now()
 	for range 200 {
 		tt.Scroll(at, 0, 120)
 		tt.Frame()
