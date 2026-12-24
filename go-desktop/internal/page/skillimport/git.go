@@ -206,10 +206,15 @@ func (g *gitPanel) urlProblem() string {
 	if address == "" {
 		return g.e.T.T("validationUrlRequired")
 	}
-	if !isHTTPS(address) {
-		return g.e.T.T("validationUrlInvalid")
+	if isHTTPS(address) {
+		return ""
 	}
-	return ""
+	invalid := g.e.T.T("validationUrlInvalid")
+	// No locale string says "HTTPS only": the https:// example carries it.
+	if u, err := url.Parse(address); err == nil && u.Scheme != "" && u.Scheme != "https" {
+		return invalid + " " + g.e.T.T("githubRepoUrlPlaceholder")
+	}
+	return invalid
 }
 
 func isHTTPS(address string) bool {
@@ -519,14 +524,16 @@ func (g *gitPanel) previewDialog() {
 // previewSkill is the dialog over one scanned skill.
 func previewSkill(e *page.Env, open *ui.Signal[bool], skill api.GitScanSkillEntry) {
 	t := e.T
-	section := func(title, text string) {
-		if text == "" {
-			return
-		}
+	titled := func(title string, value func()) {
 		ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
 			kit.Text(strings.ToUpper(title), kit.TextXS, kit.LineXS, kit.Muted).Style(s.FontWeight(s.Medium))
-			kit.Text(text, kit.TextSm, kit.LineSm, kit.Foreground).Selectable()
+			value()
 		})
+	}
+	section := func(title, text string) {
+		if text != "" {
+			titled(title, func() { kit.Text(text, kit.TextSm, kit.LineSm, kit.Foreground).Selectable() })
+		}
 	}
 	deref := func(p *string) string {
 		if p == nil {
@@ -539,7 +546,9 @@ func previewSkill(e *page.Env, open *ui.Signal[bool], skill api.GitScanSkillEntr
 			section(t.T("description"), skill.Description)
 			section(t.T("version"), deref(skill.Version))
 			section(t.T("author"), deref(skill.Author))
-			section(t.T("source"), skill.Path)
+			titled(t.T("source"), func() {
+				kit.Text(skill.Path, kit.TextXS, kit.LineXS, kit.Muted).Selectable().Style(s.Font("monospace"))
+			})
 		})
 	}, func() {
 		kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) })
