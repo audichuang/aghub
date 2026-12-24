@@ -348,7 +348,8 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 		v.success(t.T("logConfigSaved"))
 	}
 	kit.Modal(open, kit.ModalOptions{Title: t.T("logRotationSettings"), Width: 400}, func() {
-		ui.Column().Style(s.Gap(kit.Space3), s.PaddingTop(kit.Space1), s.Align(s.Stretch)).Children(func() {
+		// Where a browser puts React's inline labels and inputs, 16 apart.
+		ui.Column().Style(s.Gap(kit.Space4), s.Padding(3, 0), s.Align(s.Stretch)).Children(func() {
 			ui.DynamicOn(problem.Get, func(message string) {
 				if message != "" {
 					v.failed(message, load)
@@ -360,7 +361,7 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 						_, ok := number(value.Get())
 						return !ok
 					}
-					ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
+					ui.Column().Style(s.Align(s.Stretch)).Children(func() {
 						name := kit.Text(label, kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium))
 						in := ui.TextInputBase(value).Keyboard(ui.KeyboardNumber)
 						in.LabelledBy(name).Invalid(invalid)
@@ -371,7 +372,7 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 							s.When(invalid, s.BorderColor(kit.Danger)),
 						)
 						ui.Show(invalid, func() {
-							in.ErrorMessage(kit.Text(fmt.Sprintf("1 – %d", uint32(math.MaxUint32)), kit.TextXS, kit.LineXS, kit.Danger))
+							in.ErrorMessage(kit.Text(fmt.Sprintf("1 – %d", uint32(math.MaxUint32)), kit.TextXS, kit.LineXS, kit.Danger).Style(s.MarginTop(kit.Space1)))
 						})
 					})
 				}

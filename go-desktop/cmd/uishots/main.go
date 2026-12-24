@@ -105,6 +105,7 @@ type scene struct {
 	prefs func(*store.Store) error // seeds the preferences
 	// loading shoots as soon as pages show, without waiting for their data.
 	loading bool
+	gated   bool // with loading: what loads is what pages wait for
 	refused bool // nothing answers at the API's address
 	// act changes the state once it has settled.
 	act func(*app.Model, *ui.Tester) error
@@ -163,6 +164,9 @@ func render(sc scene, dark bool, locale string, scale float32, opts stub.Options
 	var done func() bool
 	if sc.loading {
 		done = model.Ready
+	}
+	if sc.gated {
+		done = func() bool { return true }
 	}
 	if err := model.Settle(tt, done); err != nil {
 		return nil, err
