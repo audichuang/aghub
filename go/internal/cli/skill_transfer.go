@@ -57,6 +57,8 @@ func ensureSkillSlot(t manage.Target) error {
 	return nil
 }
 
+// transferSkill assumes destinations in the source's scope, as the CLI builds
+// them. Rust's lock-owner carry between scopes (API only) is not ported.
 func transferSkill(c *Context, source manage.Locator, destinations []manage.Target) (manage.BatchView, error) {
 	var none manage.BatchView
 	s, err := loadSourceSkill(c, source)
