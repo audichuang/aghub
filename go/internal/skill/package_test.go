@@ -124,6 +124,22 @@ func TestMangledName(t *testing.T) {
 		"CON.txt/a<b. ":    {"CON.txt/a<b. ", "_CON.txt/a-b"},
 		"...":              {"...", "_"},
 		"com¹/lpt0":        {"com¹/lpt0", "_com¹/lpt0"},
+		"conın$":           {"conın$", "conın$"},
+
+		// Prefixes as typed-path 0.13 parses them: one separator, then an
+		// optional share.
+		"//a//b":            {"b", "b"},
+		"//a/b/c":           {"c", "c"},
+		"///a/b":            {"a/b", "a/b"},
+		`\\?\UNC\srv\shr\f`: {"f", "f"},
+		"//?/UNC/srv//f":    {"f", "f"},
+		`\\?\UNC\a/b\c\d`:   {"d", "d"},
+		`\\?\unc\srv\f`:     {"srv/f", "srv/f"},
+		`\\?\C:x\y`:         {"x/y", "x/y"},
+		`\\?\a/b\c`:         {"c", "c"},
+		`\\?\\a`:            {"a", "a"},
+		`\\.\dev\f`:         {"f", "f"},
+		`\\?\`:              {"", ""},
 	} {
 		if unix, win := mangledName(in, false), mangledName(in, true); unix != want[0] || win != want[1] {
 			t.Errorf("%q: %q %q", in, unix, win)
@@ -141,8 +157,26 @@ func TestArchiveParent(t *testing.T) {
 		"a/b/SKILL.md": "a/b", "a./SKILL.md": "a.", "../SKILL.md": "..", "a/../SKILL.md": "a/..", "./SKILL.md": ".", ".//SKILL.md": ".",
 		"././SKILL.md": ".", "/SKILL.md": "/", "//SKILL.md": "/", "/./SKILL.md": "/", "/a/SKILL.md": "/a", "a//b/SKILL.md": "a//b",
 	} {
-		if got := archiveParent(name); got != want {
-			t.Errorf("%q: %q, want %q", name, got, want)
+		for _, windows := range []bool{false, true} {
+			if got, ok := archiveParent(name, windows); !ok || got != want {
+				t.Errorf("%q (windows %t): %q %t, want %q", name, windows, got, ok, want)
+			}
+		}
+	}
+	// Windows prefixes as std::path parses them.
+	for name, want := range map[string]string{
+		"C:SKILL.md": "C:", "C:/SKILL.md": "C:/", `C:\a\SKILL.md`: `C:\a`,
+		"//a/b/SKILL.md": "//a/b/", "//a//SKILL.md": "//a", `\\?\C:\SKILL.md`: `\\?\C:\`,
+		`\\?\a\b/SKILL.md`: `\\?\a\`, `\\.\dev\SKILL.md`: `\\.\dev\`,
+		`\\?\UNC\s\h\x\SKILL.md`: `\\?\UNC\s\h\x`,
+	} {
+		if got, ok := archiveParent(name, true); !ok || got != want {
+			t.Errorf("%q: %q %t, want %q", name, got, ok, want)
+		}
+	}
+	for _, name := range []string{"//a/SKILL.md", `\\?\SKILL.md`, `\\?\UNC\a\SKILL.md`, `\\.\SKILL.md`} {
+		if got, ok := archiveParent(name, true); ok {
+			t.Errorf("%q has parent %q", name, got)
 		}
 	}
 }

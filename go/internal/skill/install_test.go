@@ -36,6 +36,11 @@ func TestDiscoverIgnoresIgnoreFiles(t *testing.T) {
 	if err == nil || err.Error() != `Failed to scan repository for skills: PathNotFound("/nonexistent-x")` {
 		t.Error(err)
 	}
+	// The path is quoted as Rust's Debug does, not as Go's %q.
+	_, err = DiscoverRepoSkills("/no\x1b\u200b", nil, false)
+	if err == nil || err.Error() != `Failed to scan repository for skills: PathNotFound("/no\u{1b}\u{200b}")` {
+		t.Error(err)
+	}
 }
 
 func TestSelectRepoSkills(t *testing.T) {

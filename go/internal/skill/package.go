@@ -195,10 +195,7 @@ func mangledName(name string, windows bool) string {
 	if i := strings.IndexByte(name, 0); i >= 0 {
 		name = name[:i]
 	}
-	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' })
-	if len(name) >= 2 && strings.Trim(name[:2], `/\`) == "" {
-		parts = parts[min(2, len(parts)):] // UNC server and share
-	}
+	parts := strings.FieldsFunc(trimWindowsPrefix(name), func(r rune) bool { return r == '/' || r == '\\' })
 	var out []string
 	for _, part := range parts {
 		for len(part) >= 2 && part[1] == ':' && (part[0]|0x20) >= 'a' && (part[0]|0x20) <= 'z' {
@@ -213,6 +210,62 @@ func mangledName(name string, windows bool) string {
 		out = append(out, part)
 	}
 	return strings.Join(out, "/")
+}
+
+// trimWindowsPrefix drops a leading \\server\share, \\.\device or \\?\ prefix
+// the way typed-path 0.13 parses one. A bare drive is left to the caller.
+func trimWindowsPrefix(name string) string {
+	sep := func(c byte) bool { return c == '/' || c == '\\' }
+	if len(name) < 3 || !sep(name[0]) || !sep(name[1]) {
+		return name
+	}
+	// After exactly \\?\ only "\" separates.
+	if strings.HasPrefix(name, `\\?\`) {
+		sep = func(c byte) bool { return c == '\\' }
+	}
+	// run is the length of the component s starts with.
+	run := func(s string) int {
+		i := 0
+		for i < len(s) && !sep(s[i]) {
+			i++
+		}
+		return i
+	}
+	// serverShare skips a server and, after one separator only, a share.
+	serverShare := func(s string) (string, bool) {
+		n := run(s)
+		if n == 0 {
+			return "", false
+		}
+		if s = s[n:]; s != "" {
+			s = s[1:]
+		}
+		return s[run(s):], true
+	}
+	isAny := func(c byte) bool { return c == '/' || c == '\\' }
+	if len(name) > 3 && name[2] == '?' && isAny(name[3]) {
+		s := name[4:]
+		if len(s) > 3 && s[:3] == "UNC" && sep(s[3]) {
+			if rest, ok := serverShare(s[4:]); ok {
+				return rest
+			}
+		}
+		if len(s) >= 2 && s[1] == ':' && (s[0]|0x20) >= 'a' && (s[0]|0x20) <= 'z' {
+			return s[2:]
+		}
+		if s != "" {
+			return s[run(s):]
+		}
+	}
+	if len(name) > 4 && name[2] == '.' && isAny(name[3]) && !isAny(name[4]) {
+		sep = isAny
+		return name[4+run(name[4:]):]
+	}
+	sep = isAny
+	if rest, ok := serverShare(name[2:]); ok {
+		return rest
+	}
+	return name
 }
 
 // windowsName makes one component writable on Windows.
@@ -248,7 +301,13 @@ func windowsName(s string) string {
 
 func reservedDeviceName(name string) bool {
 	stem, _, _ := strings.Cut(name, ".")
-	stem = strings.ToUpper(strings.TrimRight(stem, " ."))
+	// ASCII only, as to_ascii_uppercase: ToUpper would turn "conın$" into CONIN$.
+	stem = strings.Map(func(r rune) rune {
+		if 'a' <= r && r <= 'z' {
+			return r - 'a' + 'A'
+		}
+		return r
+	}, strings.TrimRight(stem, " ."))
 	switch stem {
 	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$", "CONFIG$":
 		return true
@@ -362,22 +421,80 @@ func ReadSkillMD(skillFile string) (string, error) {
 }
 
 // archiveParent is Rust's Path::parent of an entry name that ends in a normal
-// component. It drops repeated separators and "." at the end but keeps the root,
-// so for "/SKILL.md" the caller looks for "//", which matches nothing.
-func archiveParent(name string) string {
-	root := len(filepath.VolumeName(name))
-	if root < len(name) && os.IsPathSeparator(name[root]) ||
-		root+1 < len(name) && name[root] == '.' && os.IsPathSeparator(name[root+1]) {
+// component, false when the whole name is a Windows prefix. It drops repeated
+// separators and "." at the end but keeps the root, so for "/SKILL.md" the
+// caller looks for "//", which matches nothing.
+func archiveParent(name string, windows bool) (string, bool) {
+	root, verbatim := 0, false
+	if windows {
+		root, verbatim = stdPrefix(name)
+	}
+	if root > 0 && root == len(name) {
+		return "", false
+	}
+	sep := func(c byte) bool { return c == '/' && !verbatim || c == '\\' && windows }
+	if root < len(name) && sep(name[root]) ||
+		root+1 < len(name) && name[root] == '.' && sep(name[root+1]) {
 		root++
 	}
 	i := len(name)
-	for i > root && !os.IsPathSeparator(name[i-1]) {
+	for i > root && !sep(name[i-1]) {
 		i--
 	}
-	for i > root && (os.IsPathSeparator(name[i-1]) || name[i-1] == '.' && (i-1 == root || os.IsPathSeparator(name[i-2]))) {
+	for i > root && (sep(name[i-1]) || name[i-1] == '.' && (i-1 == root || sep(name[i-2]))) {
 		i--
 	}
-	return name[:i]
+	return name[:i], true
+}
+
+// stdPrefix is the length of the Windows prefix Rust's std finds, which is not
+// filepath.VolumeName: a UNC one needs both server and share. After a verbatim
+// (\\?\) one only "\" separates.
+func stdPrefix(name string) (length int, verbatim bool) {
+	sep := func(c byte) bool { return c == '/' || c == '\\' }
+	// next splits s after its first component and one separator.
+	next := func(s string, sep func(byte) bool) (string, string) {
+		for i := range len(s) {
+			if sep(s[i]) {
+				return s[:i], s[i+1:]
+			}
+		}
+		return s, ""
+	}
+	drive := len(name) >= 2 && name[1] == ':' && (name[0]|0x20) >= 'a' && (name[0]|0x20) <= 'z'
+	switch {
+	case len(name) < 2 || !sep(name[0]) || !sep(name[1]):
+		if drive {
+			return 2, false
+		}
+		return 0, false
+	case strings.HasPrefix(name, `\\?\`):
+		backslash := func(c byte) bool { return c == '\\' }
+		rest := name[4:]
+		if len(rest) >= 4 && rest[:3] == "UNC" && sep(rest[3]) {
+			server, after := next(rest[4:], backslash)
+			share, _ := next(after, backslash)
+			if share == "" {
+				return 8 + len(server), true
+			}
+			return 8 + len(server) + 1 + len(share), true
+		}
+		if len(rest) >= 2 && rest[1] == ':' && (rest[0]|0x20) >= 'a' && (rest[0]|0x20) <= 'z' &&
+			(len(rest) == 2 || rest[2] == '\\') {
+			return 6, true
+		}
+		first, _ := next(rest, backslash)
+		return 4 + len(first), true
+	case len(name) >= 4 && name[2] == '.' && sep(name[3]):
+		device, _ := next(name[4:], sep)
+		return 4 + len(device), false
+	}
+	server, after := next(name[2:], sep)
+	share, _ := next(after, sep)
+	if server == "" || share == "" {
+		return 0, false
+	}
+	return 2 + len(server) + 1 + len(share), false
 }
 
 // ParseSkillFile parses a .skill or .zip package.
@@ -399,7 +516,10 @@ func ParseSkillFile(path string) (Skill, error) {
 	}
 	s.Source = Source{SourceSkillFile, path}
 
-	prefix := archiveParent(name)
+	prefix, ok := archiveParent(name, runtime.GOOS == "windows")
+	if !ok {
+		return s, nil // no skill root, so nothing to list
+	}
 	if prefix != "" {
 		prefix += "/"
 	}

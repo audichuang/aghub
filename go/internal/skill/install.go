@@ -2,7 +2,6 @@ package skill
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 
 	"github.com/audichuang/aghub/go/internal/skill/lock"
@@ -45,7 +44,7 @@ func DiscoverRepoSkills(root string, requested []string, installAll bool) ([]Rep
 			if scan.Denied {
 				variant = "PermissionDenied"
 			}
-			return nil, errors.New("Failed to scan repository for skills: " + variant + "(" + strconv.Quote(scan.Path) + ")")
+			return nil, errors.New("Failed to scan repository for skills: " + variant + "(" + rustQuote(scan.Path) + ")")
 		}
 		return nil, err
 	}
