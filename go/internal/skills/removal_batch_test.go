@@ -1,8 +1,9 @@
 package skills
 
-// Ports of the by-name tests of removal/batch.rs and removal/verdict.rs. Left
-// out: by_path_* and across_scopes_* (API routes), the rejected_targets rows
-// (not on the CLI's wire) and the directory walk count (no walk cache here).
+// Ports of the by-name tests of removal/batch.rs and removal/verdict.rs. Those
+// by path and across scopes are in removal_path_test.go. Left out: the
+// rejected_targets rows (not on the CLI's wire) and the directory walk count (no
+// walk cache here).
 
 import (
 	"encoding/json"

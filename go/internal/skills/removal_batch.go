@@ -165,6 +165,13 @@ func (r Remover) skillFor(loaded []model.Skill, name string, allAgents bool) (mo
 // what earlier rows of the batch take.
 func (r Remover) planned(loaded []model.Skill, agent model.AgentType, name string, allAgents, dryRun bool,
 	requested []model.AgentType, prior []string) (removalOutcome, error) {
+	return r.plannedAt(loaded, agent, name, "", allAgents, dryRun, requested, prior)
+}
+
+// plannedAt is planned for the one place at the skill was found, "" for the
+// agent's own directory.
+func (r Remover) plannedAt(loaded []model.Skill, agent model.AgentType, name, at string, allAgents, dryRun bool,
+	requested []model.AgentType, prior []string) (removalOutcome, error) {
 	var none removalOutcome
 	// Taken first when executing: the lookup and the sweep both decide what
 	// goes. A dry run takes none.
@@ -184,7 +191,13 @@ func (r Remover) planned(loaded []model.Skill, agent model.AgentType, name strin
 	}
 	dirs := allSkillDirs(r.root(), r.resources())
 	roots := allowedRoots(dirs, r.root())
-	plan := r.plan(s, referrerDir(agent, r.Scope), dirs, allAgents, requested)
+	ownDir := referrerDir(agent, r.Scope)
+	if at != "" {
+		if ownDir, err = r.readDirOf(at, s, name, requested, roots); err != nil {
+			return none, err
+		}
+	}
+	plan := r.plan(s, ownDir, dirs, allAgents, requested)
 	readDirs := dirs
 	if !allAgents {
 		readDirs = readPaths(agent, r.root(), r.resources())
@@ -721,6 +734,15 @@ func (resp RemovalResponse) Batch(name string, dryRun bool) (batch.AgentView, er
 
 // Single folds the rows into the one answer of a single-agent delete.
 func (resp RemovalResponse) Single(name string, dryRun bool) (DeletePayload, error) {
+	view, err := resp.fold(dryRun)
+	if err != nil {
+		return DeletePayload{}, err
+	}
+	resp.Holders() // not on this wire, but it reads the settings
+	return DeletePayload{RemovalView: view, Type: "skill", Name: name, PruneStatus: resp.prune}, nil
+}
+
+func (resp RemovalResponse) fold(dryRun bool) (RemovalView, error) {
 	outcomes := map[string]bool{}
 	failed, partial := false, false
 	for _, row := range resp.Rows {
@@ -733,7 +755,7 @@ func (resp RemovalResponse) Single(name string, dryRun bool) (DeletePayload, err
 	for _, row := range resp.Rows {
 		refusedPreview := dryRun && row.verdict.kind == verdictRefused
 		if row.Err != nil && !row.absentNoop() && !refusedPreview && row.verdict.kind != verdictPartial && (dryRun || !removed) {
-			return DeletePayload{}, row.Err
+			return RemovalView{}, row.Err
 		}
 		view.Executed = view.Executed || row.executed
 		view.NeedsConfirm = view.NeedsConfirm || row.needsConfirm
@@ -766,6 +788,5 @@ func (resp RemovalResponse) Single(name string, dryRun bool) (DeletePayload, err
 		view.Outcome = removalAbsent
 	}
 	view.Success = view.Outcome != removalPartial && !partial
-	resp.Holders() // not on this wire, but it reads the settings
-	return DeletePayload{RemovalView: view, Type: "skill", Name: name, PruneStatus: resp.prune}, nil
+	return view, nil
 }

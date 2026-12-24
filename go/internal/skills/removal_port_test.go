@@ -1,7 +1,7 @@
 package skills
 
-// The rest of the unit tests of removal.rs. The by_path_* ones are left out:
-// removal by path is an API route, which the CLI does not have.
+// The rest of the unit tests of removal.rs. The by_path_* ones are in
+// removal_path_test.go.
 
 import (
 	"os"
