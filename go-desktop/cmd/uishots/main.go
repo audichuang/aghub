@@ -41,12 +41,17 @@ func main() {
 	full := flag.String("api", "", "aghub-api with skills installed, as http://127.0.0.1:port")
 	empty := flag.String("empty-api", "", "aghub-api with none, required with -api")
 	outdated := flag.String("outdated", "", "skill to report as updatable (with -api)")
+	locale := flag.String("locale", "en-US", "language of dates and of the fonts drawing Chinese; the React baseline is en-US")
+	scale := flag.Float64("scale", 1, "device pixels per DIP (not with -react)")
 	flag.Parse()
 	if (*full == "") != (*empty == "") {
 		log.Fatal("-api and -empty-api go together")
 	}
 	if *out == "" {
 		log.Fatal("-out is required")
+	}
+	if *react != "" && *scale != 1 {
+		log.Fatal("-react compares at -scale 1 only")
 	}
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
@@ -74,7 +79,7 @@ func main() {
 				}
 				o.Upstream, o.Outdated = u, *outdated
 			}
-			img, err := render(state, theme == "dark", o)
+			img, err := render(state, theme == "dark", *locale, float32(*scale), o)
 			if err != nil {
 				log.Fatalf("%s: %v", name, err)
 			}
@@ -86,7 +91,7 @@ func main() {
 	}
 }
 
-func render(state string, dark bool, opts stub.Options) (*image.RGBA, error) {
+func render(state string, dark bool, locale string, scale float32, opts stub.Options) (*image.RGBA, error) {
 	server := httptest.NewServer(stub.New(opts))
 	defer func() {
 		server.CloseClientConnections()
@@ -101,7 +106,8 @@ func render(state string, dark bool, opts stub.Options) (*image.RGBA, error) {
 	tt := ui.NewTester(model.View, width, height)
 	defer tt.Close()
 	// The baseline is a browser of this locale, which dates follow.
-	tt.SetLocale("en-US")
+	tt.SetLocale(locale)
+	tt.SetScale(scale)
 	tt.SetDark(dark)
 	var done func() bool
 	if state == "loading" {
