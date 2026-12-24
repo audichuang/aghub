@@ -35,12 +35,6 @@ func helper() (int, bool) {
 	line := strings.Join(os.Args[1:], " ")
 	// The builds check that an added marketplace shows up in the list.
 	added := filepath.Join(os.Getenv("USERPROFILE"), ".claude", "winfail-added")
-	if strings.HasPrefix(line, "plugin marketplace add ") {
-		if err := os.WriteFile(added, []byte("y"), 0o644); err != nil {
-			os.Stderr.WriteString(err.Error())
-			return 1, true
-		}
-	}
 	switch {
 	case line == "plugin list --json":
 		os.Stdout.WriteString(installedList)
@@ -67,6 +61,13 @@ func helper() (int, bool) {
 			os.Remove(temp)
 			os.Stderr.WriteString(err.Error())
 			return 1, true
+		}
+		// Listed only once everything else of the add is done.
+		if strings.HasPrefix(line, "plugin marketplace add ") {
+			if err := os.WriteFile(added, []byte("y"), 0o644); err != nil {
+				os.Stderr.WriteString(err.Error())
+				return 1, true
+			}
 		}
 	}
 	return 0, true

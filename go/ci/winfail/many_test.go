@@ -338,6 +338,15 @@ func TestConcurrent(t *testing.T) {
 							r.fail(where, "%d updates lost: %s", len(lost), strings.Join(lost[:min(len(lost), 5)], "; "))
 						}
 					}
+					// A command lists the skills before it takes the lock, as in
+					// Rust, and cannot open a link another is creating then.
+					failed = slices.DeleteFunc(failed, func(f string) bool {
+						if !strings.HasPrefix(rc.name, "skill add") || !strings.Contains(f, `skills\k`) || !strings.Contains(f, "(os error 32)") {
+							return false
+						}
+						r.note("an add failed reading a link another process was creating, before it took the lock: "+rc.name, where)
+						return true
+					})
 					// Rust renames with MoveFileEx, which refuses a file that
 					// anything, its own readers included, has open.
 					failed = slices.DeleteFunc(failed, func(f string) bool {

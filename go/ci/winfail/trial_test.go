@@ -36,10 +36,12 @@ func attempt(t testing.TB, bin string, c command, f fault, target string, place 
 	return o
 }
 
-// partial is a batch that did some rows: running it again is refused for those
-// already there, so only the files say whether it worked.
+// partial is a rerun of a command that had done some or all of its work: a
+// batch is refused for the rows already there, a marketplace add for the entry
+// already listed. Only the files say whether it worked.
 func partial(res result) bool {
-	return strings.Contains(res.stdout, " ok, ") && strings.Contains(res.stdout, " failed")
+	return strings.Contains(res.stdout, " ok, ") && strings.Contains(res.stdout, " failed") ||
+		strings.Contains(res.stderr, "the marketplace list shows no new entry")
 }
 
 // broken lists what a run did against the rules every write keeps.
