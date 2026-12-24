@@ -1,6 +1,7 @@
 // Command paritygate runs `go test -json ./...` from the module root and fails
-// when the tests fail, when internal/parity executed no case, or when any test of
-// any package skipped that ci/parity-skips.txt does not allow on this OS.
+// when the tests fail, when internal/parity executed no case, when any test of
+// any package skipped that ci/parity-skips.txt does not allow on this OS, or
+// when the file allows one here that ran: a merge can bring a stale entry back.
 package main
 
 import (
@@ -70,7 +71,7 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 	}
 
 	executed := 0
-	var skipped, refused []string
+	var skipped, refused, stale []string
 	for name, action := range results {
 		if action == "skip" {
 			skipped = append(skipped, name)
@@ -78,6 +79,9 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 				refused = append(refused, name)
 			}
 			continue
+		}
+		if allows(allowed, name) {
+			stale = append(stale, name)
 		}
 		if pkg, _, _ := strings.Cut(name, " "); !strings.HasSuffix(pkg, parityPackage) {
 			continue
@@ -96,6 +100,7 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 	}
 	slices.Sort(skipped)
 	slices.Sort(refused)
+	slices.Sort(stale)
 
 	summary := fmt.Sprintf("### Tests\n\nexecuted parity cases: %d, skipped tests: %d\n", executed, len(skipped))
 	for _, name := range skipped {
@@ -106,6 +111,9 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 	}
 	if len(refused) > 0 {
 		return summary, fmt.Errorf("skipped without an allow list entry: %s", strings.Join(refused, ", "))
+	}
+	if len(stale) > 0 {
+		return summary, fmt.Errorf("allowed to skip here but ran, remove the entry: %s", strings.Join(stale, ", "))
 	}
 	return summary, nil
 }

@@ -147,6 +147,11 @@ func gitSandbox(s *sandbox, rewrite map[string]string) {
 	}
 	s.write(config, content.String())
 	s.Vars["GIT_CONFIG_GLOBAL"], s.Vars["GIT_CONFIG_NOSYSTEM"] = config, "1"
+	addGit(s)
+}
+
+// addGit puts git on the sandbox PATH, which on Windows holds only System32.
+func addGit(s *sandbox) {
 	if runtime.GOOS == "windows" {
 		git, err := exec.LookPath("git")
 		if err != nil {

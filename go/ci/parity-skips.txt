@@ -105,8 +105,7 @@ windows internal/parity TestSkillWritesDiskFull/update # no file size limit to f
 windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit to fake a full disk with
 windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
 #
-# repair: a failure is provoked with mode bits, or the case needs file symlinks or git.
-windows internal/parity TestRepairModes/links_inside_a_legacy_skill # file symlinks need a privilege and modes do not exist
+# repair: a failure is provoked with mode bits.
 windows internal/parity TestRepairModes/one_unreadable_skill # mode bits cannot deny access
 windows internal/parity TestRepairModes/unreadable_file_in_a_legacy_skill # mode bits cannot deny access
 windows internal/parity TestRepairModes/unreadable_fork # mode bits cannot deny access
@@ -114,8 +113,6 @@ windows internal/parity TestRepairModes/unwritable_shared_slot # mode bits canno
 windows internal/parity TestRepairModes/unwritable_quarantine # mode bits cannot deny access
 windows internal/parity TestRepairModes/unwritable_compat_dir # mode bits cannot deny access
 windows internal/parity TestRepairModes/unreadable_compat_dir # mode bits cannot deny access
-windows internal/parity TestRepairModes/relative_chain # relative links need a privilege
-windows internal/parity TestRepairModes/git_tracked_source # the sandbox PATH has no git on Windows
 #
 windows internal/parity TestSourceSync/unwritable_lock # mode bits cannot deny writing
 windows internal/parity TestSourceSync/unwritable_lock_rename # mode bits cannot deny writing
