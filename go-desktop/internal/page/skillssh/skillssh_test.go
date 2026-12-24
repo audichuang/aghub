@@ -126,7 +126,7 @@ func hides(t *testing.T, p pagetest.Page, unwanted ...string) {
 // until waits for a request's answer to reach the screen.
 func until(t *testing.T, p pagetest.Page, ok func() bool) {
 	t.Helper()
-	for range 500 {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		p.Advance(50 * time.Millisecond)
 		if ok() {
 			return
@@ -302,7 +302,11 @@ func TestNextPageFailure(t *testing.T) {
 		return p.HasText("rate limited")
 	})
 	s.set(func(s *spy) { s.answer = all })
-	click(t, p, "重試")
+	// The row is made before it is scrolled into view.
+	until(t, p, func() bool {
+		p.Wheel(ui.Point{X: 600, Y: 300}, 0, 400, true, 0)
+		return p.Click("重試") == nil
+	})
 	until(t, p, func() bool { return !p.HasText("rate limited") })
 	scrollTo(t, p, "row-129")
 }
