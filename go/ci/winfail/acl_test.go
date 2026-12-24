@@ -3,6 +3,9 @@
 package winfail
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -27,7 +30,12 @@ func icacls(args ...string) {
 // deny adds a deny entry for this account, which applies to administrators too.
 func deny(w *world, path, rights string) {
 	icacls(path, "/deny", sid+":"+rights)
-	w.undo = append(w.undo, func() { icacls(path, "/remove:d", sid) })
+	w.undo = append(w.undo, func() {
+		// The run may have deleted the file.
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			icacls(path, "/remove:d", sid)
+		}
+	})
 }
 
 func denied(rights string) fault {

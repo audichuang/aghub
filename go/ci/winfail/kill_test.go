@@ -3,11 +3,13 @@
 package winfail
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"maps"
 	"math/rand/v2"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -36,6 +38,8 @@ type console struct {
 	input   windows.Handle
 	pc      windows.Handle
 	closed  chan struct{}
+	said    *bytes.Buffer // complete only after wait
+	drained chan struct{}
 }
 
 // start runs exe in a new pseudo console. A process group of its own takes
@@ -49,9 +53,11 @@ func start(exe string, args, env []string, dir string, group bool) *console {
 	windows.CloseHandle(outWrite)
 	// Drained all along: a full pipe would block the console, and closing it.
 	output := os.NewFile(uintptr(outRead), "console output")
+	said, drained := &bytes.Buffer{}, make(chan struct{})
 	go func() {
-		io.Copy(io.Discard, output)
+		io.Copy(said, output)
 		output.Close()
+		close(drained)
 	}()
 	attributes, err := windows.NewProcThreadAttributeList(1)
 	check(err)
@@ -74,7 +80,7 @@ func start(exe string, args, env []string, dir string, group bool) *console {
 	var pi windows.ProcessInformation
 	check(windows.CreateProcess(nil, line, nil, nil, false, flags, &block[0], cwd, &si.StartupInfo, &pi))
 	windows.CloseHandle(pi.Thread)
-	return &console{process: pi.Process, pid: pi.ProcessId, input: inWrite, pc: pc}
+	return &console{process: pi.Process, pid: pi.ProcessId, input: inWrite, pc: pc, said: said, drained: drained}
 }
 
 // hangUp closes the console, as closing the terminal window does.
@@ -106,10 +112,13 @@ func (c *console) wait() uint32 {
 	check(windows.GetExitCodeProcess(c.process, &code))
 	c.hangUp()
 	<-c.closed
+	<-c.drained
 	windows.CloseHandle(c.input)
 	windows.CloseHandle(c.process)
 	return code
 }
+
+var crash = regexp.MustCompile(`(fatal error|panic:|Exception|unexpected fault)[^\r\n\x1b]{0,80}`)
 
 type killMethod struct {
 	name  string
@@ -247,8 +256,13 @@ func killOne(t *testing.T, r *report, bin string, c command, ref reference, m ki
 	// Anything else is a crash: say what was being done to the process.
 	if code != 0 && code != terminated && code != controlExit {
 		stats.odd[fmt.Sprintf("%#x, %s, signalled %t, at %s", code, m.name, signalled, at.Round(time.Millisecond))]++
+		// What the process printed about its own crash, if anything.
+		if said := crash.FindString(p.said.String()); said != "" {
+			stats.odd[fmt.Sprintf("%#x printed %q", code, said)]++
+		}
 	}
-	if !signalled || code != terminated && code != controlExit {
+	// A crash on the way out is a kill too, and what it left is checked.
+	if !signalled || code == 0 {
 		stats.finished++
 		return nil
 	}
@@ -272,7 +286,7 @@ func killOne(t *testing.T, r *report, bin string, c command, ref reference, m ki
 	// The next normal run works.
 	rerun := w.run(bin, c.args)
 	again := judge(before, ref.after, w.snapshot())
-	if !again.new || !v.new && rerun.code != 0 {
+	if !again.new || !v.new && rerun.code != 0 && !partial(rerun) {
 		bad = append(bad, fmt.Sprintf("the next run does not work: %s %s", rerun, strings.Join(again.torn, "; ")))
 	}
 	for _, line := range c.follow {

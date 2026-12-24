@@ -40,6 +40,7 @@ func helper() (int, bool) {
 		}
 		temp := path + ".claude-tmp"
 		if err := os.WriteFile(temp, []byte(strings.Replace(string(old), "false", "true", 1)), 0o644); err != nil {
+			os.Remove(temp)
 			os.Stderr.WriteString(err.Error())
 			return 1, true
 		}

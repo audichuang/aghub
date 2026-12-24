@@ -134,6 +134,10 @@ func TestLinks(t *testing.T) {
 						continue
 					}
 					for _, kind := range group.kinds {
+						// No command starts in a folder that is not there.
+						if target == "$P" && kind.name == "broken junction" {
+							continue
+						}
 						compare(t, r, c.name+" | "+kind.name+" | "+target, c, func(w *world) {
 							path := w.real(target)
 							if _, err := os.Lstat(path); err != nil {
@@ -174,6 +178,10 @@ func TestNoLinksVolume(t *testing.T) {
 			for _, c := range commands {
 				t.Run(c.name, func(t *testing.T) {
 					r.t = t
+					if slices.ContainsFunc(c.prep, func(line string) bool { return strings.HasPrefix(line, "-p ") }) {
+						r.note("cannot be set up here: the Rust build refuses the install it starts from", c.name)
+						return
+					}
 					probe := newWorld(t, projectOn(root))
 					probe.setup(c)
 					res := probe.run(goBin, c.args)

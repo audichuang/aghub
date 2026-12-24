@@ -150,7 +150,9 @@ func (w *world) environ() []string {
 		"APPDATA":        filepath.Join(home, "AppData", "Roaming"),
 		"LOCALAPPDATA":   filepath.Join(home, "AppData", "Local"),
 		"AGHUB_DATA_DIR": w.data,
-		"PATH":           filepath.Join(w.root, "bin") + ";" + filepath.Join(os.Getenv("SystemRoot"), "System32"),
+		// Without it Rust finds no claude.exe.
+		"PATHEXT": ".COM;.EXE;.BAT;.CMD",
+		"PATH":    filepath.Join(w.root, "bin") + ";" + filepath.Join(os.Getenv("SystemRoot"), "System32"),
 	}
 	for _, key := range []string{"SystemRoot", "TEMP", "TMP"} {
 		env[key] = os.Getenv(key)
@@ -219,7 +221,7 @@ var variable = []struct {
 	pattern *regexp.Regexp
 	with    string
 }{
-	{regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?`), "<TIME>"},
+	{regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?`), "<TIME>"},
 	{regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`), "<UUID>"},
 	{regexp.MustCompile(`\.tmp[A-Za-z0-9]{6}\b`), ".tmpXXXXXX"},
 	{regexp.MustCompile(`\.lock\.[A-Za-z0-9]+\b`), ".lock.X"},

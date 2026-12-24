@@ -338,6 +338,15 @@ func TestConcurrent(t *testing.T) {
 							r.fail(where, "%d updates lost: %s", len(lost), strings.Join(lost[:min(len(lost), 5)], "; "))
 						}
 					}
+					// Rust renames with MoveFileEx, which refuses a file that
+					// anything, its own readers included, has open.
+					failed = slices.DeleteFunc(failed, func(f string) bool {
+						if !strings.Contains(f, " by "+oracleBin+":") || !strings.Contains(f, "Access is denied") {
+							return false
+						}
+						r.note("Rust's rename refuses a config file another process is reading: "+rc.name, where)
+						return true
+					})
 					if len(failed) > 0 {
 						if rustFailed {
 							r.note("failed in "+mix.name+" too: "+rc.name, fmt.Sprint(len(failed), " failed, e.g. ", failed[0]))

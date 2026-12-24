@@ -36,6 +36,12 @@ func attempt(t testing.TB, bin string, c command, f fault, target string, place 
 	return o
 }
 
+// partial is a batch that did some rows: running it again is refused for those
+// already there, so only the files say whether it worked.
+func partial(res result) bool {
+	return strings.Contains(res.stdout, " ok, ") && strings.Contains(res.stdout, " failed")
+}
+
 // broken lists what a run did against the rules every write keeps.
 func broken(ref reference, o outcome) []string {
 	var out []string
@@ -53,7 +59,7 @@ func broken(ref reference, o outcome) []string {
 	}
 	// The next normal run works.
 	again := judge(o.before, ref.after, o.again)
-	if !again.new || !v.new && o.rerun.code != 0 {
+	if !again.new || !v.new && o.rerun.code != 0 && !partial(o.rerun) {
 		out = append(out, "the next run does not work: "+o.rerun.String()+" "+strings.Join(again.torn, "; "))
 	}
 	return out
@@ -80,7 +86,7 @@ func scenario(t testing.TB, r *report, c command, ref reference, f fault, target
 	case same:
 	case len(bad) > 0:
 	default:
-		if reason := deliberate(ref, ours, rust, rustBad); reason != "" {
+		if reason := deliberate(where, ref, ours, rust, rustBad); reason != "" {
 			r.note("deliberately differs: "+reason, where)
 			return
 		}
