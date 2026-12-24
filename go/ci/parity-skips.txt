@@ -141,3 +141,5 @@ windows internal/parity TestSkillRemovals/lock_cannot_be_written_in_text # the f
 windows internal/parity TestSkillRemovals/prune_lock_unreadable_disk # the fixture takes away unix file modes
 windows internal/parity TestSkillRemovals/prune_lock_cannot_write_the_project # the fixture takes away unix file modes
 windows internal/parity TestSkillMoves/move_cannot_take_the_master # the fixture takes away unix file modes
+windows internal/parity TestSkillMoves/unreadable_holder_blocks_the_master # the fixture takes away unix file modes
+windows internal/parity TestSkillMoves/link_that_cannot_be_unlinked # the fixture takes away unix file modes

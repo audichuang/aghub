@@ -55,19 +55,3 @@ func TestSimilar(t *testing.T) {
 		}
 	}
 }
-
-// Not comparable with the oracle: it has these commands implemented.
-func TestUnportedCommandsFail(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	for _, args := range [][]string{
-		{"-a", "claude,codex", "add", "skills", "-n", "x"},
-		{"transfer", "skill", "--from-agent", "jb", "--name", "x", "--to", "codex", "cursor"},
-		{"reconcile", "skill", "--from-agent", "claude", "--name", "x", "--add", "codex,cursor", "--add", "kiro"},
-	} {
-		var stdout, stderr bytes.Buffer
-		code := Run(append([]string{"--json"}, args...), &stdout, &stderr)
-		if code != 1 || !strings.Contains(stdout.String(), "not implemented in the Go build yet") {
-			t.Errorf("%v: exit %d\n%s%s", args, code, &stdout, &stderr)
-		}
-	}
-}
