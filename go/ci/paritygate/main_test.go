@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"os"
 	"strings"
 	"testing"
 )
@@ -36,5 +37,17 @@ func TestGate(t *testing.T) {
 	}
 	if _, err := parseAllow("linux internal/parity TestB", "linux"); err == nil {
 		t.Error("an entry without a reason was accepted")
+	}
+}
+
+// CI is the only place that runs the gate, so a merge that leaves the list
+// unreadable has to fail here first.
+func TestAllowListParses(t *testing.T) {
+	text, err := os.ReadFile("../parity-skips.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseAllow(string(text), "windows"); err != nil {
+		t.Fatal(err)
 	}
 }
