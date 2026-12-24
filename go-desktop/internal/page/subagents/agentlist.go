@@ -71,6 +71,16 @@ type agentList struct {
 	empty    string
 }
 
+// mark draws a result's icon as a picture of its own, not with kit.Icon, to
+// work around MyGo beta.15: a disabled row paints into a cached layer, an icon
+// drawn for the first time sits in room of the glyph atlas that the next frame
+// hands out again, and the layer then showed whatever came after it there.
+func mark(icon string, color s.Color, label string) {
+	ui.Image(kit.SVG(icon)).Label(label).Style(
+		s.Width(14), s.Height(14), s.TextColor(color), s.NoShrink(true), s.AlignSelf(s.Start),
+	)
+}
+
 func (v *view) agentList(l agentList) {
 	t := v.e.T
 	if len(l.agents) == 0 {
@@ -103,9 +113,9 @@ func (v *view) agentList(l agentList) {
 							case pending:
 								kit.Spin(kit.Icon("ArrowPath", 14, kit.Muted), time.Second).Label(t.T("applying")).Style(s.AlignSelf(s.Start))
 							case succeeded:
-								kit.Icon("CheckCircle", 14, kit.Success).Label(t.T("done")).Style(s.AlignSelf(s.Start))
+								mark("CheckCircle", kit.Success, t.T("done"))
 							case refused:
-								kit.Icon("XCircle", 14, kit.Danger).Label(t.T("unknownError")).Style(s.AlignSelf(s.Start))
+								mark("XCircle", kit.Danger, t.T("unknownError"))
 								if u.state.err != "" {
 									kit.Text(u.state.err, kit.TextXS, kit.LineXS, kit.Danger).Role(ui.RoleAlert).Label(u.state.err)
 								}

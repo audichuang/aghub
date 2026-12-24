@@ -1,6 +1,7 @@
 package subagents_test
 
 import (
+	"bytes"
 	"net/http"
 	"slices"
 	"strings"
@@ -154,6 +155,34 @@ func (s screen) same(got []string, want ...string) {
 	s.t.Helper()
 	if !slices.Equal(got, want) {
 		s.t.Errorf("wrote\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// sameRepainted fails when the agent row of name shows other pixels than it
+// does painted anew, as when MyGo's layer keeps a stale icon (see mark).
+func (s screen) sameRepainted(name string) {
+	s.t.Helper()
+	s.Advance(time.Second)
+	var row ui.Rect
+	for _, n := range s.AccessAll() {
+		if n.Role == ui.RoleCheckBox && n.Name == name {
+			row = n.Bounds
+		}
+	}
+	pixels := func() (b []byte) {
+		img := s.Image()
+		for y := int(row.Y); y < int(row.Y+row.H); y++ {
+			o := img.PixOffset(int(row.X), y)
+			b = append(b, img.Pix[o:o+int(row.W)*4]...)
+		}
+		return b
+	}
+	shown := pixels()
+	s.SetScale(2)
+	s.SetScale(1)
+	s.Advance(100 * time.Millisecond)
+	if len(shown) == 0 || !bytes.Equal(pixels(), shown) {
+		s.t.Errorf("the row of %s changes as it is painted anew", name)
 	}
 }
 
@@ -506,6 +535,7 @@ func TestTransferPartlyAndRefused(t *testing.T) {
 	s.press(t9n.T("transfer"))
 	s.shows(t9n.T("agentChangesFailed", "success", 1, "failed", 1))
 	s.shows("Permission denied (os error 13)")
+	s.sameRepainted("Claude Code")
 
 	s.net.Set(answer("GET", "scope=project", "list.project"), refuse("POST", "transfer", "server went away"))
 	s.wait("the destination read again", func() bool { b, ok := s.button(t9n.T("transfer")); return ok && !b.Disabled })
