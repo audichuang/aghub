@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -293,9 +294,11 @@ func TestRepairModes(t *testing.T) {
 			s.symlink("../../.claude/skills/alpha", s.at("proj/.agents/skills/alpha"))
 		}), steps: previewAndCommit("-p")},
 		{name: "git tracked source", fixture: project(legacy, func(s *sandbox) {
+			addGit(s)
 			git := func(args ...string) {
 				cmd := exec.Command("git", append([]string{"-C", s.Project}, args...)...)
-				cmd.Env = []string{"HOME=" + s.Home, "PATH=/usr/bin:/bin", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
+				cmd.Env = []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SystemRoot=" + os.Getenv("SystemRoot"),
+					"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
 				if out, err := cmd.CombinedOutput(); err != nil {
 					s.t.Fatalf("git %v: %v\n%s", args, err, out)
 				}
@@ -305,8 +308,10 @@ func TestRepairModes(t *testing.T) {
 			git("add", "--", ".agents/skills/alpha/SKILL.md")
 		}), steps: previewAndCommit("-p")},
 	}
+	// The others take access away with mode bits.
+	portable := []string{"links inside a legacy skill", "relative chain", "git tracked source"}
 	for i := range cases {
-		cases[i].unixOnly = true
+		cases[i].unixOnly = !slices.Contains(portable, cases[i].name)
 	}
 	repairCases(t, cases)
 }
