@@ -260,7 +260,7 @@ func TestRemoveAtRefusesDotDotAndTheSkillsRoot(t *testing.T) {
 	}{
 		{"trailing, project shared slot", "agents", false, "/.agents/skills/y/..", "'..'"},
 		{"trailing, project private slot", "cursor", false, "/.cursor/skills/y/..", "'..'"},
-		{"trailing, global shared slot", "agents", true, "/.agents/skills/y/..", "'..'"},
+		{"global trailing", "agents", true, "/.agents/skills/y/..", "'..'"},
 		{"middle", "agents", false, "/.agents/skills/y/../z", "'..'"},
 		{"before the root, trailing", "agents", false, "/foo/../.agents/skills/y/..", "'..'"},
 		{"before the root", "agents", false, "/foo/../.agents/skills/y", "'..'"},
@@ -272,6 +272,7 @@ func TestRemoveAtRefusesDotDotAndTheSkillsRoot(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, root := project(t)
 			if c.global {
+				windowsHomeIgnoresEnv(t)
 				r, root = removerFor(""), os.Getenv("HOME")
 			}
 			dir := filepath.Join(root, "."+c.folder, "skills")
