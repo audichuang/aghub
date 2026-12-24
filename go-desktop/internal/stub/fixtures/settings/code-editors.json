@@ -1,0 +1,26 @@
+[
+	{
+		"id": "vs_code",
+		"name": "VS Code",
+		"installed": true,
+		"path": "/Applications/Visual Studio Code.app"
+	},
+	{
+		"id": "cursor",
+		"name": "Cursor",
+		"installed": true,
+		"path": "/Applications/Cursor.app"
+	},
+	{
+		"id": "zed",
+		"name": "Zed",
+		"installed": true,
+		"path": "/Applications/Zed.app"
+	},
+	{
+		"id": "windsurf",
+		"name": "Windsurf",
+		"installed": false,
+		"path": null
+	}
+]
