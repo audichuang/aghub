@@ -72,13 +72,11 @@ func (v *view) detail(key string) {
 							})
 						})
 						if len(ids) > 0 {
-							ui.Column().Style(s.Align(s.Stretch), s.Padding(kit.Space3, 0)).Children(func() {
-								kit.Section(t.T("agents"), func() {
-									ui.Row().Style(s.Wrap(true), s.Gap(kit.Space2)).Children(func() {
-										for _, id := range ids {
-											agentChip(id, d.agents.Name(id))
-										}
-									})
+							kit.Section(t.T("agents"), func() {
+								ui.Row().Style(s.Wrap(true), s.Gap(kit.Space2)).Children(func() {
+									for _, id := range ids {
+										agentChip(id, d.agents.Name(id))
+									}
 								})
 							})
 						}
@@ -165,7 +163,8 @@ func (v *view) delete(key string, done func()) {
 				failures = append(failures, logic.BulkFailedItem{Name: item.Name, Agent: *item.Agent, Error: errs[i].Error()})
 			}
 		}
-		v.reread()
+		// As React, the outcome does not wait for the lists to be read again.
+		defer v.e.Queries.SubAgentsWritten()
 		v.e.Post(func() {
 			v.deleting.Set(false)
 			done()
