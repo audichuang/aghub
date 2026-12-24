@@ -11,6 +11,8 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
+	"github.com/audichuang/aghub/go-desktop/internal/page/connections"
 	"github.com/audichuang/aghub/go-desktop/internal/page/project"
 )
 
@@ -24,23 +26,16 @@ func (m *Model) sidebar() {
 	open := ui.NewSignal(true)
 	adding := ui.NewSignal(false)
 	project.CreateDialog(e, adding)
-	ui.Column().Role(ui.RoleNavigation).Style(
+	nav := ui.Column().Role(ui.RoleNavigation).Style(
 		s.Width(240), s.NoShrink(true), s.Padding(kit.Space3), s.Align(s.Stretch),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
-	).Children(func() {
+	)
+	page.TourAnchor(e, "sidebar", nav).Children(func() {
+		connections.For(e).Switcher()
+
 		// Each part is remade only when what it shows changes, or an open
 		// menu would close whenever any query answered.
-		connections := func() string {
-			m.version.Get()
-			var key strings.Builder
-			for _, c := range e.Connections() {
-				key.WriteString(c.ID + "\x00" + c.Label + "\n")
-			}
-			return key.String()
-		}
-		ui.DynamicOn(connections, func(string) { m.connectionSwitcher() })
-
-		nav := func() string {
+		entries := func() string {
 			m.version.Get()
 			key := e.Router.Path()
 			items, _ := e.Sidebar()
@@ -51,7 +46,7 @@ func (m *Model) sidebar() {
 			}
 			return key
 		}
-		ui.DynamicOn(nav, func(key string) {
+		ui.DynamicOn(entries, func(key string) {
 			path, ids, _ := strings.Cut(key, "\n")
 			ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Stretch), s.MarginTop(kit.Space2)).Children(func() {
 				for _, id := range strings.Split(ids, "\n") {
@@ -60,7 +55,10 @@ func (m *Model) sidebar() {
 						continue
 					}
 					item := logic.SidebarEntries[i]
-					m.navItem(m.t.T(item.LabelKey), sidebarIcons[id], item.Href, logic.IsSidebarHrefActive(path, item.Href))
+					el := m.navItem(m.t.T(item.LabelKey), sidebarIcons[id], item.Href, logic.IsSidebarHrefActive(path, item.Href))
+					if item.Tour != "" {
+						page.TourAnchor(e, item.Tour, el)
+					}
 				}
 			})
 		})
@@ -68,11 +66,13 @@ func (m *Model) sidebar() {
 		m.projectList(open, adding)
 		ui.Spacer()
 		settings := func() bool { return logic.IsSidebarHrefActive(e.Router.Path(), "/settings") }
-		ui.DynamicOn(settings, func(active bool) { m.navItem(m.t.T("settings"), "Cog6Tooth", "/settings", active) })
+		ui.DynamicOn(settings, func(active bool) {
+			page.TourAnchor(e, "nav-settings", m.navItem(m.t.T("settings"), "Cog6Tooth", "/settings", active))
+		})
 	})
 }
 
-func (m *Model) navItem(label, icon, href string, active bool) {
+func (m *Model) navItem(label, icon, href string, active bool) ui.Element {
 	color, weight, bg := kit.Muted, s.Regular, s.Transparent
 	if active {
 		color, weight, bg = kit.Foreground, s.Medium, kit.Surface
@@ -89,56 +89,7 @@ func (m *Model) navItem(label, icon, href string, active bool) {
 		kit.Icon(icon, 16, color)
 		kit.Line(label, kit.TextSm, kit.LineSm, color).Style(s.FontWeight(weight))
 	})
-}
-
-// notPorted answers a menu item whose dialog is still to be ported.
-func (m *Model) notPorted() {
-	m.env.Toast(kit.ToastOptions{Status: kit.StatusWarning, Title: "Not ported yet"})
-}
-
-func (m *Model) connectionSwitcher() {
-	connections := ui.Untrack(m.env.Connections)
-	active := m.env.Connection
-	label := func(c logic.Connection) string {
-		if c.ID == logic.LocalConnectionID {
-			return m.t.T("connLocal")
-		}
-		return c.Label
-	}
-	// Only this machine can be active until switching is ported, and it is
-	// connected for as long as the frame shows.
-	dot := func(on bool) {
-		color := kit.Muted
-		if on {
-			color = kit.Success
-		}
-		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(color), s.NoShrink(true))
-	}
-	current := m.t.T("connLocal")
-	items := []kit.MenuItem{{Header: m.t.T("connSelectConnection")}}
-	for _, c := range connections {
-		on := c.ID == active
-		item := kit.MenuItem{Label: label(c), Checked: func() bool { return on }, Leading: func() { dot(on) }}
-		if on {
-			current = item.Label
-		} else {
-			item.OnClick = m.notPorted
-		}
-		items = append(items, item)
-	}
-	items = append(items, kit.MenuItem{Separator: true},
-		kit.MenuItem{Label: m.t.T("connManageConnections"), Icon: "Cog6Tooth", OnClick: m.notPorted})
-
-	button := ui.ButtonBase().Style(
-		s.Height(36), s.PaddingLeft(kit.Space4), s.PaddingRight(kit.Space3_5), s.Gap(kit.Space2), s.Radius(kit.RadiusCard),
-		s.Background(kit.Default), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer),
-	).Label(m.t.T("connSwitcherLabel"))
-	button.Children(func() {
-		dot(true)
-		kit.Line(current, kit.TextSm, kit.LineSm, kit.AccentSoftForeground).Style(s.FontWeight(s.Medium), s.Grow(1), s.Basis(s.Px(0)))
-		kit.Icon("ChevronUpDown", 16, kit.Muted)
-	})
-	kit.Dropdown(button, items, 216)
+	return el
 }
 
 func (m *Model) projectList(open, adding *ui.Signal[bool]) {
@@ -156,7 +107,8 @@ func (m *Model) projectList(open, adding *ui.Signal[bool]) {
 				}
 			})
 		})
-		kit.IconButton("Plus", 12, 20, kit.Muted, m.t.T("addProject"), func() { adding.Set(true) }).Style(s.Radius(4))
+		page.TourAnchor(e, "project-add",
+			kit.IconButton("Plus", 12, 20, kit.Muted, m.t.T("addProject"), func() { adding.Set(true) }).Style(s.Radius(4)))
 	})
 	shown := func() string {
 		m.version.Get()
