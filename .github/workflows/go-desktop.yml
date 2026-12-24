@@ -70,7 +70,7 @@ jobs:
             - name: Run the window
               if: runner.os == 'Windows' && !cancelled()
               shell: pwsh
-              timeout-minutes: 10
+              timeout-minutes: 15
               run: ./ci/windows-smoke.ps1 -Bin bin -Out out
             - name: Upload images and logs
               if: runner.os == 'Windows' && !cancelled()
