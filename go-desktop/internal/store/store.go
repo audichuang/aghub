@@ -55,9 +55,29 @@ func pathFor(goos string, env func(string) string, home func() (string, error)) 
 type Store struct {
 	path string
 	mu   sync.Mutex
+	// webStorage reads the Tauri webview's settings; nil for none.
+	webStorage func() map[string]string
 }
 
+// Open is the file at path alone, with no webview to take settings over from.
 func Open(path string) *Store { return &Store{path: path} }
+
+// OpenDefault is the file of the installed app, beside its webview's data.
+func OpenDefault() (*Store, error) {
+	return openFor(runtime.GOOS, os.Getenv, os.UserHomeDir)
+}
+
+func openFor(goos string, env func(string) string, home func() (string, error)) (*Store, error) {
+	path, err := pathFor(goos, env, home)
+	if err != nil {
+		return nil, err
+	}
+	s := Open(path)
+	if dir, err := webStoragePath(goos, env, home); err == nil {
+		s.webStorage = func() map[string]string { return readWebStorage(goos, dir) }
+	}
+	return s, nil
+}
 
 type document = map[string]json.RawMessage
 
