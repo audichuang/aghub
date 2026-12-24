@@ -11,7 +11,11 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT ?? "playwright-core");
 const out = path.resolve(process.argv[2]);
 const dist = path.join(import.meta.dirname, "dist");
-const types = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html" };
+const types = {
+	".js": "text/javascript",
+	".css": "text/css",
+	".html": "text/html",
+};
 export const sheets = [
 	"buttons",
 	"fields",
@@ -46,15 +50,20 @@ try {
 		const file = path.join(dist, name === "/" ? "index.html" : name);
 		await route.fulfill({
 			body: await readFile(file),
-			contentType: types[path.extname(file)] ?? "application/octet-stream",
+			contentType:
+				types[path.extname(file)] ?? "application/octet-stream",
 		});
 	});
 	for (const theme of ["light", "dark"]) {
 		for (const sheet of sheets) {
 			await page.goto(`http://gallery/?sheet=${sheet}&theme=${theme}`);
-			await page.waitForSelector("body[data-ready]", { state: "attached" });
+			await page.waitForSelector("body[data-ready]", {
+				state: "attached",
+			});
 			await page.waitForTimeout(700);
-			await page.screenshot({ path: path.join(out, `${sheet}-${theme}.png`) });
+			await page.screenshot({
+				path: path.join(out, `${sheet}-${theme}.png`),
+			});
 		}
 	}
 } finally {

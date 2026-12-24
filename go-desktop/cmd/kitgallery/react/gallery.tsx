@@ -140,7 +140,12 @@ function Buttons() {
 				return (
 					<div key={v}>
 						{forces.map((force, col) => (
-							<At key={col} x={24 + col * 130} y={y} force={force}>
+							<At
+								key={col}
+								x={24 + col * 130}
+								y={y}
+								force={force}
+							>
 								<Button variant={v}>{names[row]}</Button>
 							</At>
 						))}
@@ -179,12 +184,22 @@ function Buttons() {
 				</Button>
 			</At>
 			<At x={24} y={424}>
-				<Button isIconOnly size="sm" variant="ghost" aria-label="Remove">
+				<Button
+					isIconOnly
+					size="sm"
+					variant="ghost"
+					aria-label="Remove"
+				>
 					<XMarkIcon className="size-4" />
 				</Button>
 			</At>
 			<At x={72} y={424} force="hover">
-				<Button isIconOnly size="sm" variant="ghost" aria-label="Remove">
+				<Button
+					isIconOnly
+					size="sm"
+					variant="ghost"
+					aria-label="Remove"
+				>
 					<XMarkIcon className="size-4" />
 				</Button>
 			</At>
@@ -199,7 +214,12 @@ function Buttons() {
 				</Button>
 			</At>
 			<At x={216} y={424}>
-				<Button isIconOnly size="lg" variant="tertiary" aria-label="Tags">
+				<Button
+					isIconOnly
+					size="lg"
+					variant="tertiary"
+					aria-label="Tags"
+				>
 					<TagIcon className="size-4" />
 				</Button>
 			</At>
@@ -309,7 +329,13 @@ function Fields() {
 			<At x={c(1)} y={448} w={248}>
 				<Search value="doc" />
 			</At>
-			<At x={c(2)} y={448} w={248} force="focus" on=".search-field__group">
+			<At
+				x={c(2)}
+				y={448}
+				w={248}
+				force="focus"
+				on=".search-field__group"
+			>
 				<Search value="doc" />
 			</At>
 			<At x={c(0)} y={500} w={248}>
@@ -574,13 +600,18 @@ function Pages() {
 	return (
 		<Tabs defaultSelectedKey="agents">
 			<Tabs.ListContainer>
-				<Tabs.List aria-label="Settings sections" className="inline-flex w-auto">
-					{["Appearance", "Agents", "Integrations", "Logs"].map((t) => (
-						<Tabs.Tab key={t} id={t.toLowerCase()}>
-							{t}
-							<Tabs.Indicator />
-						</Tabs.Tab>
-					))}
+				<Tabs.List
+					aria-label="Settings sections"
+					className="inline-flex w-auto"
+				>
+					{["Appearance", "Agents", "Integrations", "Logs"].map(
+						(t) => (
+							<Tabs.Tab key={t} id={t.toLowerCase()}>
+								{t}
+								<Tabs.Indicator />
+							</Tabs.Tab>
+						),
+					)}
 				</Tabs.List>
 			</Tabs.ListContainer>
 			{["appearance", "agents", "integrations", "logs"].map((id) => (
@@ -632,7 +663,13 @@ function TabsAndTable() {
 
 function Display() {
 	const c = (col: number) => 24 + col * 100;
-	const colors = ["default", "accent", "success", "warning", "danger"] as const;
+	const colors = [
+		"default",
+		"accent",
+		"success",
+		"warning",
+		"danger",
+	] as const;
 	return (
 		<>
 			{colors.map((color, i) => (
@@ -660,7 +697,11 @@ function Display() {
 				</div>
 			))}
 			<At x={24} y={144} w={420}>
-				<TagGroup aria-label="Tags" selectionMode="single" defaultSelectedKeys={["b"]}>
+				<TagGroup
+					aria-label="Tags"
+					selectionMode="single"
+					defaultSelectedKeys={["b"]}
+				>
 					<TagGroup.List className="flex-wrap">
 						<Tag id="a">personal</Tag>
 						<Tag id="b">selected</Tag>
@@ -710,7 +751,13 @@ function Display() {
 }
 
 function Alerts() {
-	const statuses = ["default", "accent", "success", "warning", "danger"] as const;
+	const statuses = [
+		"default",
+		"accent",
+		"success",
+		"warning",
+		"danger",
+	] as const;
 	return (
 		<>
 			{statuses.map((status, i) => (
@@ -803,7 +850,10 @@ function Dialog() {
 	return (
 		<Modal.Backdrop isOpen>
 			<Modal.Container>
-				<Modal.Dialog className="sm:max-w-[420px]" aria-label="Edit tags">
+				<Modal.Dialog
+					className="sm:max-w-[420px]"
+					aria-label="Edit tags"
+				>
 					<Modal.CloseTrigger />
 					<Modal.Header>
 						<Modal.Heading>Edit tags for pdf</Modal.Heading>
@@ -831,10 +881,13 @@ function Confirm({ pending }: { pending?: boolean }) {
 					<AlertDialog.CloseTrigger />
 					<AlertDialog.Header>
 						<AlertDialog.Icon status="danger" />
-						<AlertDialog.Heading>Delete provider?</AlertDialog.Heading>
+						<AlertDialog.Heading>
+							Delete provider?
+						</AlertDialog.Heading>
 					</AlertDialog.Header>
 					<AlertDialog.Body>
-						This removes the provider and its key. You can't undo this.
+						This removes the provider and its key. You can't undo
+						this.
 					</AlertDialog.Body>
 					<AlertDialog.Footer>
 						<Button variant="tertiary" isDisabled={pending}>
@@ -875,7 +928,11 @@ function Menu() {
 							<UserGroupIcon className="size-4 text-muted" />
 							<Label>Manage agents</Label>
 						</Dropdown.Item>
-						<Dropdown.Item id="delete" textValue="Delete" variant="danger">
+						<Dropdown.Item
+							id="delete"
+							textValue="Delete"
+							variant="danger"
+						>
 							<TrashIcon className="size-4 text-danger" />
 							<Label>Delete</Label>
 						</Dropdown.Item>
@@ -919,7 +976,12 @@ function Tip() {
 	return (
 		<At x={200} y={120}>
 			<Tooltip isOpen delay={0}>
-				<Button isIconOnly size="sm" variant="ghost" aria-label="Refresh">
+				<Button
+					isIconOnly
+					size="sm"
+					variant="ghost"
+					aria-label="Refresh"
+				>
 					<ArrowPathIcon className="size-4" />
 				</Button>
 				<Tooltip.Content>Refresh the list</Tooltip.Content>
@@ -1006,15 +1068,27 @@ function Patterns() {
 								2/14
 							</span>
 							<div className="flex items-center gap-2">
-								<Button variant="secondary" size="sm" className="min-h-[32px]">
+								<Button
+									variant="secondary"
+									size="sm"
+									className="min-h-[32px]"
+								>
 									<UserGroupIcon className="size-4 mr-1.5" />
 									Manage agents
 								</Button>
-								<Button variant="secondary" size="sm" className="min-h-[32px]">
+								<Button
+									variant="secondary"
+									size="sm"
+									className="min-h-[32px]"
+								>
 									<TagIcon className="size-4 mr-1.5" />
 									Manage tags
 								</Button>
-								<Button variant="danger" size="sm" className="min-h-[32px]">
+								<Button
+									variant="danger"
+									size="sm"
+									className="min-h-[32px]"
+								>
 									<TrashIcon className="size-4 mr-1.5" />
 									Delete selected
 								</Button>

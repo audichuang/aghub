@@ -9,7 +9,11 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT ?? "playwright-core");
 const dist = path.join(import.meta.dirname, "dist");
-const types = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html" };
+const types = {
+	".js": "text/javascript",
+	".css": "text/css",
+	".html": "text/html",
+};
 
 const browser = await chromium.launch();
 try {
@@ -22,7 +26,8 @@ try {
 		const file = path.join(dist, name === "/" ? "index.html" : name);
 		await route.fulfill({
 			body: await readFile(file),
-			contentType: types[path.extname(file)] ?? "application/octet-stream",
+			contentType:
+				types[path.extname(file)] ?? "application/octet-stream",
 		});
 	});
 	const wait = () => page.waitForTimeout(350);
@@ -80,14 +85,20 @@ try {
 	const select = ".select__trigger";
 	const value = async () => page.locator(select).innerText();
 	for (const [open, keys] of [
-		["Enter", ["ArrowDown", "ArrowDown", "ArrowUp", "Home", "End", "Enter"]],
+		[
+			"Enter",
+			["ArrowDown", "ArrowDown", "ArrowUp", "Home", "End", "Enter"],
+		],
 		["Space", ["ArrowUp", "Escape"]],
 		["ArrowDown", ["Escape"]],
 		["ArrowUp", ["c", "l", "Enter"]],
 	]) {
 		await to(select);
 		await press(open);
-		await log(`select: ${open}`, `open=${await count("[role=listbox]:visible >> nth=1") >= 0}`);
+		await log(
+			`select: ${open}`,
+			`open=${(await count("[role=listbox]:visible >> nth=1")) >= 0}`,
+		);
 		for (const k of keys) {
 			await press(k);
 			await log(`select: ${k}`, `value=${await value()}`);
@@ -96,22 +107,48 @@ try {
 
 	await reset();
 	await to('button:has-text("Open menu")');
-	for (const k of ["Enter", "ArrowDown", "ArrowDown", "ArrowDown", "End", "Home", "Escape", "ArrowDown", "Tab"]) {
+	for (const k of [
+		"Enter",
+		"ArrowDown",
+		"ArrowDown",
+		"ArrowDown",
+		"End",
+		"Home",
+		"Escape",
+		"ArrowDown",
+		"Tab",
+	]) {
 		await press(k);
 		await log(`menu: ${k}`, `open=${await count("[role=menu]")}`);
 	}
 
 	await reset();
 	await to("[role=tab][aria-selected=true]");
-	const tab = () => page.locator("[role=tab][aria-selected=true]").innerText();
-	for (const k of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "Home", "End", "Tab"]) {
+	const tab = () =>
+		page.locator("[role=tab][aria-selected=true]").innerText();
+	for (const k of [
+		"ArrowRight",
+		"ArrowRight",
+		"ArrowRight",
+		"ArrowLeft",
+		"Home",
+		"End",
+		"Tab",
+	]) {
 		await press(k);
 		await log(`tabs: ${k}`, `selected=${await tab()}`);
 	}
 
 	await reset();
 	await to("[role=radio], [data-slot=toggle-button]");
-	for (const k of ["ArrowRight", "ArrowRight", "ArrowRight", "Space", "Tab", "Shift+Tab"]) {
+	for (const k of [
+		"ArrowRight",
+		"ArrowRight",
+		"ArrowRight",
+		"Space",
+		"Tab",
+		"Shift+Tab",
+	]) {
 		await press(k);
 		await log(`toggles: ${k}`);
 	}
@@ -135,7 +172,18 @@ try {
 	await to(`${many} [role=option]`);
 	const chosen = () =>
 		page.locator(`${many} [aria-selected=true]`).allInnerTexts();
-	for (const k of ["ArrowDown", "Space", "ArrowDown", "Space", "ArrowDown", "Home", "End", "Enter", "Escape", "Tab"]) {
+	for (const k of [
+		"ArrowDown",
+		"Space",
+		"ArrowDown",
+		"Space",
+		"ArrowDown",
+		"Home",
+		"End",
+		"Enter",
+		"Escape",
+		"Tab",
+	]) {
 		await press(k);
 		await log(`listbox: ${k}`, `chosen=${await chosen()}`);
 	}
@@ -153,7 +201,10 @@ try {
 	await to(search);
 	await page.keyboard.type("doc");
 	await press("Escape");
-	await log("search: type doc, Escape", `value=${await page.locator(search).inputValue()}`);
+	await log(
+		"search: type doc, Escape",
+		`value=${await page.locator(search).inputValue()}`,
+	);
 } finally {
 	await browser.close();
 }

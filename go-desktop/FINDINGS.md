@@ -66,6 +66,49 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 `POST skills/open`（`skills/edit` 同樣寫法）回傳 `Result<(), String>`，Rocket 對 `Err` 也回 200、原因放內文，React 版因此當成功。
 2.44.3 實測：不存在的路徑回 200 與 `Failed to open folder: …`。原生版以「內文非空」判定失敗。
 
+## 共用元件（internal/kit）
+
+重拍：`PLAYWRIGHT=<playwright-core> cmd/kitgallery/react/build.sh <react>`（真的 HeroUI 元件，在暫存目錄建置），
+再 `go run ./cmd/kitgallery -react <react> -out <native>`。圖在 `.agent-work/go-rewrite/ui-shots/U2-kit`。
+兩邊同一座標，880x560、淺深各 18 張；不同像素淺色 0.11–4.71%、深色 0.11–3.62%（門檻同上），剩下的多是文字低約 1px。
+鍵盤與焦點行為的基準是 `react/behaviour.mjs` 在 Chromium 實測，`internal/kit/behaviour_test.go` 照它斷言。
+
+| 用法                  | kit                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| Button、CloseButton   | `Button`、`PendingButton`、`IconOnly`、`IconButton`（帶 tooltip）、`CloseButton`      |
+| TextField、Form       | `Field`、`Input`、`TextArea`、`Label`、`Description`、`ErrorText`、`Form`、`Fieldset` |
+| SearchField           | `SearchField`、`SearchFieldSecondary`                                                 |
+| Select、ListBox       | `SelectBox`、`ListBox`（單選、多選）、`TagGroup`                                      |
+| 勾選、開關、切換鈕    | `Checkbox`、`CheckboxMixed`、`CheckboxGroup`、`Switch`、`ToggleGroup`                 |
+| Tabs、Table           | `Tabs`、`Table`                                                                       |
+| Chip、Avatar 等       | `StatusChip`、`Avatar`、`HSeparator`、`VSeparator`、`Spinner`、`SpinnerColor`         |
+| Alert、空狀態、錯誤   | `Notice`、`Empty`、`ErrorState`                                                       |
+| 覆蓋層                | `Modal`、`AlertDialog`、`Dropdown`、`Toasts`／`Toast`                                 |
+| Accordion、Disclosure | `AccordionGroup`、`Disclosure`                                                        |
+| 其他                  | `KeyValueEditor`、`FloatingBar`                                                       |
+
+原型頁面仍用舊的 `Select`（系統選單）、`Accordion`、`Alert`，簽名沒動；新頁面用上表。
+`ListBox`、`TagGroup`、`SelectBox` 的選項在建立時固定，非同步資料要包 `ui.DynamicOn`。
+
+跟 React 版不同或沒做的：
+
+- `Table`：Tab 逐一走列內按鈕，沒有 React Aria 的方向鍵格線導覽。
+- toast 是收合堆疊，沒比對過 hover、滑掉手勢與進出動畫。
+- Accordion 分隔線內縮固定 12px（MyGo 沒有百分比 margin／padding 可用在這裡）。
+- 沒有 `text-balance`：`Empty` 的說明換行位置不同。
+- `SearchField` 的 label 同時當 placeholder 與無障礙名稱。
+- 沒移植（app 各用一次、不在清單）：NumberField、ScrollShadow、InputGroup、Link、Surface；
+  env 編輯器的「從剪貼簿匯入」是頁面自己的按鈕，呼叫 `KeyValues.Set`。
+- React 版的 `ToggleButtonGroup.Separator` 畫在整組左緣（看起來是它的小毛病），原生版沒畫。
+- 沒做：螢幕閱讀器實測、真的輸入法打字（只有 Tester 的 `Compose`）、Windows 執行、開真視窗。
+
+MyGo 的坑（改元件前看）：
+
+- `s.LightDark(a, a)` 回傳一般色，`Pair()` 給零值；拿去混色會變透明或灰。
+- `DrawOver` 只在那個元素自己重畫時更新：焦點環要畫在拿焦點的元素上，不能畫在它的子元素。
+- `s.Invalid`、`s.Focused` 等狀態只收常數、不能互相套；後面的狀態蓋前面的（Invalid 蓋 Focused）。
+- `Selected()` 會畫主題的選取底色，自訂外觀用 `AccessSelected`。
+
 ## 測試對照
 
 `internal/api/testdata` 是真 aghub-api 2.44.3 的回應（說明文字截短），型別要解得出來；更新檢查是
