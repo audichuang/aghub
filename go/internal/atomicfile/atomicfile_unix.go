@@ -13,6 +13,9 @@ import (
 
 func hardLinked(_ string, info fs.FileInfo) bool { return info.Sys().(*syscall.Stat_t).Nlink > 1 }
 
+// Rename is os.Rename; an open file is replaced anyway here.
+func Rename(from, to string) error { return os.Rename(from, to) }
+
 // giveOwner makes temp belong to the owner and group of info.
 func giveOwner(info fs.FileInfo, temp string) error {
 	want := info.Sys().(*syscall.Stat_t)

@@ -3,12 +3,16 @@
 package paths
 
 import (
+	"os"
 	"path/filepath"
 	"syscall"
 )
 
 // Errno is the system error the Rust build reports; Go invents none here.
 func Errno(errno syscall.Errno) syscall.Errno { return errno }
+
+// ReadFile is std::fs::read.
+func ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
 
 // Known folders exist on Windows only; callers check runtime.GOOS first.
 func knownFolder(folder) string { return "" }

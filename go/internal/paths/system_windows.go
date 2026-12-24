@@ -1,6 +1,9 @@
 package paths
 
 import (
+	"io"
+	"io/fs"
+	"os"
 	"syscall"
 	"unsafe"
 )
@@ -20,6 +23,27 @@ var (
 			Data4: [8]byte{0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91}},
 	}
 )
+
+const shareAll = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
+
+// ReadFile is std::fs::read. Unlike os.ReadFile it shares delete, so a reader
+// does not block the write renaming a new file over this one, and it asks for no
+// backup semantics: a directory is denied, and an enabled backup privilege opens
+// nothing the ACL refuses.
+func ReadFile(path string) ([]byte, error) {
+	failed := func(err error) ([]byte, error) { return nil, &fs.PathError{Op: "open", Path: path, Err: err} }
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return failed(err)
+	}
+	h, err := syscall.CreateFile(name, syscall.GENERIC_READ, shareAll, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return failed(err)
+	}
+	file := os.NewFile(uintptr(h), path)
+	defer file.Close()
+	return io.ReadAll(file)
+}
 
 // knownFolder is what the `dirs` crate asks: USERPROFILE and APPDATA do not
 // override it.
@@ -61,7 +85,6 @@ func Canonicalize(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	const shareAll = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
 	h, err := syscall.CreateFile(name, 0, shareAll, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		return "", err

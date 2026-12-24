@@ -12,6 +12,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// held is Windows only: no unix handle refuses a rename.
+func held(error) bool { return false }
+
 // copyBytes copies a regular file's content and permissions.
 func copyBytes(from, to string) error {
 	in, err := os.Open(from)

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
@@ -114,7 +115,8 @@ func replaceFile(path string, content []byte) error {
 	if !hardLinked(target) {
 		// A folder that takes no new file, or an owner this user cannot give,
 		// still lets Rust write the file.
-		if err = swapIn(target, content); !errors.Is(err, fs.ErrPermission) {
+		// The same for a folder held so that nothing can be renamed into it.
+		if err = swapIn(target, content); !errors.Is(err, fs.ErrPermission) && !held(err) {
 			return err
 		}
 	}
@@ -146,7 +148,7 @@ func swapIn(target string, content []byte) error {
 	if err := overwrite(tmp, content); err != nil {
 		return err
 	}
-	return os.Rename(tmp, target)
+	return atomicfile.Rename(tmp, target)
 }
 
 // writeInPlace keeps the old text in a file beside target until the new one is

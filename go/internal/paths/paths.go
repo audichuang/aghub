@@ -4,7 +4,6 @@
 package paths
 
 import (
-	"io/fs"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -16,19 +15,6 @@ import (
 
 // DataDirEnv overrides the app data dir.
 const DataDirEnv = "AGHUB_DATA_DIR"
-
-// ReadFile is std::fs::read. Windows cannot open a directory there
-// (ERROR_ACCESS_DENIED), while Go opens it and fails on the read with
-// "Incorrect function".
-func ReadFile(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
-	if err != nil && runtime.GOOS == "windows" {
-		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
-			err = &fs.PathError{Op: "open", Path: path, Err: syscall.Errno(5)}
-		}
-	}
-	return data, err
-}
 
 // folder is a Windows known folder.
 type folder int

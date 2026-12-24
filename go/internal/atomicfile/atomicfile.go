@@ -79,7 +79,7 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 			return err
 		}
 	}
-	return os.Rename(name, path)
+	return Rename(name, path)
 }
 
 // randomSuffix is six alphanumerics, the tempfile crate's shape.

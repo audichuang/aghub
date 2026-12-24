@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"errors"
 	"os"
 	"unsafe"
 
@@ -30,6 +31,9 @@ func copyFile(from, to string) error {
 func copyXattrs(_, _ string) {}
 
 func copyOwner(_, _ string) error { return nil }
+
+// held reports that another process's open handle refused a rename.
+func held(err error) bool { return errors.Is(err, windows.ERROR_SHARING_VIOLATION) }
 
 // hardLinked reports whether path's file has another name.
 func hardLinked(path string) bool {
