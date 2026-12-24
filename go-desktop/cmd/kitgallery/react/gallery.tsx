@@ -2,9 +2,12 @@
 // same place as there: cell(col, row) is the whole layout.
 import {
 	ArrowPathIcon,
+	BookOpenIcon,
 	ComputerDesktopIcon,
+	EyeIcon,
 	MoonIcon,
 	PlusIcon,
+	ServerIcon,
 	SunIcon,
 	TagIcon,
 	TrashIcon,
@@ -17,6 +20,7 @@ import {
 	AlertDialog,
 	Avatar,
 	Button,
+	Card,
 	Checkbox,
 	CheckboxGroup,
 	Chip,
@@ -28,14 +32,20 @@ import {
 	FieldError,
 	Fieldset,
 	Form,
+	Header,
 	Input,
+	InputGroup,
 	Label,
+	Link,
 	ListBox,
 	Modal,
+	NumberField,
+	ScrollShadow,
 	SearchField,
 	Select,
 	Separator,
 	Spinner,
+	Surface,
 	Switch,
 	Table,
 	Tabs,
@@ -1148,6 +1158,255 @@ function Forms() {
 	);
 }
 
+function Port(props: { value?: number; invalid?: boolean }) {
+	return (
+		<NumberField
+			aria-label="Port"
+			className="w-full"
+			minValue={1}
+			maxValue={65535}
+			defaultValue={props.value}
+			isInvalid={props.invalid}
+		>
+			<NumberField.Group>
+				<NumberField.DecrementButton />
+				<NumberField.Input placeholder="22" />
+				<NumberField.IncrementButton />
+			</NumberField.Group>
+		</NumberField>
+	);
+}
+
+function Secret() {
+	return (
+		<InputGroup className="w-full" variant="secondary">
+			<InputGroup.Input
+				type="password"
+				aria-label="API key"
+				placeholder="Enter API key"
+				defaultValue="secret"
+			/>
+			<InputGroup.Suffix className="pr-0">
+				<Button isIconOnly aria-label="Show" size="sm" variant="ghost">
+					<EyeIcon className="size-4" />
+				</Button>
+			</InputGroup.Suffix>
+		</InputGroup>
+	);
+}
+
+function TokenLink() {
+	return (
+		<div className="flex">
+			<Link className="text-xs font-normal">Generate token</Link>
+		</div>
+	);
+}
+
+function Extras() {
+	const c = (col: number) => 24 + col * 272;
+	return (
+		<>
+			<At x={c(0)} y={24} w={192}>
+				<Port />
+			</At>
+			<At x={c(1)} y={24} w={192}>
+				<Port value={2222} />
+			</At>
+			<At x={c(2)} y={24} w={192} force="focus" on=".number-field__group">
+				<Port value={22} />
+			</At>
+			<At x={c(0)} y={76} w={192}>
+				<Port value={65535} />
+			</At>
+			<At x={c(1)} y={76} w={192}>
+				<Port invalid />
+			</At>
+			<At x={c(0)} y={128} w={248}>
+				<Secret />
+			</At>
+			<At x={c(1)} y={128} w={248} force="hover" on=".input-group">
+				<Secret />
+			</At>
+			<At x={c(0)} y={184}>
+				<TokenLink />
+			</At>
+			<At x={c(1)} y={184} force="hover" on=".link">
+				<TokenLink />
+			</At>
+			<At x={c(2)} y={184} force="focus" on=".link">
+				<TokenLink />
+			</At>
+			<At x={c(0)} y={220} w={300}>
+				<Card>
+					<Card.Header>
+						<Card.Title>Claude Code</Card.Title>
+						<Card.Description>Detected via CLI</Card.Description>
+					</Card.Header>
+					<Card.Content>Two skills installed.</Card.Content>
+					<Card.Footer className="gap-3">
+						<Button variant="secondary">Transfer</Button>
+						<Button>Add to agent</Button>
+					</Card.Footer>
+				</Card>
+			</At>
+			<At x={348} y={220} w={200}>
+				<Surface variant="secondary" className="p-3">
+					Sidebar surface
+				</Surface>
+			</At>
+			{[0, 60].map((top, i) => (
+				<At key={top} x={572 + i * 148} y={220} w={140}>
+					<ScrollShadow
+						hideScrollBar
+						size={24}
+						className="h-[160px]"
+						data-scrolled={top}
+					>
+						{Array.from({ length: 12 }, (_, n) => (
+							<p key={n} className="text-sm">
+								Remote host {n + 1}
+							</p>
+						))}
+					</ScrollShadow>
+				</At>
+			))}
+		</>
+	);
+}
+
+function Dot() {
+	return <span className="size-2 shrink-0 rounded-full bg-success" />;
+}
+
+function Connections() {
+	return (
+		<Dropdown.Menu aria-label="Connections">
+			<Dropdown.Section
+				selectionMode="single"
+				selectedKeys={new Set(["local"])}
+			>
+				<Header>Select connection</Header>
+				<Dropdown.Item id="local" textValue="Local">
+					<Dropdown.ItemIndicator />
+					<Dot />
+					<Label>Local</Label>
+				</Dropdown.Item>
+				<Dropdown.Item id="nas" textValue="NAS">
+					<Dropdown.ItemIndicator />
+					<Dot />
+					<Label>NAS</Label>
+				</Dropdown.Item>
+			</Dropdown.Section>
+			<Separator />
+			<Dropdown.Item id="alias" textValue="ubuntu">
+				<div className="min-w-0">
+					<Label>ubuntu</Label>
+					<Description className="truncate">192.168.1.20</Description>
+				</div>
+			</Dropdown.Item>
+			<Separator />
+			<Dropdown.Item id="manage" textValue="Manage">
+				<TagIcon className="size-4 text-muted" />
+				<Label>Manage connections</Label>
+			</Dropdown.Item>
+		</Dropdown.Menu>
+	);
+}
+
+function AddMenu() {
+	const head = (icon: ReactNode, title: string) => (
+		<Header>
+			<div className="flex items-center gap-2 px-2 py-1.5">
+				{icon}
+				<Label className="text-xs font-medium text-muted uppercase tracking-wider">
+					{title}
+				</Label>
+			</div>
+		</Header>
+	);
+	const item = (id: string, text: string) => (
+		<Dropdown.Item id={id} textValue={text}>
+			<div className="flex items-center gap-2 pl-6">
+				<PlusIcon className="size-4" />
+				<span>{text}</span>
+			</div>
+		</Dropdown.Item>
+	);
+	return (
+		<Dropdown.Menu aria-label="Add">
+			<Dropdown.Section>
+				{head(
+					<ServerIcon className="size-4 text-muted" />,
+					"MCP servers",
+				)}
+				{item("manual", "Create manually")}
+				{item("json", "Import from JSON")}
+			</Dropdown.Section>
+			<Separator />
+			<Dropdown.Section>
+				{head(<BookOpenIcon className="size-4 text-muted" />, "Skills")}
+				{item("skill", "Create custom skill")}
+			</Dropdown.Section>
+		</Dropdown.Menu>
+	);
+}
+
+function SectionMenu({ add }: { add?: boolean }) {
+	return (
+		<At x={400} y={24}>
+			<Dropdown defaultOpen>
+				<Button isIconOnly size="sm" variant="ghost" aria-label="More">
+					<PlusIcon className="size-4" />
+				</Button>
+				<Dropdown.Popover placement="bottom end">
+					{add ? <AddMenu /> : <Connections />}
+				</Dropdown.Popover>
+			</Dropdown>
+		</At>
+	);
+}
+
+function TokenItems() {
+	return (
+		<ListBox>
+			{["Work token", "Personal token"].map((a) => (
+				<ListBox.Item key={a} id={a} textValue={a}>
+					{a}
+					<ListBox.ItemIndicator />
+				</ListBox.Item>
+			))}
+			<ListBox.Section className="mt-1 border-t border-border pt-1">
+				<ListBox.Item id="add" textValue="Add token">
+					Add token
+				</ListBox.Item>
+			</ListBox.Section>
+		</ListBox>
+	);
+}
+
+function SelectAction() {
+	return (
+		<At x={24} y={24} w={248}>
+			<Select
+				className="w-full"
+				aria-label="Credential"
+				defaultValue="Work token"
+				defaultOpen
+				variant="secondary"
+			>
+				<Select.Trigger>
+					<Select.Value />
+					<Select.Indicator />
+				</Select.Trigger>
+				<Select.Popover>
+					<TokenItems />
+				</Select.Popover>
+			</Select>
+		</At>
+	);
+}
+
 // The components wired up to be operated, for behaviour.mjs.
 function Live() {
 	const items = (
@@ -1220,6 +1479,19 @@ function Live() {
 			</ListBox>
 			<Fold open={[]} />
 			<Search />
+			<TagGroup aria-label="Picked" selectionMode="multiple">
+				<TagGroup.List className="flex-wrap">
+					{agents.map((a) => (
+						<Tag key={a} id={a} textValue={a}>
+							{a}
+						</Tag>
+					))}
+				</TagGroup.List>
+			</TagGroup>
+			<div className="w-48">
+				<Port />
+			</div>
+			<Link onPress={() => console.log("link pressed")}>Follow</Link>
 			<Button>Last</Button>
 		</div>
 	);
@@ -1245,6 +1517,10 @@ const sheets: Record<string, () => ReactNode> = {
 	toasts: Toasts,
 	toast: () => <Single kind="success" />,
 	patterns: Patterns,
+	extras: Extras,
+	"menu-sections": () => <SectionMenu />,
+	"menu-add": () => <SectionMenu add />,
+	"select-action": SelectAction,
 };
 
 function App() {
@@ -1252,6 +1528,10 @@ function App() {
 	useEffect(() => {
 		const id = setTimeout(() => {
 			applyForced();
+			for (const el of document.querySelectorAll<HTMLElement>(
+				"[data-scrolled]",
+			))
+				el.scrollTop = Number(el.dataset.scrolled);
 			for (const el of document.querySelectorAll<HTMLElement>(
 				"[data-force-self]",
 			))
