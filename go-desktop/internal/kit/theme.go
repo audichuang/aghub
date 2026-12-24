@@ -76,8 +76,15 @@ var SurfaceShadow = []s.BoxShadow{
 	{Blur: 1, Color: shade(.06)},
 }
 
-// FocusShadow is HeroUI's ring around a focused field.
-var FocusShadow = append([]s.BoxShadow{{Spread: 2, Color: Accent}}, SurfaceShadow...)
+// FocusShadow is HeroUI's ring around a focused field. The ring comes last:
+// MyGo paints the last shadow on top, CSS the first.
+var FocusShadow = append(SurfaceShadow[:len(SurfaceShadow):len(SurfaceShadow)], s.BoxShadow{Spread: 2, Color: Accent})
+
+// ShadowSm is Tailwind's shadow-sm, the same in dark.
+var ShadowSm = []s.BoxShadow{
+	{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .1)},
+	{Y: 1, Blur: 2, Spread: -1, Color: s.RGBA(0, 0, 0, .1)},
+}
 
 func shade(a float32) s.Color { return pair(s.RGBA(0, 0, 0, a), s.Transparent) }
 

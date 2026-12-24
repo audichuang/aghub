@@ -172,9 +172,12 @@ func Well() ui.Element {
 }
 
 // Accordion is a card that opens and closes under its title. An empty subtitle
-// leaves the title alone.
+// leaves the title alone. HeroUI's surface accordion has no shadow, so this is
+// not a Card.
 func Accordion(title, subtitle string, open *ui.Signal[bool], body func()) {
-	Card().Style(s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
+	ui.Column().Style(
+		s.Background(Surface), s.Radius(RadiusCard), s.NoShrink(true), s.Align(s.Stretch), s.Overflow(s.Clip),
+	).Children(func() {
 		head := ui.ButtonBase().Style(
 			s.Padding(Space4), s.Gap(Space2), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer),
 		).Label(title).OnClick(func() { open.Set(!open.Peek()) })
