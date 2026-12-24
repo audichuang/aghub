@@ -73,7 +73,7 @@ func loading() {
 		ui.Column().Style(
 			s.Width(320), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
 			s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
-		).Children(func() { kit.Spinner(32) })
+		).Children(func() { kit.Spinner(24) })
 	})
 }
 
@@ -89,7 +89,7 @@ func (v *view) failed() {
 		why = reason(err)
 	}
 	ui.Column().Style(s.Grow(1), s.Justify(s.Center), s.Align(s.Stretch)).Children(func() {
-		kit.ErrorState(kit.ErrorLabels{
+		errorCard(kit.ErrorLabels{
 			Title: t.T("errorBoundaryTitle"), Description: t.T("errorBoundaryDescription"),
 			Retry: t.T("retry"), Details: t.T("errorBoundaryDetailsToggle"),
 		}, why, func() {
@@ -198,7 +198,7 @@ func (v *view) toast(status kit.Status, title, description string) {
 
 func (v *view) body() {
 	bulk := v.newBulk()
-	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
+	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
 		ui.Column().Style(
 			s.Width(320), s.NoShrink(true), s.Align(s.Stretch), s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
 		).Children(func() {
@@ -211,7 +211,11 @@ func (v *view) body() {
 				}
 				return len(v.sel.Keys())
 			}
-			page.FloatingBar(v.e.T, count, func() int { return len(v.groups()) }, bulk.manage, nil, bulk.remove)
+			// The bar is wider than the column and centered over it, cut at the
+			// page's edge; within the column alone it would be squeezed.
+			ui.Box().Style(s.Position(s.Absolute), s.Left(-kit.Space10), s.Right(-kit.Space10), s.Bottom(0)).PassThrough(true).Children(func() {
+				page.FloatingBar(v.e.T, count, func() int { return len(v.groups()) }, bulk.manage, nil, bulk.remove)
+			})
 		})
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 			ui.DynamicOn(v.panel.Get, func(p panel) {
@@ -325,7 +329,8 @@ func (v *view) detailPane() {
 				kit.Notice(kit.NoticeOptions{
 					Status: kit.StatusAccent, Description: v.e.T.T("mcpOutsideSearchResults"),
 					Action: func() {
-						kit.Button(kit.Secondary, kit.ButtonSm, "", v.e.T.T("clearSearch"), func() { v.search.Set("") })
+						kit.Button(kit.Secondary, kit.ButtonSm, "", v.e.T.T("clearSearch"), func() { v.search.Set("") }).
+							Style(s.MarginTop(-kit.Space1)) // mt-2 here, not the Notice's 12
 					},
 				})
 			})
