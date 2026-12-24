@@ -272,11 +272,12 @@ func (m *Model) statusRows() {
 		busy, pressed bool
 	}
 	var facts []fact
+	// The scheduled check's row stands in only while the app's own count is
+	// not already saying it.
 	if n := logic.BatchedSkillCount(m.pendingBatches().Batches); n > 0 {
 		facts = append(facts, fact{icon: "ArrowPath", color: kit.Warning, text: m.t.T("updateAllSkills", "count", n), button: m.t.T("sourceUpdateAll"), press: m.updateAll, busy: m.applyingAll})
-	}
-	if n := logic.BackgroundUpdateNews(m.lastCheck, m.checkedAt); n > 0 {
-		facts = append(facts, fact{icon: "Info", color: kit.Accent, text: m.t.T("backgroundCheckFoundUpdates", "count", n), button: m.t.T("refreshSkills"), press: m.refreshSkills, pressed: m.refreshing || m.checking || m.loadingSkills})
+	} else if n := logic.BackgroundUpdateNews(m.lastCheck, m.checkedAt); n > 0 {
+		facts = append(facts, fact{icon: "ArrowPath", color: kit.Accent, text: m.t.T("backgroundCheckFoundUpdates", "count", n), button: m.t.T("refreshSkills"), press: m.refreshSkills, pressed: m.refreshing || m.checking || m.loadingSkills})
 	}
 	if n := len(m.repairs); n > 0 {
 		hint := "skillLayoutMissingLinksRowHint"
@@ -383,6 +384,10 @@ func (m *Model) speedHint() {
 			return
 		}
 		env.Post(func() {
+			// Said only while the check still runs, as React's effect does.
+			if !m.checking {
+				return
+			}
 			// The sources route answers "notRequired" for every row.
 			sources := []logic.HintSource{{SourceType: "github", CredentialStatus: "notRequired"}}
 			if logic.ClaimCredentialSpeedHint(sources, time.Now(), env.Store) {
@@ -416,6 +421,13 @@ func lastCheckPath(goos string, env func(string) string, home func() (string, er
 		dir = filepath.Join(base, "aghub")
 	}
 	return filepath.Join(dir, "skill-check-last.json")
+}
+
+// ReadLastCheck reads the sidecar at path from now on, for a screenshot; a
+// window given no preferences already reads the machine's.
+func (m *Model) ReadLastCheck(path string) {
+	m.lastCheckFile = path
+	m.readLastCheck()
 }
 
 // readLastCheck reads the sidecar; without one there is no news.

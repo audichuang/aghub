@@ -191,7 +191,8 @@ func (d *Dialogs) migrationRow(row api.RepairReportDto, done bool, isPicked func
 	if facts.Refused {
 		ui.Column().Style(s.Padding(kit.Space3), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.3)), s.Align(s.Stretch)).Children(func() {
 			ui.Row().Style(s.Gap(kit.Space2), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-				kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Shrink(1))
+				// HeroUI's modal body is muted, and the names set no color of their own.
+				kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium), s.Shrink(1))
 				kit.Line(outcome, kit.TextXS, kit.LineXS, kit.Danger).Style(s.NoShrink(true))
 			})
 			if why := deref(row.Reason); why != "" {
@@ -211,7 +212,7 @@ func (d *Dialogs) migrationRow(row api.RepairReportDto, done bool, isPicked func
 			box := ui.NewSignal(isPicked(row.Name))
 			kit.Checkbox(box, "", kit.CheckOptions{}).Label(row.Name).Disabled(pending).OnChange(func() { toggle(row.Name) })
 		}
-		kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0))).Tooltip(row.Name)
+		kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.Grow(1), s.Basis(s.Px(0))).Tooltip(row.Name)
 		text := outcome
 		if facts.LinkCount > 0 {
 			text += " · " + t.T("skillLayoutRowLinks", "count", facts.LinkCount)
