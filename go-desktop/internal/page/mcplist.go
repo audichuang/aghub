@@ -41,24 +41,10 @@ func GroupMcps(mcps []api.McpResponse, usable func(string) bool) []McpGroup {
 	return out
 }
 
-// ShownMcps is the list as it shows: what the query keeps, starred first.
-//
-// shortcut: Fuse ranks what it finds by score and this keeps the list's order;
-// port the score to logic when the MCP page needs the same order.
+// ShownMcps is the list as it shows: what the query keeps in Fuse's order, the
+// starred first.
 func ShownMcps(groups []McpGroup, query string, starred []string) []McpGroup {
-	var out []McpGroup
-	for _, g := range groups {
-		rows := make([]logic.McpRow, len(g.Items))
-		for i, m := range g.Items {
-			rows[i] = logic.McpRow{Name: m.Name, Agent: text(m.Agent)}
-			if m.Source != nil {
-				rows[i].Source = string(*m.Source)
-			}
-		}
-		if logic.McpGroupMatches(query, rows) {
-			out = append(out, g)
-		}
-	}
+	out := slices.Clone(RankMcps(groups, query))
 	slices.SortStableFunc(out, func(a, b McpGroup) int {
 		x, y := slices.Contains(starred, a.Key), slices.Contains(starred, b.Key)
 		switch {
@@ -83,7 +69,7 @@ func McpList(t i18n.Table, a Agents, groups []McpGroup, starred []string, select
 	for i, g := range groups {
 		keys[i] = g.Key
 	}
-	ui.Column().Style(s.Padding(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+	ui.Column().Style(s.Padding(kit.Space2), s.Gap(kit.Space1), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 		for _, g := range groups {
 			first := g.Items[0]
 			ListItem(first.Name, func() bool { return selected(g.Key) }, func() { click(g.Key, keys) }, func() {

@@ -1,4 +1,4 @@
-package mcp
+package page_test
 
 import (
 	"encoding/json"
@@ -38,11 +38,23 @@ func TestRankMatchesFuse(t *testing.T) {
 	}
 	for _, w := range data.Want {
 		got := []string{}
-		for _, g := range rank(groups, w.Query) {
+		for _, g := range page.RankMcps(groups, w.Query) {
 			got = append(got, g.Key)
 		}
 		if !slices.Equal(got, w.Keys) {
 			t.Errorf("%q: got %v, Fuse %v", w.Query, got, w.Keys)
+		}
+		// What McpList shows is that order with the starred one brought forward.
+		if len(w.Keys) == 0 {
+			continue
+		}
+		last := w.Keys[len(w.Keys)-1]
+		got = got[:0]
+		for _, g := range page.ShownMcps(groups, w.Query, []string{last}) {
+			got = append(got, g.Key)
+		}
+		if want := append([]string{last}, w.Keys[:len(w.Keys)-1]...); !slices.Equal(got, want) {
+			t.Errorf("%q with %s starred: got %v, want %v", w.Query, last, got, want)
 		}
 	}
 }
