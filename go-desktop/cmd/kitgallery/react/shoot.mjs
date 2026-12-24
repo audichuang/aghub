@@ -35,6 +35,10 @@ export const sheets = [
 	"toasts",
 	"toast",
 	"patterns",
+	"extras",
+	"menu-sections",
+	"menu-add",
+	"select-action",
 ];
 
 await mkdir(out, { recursive: true });

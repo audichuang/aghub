@@ -91,6 +91,15 @@ func sheets() []sheet {
 	add("toasts", toasts("Skill installed", "One agent was skipped", "Failed to delete skill"), nil)
 	add("toast", toasts("Skill installed"), nil)
 	add("patterns", patterns, nil)
+	add("extras", extras, nil,
+		forced{how: focus, name: "Port", nth: 2, margin: 48},
+		forced{how: hover, name: "API key", nth: 1, margin: 44},
+		forced{how: hover, name: "Generate token", nth: 1},
+		forced{how: focus, name: "Generate token", nth: 2},
+	)
+	add("menu-sections", sectionMenu(connections()), func(tt *ui.Tester) error { return tt.Click("More") })
+	add("menu-add", sectionMenu(addMenu()), func(tt *ui.Tester) error { return tt.Click("More") })
+	add("select-action", selectAction, func(tt *ui.Tester) error { return tt.Click("Credential") })
 	return all
 }
 
@@ -411,9 +420,9 @@ func patterns() {
 	at(24, 400, 832, func() {
 		ui.Box().Style(s.Height(100)).Children(func() {
 			kit.FloatingBar(func() string { return "2/14" }, func() {
-				kit.Button(kit.Secondary, kit.ButtonSm, "UserGroup", "Manage agents", func() {})
-				kit.Button(kit.Secondary, kit.ButtonSm, "Tag", "Manage tags", func() {})
-				kit.Button(kit.Destructive, kit.ButtonSm, "Trash", "Delete selected", func() {})
+				kit.SpacedButton(kit.Secondary, kit.ButtonSm, kit.Space1_5, "UserGroup", "Manage agents", func() {})
+				kit.SpacedButton(kit.Secondary, kit.ButtonSm, kit.Space1_5, "Tag", "Manage tags", func() {})
+				kit.SpacedButton(kit.Destructive, kit.ButtonSm, kit.Space1_5, "Trash", "Delete selected", func() {})
 			})
 		})
 	})

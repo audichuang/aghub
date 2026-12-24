@@ -196,6 +196,74 @@ try {
 		await log(`accordion: ${k}`, `expanded=${await expanded()}`);
 	}
 
+	// Typing looks for an option of the list box; the tags have no such thing.
+	for (const list of [
+		`${many} [role=option]`,
+		"[role=grid][aria-label=Picked] [role=row]",
+	]) {
+		await reset();
+		await to(list);
+		const picked = () =>
+			page.evaluate(() =>
+				document.activeElement.getAttribute("aria-selected"),
+			);
+		for (const [keys, pause] of [
+			["c", 1200],
+			["c u", 1200],
+			["Home c l Space", 1200],
+			["Space", 0],
+		]) {
+			for (const k of keys.split(" ")) {
+				await page.keyboard.press(k);
+				await page.waitForTimeout(100);
+			}
+			await log(
+				`typeahead: ${keys} in ${list.slice(0, 16)}`,
+				`selected=${await picked()}`,
+			);
+			await page.waitForTimeout(pause);
+		}
+	}
+
+	await reset();
+	const port = ".number-field__input";
+	await to(port);
+	const held = () => page.locator(port).inputValue();
+	const stepped = async (what) =>
+		log(`number: ${what}`, `value=${await held()}`);
+	for (const k of ["ArrowUp", "ArrowDown", "End", "Home", "PageUp"]) {
+		await press(k);
+		await stepped(k);
+	}
+	for (const [text, key] of [
+		["22ab5-", "Enter"],
+		["99999", "Tab"],
+		["0", "Enter"],
+		["", "Tab"],
+	]) {
+		await to(port);
+		await page.locator(port).fill("");
+		await page.keyboard.type(text);
+		await stepped(`typed ${text}`);
+		await press(key);
+		await stepped(`typed ${text}, ${key}`);
+	}
+	console.log(
+		await page
+			.locator(".number-field__group button")
+			.evaluateAll((b) =>
+				b.map((x) => [x.getAttribute("aria-label"), x.tabIndex]),
+			),
+	);
+
+	await reset();
+	page.on("console", (m) => console.log(m.text()));
+	await to(".link");
+	for (const k of ["Space", "Enter"]) {
+		await press(k);
+		await log(`link: ${k}`);
+	}
+
 	await reset();
 	const search = "input[type=search]";
 	await to(search);

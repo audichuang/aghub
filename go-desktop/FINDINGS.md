@@ -70,22 +70,25 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 
 重拍：`PLAYWRIGHT=<playwright-core> cmd/kitgallery/react/build.sh <react>`（真的 HeroUI 元件，在暫存目錄建置），
 再 `go run ./cmd/kitgallery -react <react> -out <native>`。圖在 `.agent-work/go-rewrite/ui-shots/U2-kit`。
-兩邊同一座標，880x560、淺深各 18 張；不同像素淺色 0.11–4.71%、深色 0.11–3.62%（門檻同上），剩下的多是文字低約 1px。
+兩邊同一座標，880x560、淺深各 22 張；不同像素淺色 0.11–4.71%、深色 0.10–3.62%（門檻同上），剩下的多是文字
+低約 1px；分組選單與 `select-action` 的浮層也低 1px。`select-action` 的 React 圖多一圈焦點環（`defaultOpen` 拍法造成）。
 鍵盤與焦點行為的基準是 `react/behaviour.mjs` 在 Chromium 實測，`internal/kit/behaviour_test.go` 照它斷言。
 
-| 用法                  | kit                                                                                   |
-| --------------------- | ------------------------------------------------------------------------------------- |
-| Button、CloseButton   | `Button`、`PendingButton`、`IconOnly`、`IconButton`（帶 tooltip）、`CloseButton`      |
-| TextField、Form       | `Field`、`Input`、`TextArea`、`Label`、`Description`、`ErrorText`、`Form`、`Fieldset` |
-| SearchField           | `SearchField`、`SearchFieldSecondary`                                                 |
-| Select、ListBox       | `SelectBox`、`ListBox`（單選、多選）、`TagGroup`                                      |
-| 勾選、開關、切換鈕    | `Checkbox`、`CheckboxMixed`、`CheckboxGroup`、`Switch`、`ToggleGroup`                 |
-| Tabs、Table           | `Tabs`、`Table`                                                                       |
-| Chip、Avatar 等       | `StatusChip`、`Avatar`、`HSeparator`、`VSeparator`、`Spinner`、`SpinnerColor`         |
-| Alert、空狀態、錯誤   | `Notice`、`Empty`、`ErrorState`                                                       |
-| 覆蓋層                | `Modal`、`AlertDialog`、`Dropdown`、`Toasts`／`Toast`                                 |
-| Accordion、Disclosure | `AccordionGroup`、`Disclosure`                                                        |
-| 其他                  | `KeyValueEditor`、`FloatingBar`                                                       |
+| 用法                  | kit                                                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Button、CloseButton   | `Button`、`SpacedButton`（圖示帶 mr-1.5／mr-2）、`PendingButton`、`IconOnly`、`IconButton`（帶 tooltip）、`CloseButton` |
+| TextField、Form       | `Field`、`Input`、`TextArea`、`Label`、`Description`、`ErrorText`、`Form`、`Fieldset`                                   |
+| SearchField           | `SearchField`、`SearchFieldSecondary`                                                                                   |
+| Select、ListBox       | `SelectBox`（`Action` 是分隔線下的「新增 token」列）、`ListBox`（單選、多選、打字找選項）、`TagGroup`                   |
+| 勾選、開關、切換鈕    | `Checkbox`、`CheckboxMixed`、`CheckboxGroup`、`Switch`、`ToggleGroup`                                                   |
+| Tabs、Table           | `Tabs`、`Table`                                                                                                         |
+| Chip、Avatar 等       | `StatusChip`、`Avatar`、`HSeparator`、`VSeparator`、`Spinner`、`SpinnerColor`                                           |
+| Alert、空狀態、錯誤   | `Notice`、`Empty`、`ErrorState`                                                                                         |
+| 覆蓋層                | `Modal`、`AlertDialog`、`Dropdown`（分組標題、分隔線、勾選項）、`Toasts`／`Toast`                                       |
+| NumberField 等        | `NumberField`、`InputGroup`、`Link`、`ScrollShadow`、`SecondarySurface`                                                 |
+| Card                  | `Card`、`CardHeader`、`CardTitle`、`CardDescription`、`CardContent`、`CardFooter`                                       |
+| Accordion、Disclosure | `AccordionGroup`、`Disclosure`                                                                                          |
+| 其他                  | `KeyValueEditor`、`FloatingBar`                                                                                         |
 
 原型頁面仍用舊的 `Select`（系統選單）、`Accordion`、`Alert`，簽名沒動；新頁面用上表。
 `ListBox`、`TagGroup`、`SelectBox` 的選項在建立時固定，非同步資料要包 `ui.DynamicOn`。
@@ -97,8 +100,11 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 - Accordion 分隔線內縮固定 12px（MyGo 沒有百分比 margin／padding 可用在這裡）。
 - 沒有 `text-balance`：`Empty` 的說明換行位置不同。
 - `SearchField` 的 label 同時當 placeholder 與無障礙名稱。
-- 沒移植（app 各用一次、不在清單）：NumberField、ScrollShadow、InputGroup、Link、Surface；
-  env 編輯器的「從剪貼簿匯入」是頁面自己的按鈕，呼叫 `KeyValues.Set`。
+- `NumberField` 只收整數（app 只用在 port）：React 版打字時收小數點；沒有滾輪增減與按住連發。
+- `ListBox` 打字找選項只認 a–z 與 0–9（MyGo 的按鍵事件不帶字元；它自己的 Select、選單也一樣）。
+- `SelectBox` 的 `Action` 列被選時，值會先變成內部占位字串再立刻改回；看 `OnChange` 的頁面要讀改回後的值。
+- env 編輯器的「從剪貼簿匯入」是頁面自己的按鈕，呼叫 `KeyValues.Set`。
+- React 版疑似小毛病（照抄）：SSH alias 選單項的主機位址跟別名黏在同一行。
 - React 版的 `ToggleButtonGroup.Separator` 畫在整組左緣（看起來是它的小毛病），原生版沒畫。
 - 沒做：螢幕閱讀器實測、真的輸入法打字（只有 Tester 的 `Compose`）、Windows 執行、開真視窗。
 
