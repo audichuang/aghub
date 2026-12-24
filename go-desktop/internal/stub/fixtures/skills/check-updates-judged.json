@@ -1,0 +1,36 @@
+{
+	"results": [
+		{
+			"name": "pdf",
+			"scope": "global",
+			"status": "updateAvailable",
+			"current": "0060c808a04c00e0c00820440060c808a04c00e0",
+			"available": "288800e4b040c86e80082810c04ca488006c7040",
+			"upstreamCommitTime": "2026-12-20T09:00:00Z",
+			"judgedCommit": "288800e4b040c86e80082810c04ca488006c7040"
+		},
+		{
+			"name": "docx",
+			"scope": "global",
+			"status": "updateAvailable",
+			"current": "0060c808a04c00e0c00820440060c808a04c00e0",
+			"available": "5b1f0c22b040c86e80082810c04ca488006c7040",
+			"judgedCommit": "5b1f0c22b040c86e80082810c04ca488006c7040"
+		},
+		{
+			"name": "skill-creator",
+			"scope": "global",
+			"status": "upToDate"
+		},
+		{
+			"name": "aghub-cli",
+			"scope": "global",
+			"status": "upToDate"
+		},
+		{
+			"name": "dataviz",
+			"scope": "global",
+			"status": "upToDate"
+		}
+	]
+}

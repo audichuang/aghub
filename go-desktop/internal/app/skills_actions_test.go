@@ -51,10 +51,11 @@ func (a actions) count(part string) (n int) {
 	return n
 }
 
+// The commit the check judged goes along: the server installs that one or none.
 func TestApplyUpdate(t *testing.T) {
-	a := openActions(t, nil)
+	a := openActions(t, nil, ok("GET", "skills/check-updates", "check-updates-judged"))
 	a.button(zh.T("apply"))
-	a.wrote("POST /skills/apply-update ", `"name":"pdf"`, `"scope":"global"`, `"confirm":true`)
+	a.wrote("POST /skills/apply-update ", `"name":"pdf"`, `"scope":"global"`, `"confirm":true`, `"judgedCommit":"288800e4b040c86e80082810c04ca488006c7040"`)
 	a.sees(zh.T("skillSyncedSuccessfully"))
 }
 
@@ -97,9 +98,10 @@ func TestApplyUpdateRefused(t *testing.T) {
 }
 
 func TestUpdateAllPartly(t *testing.T) {
-	a := openActions(t, nil)
+	a := openActions(t, nil, ok("GET", "skills/check-updates", "check-updates-judged"))
 	a.button(zh.T("sourceUpdateAll"))
-	a.wrote("POST /skills/apply-updates", `"source":"https://github.com/anthropics/skills.git"`, `"names":["pdf"]`, `"confirm":true`)
+	a.wrote("POST /skills/apply-updates", `"source":"https://github.com/anthropics/skills.git"`, `"names":["docx","pdf"]`, `"confirm":true`,
+		`"judgedCommits":{"docx":"5b1f0c22b040c86e80082810c04ca488006c7040","pdf":"288800e4b040c86e80082810c04ca488006c7040"}`)
 	a.sees(zh.T("sourceUpdateSomeFailedOne", "count", 1), "docx: 本機有未儲存的修改")
 }
 
