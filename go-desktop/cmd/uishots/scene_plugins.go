@@ -100,7 +100,7 @@ func init() {
 		{name: "plugins-bulk-confirm", act: click(t.T("multiSelect"), "context7", t.T("deleteSelected"))},
 		{name: "plugins-confirm-uninstall", act: click(t.T("uninstallPlugin"))},
 		{name: "plugins-confirm-reinstall", act: click(t.T("reinstallPlugin"))},
-		{name: "plugins-failed", stub: stub.Options{Broken: "plugins/update"}, act: after(t.T("updatePlugin"))},
+		{name: "plugins-failed", stub: pluginsBackend("", "plugins/update"), act: after(t.T("updatePlugin"))},
 		{name: "plugins-market", act: click(open)},
 		{name: "plugins-market-selected", act: click(open, t.T("select")+" security-guidance")},
 		{name: "plugins-market-search-none", act: func(m *app.Model, tt *ui.Tester) error {
