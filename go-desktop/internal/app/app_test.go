@@ -239,6 +239,23 @@ func TestFailedListAndRetry(t *testing.T) {
 func TestFailedRefreshAndUpdateCheck(t *testing.T) {
 	for route, title := range map[string]string{"agents/all/skills": "發生錯誤", "skills/check-updates": "無法檢查技能更新。"} {
 		t.Run(route, func(t *testing.T) {
+			// HasText reads the whole string even when the screen cuts it off.
+			shown := func(tt *ui.Tester) {
+				t.Helper()
+				var detail string
+				for _, s := range tt.Texts() {
+					if strings.Contains(s, "500 Internal Server Error") {
+						detail = s
+					}
+				}
+				r, ok := tt.Find(detail)
+				title, _ := tt.Find(title)
+				// The button stays inside the notice, which ends 260px past the title.
+				retry, _ := tt.Find("重試")
+				if !ok || r.H < 2*title.H || retry.X+retry.W > title.X+260 {
+					t.Errorf("the reason %q does not wrap inside the notice: %+v, retry %+v, title %+v", detail, r, retry, title)
+				}
+			}
 			server := stub.New(stub.Options{})
 			m, tt := open(t, server)
 			server.Set(stub.Options{Broken: route})
@@ -246,6 +263,7 @@ func TestFailedRefreshAndUpdateCheck(t *testing.T) {
 			if !tt.HasText(title) || !tt.HasText("500") || !tt.HasText("anthropics/skills") {
 				t.Errorf("after a failed refresh: %q", tt.Texts())
 			}
+			shown(tt)
 			server.Set(stub.Options{})
 			click(t, m, tt, "重試")
 			if tt.HasText(title) {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -189,7 +190,10 @@ func strip(icon string, color s.Color, text, detail string, action func()) {
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0))).Children(func() {
 			kit.Line(text, kit.TextXS, kit.LineXS, kit.Foreground)
 			if detail != "" {
-				kit.Line(detail, kit.TextXS, kit.LineXS, kit.Muted).Tooltip(detail)
+				// Wrapped, not cut: the status is at the end of the reason. A
+				// query string is one word too wide for the column, which
+				// would push the button out, so it may break after each "&".
+				kit.Text(strings.ReplaceAll(detail, "&", "&\u200b"), kit.TextXS, kit.LineXS, kit.Muted)
 			}
 		})
 		action()
