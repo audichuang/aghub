@@ -1,0 +1,122 @@
+package plugins
+
+// settings.json keeps two plugin maps. pluginConfig (per-plugin user config) is
+// ours; enabledPlugins belongs to `claude plugin enable/disable`, and its state
+// is read from `claude plugin list --json`.
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
+)
+
+// Settings is the plugin part of Claude Code's settings.json.
+type Settings struct{ PluginConfig *Object }
+
+// Config is the user config of a plugin.
+func (s Settings) Config(id ID) (any, bool) { return s.PluginConfig.Get(id.String()) }
+
+// SettingsPath is ~/.claude/settings.json.
+func SettingsPath() (string, error) {
+	home := paths.Home()
+	if home == "" {
+		return "", errors.New("Cannot find home directory")
+	}
+	return paths.Join(home, ".claude/settings.json"), nil
+}
+
+// readText is fs::read_to_string.
+func readText(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, osError(err)
+	}
+	if !utf8.Valid(data) {
+		return nil, errors.New("stream did not contain valid UTF-8")
+	}
+	return data, nil
+}
+
+// LoadSettings reads path; a missing file or an unusable pluginConfig is empty.
+func LoadSettings(path string, log Log) (Settings, error) {
+	s := Settings{&Object{}}
+	if !paths.Exists(path) {
+		return s, nil
+	}
+	data, err := readText(path)
+	if err != nil {
+		return s, wrap(err, "Failed to read settings from %s", path)
+	}
+	full, err := parseJSON(data)
+	if err != nil {
+		return s, wrap(err, "Failed to parse settings.json")
+	}
+	o, _ := full.(*Object)
+	if v, ok := o.Get("pluginConfig"); ok {
+		if config, ok := v.(*Object); ok {
+			s.PluginConfig = config
+		} else {
+			log.Debugf("Failed to parse pluginConfig: %s", invalidType(v, "a map"))
+		}
+	}
+	return s, nil
+}
+
+func (s Settings) save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+		return osError(err)
+	}
+	var full any = &Object{}
+	if paths.Exists(path) {
+		data, err := readText(path)
+		if err != nil {
+			return err
+		}
+		if parsed, err := parseJSON(data); err == nil {
+			full = parsed
+		}
+	}
+	o, ok := full.(*Object)
+	switch {
+	case full == nil:
+		o = &Object{}
+	case !ok:
+		// The Rust build panics here; refusing keeps the file.
+		return errors.New("settings.json is not a JSON object")
+	}
+	o.Set("pluginConfig", s.PluginConfig)
+	text, err := output.Marshal(o)
+	if err != nil {
+		return err
+	}
+	temp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+strconv.Itoa(os.Getpid())+"."+
+		strconv.FormatInt(time.Now().UnixNano(), 10)+".tmp")
+	if err := os.WriteFile(temp, text, 0o666); err != nil {
+		return wrap(osError(err), "Failed to write temporary settings to %s", temp)
+	}
+	if err := os.Rename(temp, path); err != nil {
+		return wrap(osError(err), "Failed to replace settings at %s", path)
+	}
+	return nil
+}
+
+var settingsLock sync.Mutex
+
+// UpdateSettings rewrites pluginConfig atomically, serialized in-process.
+func UpdateSettings(path string, log Log, mutate func(config *Object)) error {
+	settingsLock.Lock()
+	defer settingsLock.Unlock()
+	s, err := LoadSettings(path, log)
+	if err != nil {
+		return err
+	}
+	mutate(s.PluginConfig)
+	return s.save(path)
+}

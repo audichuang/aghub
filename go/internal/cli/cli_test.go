@@ -48,7 +48,7 @@ func TestUnportedCommandsFail(t *testing.T) {
 		{"inference", "add", "--latin-name", "n", "--display-name", "d", "--format", " OpenAI_Completion", "--api-base-url", "u"},
 		{"transfer", "sub-agent", "--from-agent", "jb", "--name", "x", "--to", "codex", "cursor"},
 		{"reconcile", "mcp", "--from-agent", "claude", "--name", "x", "--add", "codex,cursor", "--add", "kiro"},
-		{"plugin", "marketplace", "add", "o/r", "--sparse", "a", "b"}, {"agents", "enable", "codex"}, {"migrate"},
+		{"agents", "enable", "codex"}, {"migrate"},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := Run(append([]string{"--json"}, args...), &stdout, &stderr)
