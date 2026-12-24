@@ -357,3 +357,17 @@ func TestDoubleClick(t *testing.T) {
 		}
 	}
 }
+
+func TestAWindowTallerThanTheWorkAreaIsShrunk(t *testing.T) {
+	// 1920x1080 at 150%, with the taskbar.
+	displays := []mygo.Display{{WorkArea: mygo.Rectangle{Width: 1280, Height: 672}}}
+	got := fitWorkArea(mygo.Rectangle{X: 26, Y: 26, Width: 1203, Height: 731}, displays)
+	if want := (mygo.Rectangle{X: 26, Y: 0, Width: 1203, Height: 672}); got != want {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	// One that fits stays where the user put it, even partly off screen.
+	fits := mygo.Rectangle{X: 1000, Y: 300, Width: 1100, Height: 600}
+	if got := fitWorkArea(fits, displays); got != fits {
+		t.Errorf("got %v, want %v", got, fits)
+	}
+}
