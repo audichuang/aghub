@@ -167,6 +167,9 @@ func skillimportScene(name string, o stub.Options, answers []skillimportAnswer, 
 				panic(fmt.Errorf("skillimport-%s: %w: %q", name, err, tt.Texts()))
 			}
 		}
+		// Off the panel, or what a step left under the pointer shows its hover
+		// and tooltip.
+		tt.MoveTo(ui.Point{X: 1, Y: 1})
 		skillimportWait(tt, busy)
 		img := ui.NewBitmap(tt.Image())
 		return func() {
@@ -242,6 +245,10 @@ func init() {
 		skillimportScene("git-scanning", none, held("POST", "skills/git/scan"), git, scanned...),
 		skillimportScene("git-error", none, refused("POST", "skills/git/scan", "repository not found"), git, scanned...),
 		skillimportScene("git-select", none, nil, git, scanned...),
+		// The rest of the second card: the collision warning, the agents and the buttons.
+		skillimportScene("git-select-bottom", none, nil, git, append(scanned, skillimportScroll)...),
+		skillimportScene("git-preview", none, nil, git, append(scanned, skillimportPick(ui.RoleButton, "描述"))...),
+		skillimportScene("git-installing", none, held("POST", "skills/git/install"), git, append(scanned, skillimportScroll, skillimportClick("安裝已選"))...),
 		skillimportScene("git-results", none, nil, git, append(scanned, skillimportScroll, skillimportClick("安裝已選"))...),
 		skillimportScene("source", none, nil, source),
 		skillimportScene("source-loading", none, held("GET", "skills/sources/diff"), source),
@@ -253,6 +260,7 @@ func init() {
 		skillimportScene("source-confirm", none, nil, source, skillimportClick("全選", "安裝已選取 (2)")),
 		skillimportScene("sync", none, nil, syncDialog),
 		skillimportScene("sync-matched", none, nil, syncDialog, skillimportClick("掃描")),
+		skillimportScene("sync-preview", none, nil, syncDialog, skillimportClick("掃描"), skillimportPick(ui.RoleButton, "pdf-tools")),
 		skillimportScene("sync-notfound", stub.Options{Empty: true}, nil, syncDialog, skillimportClick("掃描")),
 		skillimportScene("sync-error", none, refused("POST", "skills/git/scan", "repository not found"), syncDialog, skillimportClick("掃描")),
 		skillimportScene("sync-pending", none, held("POST", "skills/git/sync"), syncDialog, skillimportClick("掃描", "確認")),
