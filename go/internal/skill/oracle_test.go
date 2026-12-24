@@ -2,11 +2,13 @@ package skill
 
 import (
 	"encoding/json"
+	"math"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -90,8 +92,28 @@ func TestOracleHash(t *testing.T) {
 func TestOracleLockBytes(t *testing.T) {
 	run := oracle(t)
 	global := filepath.Join(os.Getenv("XDG_STATE_HOME"), "skills", ".skill-lock.json")
-	put(t, global, `{"version":3,"zeta":{"b":1,"a":[]},"alpha":[1.50,1e2,-0,18446744073709551615,18446744073709551616,1e30,1e-7,1.0e300,{},null,true,
-1e15,1e16,1e17,1.5e16,123456789012345680.0,9007199254740993.0,1e-4,1e-5,1e-6,1.234e-5,0.00001234,100e-2,-1e16,-9223372036854775808,-9223372036854775809,5e-324,1.7976931348623157e308,3.14,1E5,12345678.9012345],
+	// The released binary reads floats correctly rounded (serde_json's
+	// float_roundtrip, on through feature unification), so strconv matches it.
+	r := rand.New(rand.NewPCG(1, 2))
+	floats := make([]string, 3000)
+	for i := range floats {
+		floats[i] = strconv.FormatUint(r.Uint64()>>r.IntN(64), 10)
+		if floats[i] != "0" && r.IntN(2) == 0 {
+			floats[i] += strconv.FormatUint(r.Uint64(), 10)
+		}
+		if r.IntN(3) != 0 {
+			floats[i] += "." + strconv.FormatUint(r.Uint64()>>r.IntN(64), 10) + strings.Repeat("0", r.IntN(3))
+		}
+		if r.IntN(2) == 0 {
+			floats[i] += "e" + strconv.Itoa(r.IntN(600)-330)
+		}
+		if v, err := strconv.ParseFloat(floats[i], 64); err != nil || math.Abs(v) > 1e300 {
+			floats[i] = "-0"
+		}
+	}
+	put(t, global, `{"floats":[`+strings.Join(floats, ",")+`],"version":3,"zeta":{"b":1,"a":[]},"alpha":[1.50,1e2,-0,18446744073709551615,18446744073709551616,1e30,1e-7,1.0e300,{},null,true,
+1e15,1e16,1e17,1.5e16,123456789012345680.0,9007199254740993.0,1e-4,1e-5,1e-6,1.234e-5,0.00001234,100e-2,-1e16,-9223372036854775808,-9223372036854775809,5e-324,1.7976931348623157e308,3.14,1E5,12345678.9012345,
+2.2250738585072011e-308,7.0517578125000000000000000001e-5,89255.0e-22,123456789012345678901234567890.5e-10,18446744073709551615.9,-0.0,1e-400,0e999999999999],
 "text":"<&> \u0001\u007f\u2028é\t\/","skills":{"old":{"source":"s","sourceType":"git","sourceUrl":"u","skillFolderHash":"","installedAt":"i","updatedAt":"u","z":1,"a":{"y":1,"b":2}}},
 "dismissed":{"findSkillsPrompt":true,"other":1},"lastSelectedAgents":["claude"]}`)
 	source := filepath.Join(t.TempDir(), "bytes")
