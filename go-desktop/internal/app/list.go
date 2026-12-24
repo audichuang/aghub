@@ -24,7 +24,7 @@ func (m *Model) listColumn() {
 		s.Width(320), s.NoShrink(true), s.Align(s.Stretch),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
 	).Children(func() {
-		ui.Column().Style(s.PaddingX(12), s.PaddingTop(12), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.PaddingX(kit.Space3), s.PaddingTop(kit.Space3), s.Align(s.Stretch)).Children(func() {
 			ui.Dynamic(m.filters)
 		})
 		m.searchHeader()
@@ -83,10 +83,10 @@ func (m *Model) filters() {
 	selected := m.agent.Get()
 	rows, total := m.agentCounts(selected)
 	showSelect := len(rows) >= 2 || selected != ""
-	ui.Row().Style(s.Gap(6), s.Align(s.Stretch)).Children(func() {
+	ui.Row().Style(s.Gap(kit.Space1_5), s.Align(s.Stretch)).Children(func() {
 		scope := m.t.T("scopeSwitchGlobal")
 		// Project scopes come from the React app's own store: not ported.
-		selectTrigger("", scope, m.t.T("scope"), 42, func(menu *ui.Menu) {
+		kit.Select("", scope, m.t.T("scope"), 42, func(menu *ui.Menu) {
 			menu.Item(scope).Checked(true)
 		})
 		if !showSelect {
@@ -99,7 +99,7 @@ func (m *Model) filters() {
 				value = fmt.Sprintf("%s (%d)", r.name, r.count)
 			}
 		}
-		selectTrigger("CpuChip", value, m.t.T("filterByAgent"), 58, func(menu *ui.Menu) {
+		kit.Select("CpuChip", value, m.t.T("filterByAgent"), 58, func(menu *ui.Menu) {
 			menu.Item(all).Checked(selected == "").OnClick(func() { m.agent.Set("") })
 			for _, r := range rows {
 				menu.Item(fmt.Sprintf("%s (%d)", r.name, r.count)).Checked(selected == r.id).
@@ -108,42 +108,14 @@ func (m *Model) filters() {
 		})
 	})
 	if cost, ok := m.cost(rows, selected); ok {
-		ui.Box().Style(s.PaddingTop(6)).Children(func() { m.costLine(cost) })
+		ui.Box().Style(s.PaddingTop(kit.Space1_5)).Children(func() { m.costLine(cost) })
 	}
 }
 
-func selectTrigger(icon, value, label string, grow float32, menu func(*ui.Menu)) {
-	ui.ButtonBase().Style(
-		s.Grow(grow), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Height(36),
-		s.PaddingLeft(12), s.PaddingRight(8), s.Radius(kit.RadiusField), s.Background(kit.Default),
-		s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer),
-	).Label(label).Value(value).PopoverMenuButton(menu).Children(func() {
-		if icon != "" {
-			kit.Icon(icon, 16, kit.Muted).Style(s.MarginRight(6))
-		}
-		kit.Line(value, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)))
-		kit.Icon("SelectChevron", 16, kit.Muted)
-	})
-}
-
 func (m *Model) searchHeader() {
-	ui.Row().Style(s.Padding(12), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		field := ui.Row().Style(
-			s.Grow(1), s.Basis(s.Px(0)), s.Height(36), s.Align(s.Center), s.PaddingLeft(12), s.PaddingRight(2),
-			s.Radius(kit.RadiusField), s.Background(kit.Surface), s.Shadow(kit.SurfaceShadow),
-			s.FocusWithin(s.Shadow(kit.FocusShadow)), s.Overflow(s.Clip),
-		)
-		field.Children(func() {
-			kit.Icon("Search", 16, kit.Muted)
-			in := ui.TextInputBase(m.query).Search().Placeholder(m.t.T("searchSkills"))
-			in.Label(m.t.T("searchSkills")).FocusRing(false).Style(
-				s.Grow(1), s.Basis(s.Px(0)), s.PaddingX(8), s.Height(20), s.SingleLine(true),
-				s.FontSize(kit.TextSm), s.FixedLineHeight(kit.LineSm), s.PlaceholderColor(kit.Muted),
-			)
-			// HeroUI's SearchField clears on Escape.
-			in.OnShortcut(0, ui.KeyEscape, func() { m.query.Set("") })
-		})
-		ui.Row().Style(s.Gap(4)).Children(func() {
+	ui.Row().Style(s.Padding(kit.Space3), s.Gap(kit.Space2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		kit.SearchField(m.query, m.t.T("searchSkills"))
+		ui.Row().Style(s.Gap(kit.Space1)).Children(func() {
 			// Multi-select and the add menu lead to dialogs and panels that
 			// are not ported yet.
 			kit.IconButton("RectangleStack", 16, 32, kit.Muted, m.t.T("multiSelect"), nil)
@@ -169,7 +141,7 @@ func (m *Model) statusStrip() {
 		return
 	}
 	ui.Row().Role(ui.RoleStatus).Style(
-		s.MarginX(12), s.MarginBottom(8), s.Padding(8, 12), s.Gap(8), s.Align(s.Center), s.NoShrink(true),
+		s.MarginX(kit.Space3), s.MarginBottom(kit.Space2), s.Padding(kit.Space2, kit.Space3), s.Gap(kit.Space2), s.Align(s.Center), s.NoShrink(true),
 		s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary), s.BorderWidth(1), s.BorderColor(kit.Separator),
 	).Children(func() {
 		kit.Icon("ArrowPath", 16, kit.Warning)
@@ -270,7 +242,7 @@ func (m *Model) skillList() {
 		// An element of a list shows only while the list has no rows.
 		list.Children(func() {
 			kit.Text(m.t.T("noSkillsMatch"), kit.TextSm, kit.LineSm, kit.Muted).
-				Style(s.Padding(24, 12), s.TextAlign(s.Center), s.Width(s.Fill))
+				Style(s.Padding(kit.Space6, kit.Space3), s.TextAlign(s.Center), s.Width(s.Fill))
 		})
 	})
 }
@@ -319,7 +291,7 @@ func (m *Model) groupHeader(r listRow) {
 		s.Width(s.Fill), s.Height(height), s.Align(s.Stretch),
 		s.BorderWidth(1, 0, bottom, 0), s.BorderColor(kit.Separator),
 	).Children(func() {
-		ui.Row().Style(s.Height(bar), s.PaddingX(12), s.Gap(4), s.Align(s.Center), s.Hover(s.Background(kit.Default))).Children(func() {
+		ui.Row().Style(s.Height(bar), s.PaddingX(kit.Space3), s.Gap(kit.Space1), s.Align(s.Center), s.Hover(s.Background(kit.Default))).Children(func() {
 			icon, label := "ChevronRight", m.t.T("expandSourceGroup")
 			if r.open {
 				icon, label = "ChevronDown", m.t.T("collapseSourceGroup")
@@ -328,10 +300,10 @@ func (m *Model) groupHeader(r listRow) {
 				m.collapsed[r.group] = !m.collapsed[r.group]
 				m.changed()
 			}).Style(s.Radius(kit.RadiusSm))
-			ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Gap(8), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
+			ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Gap(kit.Space2), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
 				kit.Line(title, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Shrink(1))
 				kit.Chip(kit.Default, 20).Children(func() {
-					kit.Line(fmt.Sprint(r.count), kit.TextXS, kit.LineSm, kit.DefaultForeground).Style(s.FontWeight(s.Medium), s.PaddingX(2))
+					kit.Line(fmt.Sprint(r.count), kit.TextXS, kit.LineSm, kit.DefaultForeground).Style(s.FontWeight(s.Medium), s.PaddingX(kit.Space0_5))
 				})
 			})
 			switch r.reason {
@@ -355,14 +327,14 @@ func (m *Model) skillItem(r listRow) {
 	if r.last {
 		height = 36
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(height), s.PaddingLeft(24), s.PaddingRight(8), s.Align(s.Stretch)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(height), s.PaddingLeft(kit.Space6), s.PaddingRight(kit.Space2), s.Align(s.Stretch)).Children(func() {
 		current := func() bool {
 			m.version.Get()
 			g, ok := m.active()
 			return ok && g.Name == r.name
 		}
 		item := ui.ButtonBase().Style(
-			s.Height(36), s.PaddingX(8), s.Gap(8), s.Radius(kit.RadiusItem), s.Align(s.Center), s.Justify(s.Start),
+			s.Height(36), s.PaddingX(kit.Space2), s.Gap(kit.Space2), s.Radius(kit.RadiusItem), s.Align(s.Center), s.Justify(s.Start),
 			s.Hover(s.Background(kit.Default)), s.Cursor(s.CursorPointer),
 			s.Checked(s.Background(kit.Surface), s.TextColor(kit.Foreground)),
 		)

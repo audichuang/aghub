@@ -45,7 +45,7 @@ func (m *Model) View() {
 func (m *Model) frame() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(kit.SurfaceSecondary)).Children(func() {
 		ui.Row().DragWindow().Style(
-			s.Height(32), s.NoShrink(true), s.Align(s.Center), s.PaddingLeft(12),
+			s.Height(32), s.NoShrink(true), s.Align(s.Center), s.PaddingLeft(kit.Space3),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Border),
 		).Children(func() {
 			// macOS draws its traffic lights here; elsewhere the system's
@@ -82,11 +82,11 @@ var navItems = []struct{ key, icon string }{
 func (m *Model) sidebar() {
 	open := ui.NewSignal(true)
 	ui.Column().Role(ui.RoleNavigation).Style(
-		s.Width(240), s.NoShrink(true), s.Padding(12), s.Align(s.Stretch),
+		s.Width(240), s.NoShrink(true), s.Padding(kit.Space3), s.Align(s.Stretch),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
 	).Children(func() {
 		m.connectionSwitcher()
-		ui.Column().Style(s.Gap(2), s.Align(s.Stretch), s.MarginTop(8)).Children(func() {
+		ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Stretch), s.MarginTop(kit.Space2)).Children(func() {
 			for _, item := range navItems {
 				// Only the skills page is ported; the rest show as they will.
 				navItem(m.t.T(item.key), item.icon, item.key == "skills")
@@ -94,8 +94,8 @@ func (m *Model) sidebar() {
 		})
 		// The project list is the React app's own store, not the API's, so
 		// only its header is ported.
-		ui.Row().Style(s.MarginTop(16), s.Padding(8, 12), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-			head := ui.ButtonBase().Style(s.Gap(8), s.Height(20), s.Align(s.Center))
+		ui.Row().Style(s.MarginTop(kit.Space4), s.Padding(kit.Space2, kit.Space3), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			head := ui.ButtonBase().Style(s.Gap(kit.Space2), s.Height(20), s.Align(s.Center))
 			head.OnClick(func() { open.Set(!open.Peek()) }).Label(m.t.T("projects")).Children(func() {
 				kit.Line(strings.ToUpper(m.t.T("projects")), kit.TextXS, kit.LineXS, kit.Muted).
 					Style(s.FontWeight(s.Medium), s.LetterSpacing(0.3))
@@ -120,7 +120,7 @@ func navItem(label, icon string, active bool) {
 		color, weight, bg = kit.Foreground, s.Medium, kit.Surface
 	}
 	el := ui.ButtonBase().Style(
-		s.Height(32), s.PaddingX(10), s.Gap(10), s.Radius(kit.RadiusSm), s.Background(bg),
+		s.Height(32), s.PaddingX(kit.Space2_5), s.Gap(kit.Space2_5), s.Radius(kit.RadiusSm), s.Background(bg),
 		s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer),
 		s.Checked(s.Background(kit.Surface), s.TextColor(kit.Foreground)),
 	)
@@ -136,7 +136,7 @@ func navItem(label, icon string, active bool) {
 func (m *Model) connectionSwitcher() {
 	label := m.t.T("connLocal")
 	ui.ButtonBase().Style(
-		s.Height(36), s.PaddingLeft(16), s.PaddingRight(14), s.Gap(8), s.Radius(kit.RadiusCard),
+		s.Height(36), s.PaddingLeft(kit.Space4), s.PaddingRight(kit.Space3_5), s.Gap(kit.Space2), s.Radius(kit.RadiusCard),
 		s.Background(kit.Default), s.Align(s.Center), s.Justify(s.Start),
 	).Label(m.t.T("connSwitcherLabel")).Children(func() {
 		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(kit.Success))
@@ -158,18 +158,18 @@ func reason(err error) string {
 func (m *Model) connectionError() {
 	ui.Column().DragWindow().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
-		s.PaddingX(24), s.Background(kit.Background),
+		s.PaddingX(kit.Space6), s.Background(kit.Background),
 	).Children(func() {
 		ui.Column().Role(ui.RoleAlert).Style(
-			s.Width(576), s.MaxWidth(s.Fill), s.Align(s.Stretch), s.Padding(20), s.Radius(kit.Radius),
+			s.Width(576), s.MaxWidth(s.Fill), s.Align(s.Stretch), s.Padding(kit.Space5), s.Radius(kit.Radius),
 			s.Background(kit.Surface), s.BorderWidth(1), s.BorderColor(kit.Danger.Alpha(.3)), s.Shadow(kit.SurfaceShadow),
 		).Children(func() {
 			kit.Text(strings.ToUpper(m.t.T("connStatusError")), kit.TextXS, kit.LineXS, kit.Danger).Style(s.FontWeight(s.Medium))
 			kit.Text(m.t.T("connErrorTitle", "label", m.t.T("connLocal")), kit.TextLg, kit.LineLg, kit.Foreground).
-				Style(s.FontWeight(s.Semibold), s.MarginTop(4))
-			kit.Text(reason(m.offline), kit.TextSm, 24, kit.Muted).Style(s.MarginTop(8)).Selectable()
+				Style(s.FontWeight(s.Semibold), s.MarginTop(kit.Space1))
+			kit.Text(reason(m.offline), kit.TextSm, 24, kit.Muted).Style(s.MarginTop(kit.Space2)).Selectable()
 			ui.Row().Style(
-				s.MarginTop(20), s.PaddingTop(16), s.Justify(s.End),
+				s.MarginTop(kit.Space5), s.PaddingTop(kit.Space4), s.Justify(s.End),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.Border),
 			).Children(func() {
 				kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("connRetry"), m.load)

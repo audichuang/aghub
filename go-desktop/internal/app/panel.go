@@ -57,7 +57,7 @@ func (m *Model) panel() {
 func (m *Model) emptyPanel() {
 	kit.Centered().Children(func() {
 		kit.Text(m.t.T("skillsEmptyStateHint"), kit.TextSm, kit.LineSm, kit.Muted)
-		ui.Row().Style(s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(kit.Space2)).Children(func() {
 			// The market and the import panel are not ported.
 			kit.Button(kit.Primary, kit.ButtonMd, "", m.t.T("discoverSkills"), nil)
 			kit.Button(kit.Secondary, kit.ButtonMd, "", m.t.T("importFromFile"), nil)
@@ -67,35 +67,26 @@ func (m *Model) emptyPanel() {
 
 func (m *Model) outsideSearch() {
 	ui.Column().Style(
-		s.Padding(12), s.Align(s.Stretch), s.NoShrink(true),
+		s.Padding(kit.Space3), s.Align(s.Stretch), s.NoShrink(true),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Border),
 	).Children(func() {
-		ui.Row().Role(ui.RoleStatus).Style(
-			s.Background(kit.Surface), s.Radius(kit.RadiusCard), s.Shadow(kit.SurfaceShadow),
-			s.Padding(12, 20), s.Gap(20), s.Align(s.Start),
-		).Children(func() {
-			kit.Icon("Info", 16, kit.AccentSoftForeground).Style(s.MarginTop(4), s.AlignSelf(s.Start))
-			ui.Column().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-				kit.Text(m.t.T("skillOutsideSearchResults"), kit.TextSm, kit.LineSm, kit.Muted)
-				kit.Button(kit.Secondary, kit.ButtonSm, "", m.t.T("clearSearch"), func() { m.query.Set("") })
-			})
-		})
+		kit.Alert(m.t.T("skillOutsideSearchResults"), m.t.T("clearSearch"), func() { m.query.Set("") })
 	})
 }
 
 func (m *Model) detail(g group) {
 	ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-		ui.Column().Style(s.Padding(24), s.Gap(16), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		ui.Column().Style(s.Padding(kit.Space6), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			m.detailCard(g)
 			if m.content != "" {
-				m.accordion(m.t.T("skillContent"), "", m.showContent, func() {
-					ui.Box().Style(s.Padding(12), s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary)).Children(func() {
+				kit.Accordion(m.t.T("skillContent"), "", m.showContent, func() {
+					ui.Box().Style(s.Padding(kit.Space3), s.Radius(kit.RadiusSm), s.Background(kit.SurfaceSecondary)).Children(func() {
 						ui.Text(m.content).Style(s.Font("monospace"), s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS)).Selectable()
 					})
 				})
 			}
 			if m.tree != nil && supplementary(*m.tree) {
-				m.accordion(m.t.T("skillFiles"), m.t.T("skillFilesDescription", "count", countNodes(*m.tree)), m.showFiles, func() {
+				kit.Accordion(m.t.T("skillFiles"), m.t.T("skillFilesDescription", "count", countNodes(*m.tree)), m.showFiles, func() {
 					m.treeRows(*m.tree, 1)
 				})
 			}
@@ -105,19 +96,19 @@ func (m *Model) detail(g group) {
 
 func (m *Model) detailCard(g group) {
 	skill := g.Items[0]
-	kit.Card().Style(s.Padding(16), s.Gap(12), s.Align(s.Stretch)).Children(func() {
+	kit.Card().Style(s.Padding(kit.Space4), s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Align(s.Start)).Children(func() {
 			kit.Text(g.Name, kit.TextXl, kit.LineXl, kit.Foreground).Style(s.FontWeight(s.Semibold)).Selectable()
 			if skill.Description != "" {
-				kit.Text(skill.Description, kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginTop(8)).Selectable()
+				kit.Text(skill.Description, kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginTop(kit.Space2)).Selectable()
 			}
 			m.usageLine(g.Name)
 		})
 		m.actions(g.Name)
-		ui.Column().Style(s.Gap(24), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Gap(kit.Space6), s.Align(s.Stretch)).Children(func() {
 			if len(skill.Tools) > 0 {
-				section(fmt.Sprintf("%s (%d)", m.t.T("tools"), len(skill.Tools)), func() {
-					ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+				kit.Section(fmt.Sprintf("%s (%d)", m.t.T("tools"), len(skill.Tools)), func() {
+					ui.Row().Style(s.Wrap(true), s.Gap(kit.Space1_5)).Children(func() {
 						for _, tool := range skill.Tools {
 							kit.TextChip(kit.Default.Alpha(.5), tool)
 						}
@@ -127,7 +118,7 @@ func (m *Model) detailCard(g group) {
 			m.locationSection(g)
 			m.sourceSection(g)
 			ui.Row().Style(
-				s.PaddingTop(16), s.Gap(12), s.Wrap(true),
+				s.PaddingTop(kit.Space4), s.Gap(kit.Space3), s.Wrap(true),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.Separator),
 			).Children(func() {
 				// Both open dialogs that are not ported.
@@ -144,7 +135,7 @@ func (m *Model) usageLine(name string) {
 		return
 	}
 	u := m.usage[i]
-	ui.Row().Style(s.MarginTop(8), s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.MarginTop(kit.Space2), s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 		if u.UsageCount == 0 {
 			kit.TextChip(kit.Warning.Alpha(.15), m.t.T("skillUsageNever"))
 		} else {
@@ -159,7 +150,7 @@ func (m *Model) usageLine(name string) {
 }
 
 func (m *Model) actions(name string) {
-	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 		// Searching skills.sh, tags and delete are not ported.
 		kit.IconButton("MagnifyingGlass", 20, 44, kit.Muted, m.t.T("searchOnSkillsSh"), nil)
 		star, color, label := "StarOutline", kit.Muted, m.t.T("starSkill")
@@ -172,17 +163,6 @@ func (m *Model) actions(name string) {
 		})
 		kit.IconButton("Tag", 20, 44, kit.Muted, m.t.T("manageTags"), nil)
 		kit.IconButton("Trash", 16, 44, kit.Muted, m.t.T("deleteSkill"), nil)
-	})
-}
-
-// section is a titled block of the card.
-func section(title string, body func()) {
-	ui.Column().Style(s.Gap(12), s.Align(s.Stretch)).Children(func() {
-		ui.Text(strings.ToUpper(title)).Role(ui.RoleHeading).Level(3).Style(
-			s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS), s.FontWeight(s.Medium),
-			s.TextColor(kit.Muted), s.LetterSpacing(0.6),
-		)
-		body()
 	})
 }
 
@@ -228,8 +208,8 @@ func (m *Model) locationSection(g group) {
 	if !m.allLocations && len(all) > 3 {
 		shown = all[:2]
 	}
-	section(fmt.Sprintf("%s (%d)", m.t.T("locations"), len(all)), func() {
-		ui.Column().Style(s.Gap(6), s.Align(s.Stretch)).Children(func() {
+	kit.Section(fmt.Sprintf("%s (%d)", m.t.T("locations"), len(all)), func() {
+		ui.Column().Style(s.Gap(kit.Space1_5), s.Align(s.Stretch)).Children(func() {
 			for _, l := range shown {
 				m.locationRow(l)
 			}
@@ -238,7 +218,7 @@ func (m *Model) locationSection(g group) {
 				if m.allLocations {
 					icon, label = "ChevronUp", m.t.T("showLess")
 				}
-				ui.ButtonBase().Style(s.Gap(4), s.Align(s.Center), s.Justify(s.Start), s.MarginTop(8)).Label(label).
+				ui.ButtonBase().Style(s.Gap(kit.Space1), s.Align(s.Center), s.Justify(s.Start), s.MarginTop(kit.Space2)).Label(label).
 					OnClick(func() {
 						m.allLocations = !m.allLocations
 						m.changed()
@@ -256,18 +236,18 @@ func (m *Model) locationRow(l location) {
 	for i, id := range l.agents {
 		names[i] = m.agentName(id)
 	}
-	box().Children(func() {
+	kit.Well().Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Start)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 				kit.Text(path.Dir(l.path), kit.TextXS, kit.LineXS, kit.Foreground).
 					Style(s.Font("monospace"), s.Shrink(1)).Tooltip(l.path)
 				if l.canonical != "" {
 					kit.IconButton("Link", 12, 24, kit.Muted, m.t.T("symlink"), nil).Tooltip(m.t.T("symlink") + "\n" + path.Dir(l.canonical))
 				}
 			})
-			kit.Text(strings.Join(names, ", "), 11, 16.5, kit.Muted).Style(s.MarginTop(2))
+			kit.Text(strings.Join(names, ", "), 11, 16.5, kit.Muted).Style(s.MarginTop(kit.Space0_5))
 		})
-		ui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Gap(kit.Space1), s.NoShrink(true)).Children(func() {
 			kit.IconButton("Trash", 16, 32, kit.Muted, m.t.T("delete"), nil)
 			// Which editor to open is a preference of the React app's store.
 			kit.IconButton("CodeBracket", 16, 32, kit.Muted, m.t.T("editInEditor"), nil)
@@ -276,13 +256,6 @@ func (m *Model) locationRow(l location) {
 			})
 		})
 	})
-}
-
-// box is the filled row of the location and source blocks.
-func box() ui.Element {
-	return ui.Row().Style(
-		s.Align(s.Center), s.Gap(12), s.Padding(8, 12), s.Radius(kit.Radius), s.Background(kit.SurfaceSecondary),
-	)
 }
 
 func (m *Model) sourceSection(g group) {
@@ -299,10 +272,10 @@ func (m *Model) sourceSection(g group) {
 	if j := slices.IndexFunc(m.updates, func(u api.Update) bool { return u.Name == g.Name }); j >= 0 {
 		update = m.updates[j]
 	}
-	section(m.t.T("installedFrom"), func() {
-		box().Children(func() {
-			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Start), s.Gap(4)).Children(func() {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+	kit.Section(m.t.T("installedFrom"), func() {
+		kit.Well().Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Start), s.Gap(kit.Space1)).Children(func() {
+				ui.Row().Style(s.Gap(kit.Space1_5), s.Align(s.Center)).Children(func() {
 					icon := "GlobeAlt"
 					if strings.EqualFold(entry.SourceType, "github") {
 						icon = "GitHub"
@@ -310,7 +283,7 @@ func (m *Model) sourceSection(g group) {
 					kit.Icon(icon, 14, kit.Muted)
 					kit.Line(entry.Source, kit.TextSm, kit.LineSm, kit.Foreground)
 				})
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 					ui.Row().Style(s.Align(s.Center)).Children(func() {
 						kit.Icon("Hashtag", 12, kit.Muted)
 						kit.Line(hash[:min(8, len(hash))], kit.TextXS, kit.LineXS, kit.Muted).Style(s.Font("monospace"))
@@ -325,7 +298,7 @@ func (m *Model) sourceSection(g group) {
 					}
 				})
 			})
-			ui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Gap(kit.Space1), s.NoShrink(true)).Children(func() {
 				if !strings.EqualFold(entry.SourceType, "local") {
 					kit.IconButton("GlobeAlt", 16, 32, kit.Muted, m.t.T("viewSkillSource"), nil)
 				}
@@ -335,34 +308,6 @@ func (m *Model) sourceSection(g group) {
 					kit.IconButton("Link", 16, 32, kit.Muted, m.t.T("openInBrowser"), func() { c.OpenURL(entry.SourceURL) })
 				}
 			})
-		})
-	})
-}
-
-func (m *Model) accordion(title, subtitle string, open *ui.Signal[bool], body func()) {
-	kit.Card().Style(s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
-		head := ui.ButtonBase().Style(
-			s.Padding(16), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer),
-		).Label(title).OnClick(func() { open.Set(!open.Peek()) })
-		head.Children(func() {
-			ui.Column().Style(s.Grow(1), s.Align(s.Start)).Children(func() {
-				kit.Line(title, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
-				if subtitle != "" {
-					kit.Line(subtitle, kit.TextXS, kit.LineXS, kit.Muted)
-				}
-			})
-			ui.DynamicOn(open.Get, func(open bool) {
-				if open {
-					kit.Icon("ChevronUp", 16, kit.Muted)
-				} else {
-					kit.Icon("ChevronDown", 16, kit.Muted)
-				}
-			})
-		})
-		ui.DynamicOn(open.Get, func(open bool) {
-			if open {
-				ui.Column().Style(s.Padding(0, 16, 16, 16), s.Align(s.Stretch)).Children(body)
-			}
 		})
 	})
 }
@@ -383,7 +328,7 @@ func countNodes(n api.TreeNode) int {
 
 func (m *Model) treeRows(n api.TreeNode, depth int) {
 	for _, child := range n.Children {
-		ui.Row().Style(s.Padding(6, 8), s.PaddingLeft(float32(depth)*16+8), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Padding(kit.Space1_5, kit.Space2), s.PaddingLeft(float32(depth)*kit.Space4+kit.Space2), s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 			if child.Kind == "directory" {
 				kit.Icon("Folder", 16, kit.Accent)
 			} else {
