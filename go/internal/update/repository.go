@@ -44,6 +44,12 @@ var quotedByGit = regexp.MustCompile(`'[^']*'`)
 
 func mapGitError(err error) error {
 	msg := err.Error()
+	// Unlike the Rust build, which has git built in.
+	if strings.HasPrefix(msg, "Failed to run git: ") || strings.Contains(msg, ": Failed to run git: ") {
+		if strings.Contains(msg, "executable file not found") {
+			return networkError("git has to be installed to fetch this source: install git and make sure it is on PATH")
+		}
+	}
 	// gix says only this when nothing answers a git:// URL; the address in git's
 	// own words must not reach the auth test below (a port can spell 401).
 	if head, detail, ok := strings.Cut(msg, "Fetch failed: "); ok &&
@@ -81,6 +87,46 @@ type Repository struct {
 	Git   git.RepoFetchBackend
 	Blobs *git.BlobStore // may be nil
 	Log   output.Log
+	// whole makes plan select every catalog skill folder and the changelog,
+	// exact just the folders it is given.
+	whole, exact bool
+}
+
+// FetchSkills writes the named skill folders, proving none unchanged.
+func (r *Repository) FetchSkills(pinned *Pinned, folders []Folder) (*Fetched, error) {
+	r.exact = true
+	defer func() { r.exact = false }()
+	return r.Fetch(pinned, folders, false)
+}
+
+// FetchCatalog writes every skill folder of the tree and its CHANGELOG.md, for
+// a caller that installs from what it classified.
+func (r *Repository) FetchCatalog(pinned *Pinned) (*Fetched, error) {
+	r.whole = true
+	defer func() { r.whole = false }()
+	return r.Fetch(pinned, nil, false)
+}
+
+type branchNamer interface {
+	DefaultBranch(git.SourceRef, *git.Credentials) (string, error)
+}
+
+// DefaultBranch is the name of the remote's default branch, "" when the remote
+// does not say. It downloads no objects.
+func (r *Repository) DefaultBranch(sr SourceRef, token string) string {
+	source, auth, _, err := r.coordinates(sr, token)
+	if err != nil {
+		return ""
+	}
+	lister, ok := r.Git.(branchNamer)
+	if !ok {
+		return ""
+	}
+	branch, err := lister.DefaultBranch(source, auth)
+	if err != nil {
+		return ""
+	}
+	return branch
 }
 
 // NewRepository caches REST responses under cacheDir.
@@ -368,6 +414,21 @@ func (r *Repository) plan(backend git.RepoFetchBackend, snapshot git.RepoSnapsho
 	tree, err := backend.ReadTree(snapshot)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if r.whole {
+		folders, err := r.catalogFolders(backend, snapshot)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return append(folders, "CHANGELOG.md"), nil, nil, nil
+	}
+	if r.exact {
+		for _, item := range installed {
+			if !slices.Contains(paths, string(item.Path)) {
+				paths = append(paths, string(item.Path))
+			}
+		}
+		return paths, nil, nil, nil
 	}
 	var folders []string
 	if catalog {
