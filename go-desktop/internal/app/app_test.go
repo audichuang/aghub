@@ -344,8 +344,6 @@ func TestOpenFolderFailure(t *testing.T) {
 
 func TestOpenURLFailure(t *testing.T) {
 	m, tt := open(t, stub.New(stub.Options{}))
-	// The credential hint's toast has a close button of its own.
-	tt.Advance(time.Minute)
 	tt.FailOpenURL(errors.New("no browser"))
 	click(t, m, tt, m.t.T("openInBrowser"))
 	if !tt.HasText("no browser") {

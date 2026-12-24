@@ -128,7 +128,7 @@ func (d *Dialogs) Withheld(scope, projectPath string) {
 			path := deref(sk.SourcePath)
 			idle := func() bool { return it.busy.Get() == "" }
 			ui.Column().Style(s.Padding(kit.Space3), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.Separator), s.Align(s.Stretch)).Children(func() {
-				kit.Line(sk.Name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium)).Tooltip(sk.Name)
+				kit.Text(sk.Name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.FontWeight(s.Medium))
 				if about := deref(sk.Description); about != "" {
 					kit.Text(about, kit.TextXS, kit.LineXS, kit.Muted).Style(s.MarginTop(kit.Space0_5), s.MaxLines(2))
 				}
@@ -142,7 +142,7 @@ func (d *Dialogs) Withheld(scope, projectPath string) {
 				}, func(string) {
 					ui.Row().Style(s.Wrap(true), s.Gap(kit.Space3)).Children(func() {
 						for _, a := range usable() {
-							kit.Checkbox(box(it, a.ID), a.DisplayName, kit.CheckOptions{}).
+							kit.CheckboxXS(box(it, a.ID), a.DisplayName, kit.CheckOptions{}).
 								Label(sk.Name + " " + a.DisplayName).Disabled(func() bool { return !idle() })
 						}
 					})

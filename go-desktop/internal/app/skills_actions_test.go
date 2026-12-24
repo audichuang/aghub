@@ -299,7 +299,12 @@ func TestBackgroundCheckNews(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"finishedAt":"2100-01-01T00:00:00Z","updateAvailable":3}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := openActions(t, func(m *Model) { m.lastCheckFile = file })
+	// The app's own count of pending updates speaks for itself.
+	with := openActions(t, func(m *Model) { m.lastCheckFile = file })
+	if with.HasText(zh.T("backgroundCheckFoundUpdates", "count", 3)) {
+		t.Error("said beside the pending updates")
+	}
+	a := openActions(t, func(m *Model) { m.lastCheckFile = file }, answer("GET", "skills/check-updates", `{"results":[]}`))
 	a.sees(zh.T("backgroundCheckFoundUpdates", "count", 3))
 }
 

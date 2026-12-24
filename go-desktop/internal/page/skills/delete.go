@@ -97,7 +97,7 @@ func (d *Dialogs) Delete(g page.SkillGroup, projectPath string) {
 					case v.fetching:
 						ui.Row().Style(s.Padding(kit.Space6+kit.Space2, 0), s.Justify(s.Center)).Children(func() { kit.Spinner(24) })
 					case v.why != "":
-						d.loadFailed(holders.State().Err, func() { holders.Refetch() })
+						d.readFailed(holders.State().Err, func() { holders.Refetch() })
 					default:
 						d.deleteTargets(targets(), include, pending.Get)
 					}

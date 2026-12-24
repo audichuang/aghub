@@ -216,9 +216,11 @@ func (d *Dialogs) credentialForm(open *ui.Signal[bool], defaultName string, crea
 							})
 						}).Style(s.FontSize(kit.TextXS), s.FontWeight(s.Regular))
 					})
+					bad := func() bool { return missing(token) }
+					label.Style(s.When(bad, s.TextColor(kit.Danger)))
 					in := kit.Input(token, true)
 					in.Password(true).Placeholder(t.T("credentialTokenPlaceholder"))
-					in.LabelledBy(label).Invalid(func() bool { return missing(token) })
+					in.LabelledBy(label).Invalid(bad).Style(kit.InvalidOutline(bad))
 					ui.Show(func() bool { return missing(token) }, func() {
 						kit.ErrorText(t.T("validationCredentialTokenRequired")).Style(s.PaddingX(kit.Space1))
 					})

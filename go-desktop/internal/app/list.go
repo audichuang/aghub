@@ -134,10 +134,10 @@ func (m *Model) searchHeader() {
 			}
 			kit.IconButton("RectangleStack", 16, 32, kit.Muted, m.t.T("multiSelect"), m.toggleMulti).Tooltip(m.t.T("multiSelect"))
 		})
-		kit.IconButton("Plus", 16, 32, kit.DefaultForeground, m.t.T("addSkill"), nil).PopoverMenuButton(func(menu *ui.Menu) {
-			menu.Item(m.t.T("createCustomSkill")).OnClick(func() { m.openPanel("create") })
-			menu.Item(m.t.T("importFromFile")).OnClick(func() { m.openPanel("import") })
-			menu.Item(m.t.T("importRemoteSource")).OnClick(func() { m.openPanel("import-github") })
+		kit.Dropdown(kit.IconButton("Plus", 16, 32, kit.DefaultForeground, m.t.T("addSkill"), nil), []kit.MenuItem{
+			{Label: m.t.T("createCustomSkill"), OnClick: func() { m.openPanel("create") }},
+			{Label: m.t.T("importFromFile"), OnClick: func() { m.openPanel("import") }},
+			{Label: m.t.T("importRemoteSource"), OnClick: func() { m.openPanel("import-github") }},
 		})
 		ui.Dynamic(func() {
 			m.version.Get()

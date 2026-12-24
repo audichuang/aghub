@@ -104,7 +104,7 @@ func (d *Dialogs) BulkDelete(groups []page.SkillGroup, projectPath string, done 
 					case v.fetching:
 						ui.Row().Style(s.Padding(kit.Space6+kit.Space2, 0), s.Justify(s.Center)).Children(func() { kit.Spinner(24) })
 					case v.why != "":
-						d.loadFailed(holders.State().Err, func() { holders.Refetch() })
+						d.readFailed(holders.State().Err, func() { holders.Refetch() })
 					default:
 						kit.Text(t.T("bulkDeleteSkillConfirm", "count", len(targets)), kit.TextSm, kit.LineSm, kit.Muted)
 						d.bulkUnmanaged(targets, holders.State().Data, include, pending.Get)
