@@ -179,7 +179,7 @@ func saveMarkdown(dir string, f agents.SubAgentFormat, a model.SubAgent) error {
 	return format.Replace(file, text, info, func() error {
 		_, err := destination(file)
 		return err
-	})
+	}, true)
 }
 
 // ── Codex ───────────────────────────────────────────────────────────────────
@@ -246,7 +246,7 @@ func saveCodex(dir string, a model.SubAgent) error {
 			return model.ResourceExists("sub-agent", a.Name)
 		}
 	}
-	return format.Replace(file, RenderCodex(a, original), nil, nil)
+	return format.Replace(file, RenderCodex(a, original), nil, nil, false)
 }
 
 // HasUnmanagedFields reports whether a Codex definition carries keys that

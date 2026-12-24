@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -22,6 +23,9 @@ type scenario struct {
 	fixture func(*sandbox)
 	steps   []string // one command line each; "+" stands for a space in a value
 }
+
+// tempName is a temp file named in an I/O error; its suffix is random.
+var tempName = regexp.MustCompile(`\.tmp[A-Za-z0-9]{6}\b`)
 
 type step struct {
 	result
@@ -108,6 +112,7 @@ func runScenario(t *testing.T, sc scenario) {
 			}
 			r := s.exec(bin, words(command)...)
 			r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+			r.stdout, r.stderr = tempName.ReplaceAllString(r.stdout, ".tmpXXXXXX"), tempName.ReplaceAllString(r.stderr, ".tmpXXXXXX")
 			out = append(out, step{r, s.tree()})
 		}
 		s.wipe()
@@ -248,6 +253,15 @@ bearer_token_env_var = "TOKEN"
 [profiles.p]
 x = 1
 `
+
+// readOnlyDir fails every create in dir; cleanup makes it removable again.
+func readOnlyDir(s *sandbox, path string) {
+	s.mkdir(path)
+	if err := os.Chmod(path, 0o555); err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { os.Chmod(path, 0o755) })
+}
 
 func seeded(files map[string]string) func(*sandbox) {
 	return func(s *sandbox) {
@@ -532,6 +546,20 @@ func writeScenarios() []scenario {
 			"add mcps -n a -c run", "update mcps old -c b --json", "disable mcps old", "delete mcps old --yes -v",
 		}},
 	)
+	// Two files of one name: removing it must not write one back from the other.
+	codexTwin := "name = \"x\"\ndeveloper_instructions = \"b\"\ndescription = "
+	markdownTwin := "---\nname: x\n# cmt\nzz: {a: 1}\n---\n\nb\n"
+	for id, seed := range map[string]map[string]string{
+		"codex":    {".codex/agents/x.toml": codexTwin + "\"x\"\n", ".codex/agents/x2.toml": codexTwin + "\"x2\"\n"},
+		"claude":   {".claude/agents/x.md": markdownTwin, ".claude/agents/x2.md": markdownTwin},
+		"opencode": {".config/opencode/agents/x.md": markdownTwin, ".config/opencode/agents/x2.md": markdownTwin},
+	} {
+		out = append(out, scenario{name: "same-named sub-agents " + id, fixture: seeded(seed), steps: []string{
+			"-a " + id + " delete sub-agents x", "-a " + id + " update sub-agents x -d new -v",
+			"-a " + id + " -v delete sub-agents x --yes --json", "-a " + id + " get sub-agents --json",
+		}})
+	}
+
 	// Symlinks and unix modes; Windows has no equivalent fixture.
 	if runtime.GOOS != "windows" {
 		edit := []string{"add mcps -n a -c run", "delete mcps old --yes"}
@@ -571,6 +599,31 @@ func writeScenarios() []scenario {
 				"reconcile sub-agent --from-agent claude --name x --remove opencode",
 				"reconcile sub-agent --from-agent claude --name x --add opencode --remove claude --yes",
 				"reconcile sub-agent --from-agent claude --name x --remove claude,opencode --yes -v",
+			}},
+			// The failed temp file is named in the error.
+			scenario{name: "read-only config directories", fixture: func(s *sandbox) {
+				s.write(filepath.Join(s.Home, ".codex", "config.toml"), codexSeed)
+				readOnlyDir(s, filepath.Join(s.Home, ".codex"))
+				s.write(filepath.Join(s.Home, ".claude", "agents", "src.md"), "---\nname: src\ndescription: d\n---\n\nb\n")
+				readOnlyDir(s, filepath.Join(s.Home, ".claude", "agents"))
+				readOnlyDir(s, filepath.Join(s.Home, ".config", "opencode", "agents"))
+			}, steps: []string{
+				"-a codex -v add mcps -n n2 -c run",
+				"-a codex -v add mcps -n n2 -c run --json",
+				"-a codex delete mcps old --yes",
+				"add sub-agents -n a -d d --instruction i",
+				"add sub-agents -n a -d d --instruction i --json",
+				"-a claude,codex add sub-agents -n a -d d --instruction i",
+				"-a claude,codex add sub-agents -n a -d d --instruction i --json",
+				"-a codex add sub-agents -n a -d d --instruction i",
+				"-a codex add mcps -n a -c run",
+				"add mcps -n a -c run",
+				"transfer mcp --from-agent claude --name a --to codex",
+				"transfer mcp --from-agent claude --name a --to codex --json",
+				"reconcile mcp --from-agent claude --name a --add codex --remove claude --yes",
+				"transfer sub-agent --from-agent claude --name src --to opencode codex -v",
+				"reconcile sub-agent --from-agent claude --name src --add opencode,codex --remove claude --yes --json",
+				"delete sub-agents src --yes",
 			}},
 			scenario{name: "sub-agent behind a link", fixture: func(s *sandbox) {
 				s.write(filepath.Join(s.Home, "elsewhere.md"), "mine")

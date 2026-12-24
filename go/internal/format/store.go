@@ -8,10 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
@@ -75,23 +76,35 @@ func Save(d *agents.Dialect, path string, servers []model.McpServer) error {
 	case info.Mode().Perm()&0o222 == 0:
 		return model.IOError(errors.New("MCP backing is read-only"))
 	}
-	return Replace(backing, content, info, nil)
+	return Replace(backing, content, info, nil, true)
 }
 
 // Replace writes content to a temp file beside path, syncs it and renames it
 // over path. keep carries the mode of the file being replaced; a new file gets
-// what a plain create would. check runs just before the rename.
-func Replace(path, content string, keep fs.FileInfo, check func() error) (err error) {
+// what a plain create would. check runs just before the rename. named is for the
+// writers that use the tempfile crate in Rust, whose failed create or write
+// names the temp file.
+func Replace(path, content string, keep fs.FileInfo, check func() error, named bool) (err error) {
 	var tmp *os.File
+	var name string
+	dir, _ := filepath.Split(path)
+	dir = strings.TrimRight(dir, "/"+string(os.PathSeparator))
 	for {
-		name := filepath.Dir(path) + string(os.PathSeparator) + ".tmp" + strconv.FormatUint(rand.Uint64(), 36)
+		name = dir + string(os.PathSeparator) + ".tmp" + randomSuffix()
 		tmp, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 		if !errors.Is(err, fs.ErrExist) {
 			break
 		}
 	}
+	atTemp := func(err error) error {
+		failed := model.IOError(err)
+		if named {
+			failed.Message += " at path " + jsonc.Quote(name)
+		}
+		return failed
+	}
 	if err != nil {
-		return model.IOError(err)
+		return atTemp(err)
 	}
 	defer func() {
 		if err != nil {
@@ -111,7 +124,7 @@ func Replace(path, content string, keep fs.FileInfo, check func() error) (err er
 		}
 	}
 	if _, err := tmp.WriteString(content); err != nil {
-		return io(err)
+		return atTemp(err)
 	}
 	if err := io(tmp.Sync()); err != nil {
 		return err
@@ -125,6 +138,16 @@ func Replace(path, content string, keep fs.FileInfo, check func() error) (err er
 		}
 	}
 	return io(os.Rename(tmp.Name(), path))
+}
+
+// randomSuffix is six alphanumerics, the tempfile crate's shape.
+func randomSuffix() string {
+	const alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	var b [6]byte
+	for i := range b {
+		b[i] = alnum[rand.IntN(len(alnum))]
+	}
+	return string(b[:])
 }
 
 // BackingPath is the file a write to path must replace: a symlink is followed,

@@ -168,7 +168,9 @@ func (m *Manager) removeSubAgent(name string, dryRun bool, want *unchanged, chec
 	if err != nil {
 		return none, err
 	}
-	rest := slices.Delete(slices.Clone(m.Res.SubAgents), i, i+1)
+	// Every definition of the name: saving a same-named sibling would write it
+	// over the file just parked.
+	rest := slices.DeleteFunc(slices.Clone(m.Res.SubAgents), func(a model.SubAgent) bool { return a.Name == name })
 	m.Log.Debugf("removed sub-agent '%s', saving for agent '%s' in scope %s", name, m.agent(), scopeDebug(m.Scope()))
 	if err := m.save(rest...); err != nil {
 		m.restore(tombs)
