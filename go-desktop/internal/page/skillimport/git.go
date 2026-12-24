@@ -555,6 +555,33 @@ func previewSkill(e *page.Env, open *ui.Signal[bool], skill api.GitScanSkillEntr
 	})
 }
 
+// collisionPlace marks, in the text collisions builds, a line that is where a
+// skill is rather than its name.
+const collisionPlace = "\t"
+
+// collisionList is the nested list under the warning's description.
+func collisionList(text string) {
+	// The notice sets an action 12px off; React's list is 8px.
+	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.MarginTop(-kit.Space1), s.Align(s.Stretch)).Children(func() {
+		for i, line := range strings.Split(text, "\n") {
+			place, isPlace := strings.CutPrefix(line, collisionPlace)
+			if !isPlace {
+				name := kit.Text(line, kit.TextXS, kit.LineXS, kit.Foreground).Style(s.FontWeight(s.Bold))
+				if i > 0 {
+					name.Style(s.MarginTop(kit.Space1))
+				}
+				continue
+			}
+			ui.Row().Children(func() {
+				ui.Box().Style(s.Width(kit.Space4), s.PaddingX(kit.Space1), s.NoShrink(true)).Children(func() {
+					kit.Text("•", kit.TextXS, kit.LineXS, kit.Foreground).AccessHidden(true)
+				})
+				kit.Text(place, kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
+			})
+		}
+	})
+}
+
 // collisions warns of selected skills that are already installed elsewhere.
 func (g *gitPanel) collisions(existing *page.Query[[]api.SkillResponse]) {
 	t := g.e.T
@@ -573,12 +600,12 @@ func (g *gitPanel) collisions(existing *page.Query[[]api.SkillResponse]) {
 				names = append(names, skill.Name)
 			}
 		}
-		var text strings.Builder
+		var lines []string
 		for _, c := range logic.FindSkillCollisions(names, locations(st.Data)) {
 			if !c.RequiresAdvisory {
 				continue
 			}
-			text.WriteString("\n" + c.Name)
+			lines = append(lines, c.Name)
 			for _, l := range c.Locations {
 				agent := t.T("unknownAgent")
 				if l.Agent != "" {
@@ -590,20 +617,25 @@ func (g *gitPanel) collisions(existing *page.Query[[]api.SkillResponse]) {
 				} else if l.CanonicalPath != nil {
 					where = *l.CanonicalPath
 				}
-				text.WriteString("\n    • " + agent + " / " + where)
+				lines = append(lines, collisionPlace+agent+" / "+where)
 			}
 		}
-		return text.String()
+		return strings.Join(lines, "\n")
 	}, func(text string) {
-		switch {
-		case text == "failed":
-			kit.Notice(kit.NoticeOptions{Status: kit.StatusWarning, Description: t.T("existingSkillCollisionCheckFailed")})
-		case text != "":
-			kit.Notice(kit.NoticeOptions{
+		var o kit.NoticeOptions
+		switch text {
+		case "":
+			return
+		case "failed":
+			o = kit.NoticeOptions{Status: kit.StatusWarning, Description: t.T("existingSkillCollisionCheckFailed")}
+		default:
+			o = kit.NoticeOptions{
 				Status: kit.StatusWarning, Title: t.T("existingSkillCollisionTitle"),
-				Description: t.T("existingSkillCollisionDescription") + text,
-			})
+				Description: t.T("existingSkillCollisionDescription"), Action: func() { collisionList(text) },
+			}
 		}
+		// The card's gap and React's mt-4.
+		kit.Notice(o).Style(s.MarginTop(kit.Space5))
 	})
 }
 
