@@ -22,11 +22,19 @@ windows internal/parity TestUpdateSidecarReadOnly # the fixture takes away write
 windows internal/parity TestInferenceDelete/missing_key_file # the golden holds the unix text of os error 2
 windows internal/parity TestInferenceDelete/claude_read_only # the golden holds the unix text of a mode-bit refusal
 windows internal/parity TestInferenceDelete/codex_unwritable # the golden holds the unix text of a mode-bit refusal
+windows internal/parity TestInferenceDelete/claude_never_bound_read_only # the golden holds the unix text of a mode-bit refusal
+windows internal/parity TestInferenceDelete/codex_never_bound_read_only # the golden holds the unix text of a mode-bit refusal
 windows internal/parity TestInferenceDelete/symlinked_configs # making a symlink needs a privilege
 windows internal/parity TestAgentsFileKeepsLinkAndMode # unix only: mode bits and symlinks
+windows internal/parity TestPluginWrites/plugin_install_a@b_linked_settings # making a symlink needs a privilege
+windows internal/parity TestPluginWrites/plugin_enable_a@b_linked_settings # making a symlink needs a privilege
+windows internal/parity TestPluginWrites/plugin_disable_a@b_linked_settings # making a symlink needs a privilege
+windows internal/parity TestAgentsFileReadOnlyTarget # unix only: mode bits
+windows internal/parity TestAgentsFileReadOnlyDataDir # unix only: mode bits
 windows internal/parity TestAgentsFileDanglingLink # unix only: symlinks and a read-only folder
 windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
 windows internal/plugins TestUpdateSettingsKeepsLinkAndMode # file symlinks need a privilege
+windows internal/plugins TestUpdateSettingsReadOnlyTarget # unix only: mode bits
 windows internal/plugins TestUpdateSettingsReplacesDeadLink # file symlinks need a privilege
 #
 # Reading is denied with mode bits, which Windows does not have.
