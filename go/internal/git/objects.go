@@ -71,8 +71,14 @@ type object struct {
 	data []byte
 }
 
+var errMalformedTree = errors.New("malformed tree object")
+
+func objectNotFound(oid string) error {
+	return fmt.Errorf("An object with id %s could not be found", oid)
+}
+
 // catFile reads objects from gitDir in one git process. With contents false only
-// type and size are filled in.
+// type and size are filled in. A missing object is left out of the result.
 func catFile(gitDir string, oids []string, contents bool) (map[string]object, error) {
 	out := make(map[string]object, len(oids))
 	if len(oids) == 0 {
@@ -99,8 +105,11 @@ func catFile(gitDir string, oids []string, contents bool) (map[string]object, er
 			return nil, err
 		}
 		fields := strings.Fields(header)
+		if len(fields) == 2 && fields[1] == "missing" {
+			continue
+		}
 		if len(fields) != 3 {
-			return nil, fmt.Errorf("object %s not found", oid)
+			return nil, fmt.Errorf("unexpected cat-file header %q", header)
 		}
 		o := object{kind: fields[1]}
 		if o.size, err = strconv.ParseUint(fields[2], 10, 64); err != nil {
@@ -123,15 +132,12 @@ type rawEntry struct {
 }
 
 func parseTree(o object) ([]rawEntry, error) {
-	if o.kind != "tree" {
-		return nil, fmt.Errorf("expected a tree, got a %s", o.kind)
-	}
 	var out []rawEntry
 	for data := o.data; len(data) > 0; {
 		space := bytes.IndexByte(data, ' ')
 		nul := bytes.IndexByte(data, 0)
 		if space < 0 || nul < space || len(data) < nul+21 {
-			return nil, errors.New("malformed tree object")
+			return nil, errMalformedTree
 		}
 		out = append(out, rawEntry{
 			mode: string(data[:space]),
@@ -143,7 +149,8 @@ func parseTree(o object) ([]rawEntry, error) {
 	return out, nil
 }
 
-// readTrees loads root and every sub-tree, one git process per depth level.
+// readTrees loads root and every sub-tree, one git process per depth level. A
+// sub-tree that is missing or not a tree has no entry in the result.
 func readTrees(gitDir, root string, maxDepth int) (map[string][]rawEntry, error) {
 	trees := map[string][]rawEntry{}
 	level := []string{root}
@@ -158,6 +165,9 @@ func readTrees(gitDir, root string, maxDepth int) (map[string][]rawEntry, error)
 		var next []string
 		queued := map[string]bool{}
 		for _, oid := range level {
+			if objects[oid].kind != "tree" {
+				continue
+			}
 			entries, err := parseTree(objects[oid])
 			if err != nil {
 				return nil, err
@@ -188,7 +198,11 @@ func MaterializeTree(gitDir, treeOID, dest string) error {
 		if err := os.MkdirAll(dir, 0o777); err != nil {
 			return err
 		}
-		for _, e := range trees[oid] {
+		entries, ok := trees[oid]
+		if !ok {
+			return objectNotFound(oid)
+		}
+		for _, e := range entries {
 			if !IsSafeTreeEntryName([]byte(e.name)) {
 				return fmt.Errorf("unsafe git tree entry name: %s", e.name)
 			}
@@ -203,7 +217,11 @@ func MaterializeTree(gitDir, treeOID, dest string) error {
 				if err != nil {
 					return err
 				}
-				if err := os.WriteFile(target, objects[e.oid].data, 0o666); err != nil {
+				blob, ok := objects[e.oid]
+				if !ok {
+					return objectNotFound(e.oid)
+				}
+				if err := os.WriteFile(target, blob.data, 0o666); err != nil {
 					return err
 				}
 			}

@@ -4,20 +4,19 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 )
 
+var driveLike = regexp.MustCompile(`(^|[:/])[A-Za-z]:`)
+
 // testdata/rust_oracle.jsonl holds inputs and what crates/git itself returned
 // for them: [input, resolve, has_credentials, strip, redact_source,
 // redact_url, normalize_repo_source, normalize_tfs, inject("u@x", "p:/%41 ^|")].
 func TestRustOracleParity(t *testing.T) {
-	// The fixture was produced on unix; Rust's path and drive rules differ on
-	// Windows.
-	if os.PathSeparator != '/' {
-		t.Skip("unix fixture")
-	}
 	f, err := os.Open("testdata/rust_oracle.jsonl")
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +31,11 @@ func TestRustOracleParity(t *testing.T) {
 			t.Fatal(err)
 		}
 		in := row[0]
+		// The fixture comes from unix: Rust's path and drive-letter rules
+		// differ on Windows for these.
+		if runtime.GOOS == "windows" && (strings.Contains(in, `\`) || driveLike.MatchString(in)) {
+			continue
+		}
 		var resolved []string
 		if r, err := ResolveRemoteSource(in); err == nil {
 			resolved = []string{"ok", r.Source, string(r.SourceType), r.SourceURL, r.CloneURL, r.Host}

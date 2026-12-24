@@ -2,7 +2,10 @@ package git
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -35,16 +38,49 @@ func discoverRemoteRefs(url string, creds *Credentials) ([]Ref, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := remoteFor(full)
+	return advertisedRefs(remoteFor(full))
+}
+
+func advertisedRefs(r remote) ([]Ref, error) {
 	ctx := context.Background()
-	cmd := plumbing(ctx, r, "ls-remote", "--symref", "--", r.url)
-	// Keeps a surrounding project's .git/config out of the lookup.
-	cmd.Dir = os.TempDir()
-	out, err := runPlumbing(ctx, cmd)
+	lsRemote := func(env ...string) ([]byte, error) {
+		cmd := plumbing(ctx, r, "ls-remote", "--symref", "--", r.url)
+		// Keeps a surrounding project's .git/config out of the lookup.
+		cmd.Dir = os.TempDir()
+		cmd.Env = append(cmd.Env, env...)
+		return runPlumbing(ctx, cmd)
+	}
+	out, err := lsRemote()
 	if err != nil {
 		return nil, cloneFailed(err.Error())
 	}
-	return parseRefAdvertisement(string(out)), nil
+	refs := parseRefAdvertisement(string(out))
+	if slices.ContainsFunc(refs, func(r Ref) bool { return r.Name == "HEAD" }) {
+		return refs, nil
+	}
+	// An unborn HEAD (an empty repository) still names its branch, as it did
+	// for gix, but ls-remote does not print it; only the packet trace has it.
+	// Pkt-lines carry no credentials.
+	dir, err := tempDir()
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	trace := filepath.Join(dir, "packets")
+	if _, err := lsRemote("GIT_TRACE_PACKET=" + trace); err != nil {
+		return nil, cloneFailed(err.Error())
+	}
+	packets, err := os.ReadFile(trace)
+	if errors.Is(err, fs.ErrNotExist) {
+		return refs, nil
+	} else if err != nil {
+		return nil, &Error{Kind: KindIO, Msg: err.Error()}
+	}
+	if _, after, ok := strings.Cut(string(packets), "< unborn HEAD symref-target:"); ok {
+		target, _, _ := strings.Cut(after, "\n")
+		refs = append(refs, Ref{Name: "HEAD", Target: strings.TrimSpace(target)})
+	}
+	return refs, nil
 }
 
 func parseRefAdvertisement(stdout string) []Ref {

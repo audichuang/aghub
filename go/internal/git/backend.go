@@ -1,7 +1,7 @@
 package git
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -225,7 +225,13 @@ var treeModes = map[string]StagedEntryMode{"120000": Symlink, "160000": Gitlink,
 
 func walkTree(gitDir, root string) (RepoTree, error) {
 	trees, err := readTrees(gitDir, root, -1)
-	if err != nil {
+	if _, ok := trees[root]; !ok && err == nil {
+		err = objectNotFound(root)
+	}
+	switch {
+	case errors.Is(err, errMalformedTree):
+		return RepoTree{}, cloneFailed("Reading tree entry failed: " + err.Error())
+	case err != nil:
 		return RepoTree{}, cloneFailed("Looking up root tree failed: " + err.Error())
 	}
 	var entries []TreeEntry
@@ -240,6 +246,9 @@ func walkTree(gitDir, root string) (RepoTree, error) {
 				path = prefix + "/" + path
 			}
 			if e.mode == "40000" {
+				if _, ok := trees[e.oid]; !ok {
+					return cloneFailed("Looking up sub-tree for '" + path + "' failed: " + objectNotFound(e.oid).Error())
+				}
 				if err := walk(e.oid, path); err != nil {
 					return err
 				}
@@ -265,8 +274,11 @@ func walkTree(gitDir, root string) (RepoTree, error) {
 	}
 	for i, e := range entries {
 		if e.Mode == Regular || e.Mode == Executable {
-			size := headers[e.OID].size
-			entries[i].Size = &size
+			header, ok := headers[e.OID]
+			if !ok {
+				return RepoTree{}, cloneFailed("Reading blob header for '" + e.Path + "' failed: " + objectNotFound(e.OID).Error())
+			}
+			entries[i].Size = &header.size
 		}
 	}
 	return RepoTree{entries}, nil
@@ -277,13 +289,22 @@ func (g *GitShallow) ReadBlobs(snapshot RepoSnapshot, oids []string) ([]Blob, er
 	if err != nil {
 		return nil, err
 	}
+	for _, oid := range oids {
+		if !isSHA(oid) {
+			return nil, cloneFailed("Invalid blob oid '" + oid + "': invalid object id")
+		}
+	}
 	objects, err := catFile(repo.gitDir, oids, true)
 	if err != nil {
-		return nil, cloneFailed(fmt.Sprintf("Looking up blobs failed: %v", err))
+		return nil, cloneFailed("Looking up blob " + oids[0] + " failed: " + err.Error())
 	}
 	out := make([]Blob, 0, len(oids))
 	for _, oid := range oids {
-		out = append(out, Blob{OID: oid, Bytes: objects[oid].data})
+		o, ok := objects[oid]
+		if !ok {
+			return nil, cloneFailed("Looking up blob " + oid + " failed: " + objectNotFound(oid).Error())
+		}
+		out = append(out, Blob{OID: oid, Bytes: o.data})
 	}
 	return out, nil
 }
@@ -303,8 +324,23 @@ func (g *GitShallow) Materialize(snapshot RepoSnapshot, paths []string, dest str
 		return err
 	}
 	return stageSelected(tree, paths, dest, func(oids []string) (map[string][]byte, error) {
-		blobs, err := g.ReadBlobs(snapshot, oids)
-		return blobMap(blobs), err
+		repo, err := g.cached(snapshot)
+		if err != nil {
+			return nil, err
+		}
+		objects, err := catFile(repo.gitDir, oids, true)
+		if err != nil {
+			return nil, cloneFailed("Looking up entry " + oids[0] + " failed: " + err.Error())
+		}
+		blobs := make(map[string][]byte, len(oids))
+		for _, oid := range oids {
+			o, ok := objects[oid]
+			if !ok {
+				return nil, cloneFailed("Looking up entry " + oid + " failed: " + objectNotFound(oid).Error())
+			}
+			blobs[oid] = o.data
+		}
+		return blobs, nil
 	})
 }
 

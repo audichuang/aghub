@@ -44,6 +44,20 @@ func gitT(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// gitShell is gitT with a file as stdin.
+func gitShell(t *testing.T, dir, stdin string, args ...string) string {
+	t.Helper()
+	f := must(os.Open(filepath.Join(dir, stdin)))
+	defer f.Close()
+	cmd := exec.Command("git", args...)
+	cmd.Dir, cmd.Stdin = dir, f
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func writeT(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
