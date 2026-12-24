@@ -1,6 +1,6 @@
 // Command paritygate runs `go test -json ./...` from the module root and fails
-// when the tests fail, when internal/parity executed no case, or when it skipped
-// one that ci/parity-skips.txt does not allow.
+// when the tests fail, when internal/parity executed no case, or when any test of
+// any package skipped that ci/parity-skips.txt does not allow on this OS.
 package main
 
 import (
@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -18,25 +19,38 @@ const parityPackage = "/internal/parity"
 
 type event struct{ Action, Package, Test, Output string }
 
-// parseAllow reads "TestName # reason" lines; an entry without a reason is an error.
-func parseAllow(text string) (map[string]bool, error) {
+// parseAllow reads "os package TestName # reason" lines and returns the
+// "package TestName" entries of goos; an entry without a reason is an error.
+func parseAllow(text, goos string) (map[string]bool, error) {
 	allowed := map[string]bool{}
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		name, rest, _ := strings.Cut(line, " ")
-		reason, ok := strings.CutPrefix(strings.TrimSpace(rest), "#")
-		if !ok || strings.TrimSpace(reason) == "" {
-			return nil, fmt.Errorf("allow list entry %q needs a `# reason`", name)
+		entry, reason, _ := strings.Cut(line, "#")
+		fields := strings.Fields(entry)
+		if len(fields) != 3 || strings.TrimSpace(reason) == "" {
+			return nil, fmt.Errorf("allow list entry %q is not `os package test # reason`", line)
 		}
-		allowed[name] = true
+		if fields[0] == goos {
+			allowed[fields[1]+" "+fields[2]] = true
+		}
 	}
 	return allowed, nil
 }
 
-// gate echoes the test output to log and judges the parity package's results.
+// allows matches a "package test" key with any amount of the module path cut off.
+func allows(allowed map[string]bool, key string) bool {
+	for ok := true; ok; _, key, ok = strings.Cut(key, "/") {
+		if allowed[key] {
+			return true
+		}
+	}
+	return false
+}
+
+// gate echoes the test output to log and judges the results.
 func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, error) {
 	results := map[string]string{}
 	dec := json.NewDecoder(events)
@@ -49,8 +63,9 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 		}
 		io.WriteString(log, e.Output)
 		done := e.Action == "pass" || e.Action == "fail" || e.Action == "skip"
-		if done && e.Test != "" && strings.HasSuffix(e.Package, parityPackage) {
-			results[e.Test] = e.Action
+		// A package without test files "skips" with no test name.
+		if done && e.Test != "" {
+			results[e.Package+" "+e.Test] = e.Action
 		}
 	}
 
@@ -59,9 +74,12 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 	for name, action := range results {
 		if action == "skip" {
 			skipped = append(skipped, name)
-			if !allowed[name] {
+			if !allows(allowed, name) {
 				refused = append(refused, name)
 			}
+			continue
+		}
+		if pkg, _, _ := strings.Cut(name, " "); !strings.HasSuffix(pkg, parityPackage) {
 			continue
 		}
 		// A parent of subtests is not a case of its own.
@@ -79,9 +97,9 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 	slices.Sort(skipped)
 	slices.Sort(refused)
 
-	summary := fmt.Sprintf("### Parity\n\nexecuted cases: %d, skipped: %d\n", executed, len(skipped))
+	summary := fmt.Sprintf("### Tests\n\nexecuted parity cases: %d, skipped tests: %d\n", executed, len(skipped))
 	for _, name := range skipped {
-		summary += fmt.Sprintf("- skipped: `%s` (allowed: %t)\n", name, allowed[name])
+		summary += fmt.Sprintf("- skipped: `%s` (allowed: %t)\n", name, allows(allowed, name))
 	}
 	if executed == 0 {
 		return summary, errors.New("internal/parity executed no case")
@@ -97,12 +115,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	allowed, err := parseAllow(string(text))
+	allowed, err := parseAllow(string(text), runtime.GOOS)
 	if err != nil {
 		return err
 	}
 	// -count=1: a cached result would not have run against this oracle.
-	cmd := exec.Command("go", "test", "-count=1", "-json", "./...")
+	args := []string{"test", "-count=1", "-json"}
+	// Windows: several packages take turns on the one real profile.
+	if runtime.GOOS == "windows" && os.Getenv("AGHUB_PARITY_REAL_HOME") == "1" {
+		args = append(args, "-p=1")
+	}
+	cmd := exec.Command("go", append(args, "./...")...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
