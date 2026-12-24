@@ -37,6 +37,19 @@ func knownFolder(f folder) string {
 	return syscall.UTF16ToString(unsafe.Slice(p, n))
 }
 
+// Errno turns an errno Go invents on Windows back into the system code the Rust
+// build reports. EISDIR stands for a denied write to a directory, ENOTDIR for a
+// listing of a file.
+func Errno(errno syscall.Errno) syscall.Errno {
+	switch errno {
+	case syscall.EISDIR:
+		return syscall.ERROR_ACCESS_DENIED
+	case syscall.ENOTDIR:
+		return 267 // ERROR_DIRECTORY
+	}
+	return errno
+}
+
 // absolute is std::path::absolute, which on Windows also collapses "..".
 func absolute(path string) string {
 	if full, err := syscall.FullPath(path); err == nil {

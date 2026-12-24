@@ -2,7 +2,13 @@
 
 package paths
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"syscall"
+)
+
+// Errno is the system error the Rust build reports; Go invents none here.
+func Errno(errno syscall.Errno) syscall.Errno { return errno }
 
 // Known folders exist on Windows only; callers check runtime.GOOS first.
 func knownFolder(folder) string { return "" }

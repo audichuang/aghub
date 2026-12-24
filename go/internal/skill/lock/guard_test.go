@@ -147,7 +147,7 @@ func TestLockPaths(t *testing.T) {
 	root := t.TempDir()
 	real, err := filepath.EvalSymlinks(root)
 	must(t, err)
-	want := filepath.Join(real, ".agents", ".aghub-mutation.lock")
+	want := filepath.Join(Verbatim(real), ".agents", ".aghub-mutation.lock")
 	sep := string(os.PathSeparator)
 	must(t, os.Mkdir(filepath.Join(root, "sub"), 0o755))
 	spellings := []string{root, root + sep, root + sep + "sub" + sep + "..", root + sep + "never-created" + sep + ".."}

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"syscall"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // Wire error codes, the vocabulary shared with the HTTP API. Never rename one.
@@ -122,5 +124,6 @@ func IOMessage(err error) string {
 	if !errors.As(err, &errno) {
 		return err.Error()
 	}
+	errno = paths.Errno(errno)
 	return fmt.Sprintf("%s (os error %d)", errnoText(errno), int(errno))
 }

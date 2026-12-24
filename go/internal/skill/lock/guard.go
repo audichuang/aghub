@@ -39,7 +39,19 @@ func (s Scope) LockPath() string {
 	if !s.local {
 		return join(parent(GlobalPath()), mutationLockFile)
 	}
-	return join(join(ResolveExisting(s.project), ".agents"), mutationLockFile)
+	return join(join(Verbatim(ResolveExisting(s.project)), ".agents"), mutationLockFile)
+}
+
+// Verbatim spells a canonical path as std::fs::canonicalize returns it on
+// Windows, which is what the Rust build prints and works on.
+func Verbatim(path string) string {
+	if runtime.GOOS != "windows" || !filepath.IsAbs(path) || strings.HasPrefix(path, `\\?\`) {
+		return path
+	}
+	if share, ok := strings.CutPrefix(path, `\\`); ok {
+		return `\\?\UNC\` + share
+	}
+	return `\\?\` + path
 }
 
 // ResolveExisting canonicalizes the longest existing prefix of path, so the

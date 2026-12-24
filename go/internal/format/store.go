@@ -76,7 +76,8 @@ func Save(d *agents.Dialect, path string, servers []model.McpServer) error {
 	case info.Mode().Perm()&0o222 == 0:
 		return model.IOError(errors.New("MCP backing is read-only"))
 	}
-	return Replace(backing, content, info, nil, true)
+	// Rust works on the canonical path, so a failed temp file is named as one.
+	return Replace(lock.Verbatim(backing), content, info, nil, true)
 }
 
 // Replace writes content to a temp file beside path, syncs it and renames it

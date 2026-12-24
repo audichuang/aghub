@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"syscall"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // Kind is the Display text of the Rust std::io::ErrorKind an error carries.
@@ -44,6 +46,12 @@ func IOError(err error) *Error {
 	out := &Error{Kind: kindOf(err), Msg: err.Error(), err: err}
 	var errno syscall.Errno
 	if errors.As(err, &errno) {
+		if native := paths.Errno(errno); native != errno {
+			if errno == syscall.EISDIR {
+				out.Kind = KindPermissionDenied
+			}
+			errno = native
+		}
 		text := errno.Error()
 		if text != "" && text[0] >= 'a' && text[0] <= 'z' {
 			text = string(text[0]-'a'+'A') + text[1:]

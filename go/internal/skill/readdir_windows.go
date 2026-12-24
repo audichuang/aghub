@@ -7,6 +7,10 @@ import "syscall"
 // yet the pattern keeps it, so Rust refuses the folder where a listing by
 // handle would walk the parent again.
 func findable(dir string) error {
+	// Rust std refuses "" itself; the pattern would list the drive root.
+	if dir == "" {
+		return syscall.ERROR_PATH_NOT_FOUND
+	}
 	pattern, err := syscall.UTF16PtrFromString(dir + `\*`)
 	if err != nil {
 		return err
