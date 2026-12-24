@@ -9,14 +9,13 @@ foreach ($item in Get-ChildItem env:) {
     if ($kept) { Set-Item "env:$($item.Name)" $kept } else { Remove-Item "env:$($item.Name)" }
 }
 $env:USERPROFILE = $ownProfile
-# The AppData folders are stored as %USERPROFILE%\..., expanded with this
-# process's variables: set it before asking for them.
 $env:HOMEDRIVE = Split-Path -Qualifier $ownProfile
 $env:HOMEPATH = Split-Path -NoQualifier $ownProfile
-# A new profile may not have these folders yet, and GetFolderPath answers ""
-# for a folder that is missing.
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData', 'DoNotVerify')
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify')
+# This process looked the known folders up while its variables were still the
+# administrator's and keeps the answer, so spell them; windows-proof.ps1 asks a
+# child process.
+$env:APPDATA = "$ownProfile\AppData\Roaming"
+$env:LOCALAPPDATA = "$ownProfile\AppData\Local"
 $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
 New-Item -ItemType Directory -Force $env:APPDATA, $env:TEMP | Out-Null
 $env:USERNAME = [Environment]::UserName

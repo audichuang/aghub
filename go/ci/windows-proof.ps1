@@ -26,6 +26,10 @@ cmd /c mklink /D "$probe\link" "$probe\target"
 $made = $LASTEXITCODE -eq 0
 Remove-Item -Recurse -Force $probe
 if ($made -ne [bool]$DevMode) { throw "symlink creation $made with Developer Mode $DevMode" }
+# What a program started from here is told, which is what aghub-cli asks.
+$folders = & (Get-Process -Id $PID).Path -NoProfile -Command "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); [Environment]::GetFolderPath('UserProfile'); [Environment]::GetFolderPath('ApplicationData')"
+"known folders of a child process: $($folders -join ', ')"
+if ($folders[0] -ne $env:USERPROFILE -or $folders[1] -ne $env:APPDATA) { throw 'a child process does not get its own known folders' }
 "elevated: $elevated, Developer Mode: $mode, can create a symlink: $made"
 
 # The user locale of a Traditional Chinese machine; processes started from here
