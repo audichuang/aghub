@@ -142,7 +142,7 @@ var commands = []command{
 	{name: "plugin update", family: "plugin", files: pluginFiles, args: "plugin update a@b"},
 	{name: "plugin uninstall", family: "plugin", files: pluginFiles, args: "plugin uninstall a@b"},
 	{name: "plugin prune", family: "plugin", files: pluginFiles, args: "plugin prune"},
-	{name: "plugin marketplace add", family: "plugin", files: pluginFiles, args: "plugin marketplace add o/x"},
+	{name: "plugin marketplace add", family: "plugin", files: pluginFiles, args: "plugin marketplace add o/y"},
 	{name: "plugin marketplace remove", family: "plugin", files: pluginFiles, args: "plugin marketplace remove x"},
 	{name: "plugin marketplace update", family: "plugin", files: pluginFiles, args: "plugin marketplace update"},
 }

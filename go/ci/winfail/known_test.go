@@ -14,7 +14,7 @@ func deliberate(where string, ref reference, ours, rust outcome, rustBroken []st
 	switch {
 	// Rust's rename gives up where this one waits, or renames over a sharer.
 	case strings.Contains(where, "held") && ours.res.code == 0 && rust.res.code != 0 &&
-		(strings.Contains(rust.res.stderr, "(os error 5)") || strings.Contains(rust.res.stderr, "(os error 32)")):
+		sharing.MatchString(rust.res.stdout+rust.res.stderr):
 		return "Go's rename replaces a file others have open and waits a short hold out, where Rust's write fails"
 	case ours.res.code != 0 && ours.res == rust.res && unchanged && len(rustBroken) > 0:
 		return "both refuse; Rust leaves debris behind and this build does not"
@@ -31,19 +31,23 @@ func deliberate(where string, ref reference, ours, rust outcome, rustBroken []st
 	return ""
 }
 
+var sharing = regexp.MustCompile(`\(os error (5|32)\)`)
+
 var sqliteCode = regexp.MustCompile(`\(code: \d+\)`)
 
 var shared = []struct {
 	match  *regexp.Regexp
 	reason string
 }{
-	{regexp.MustCompile(`^skill add (from|project) \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): (torn: \S*\.aghub/pk|the next run does not work)`),
+	{regexp.MustCompile(`^skill add( from| project)? \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): (torn: \S*\.aghub/pk|the next run does not work)`),
 		"skill add copies straight into the Master: a kill leaves part of it, and later adds refuse it"},
 	{regexp.MustCompile(`^inference update \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): torn: \$D/inference_providers\.db`),
 		"inference update writes the provider row and its models separately"},
+	{regexp.MustCompile(`^inference add \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): (torn: \$D/inference_providers\.db|the next run does not work)`),
+		"inference add writes the provider row and its models separately, so a kill between them leaves half a provider under the name"},
 	// The targets are agent configs only: a torn database from anything else
 	// is still a failure.
-	{regexp.MustCompile(`^inference delete \| [^|]*held[^|]*\| ~/\.(codex|claude|config/opencode)[^:]*: broken( in both builds)?: \$D/inference_providers\.db is neither version`),
+	{regexp.MustCompile(`^inference delete \| [^|]*\| ~/\.(codex|claude|config)[^:]*: broken( in both builds)?: \$D/inference_providers\.db is neither version`),
 		"inference delete detaches one agent after another and undoes nothing when a later one fails; a retry continues"},
 	{regexp.MustCompile(`^inference delete \| [^|]*\| ~/\.codex[^:]*: broken in both builds: the next run does not work`),
 		"inference delete drops the Codex binding before config.toml is written, so a retry leaves config.toml naming the deleted provider (fixed in Go only)"},

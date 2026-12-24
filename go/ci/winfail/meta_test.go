@@ -5,6 +5,7 @@ package winfail
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -50,6 +51,17 @@ func streams(path string) []string {
 	return out
 }
 
+// entries drops from a security descriptor what grants nothing: the group, and
+// the marks Windows adds when a list is set again.
+func entries(sd string) string {
+	return inherited.ReplaceAllString(group.ReplaceAllString(sd, ""), "D:${1}")
+}
+
+var (
+	group     = regexp.MustCompile(`G:(S(-\d+)+|[A-Z]{2})`)
+	inherited = regexp.MustCompile(`D:(P?)(AR)?(AI)?`)
+)
+
 var oldTime = time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
 
 // metadata is what a rewrite may lose besides the content.
@@ -71,7 +83,7 @@ func readMetadata(path string) metadata {
 	check(err)
 	return metadata{
 		streams:    strings.Join(streams(path), ","),
-		acl:        sd.String(),
+		acl:        entries(sd.String()),
 		attributes: data.FileAttributes &^ (windows.FILE_ATTRIBUTE_ARCHIVE | windows.FILE_ATTRIBUTE_NORMAL | windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED),
 		created:    time.Unix(0, data.CreationTime.Nanoseconds()).Sub(oldTime).Abs() < time.Second,
 	}

@@ -392,6 +392,29 @@ func killFamily(t *testing.T, family string) {
 	}
 }
 
+// TestKillControl signals a Go program that does nothing, to tell what the Go
+// runtime does under a signal from what this program does. It only records.
+func TestKillControl(t *testing.T) {
+	r := newReport(t, "control: signals to a Go program that only sleeps")
+	self, err := os.Executable()
+	check(err)
+	env := append(os.Environ(), controlEnv+"=1")
+	codes := map[string]int{}
+	for i := range 900 {
+		m := killMethods[1+i%3] // the signals, not TerminateProcess
+		p := start(self, nil, env, t.TempDir(), m.group)
+		time.Sleep(time.Duration(rand.IntN(40)) * time.Millisecond)
+		if p.running() {
+			m.kill(p)
+		}
+		codes[fmt.Sprintf("%s: exit %#x", m.name, p.wait())]++
+		r.cases++
+	}
+	for _, what := range slices.Sorted(maps.Keys(codes)) {
+		r.extraSummaries = append(r.extraSummaries, fmt.Sprintf("- control %s: %d", what, codes[what]))
+	}
+}
+
 func TestKillMCP(t *testing.T)       { killFamily(t, "mcp") }
 func TestKillSubAgent(t *testing.T)  { killFamily(t, "subagent") }
 func TestKillSkill(t *testing.T)     { killFamily(t, "skill") }

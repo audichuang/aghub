@@ -59,7 +59,7 @@ jobs:
                     - { name: kill-skill, run: "TestKillSkill" }
                     - {
                           name: kill-others,
-                          run: "TestKillAgents|TestKillInference|TestKillPlugin",
+                          run: "TestKillAgents|TestKillInference|TestKillPlugin|TestKillControl",
                       }
         steps:
             - uses: actions/checkout@v6
