@@ -63,7 +63,7 @@ func init() {
 		}
 	}
 	press := func(key string) step {
-		return at(tr.T(key), ui.RoleButton) //keys: multiSelect deleteSelected cancel editTooltip skillLayoutReview refreshResources addProject create selectProjectFolder
+		return at(tr.T(key), ui.RoleButton) //keys: multiSelect deleteSelected cancel editTooltip skillLayoutReview refreshResources addProject create selectProjectFolder addToAgent transfer
 	}
 	add := func(key string) []step {
 		return []step{click(tr.T("add")), click(tr.T(key))} //keys: manualCreation importFromJson createSubAgent
@@ -153,6 +153,10 @@ func init() {
 	page("mcp-edit", click("postgres"), press("editTooltip"))
 	page("mcp-create", add("manualCreation")...)
 	page("mcp-import", add("importFromJson")...)
+	page("mcp-manage", click("postgres"), press("addToAgent"))
+	transfer := []step{click("postgres"), press("transfer"), click(tr.T("selectScopePlaceholder"))}
+	page("mcp-transfer", transfer...)
+	page("mcp-transfer-global", append(transfer, click(tr.T("globalScope")), shows("Codex"))...)
 	page("subagent-detail", click("code-reviewer"))
 	page("subagent-create", add("createSubAgent")...)
 	page("skill-detail", click("deploy"))
@@ -179,10 +183,22 @@ func init() {
 	page("migrate-done", append(review, set(answer("POST", "skills/repair", "repair.done")), apply,
 		shows(tr.T("skillRepairOutcome_done_migrated")))...)
 	shoot("migrate-pending", shot{steps: append(review, set(hold("POST", "skills/repair")), apply)})
-	page("migrate-error", append(review, set(refuse("POST", "skills/repair", "disk full")), apply,
+	// The apply fails and the preview after it still answers.
+	applyFails := refuse("POST", "skills/repair", "disk full")
+	applyFails.Sent = `"dry_run":false`
+	page("migrate-error", append(review, set(applyFails), apply,
 		shows(tr.T("skillLayoutMigrateFailed", "message", "disk full")))...)
+	// Neither answers: the dialog says why, where React's goes empty. The
+	// preview is retried a real second later, and the toast has to outlast it.
+	wait := func(*app.Model, *ui.Tester) error {
+		time.Sleep(1500 * time.Millisecond)
+		return nil
+	}
+	page("migrate-error-unread", append(review, set(refuse("POST", "skills/repair", "disk full")), apply,
+		shows(tr.T("skillLayoutMigrateFailed", "message", "disk full")), wait, shows(tr.T("retry")))...)
 	shoot("preview-error", shot{rules: []stub.SubagentsRule{refuse("POST", "skills/repair", "cannot preview the layout")}})
 
+	projectRemoteScenes()
 	open := press("addProject")
 	picked := func() (string, error) { return "/Users/demo/工作區/新專案", nil }
 	shoot("new", shot{steps: []step{open}})

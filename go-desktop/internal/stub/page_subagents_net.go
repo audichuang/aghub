@@ -10,13 +10,14 @@ import (
 )
 
 // SubagentsRule is what SubagentsNet does with the requests of one method whose
-// path and query contain Path: hold them until Release, answer them itself with
-// Status and Body, or both. With neither, they go on as they were.
+// path and query contain Path, and whose body contains Sent: hold them until
+// Release, answer them itself with Status and Body, or both. With neither, they
+// go on as they were.
 type SubagentsRule struct {
-	Method, Path string
-	Status       int
-	Body         string
-	Hold         bool
+	Method, Path, Sent string
+	Status             int
+	Body               string
+	Hold               bool
 }
 
 // SubagentsNet is a transport in front of the stub for the states its
@@ -82,7 +83,7 @@ func (n *SubagentsNet) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	var rule SubagentsRule
 	for _, c := range n.rules {
-		if c.Method == r.Method && strings.Contains(uri, c.Path) {
+		if c.Method == r.Method && strings.Contains(uri, c.Path) && strings.Contains(string(body), c.Sent) {
 			rule = c
 			break
 		}
