@@ -129,7 +129,7 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 | 設定      | 排程狀態讀不到：原因與重試（顯示成關閉、沒跑過）                           | `settings.TestScheduleThatCannotBeReadSaysWhy`                                                |
 | 設定      | 日誌只清掉一部分：仍重讀清單與統計（只跳 toast）                           | `settings.TestLogsClearedOnlyPartlySaySo`                                                     |
 | 設定      | 日誌輪轉的無效值顯示範圍並擋下儲存（默默忽略輸入）                         | `settings.TestLogRotationSettings`                                                            |
-| 覆蓋      | 技能或 MCP 讀不到：原因與重試（空白或少 MCP 區段）                         | `coverage.TestReadFailureAndRetry`、`coverage.TestServersFailureKeepsSkills`                  |
+| 覆蓋      | 技能或 MCP 讀不到：原因與重試（少掉那一區，都沒有就顯示空狀態）            | `coverage.TestReadFailureAndRetry`、`coverage.TestServersFailureKeepsSkills`                  |
 | 覆蓋      | MCP 讀到才畫表（先畫出缺 MCP 區段的表）                                    | `coverage.TestWaitsForServers`                                                                |
 | skills.sh | 搜尋失敗：原因與重試（「無結果」）                                         | `skillssh.TestEmptyAndFailedSearch`                                                           |
 | skills.sh | 下一頁失敗：原因與重試（沒有提示）                                         | `skillssh.TestNextPageFailure`                                                                |

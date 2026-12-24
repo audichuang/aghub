@@ -260,7 +260,11 @@ func init() {
 		w.WriteHeader(http.StatusInternalServerError)
 		w.Write([]byte(`{"error":"stub failure","code":"INTERNAL"}`))
 	})
-	add("agents-save-failed", "agents", scene{stub: stub.Options{Upstream: broken}, act: settingsSteps(codex)})
+	// The refusal has to arrive, or the shot is the one of saving.
+	refused := func(m *app.Model, tt *ui.Tester) error {
+		return m.Settle(tt, func() bool { return tt.HasText("stub failure") })
+	}
+	add("agents-save-failed", "agents", scene{stub: stub.Options{Upstream: broken}, act: settingsSteps(codex, refused)})
 
 	add("integrations", "integrations", scene{})
 	add("integrations-empty", "integrations", scene{stub: stub.Options{Empty: true}})
