@@ -4,6 +4,7 @@ One package per page, with one entry, `View(e *page.Env, r *ui.Route)`, already
 in `internal/app/routes.go`. A ticket edits its package and adds the files below.
 
 ## The page
+
 - `e` has `T`, `API`, `Queries`, `Store`, `Router`, `Go(path)`, `Toast(options)`.
 - Read data with `q := page.Use(e, query.X(e.API, ...))`, then `q.State()`,
   which follows changes. Call `Use` in `View` or in a `ui.DynamicOn`, never in
@@ -12,6 +13,7 @@ in `internal/app/routes.go`. A ticket edits its package and adds the files below
 - Shared pieces: `internal/kit` and this package (headers, `Resources`,
   `SkillList`, `McpList`, `AgentSelector`, `ScopeControl`, `FloatingBar`, ...).
 - `Resources.Show` and other columns go in a row with `s.Align(s.Stretch)`.
+
 ## Stub data
 
 `internal/stub/page_<page>.go`:
@@ -29,6 +31,7 @@ page and `stub.go`, record. `Fail` and `Delay` reach the page's own routes,
 `cmd/uishots/scene_<page>.go` appends to `scenes` from `init`; name them
 `<page>-<state>`, which sets `Options.Page`. `loading: true` with a `Delay`
 shoots before the data. `go run ./cmd/uishots -scene <page> -out <dir>`.
+
 ## Tests
 
 `pagetest.Open(t, "/mcp?server=x", mcp.View, stub.Options{}, nil)` in an

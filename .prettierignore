@@ -36,6 +36,9 @@ Thumbs.db
 # Byte-exact skill test fixtures (hash-parity golden + npx-interop locks).
 # These are hashed/compared verbatim; reformatting them breaks the golden tests.
 crates/skill/tests/fixtures/
+# Recorded aghub-api answers, replayed as they were received.
+go-desktop/internal/stub/fixtures/
+go-desktop/internal/page/testdata/
 
 # Tauri
 crates/desktop/src-tauri/gen/
