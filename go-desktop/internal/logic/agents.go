@@ -120,10 +120,9 @@ func GroupByMarketplace[T any](items []T, key func(T) string, header func(T) (la
 		}
 		out[i].Items = append(out[i].Items, item)
 	}
-	const official = "claude-plugins-official"
 	slices.SortStableFunc(out, func(a, b MarketplaceGroup[T]) int {
-		if (a.Key == official) != (b.Key == official) {
-			if a.Key == official {
+		if (a.Key == officialMarketplace) != (b.Key == officialMarketplace) {
+			if a.Key == officialMarketplace {
 				return -1
 			}
 			return 1

@@ -23,6 +23,18 @@ type pick = struct{ ID string }
 
 func ids(list []pick) []string { return mapped(list, func(p pick) string { return p.ID }) }
 
+func pluginIDs(list []api.CCPluginMarketResponse) []string {
+	return mapped(list, func(p api.CCPluginMarketResponse) string { return p.ID })
+}
+
+func set(list []string) map[string]bool {
+	out := map[string]bool{}
+	for _, v := range list {
+		out[v] = true
+	}
+	return out
+}
+
 func translate(key string, count *int) string {
 	if count == nil {
 		return key
@@ -370,8 +382,32 @@ var answers = map[string]any{
 			})}
 		})
 	},
-	"search.skill": SkillMatches,
-	"search.mcp":   McpGroupMatches,
+	"plugin-market.filter": func(plugins []api.CCPluginMarketResponse, query, category string, transient []api.CCPluginMarketResponse) []string {
+		return pluginIDs(FilterMarketPlugins(plugins, query, category, transient))
+	},
+	"plugin-market.categories": func(plugins []api.CCPluginMarketResponse) any {
+		return mapped(PluginCategories(plugins), func(c string) any {
+			key, fallback := PluginCategoryLabel(c)
+			return map[string]any{"id": c, "key": key, "defaultValue": fallback}
+		})
+	},
+	"plugin-market.installedCount": InstalledPluginsCount,
+	"plugin-market.groups": func(plugins []api.CCPluginMarketResponse) any {
+		return mapped(GroupMarketPlugins(plugins), func(g MarketplaceGroup[api.CCPluginMarketResponse]) any {
+			return map[string]any{"key": g.Key, "label": g.Label, "isGithub": g.IsGithub, "items": pluginIDs(g.Items)}
+		})
+	},
+	"plugin-market.expanded": func(plugins []api.CCPluginMarketResponse, query string, manual, installed []string) []string {
+		return ExpandedMarketGroups(GroupMarketPlugins(plugins), query, manual, set(installed))
+	},
+	"plugin-market.installable": func(plugins []api.CCPluginMarketResponse, installed []string, marks map[string]string, selected []string) any {
+		all := InstallablePlugins(plugins, set(installed), func(id string) string { return marks[id] })
+		return map[string]any{"all": all, "selected": SelectedInstallable(selected, all)}
+	},
+	"plugin-market.sourceLink": MarketplaceSourceLink,
+	"plugin-market.protected":  MarketplaceProtected,
+	"search.skill":             SkillMatches,
+	"search.mcp":               McpGroupMatches,
 }
 
 // valid is what the TypeScript validators answer: true or the key.

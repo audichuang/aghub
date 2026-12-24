@@ -183,3 +183,4 @@ await import("./logic-cases.mjs").then((m) => m.cases(real, record, encode));
 await import("./plugin-install-cases.mjs").then((m) =>
 	m.cases(desktop, record),
 );
+await import("./plugin-market-cases.mjs").then((m) => m.cases(desktop, record));
