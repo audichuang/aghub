@@ -47,6 +47,12 @@ func copyOwner(from, to string) error {
 	return os.Chown(to, int(owner.Uid), int(owner.Gid))
 }
 
+// hardLinked reports whether path's file has another name.
+func hardLinked(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Sys().(*syscall.Stat_t).Nlink > 1
+}
+
 // copyXattrs carries extended attributes over, as far as the target takes them.
 func copyXattrs(from, to string) {
 	size, err := unix.Listxattr(from, nil)

@@ -576,6 +576,33 @@ func TestSkillWritesFileMetadata(t *testing.T) {
 	}
 }
 
+// A file where a command needs a folder: mkdir's own error, not "not a directory".
+func TestSkillWritesFileInTheWay(t *testing.T) {
+	const from = "add skills --from <ROOT>/src/pk"
+	for _, path := range []string{"home/.aghub", "home/.aghub/a", "home/.claude", "home/.claude/skills", "home/.agents", "home/.codex", "state", "state/skills",
+		"app", "proj/.aghub", "proj/.claude/skills", "proj/.agents"} {
+		steps := []step{run("add skills -n a"), run("add skills -n a --json"), run("-v add skills -n a"), run("-a codex add skills -n a"),
+			run(from + " --json"), run("agents disable zed"), run("agents enable zed --json")}
+		if strings.HasPrefix(path, "proj/") {
+			steps = []step{run("-p add skills -n a"), run("-p add skills -n a --json"), run("-p -a codex add skills -n a"), run("-p " + from)}
+		}
+		t.Run(path, func(t *testing.T) {
+			checkWrite(t, writeCase{fixture: all(source, inProjectDir, put(path, "x")), steps: steps})
+		})
+	}
+}
+
+// Rust writes the manifest in place, so its other names follow the change.
+func TestUpdateHardLinkedManifest(t *testing.T) {
+	hardLink := func(s *sandbox) {
+		if err := os.Link(s.at("home/.aghub/a/SKILL.md"), s.at("home/.aghub/a/COPY.md")); err != nil {
+			s.t.Skip("no hard links here: ", err)
+		}
+	}
+	checkWrite(t, writeCase{fixture: all(put("home/.aghub/a/SKILL.md", manifest("a")), link("home/.aghub/a", "home/.claude/skills/a"), hardLink),
+		steps: []step{run("update skills a -d y --json"), run("update skills a -d z")}})
+}
+
 // A write that fails half way, at each file a command writes.
 func TestSkillWritesDiskFull(t *testing.T) {
 	const from = "add skills --from <ROOT>/src/pk"

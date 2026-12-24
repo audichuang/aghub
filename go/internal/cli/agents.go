@@ -14,6 +14,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/settings"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 func (a *app) agentsCmd() *cobra.Command {
@@ -65,7 +66,7 @@ func setManaged(c *Context, spec string, managed bool) error {
 // file would read as "manage everything".
 func writeEnabled(on []string) error {
 	dir := paths.AppDataDir()
-	if err := os.MkdirAll(dir, 0o777); err != nil {
+	if err := lock.MkdirAll(dir); err != nil {
 		return err
 	}
 	text, err := output.Marshal(struct {

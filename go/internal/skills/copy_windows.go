@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -29,3 +30,14 @@ func copyFile(from, to string) error {
 func copyXattrs(_, _ string) {}
 
 func copyOwner(_, _ string) error { return nil }
+
+// hardLinked reports whether path's file has another name.
+func hardLinked(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	var info windows.ByHandleFileInformation
+	return windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info) == nil && info.NumberOfLinks > 1
+}

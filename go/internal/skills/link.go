@@ -12,6 +12,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // MasterStoreDir is where a scope keeps the one physical copy of each skill, a
@@ -33,12 +34,13 @@ var errLinkedStore = errors.New("project Master store (.aghub) is a link")
 // global ~/.aghub is the user's own and may be a link.
 func ensureStoreParent(master string) error {
 	parent, _ := splitLeaf(master)
+	parent = trimSeparators(parent) // mkdir("file/") fails with another error than mkdir("file")
 	global := MasterStoreDir(model.WriteScope{})
-	linked := func() bool { return (global == "" || !samePath(global, parent)) && isLink(trimSeparators(parent)) }
+	linked := func() bool { return (global == "" || !samePath(global, parent)) && isLink(parent) }
 	if linked() {
 		return errLinkedStore
 	}
-	if err := os.MkdirAll(parent, 0o777); err != nil {
+	if err := lock.MkdirAll(parent); err != nil {
 		return err
 	}
 	if linked() {
@@ -90,7 +92,7 @@ func Link(master, agentDir, name string, relative bool) (LinkOutcome, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return 0, errors.New(model.IOMessage(err))
 	}
-	if err := os.MkdirAll(agentDir, 0o777); err != nil {
+	if err := lock.MkdirAll(agentDir); err != nil {
 		return 0, errors.New(model.IOMessage(err))
 	}
 	requested := master
@@ -177,7 +179,7 @@ func installUniversal(source, master string, dirs []string, relative bool) (inst
 // copyTree copies a skill source into a Master as npx does: links and the npx
 // exclusions are left out, permissions are kept.
 func copyTree(from, to string) error {
-	if err := os.MkdirAll(to, 0o777); err != nil {
+	if err := lock.MkdirAll(to); err != nil {
 		return err
 	}
 	entries, err := paths.ReadDir(from)

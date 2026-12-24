@@ -7,6 +7,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
@@ -53,7 +54,7 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 	if existed {
 		m.Log.Warnf("canonical '%s' already exists; reusing without overwriting SKILL.md (use `aghub update` to refresh content)", master)
 	} else {
-		if err := os.MkdirAll(master, 0o777); err != nil {
+		if err := lock.MkdirAll(master); err != nil {
 			return none, ioFailure(err)
 		}
 		if err := os.WriteFile(paths.Join(master, "SKILL.md"), []byte(formatSkill(wanted, nil, nil)), 0o666); err != nil {

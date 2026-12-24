@@ -2,6 +2,7 @@ package skills
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
 	"github.com/audichuang/aghub/go/internal/skill"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Patch is what `update skills` changes; nil keeps the current value. Tools
@@ -85,7 +87,7 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 	}
 	content := formatSkill(next, body, preservedFrontmatter(path))
 	if parent, _ := splitLeaf(path); parent != "" {
-		if err := os.MkdirAll(parent, 0o777); err != nil {
+		if err := lock.MkdirAll(parent); err != nil {
 			return none, ioFailure(err)
 		}
 	}
@@ -108,12 +110,15 @@ func replaceFile(path string, content []byte) error {
 		return err
 	}
 	file.Close()
-	if err = swapIn(target, content); errors.Is(err, fs.ErrPermission) {
+	// A rename would leave the other names of a hard-linked file on the old text.
+	if !hardLinked(target) {
 		// A folder that takes no new file, or an owner this user cannot give,
 		// still lets Rust write the file.
-		return os.WriteFile(target, content, 0o666)
+		if err = swapIn(target, content); !errors.Is(err, fs.ErrPermission) {
+			return err
+		}
 	}
-	return err
+	return writeInPlace(target, content)
 }
 
 // swapIn renames a copy of target holding content over it.
@@ -138,7 +143,46 @@ func swapIn(target string, content []byte) error {
 		return err
 	}
 	copyXattrs(target, tmp)
-	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_TRUNC, 0)
+	if err := overwrite(tmp, content); err != nil {
+		return err
+	}
+	return os.Rename(tmp, target)
+}
+
+// writeInPlace keeps the old text in a file beside target until the new one is
+// on disk, and puts it back when the write fails.
+func writeInPlace(target string, content []byte) error {
+	old, err := os.ReadFile(target)
+	if err != nil {
+		return err
+	}
+	dir, _ := splitLeaf(target)
+	var backup string
+	switch saved, err := os.CreateTemp(dir, ".lock.*"); {
+	case err == nil:
+		backup = saved.Name()
+		saved.Close()
+		if err := overwrite(backup, old); err != nil {
+			os.Remove(backup)
+			return err
+		}
+	case !errors.Is(err, fs.ErrPermission):
+		return err
+	}
+	if err := overwrite(target, content); err != nil {
+		if overwrite(target, old) != nil && backup != "" {
+			return fmt.Errorf("%w; the previous content is kept in %s", err, backup)
+		}
+		os.Remove(backup)
+		return err
+	}
+	os.Remove(backup)
+	return nil
+}
+
+// overwrite replaces the content of an existing file and waits for the disk.
+func overwrite(path string, content []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
 	if err != nil {
 		return err
 	}
@@ -149,10 +193,7 @@ func swapIn(target string, content []byte) error {
 	if err := file.Sync(); err != nil {
 		return err
 	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, target)
+	return file.Close()
 }
 
 // The frontmatter keys model.Skill owns; every other key is the author's and is
