@@ -1,0 +1,1 @@
+"---\nname: pdf\ndescription: Work with PDF files.\n---\n\n# PDF\n\n讀取、合併、分割與填寫 PDF 表單。\n\n```bash\npython scripts/extract.py input.pdf\n```\n"

@@ -1,0 +1,66 @@
+{
+	"version": 3,
+	"lastSelectedAgents": null,
+	"skills": [
+		{
+			"name": "pdf",
+			"source": "anthropics/skills",
+			"sourceType": "github",
+			"sourceUrl": "https://github.com/anthropics/skills.git",
+			"skillPath": "skills/pdf/SKILL.md",
+			"skillFolderHash": "",
+			"contentHash": "0060c808a04c00e0c00820440060c808a04c00e0",
+			"installedAt": "2026-10-02T08:00:00.000Z",
+			"updatedAt": "2026-12-01T08:00:00.000Z",
+			"pluginName": null
+		},
+		{
+			"name": "docx",
+			"source": "anthropics/skills",
+			"sourceType": "github",
+			"sourceUrl": "https://github.com/anthropics/skills.git",
+			"skillPath": "skills/docx/SKILL.md",
+			"skillFolderHash": "",
+			"contentHash": "c8b0c470c030ccf0c8b0c470c030ccf0c8b0c470",
+			"installedAt": "2026-10-02T08:00:00.000Z",
+			"updatedAt": "2026-12-01T08:00:00.000Z",
+			"pluginName": null
+		},
+		{
+			"name": "skill-creator",
+			"source": "anthropics/skills",
+			"sourceType": "github",
+			"sourceUrl": "https://github.com/anthropics/skills.git",
+			"skillPath": "skills/skill-creator/SKILL.md",
+			"skillFolderHash": "",
+			"contentHash": "58184c7cb04e6c76405e6cd81036b0ce50dac4aa",
+			"installedAt": "2026-10-02T08:00:00.000Z",
+			"updatedAt": "2026-12-01T08:00:00.000Z",
+			"pluginName": null
+		},
+		{
+			"name": "aghub-cli",
+			"source": "audichuang/aghub",
+			"sourceType": "github",
+			"sourceUrl": "https://github.com/audichuang/aghub.git",
+			"skillPath": "skills/aghub-cli/SKILL.md",
+			"skillFolderHash": "",
+			"contentHash": "78826c787070f81248968ca6d092509cb8cab486",
+			"installedAt": "2026-10-02T08:00:00.000Z",
+			"updatedAt": "2026-12-01T08:00:00.000Z",
+			"pluginName": null
+		},
+		{
+			"name": "dataviz",
+			"source": "audichuang/aghub",
+			"sourceType": "github",
+			"sourceUrl": "https://github.com/audichuang/aghub.git",
+			"skillPath": "skills/dataviz/SKILL.md",
+			"skillFolderHash": "",
+			"contentHash": "c84a2c28f01cb846c86ae0d8f094c446a8a8b0d4",
+			"installedAt": "2026-10-02T08:00:00.000Z",
+			"updatedAt": "2026-12-01T08:00:00.000Z",
+			"pluginName": null
+		}
+	]
+}

@@ -1,0 +1,110 @@
+[
+	{
+		"id": "claude",
+		"display_name": "Claude Code",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": true,
+					"project": true
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": ["/Users/demo/.claude/skills"],
+			"global_write": "/Users/demo/.claude/skills",
+			"project_read": [".claude/skills"],
+			"project_write": ".claude/skills"
+		}
+	},
+	{
+		"id": "codex",
+		"display_name": "Codex",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": true,
+					"project": true
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": ["/Users/demo/.codex/skills"],
+			"global_write": "/Users/demo/.codex/skills",
+			"project_read": [".codex/skills"],
+			"project_write": ".codex/skills"
+		}
+	},
+	{
+		"id": "cursor",
+		"display_name": "Cursor",
+		"capabilities": {
+			"skills": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"universal": false,
+				"mutable_global": true,
+				"mutable_project": true
+			},
+			"mcp": {
+				"scopes": {
+					"global": true,
+					"project": true
+				},
+				"stdio": true,
+				"remote": true,
+				"enable_disable": false
+			},
+			"sub_agents": {
+				"scopes": {
+					"global": true,
+					"project": true
+				}
+			}
+		},
+		"skills_paths": {
+			"global_read": ["/Users/demo/.cursor/skills"],
+			"global_write": "/Users/demo/.cursor/skills",
+			"project_read": [".cursor/skills"],
+			"project_write": ".cursor/skills"
+		}
+	}
+]
