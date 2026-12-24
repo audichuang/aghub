@@ -450,22 +450,26 @@ func (v *view) toggle(r row, agent, label string, installed bool) {
 	key := r.Kind + "\x00" + r.Name + "\x00" + agent
 	b := ui.ButtonBase().Style(
 		s.Width(kit.Space6), s.Height(kit.Space6), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center),
-		s.Shadow(shadowXS), s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(.6)),
+		s.Shadow(shadowXS), s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(.6), s.Cursor(s.CursorNotAllowed)),
 	)
+	busy := func() bool { return v.pending.Get() == key }
 	mark, color := "Plus", kit.Muted
+	// The cell being written is the one just clicked: a browser keeps its hover
+	// look though it is disabled, which MyGo drops.
 	if installed {
 		mark, color = "CheckMark", kit.Accent
-		b.Style(s.BorderColor(kit.Accent), s.Background(kit.Accent.Alpha(.15)), s.Hover(s.Background(kit.Accent.Alpha(.25))))
+		b.Style(s.BorderColor(kit.Accent), s.Background(kit.Accent.Alpha(.15)), s.Hover(s.Background(kit.Accent.Alpha(.25))),
+			s.When(busy, s.Background(kit.Accent.Alpha(.25))))
 	} else {
-		b.Style(s.BorderColor(kit.Separator), s.Background(kit.SurfaceSecondary.Alpha(.4)),
-			s.Hover(s.BorderColor(kit.Accent.Alpha(.5)), s.Background(kit.Accent.Alpha(.1))))
+		over := s.Of(s.BorderColor(kit.Accent.Alpha(.5)), s.Background(kit.Accent.Alpha(.1)))
+		b.Style(s.BorderColor(kit.Separator), s.Background(kit.SurfaceSecondary.Alpha(.4)), s.Hover(over), s.When(busy, over))
 	}
 	// One write at a time: the next one is planned from what the list says.
 	b.Label(label).AccessSelected(func() bool { return installed }).Disabled(func() bool { return v.pending.Get() != "" })
 	b.Group()
 	b.OnClick(func() { v.click(r, agent) })
 	b.Children(func() {
-		ui.DynamicOn(func() bool { return v.pending.Get() == key }, func(busy bool) {
+		ui.DynamicOn(busy, func(busy bool) {
 			if busy {
 				kit.Spinner(kit.Space4)
 				return
