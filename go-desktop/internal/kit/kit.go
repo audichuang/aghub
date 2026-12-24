@@ -146,7 +146,7 @@ func buttonShell(v Variant, height float32) ui.Element {
 	b := ui.ButtonBase().Style(
 		s.Height(height), s.PaddingX(pad), s.Gap(Space2), s.Radius(RadiusCard), s.NoShrink(true),
 		s.Background(bg), s.Hover(s.Background(hover)), s.Pressed(s.Background(hover), s.Scale(press)),
-		s.Cursor(s.CursorPointer),
+		s.Cursor(s.CursorPointer), faded,
 	)
 	switch {
 	case height == ButtonXS:
@@ -305,21 +305,23 @@ func Select(icon, value, label string, grow float32, menu func(*ui.Menu)) {
 	})
 }
 
-// SearchField is HeroUI's search field, bound to query and named by label.
-func SearchField(query *ui.Signal[string], label string) {
-	search(query, label, false)
+// SearchField is HeroUI's search field, bound to query, with label as its name
+// and its placeholder. It fills its row, and returns the group, which takes
+// Disabled, and the input, which takes the rest: a name of its own, OnSubmit.
+func SearchField(query *ui.Signal[string], label string) (ui.Element, *ui.TextInputElement) {
+	return search(query, label, false)
 }
 
 // SearchFieldSecondary is the filled SearchField used on cards.
-func SearchFieldSecondary(query *ui.Signal[string], label string) {
-	search(query, label, true)
+func SearchFieldSecondary(query *ui.Signal[string], label string) (ui.Element, *ui.TextInputElement) {
+	return search(query, label, true)
 }
 
-func search(query *ui.Signal[string], label string, secondary bool) {
+func search(query *ui.Signal[string], label string, secondary bool) (ui.Element, *ui.TextInputElement) {
 	field := ui.Row().Style(
 		s.Grow(1), s.Basis(s.Px(0)), s.Height(36), s.Align(s.Center), s.PaddingLeft(Space3), s.PaddingRight(Space0_5),
 		s.Radius(RadiusField), s.Background(Surface), s.Shadow(SurfaceShadow),
-		s.FocusWithin(s.Shadow(FocusShadow)), s.Overflow(s.Clip),
+		s.FocusWithin(s.Shadow(FocusShadow)), s.Overflow(s.Clip), faded,
 	)
 	if secondary {
 		field.Style(
@@ -327,15 +329,24 @@ func search(query *ui.Signal[string], label string, secondary bool) {
 			s.FocusWithin(s.Background(Default), s.Shadow(s.BoxShadow{Spread: 2, Color: Accent})),
 		)
 	}
+	var in *ui.TextInputElement
 	field.Children(func() {
 		Icon("Search", 16, Muted)
-		in := ui.TextInputBase(query).Search().Placeholder(label)
+		in = ui.TextInputBase(query).Search().Placeholder(label)
 		in.Label(label).FocusRing(false).Style(
 			s.Grow(1), s.Basis(s.Px(0)), s.PaddingX(Space2), s.Height(20), s.SingleLine(true),
 			s.FontSize(TextSm), s.FixedLineHeight(LineSm), s.PlaceholderColor(Muted),
 		)
-		// HeroUI's SearchField clears on Escape.
-		in.OnShortcut(0, ui.KeyEscape, func() { query.Set("") })
+		submits(in)
+		// HeroUI's SearchField clears on Escape; an empty one leaves the key
+		// to the dialog or popup around it.
+		in.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key != ui.KeyEscape || k.Mods != 0 || query.Peek() == "" {
+				return false
+			}
+			query.Set("")
+			return true
+		})
 		ui.Show(func() bool { return query.Get() != "" }, func() {
 			clear := ui.ButtonBase().Style(
 				s.Width(20), s.Height(20), s.MarginRight(Space1_5), s.Radius(RadiusField), s.NoShrink(true),
@@ -347,6 +358,7 @@ func search(query *ui.Signal[string], label string, secondary bool) {
 			clear.Children(func() { Icon("Close", 12, Muted) })
 		})
 	})
+	return field, in
 }
 
 // Alert is HeroUI's alert with one action below the text.
