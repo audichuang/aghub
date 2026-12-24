@@ -51,9 +51,12 @@ func (m *Model) panel() {
 			m.emptyPanel()
 			return
 		}
-		if !matchesSearch(g, m.query.Get()) {
-			m.outsideSearch()
-		}
+		// A part of its own: a keystroke must not make the detail anew.
+		ui.DynamicOn(func() bool { return !matchesSearch(g, m.query.Get()) }, func(outside bool) {
+			if outside {
+				m.outsideSearch()
+			}
+		})
 		m.failedAction()
 		m.detail(g)
 	})
