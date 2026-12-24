@@ -458,13 +458,13 @@ func fixedDeleteCases() []deleteCase {
 		{name: "claude model picked", setup: claudeOnly(pickedSettings, usualBindings)},
 		{name: "claude never bound", setup: claudeOnly(pickedSettings, nil)},
 		{name: "claude never bound layout", setup: claudeOnly(laidOutSettings, nil)},
-		{name: "claude never bound read only", unixOnly: true, setup: func(s *sandbox) {
+		{name: "claude never bound read only", needsMode: true, setup: func(s *sandbox) {
 			claudeOnly(pickedSettings, nil)(s)
 			if err := os.Chmod(filepath.Join(s.Home, ".claude", "settings.json"), 0o400); err != nil {
 				s.t.Fatal(err)
 			}
 		}},
-		{name: "codex never bound read only", unixOnly: true, setup: func(s *sandbox) {
+		{name: "codex never bound read only", needsMode: true, setup: func(s *sandbox) {
 			deleteWorld(s, bothKeys)
 			agentFiles{codex: unboundCRLF}.write(s)
 			if err := os.Chmod(filepath.Join(s.Home, ".codex", "config.toml"), 0o400); err != nil {
