@@ -10,8 +10,8 @@ func (a *app) disableCmd() *cobra.Command {
 		Short: "Disable an MCP server (keeps it in config)",
 		Long:  "MCP servers only. Not every agent supports it; an unsupported one refuses and the error names it.",
 		Args:  resourceArgs(1, mcpsOnly),
-		RunE:  a.run(stub),
 	}
+	cmd.RunE = a.run(func(c *Context, args []string) error { return runToggle(c, args[1], false) })
 	argHelp(cmd, "<RESOURCE>", "", "mcps")
 	return cmd
 }

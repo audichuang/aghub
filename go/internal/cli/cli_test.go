@@ -60,11 +60,11 @@ func TestSimilar(t *testing.T) {
 func TestUnportedCommandsFail(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, args := range [][]string{
-		{"-a", "claude,codex", "add", "mcps", "-n", "x", "-c", "y"},
+		{"-a", "claude,codex", "add", "skills", "-n", "x"},
 		{"apply-update", "skills", "--outdated"}, {"-g", "source", "install", "o/r", "--git-ref", "v1", "--skill", "a", "--skill", "b"},
 		{"inference", "delete", "x", "--yes"},
-		{"transfer", "sub-agent", "--from-agent", "jb", "--name", "x", "--to", "codex", "cursor"},
-		{"reconcile", "mcp", "--from-agent", "claude", "--name", "x", "--add", "codex,cursor", "--add", "kiro"},
+		{"transfer", "skill", "--from-agent", "jb", "--name", "x", "--to", "codex", "cursor"},
+		{"reconcile", "skill", "--from-agent", "claude", "--name", "x", "--add", "codex,cursor", "--add", "kiro"},
 		{"agents", "enable", "codex"}, {"migrate"},
 	} {
 		var stdout, stderr bytes.Buffer

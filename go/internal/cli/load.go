@@ -12,8 +12,13 @@ func (c *Context) Log() output.Log { return output.Log{W: c.Stderr, Verbose: c.V
 
 // loadAgent reads the single agent of a get or describe.
 func loadAgent(c *Context) (*agents.Descriptor, load.Resources, error) {
+	return loadAgentFor(c, c.Agents.List[0])
+}
+
+// loadAgentFor reads one agent of any command.
+func loadAgentFor(c *Context, id model.AgentType) (*agents.Descriptor, load.Resources, error) {
 	log, root := c.Log(), c.Scope.ProjectRoot()
-	d := agents.Get(c.Agents.List[0])
+	d := agents.Get(id)
 	log.Debugf("Resource scope: %s", load.ScopeName(c.Scope.Kind()))
 	if root != "" {
 		log.Debugf("Project root: %s", root)

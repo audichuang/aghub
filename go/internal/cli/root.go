@@ -135,7 +135,7 @@ func errorChain(err error) []string {
 	}
 	chain := []string{err.Error()}
 	if coded, ok := err.(*model.Error); ok {
-		for code, prefix := range map[string]string{model.CodeIO: "IO error: ", model.CodeJSONParse: "JSON parsing error: "} {
+		for code, prefix := range map[string]string{model.CodeIO: "IO error: ", model.CodeMutationLockBusy: "IO error: ", model.CodeJSONParse: "JSON parsing error: "} {
 			if cause, ok := strings.CutPrefix(coded.Message, prefix); ok && coded.Code == code {
 				chain = append(chain, cause)
 			}
@@ -274,8 +274,13 @@ func (a *app) preflight(cmd *cobra.Command) (*Context, error) {
 		app:       a,
 	}
 	// The Rust CLI names the agent before it resolves the scope.
-	if (path == "get" || path == "describe") && !selection.All && !c.AgentList {
-		c.Log().Debugf("Agent type: %s", a.agent)
+	switch path {
+	case "get", "describe", "add", "update", "delete", "enable", "disable":
+		if !selection.All && !c.AgentList {
+			c.Log().Debugf("Agent type: %s", a.agent)
+		} else if c.AgentList && path != "get" && resourceNames[cmd.Flags().Arg(0)] == resSubAgents {
+			return nil, errors.New("sub-agent add/update/delete take a single agent; pass one -a <id> (no comma list)")
+		}
 	}
 	if policy := scopePolicies[path]; policy != nil {
 		c.Scope, err = resolveScope(a.globals, *policy, findRoot)
