@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -182,14 +183,7 @@ var answers = map[string]any{
 	"utils.filterItemsByAgentIds": func(items []map[string]any, only []string) any {
 		return FilterByAgentIDs(items, only, func(v map[string]any) string { s, _ := v["agent"].(string); return s })
 	},
-	"remote-errors.asRemotePayload": func(v any) any {
-		if m, ok := v.(map[string]any); ok {
-			if _, ok := m["kind"]; ok {
-				return m
-			}
-		}
-		return nil
-	},
+	"remote-errors.asRemotePayload":           func(v json.RawMessage) *RemotePayload { return AsRemotePayload(v) },
 	"remote-errors.remoteErrorMessage":        func(v json.RawMessage) string { return RemoteErrorMessage(v) },
 	"remote-errors.sshConnectionErrorMessage": SSHConnectionErrorMessage,
 	"remote-errors.remoteOutputSummary":       RemoteOutputSummary,
@@ -220,14 +214,8 @@ var answers = map[string]any{
 		}
 		return UncheckableDetails(rows, *limit)
 	},
-	"skill-migration.isBlocked": IsBlocked,
-	"skill-migration.migrationBannerModel": func(data *api.RepairResponse, success bool) any {
-		rows := []previewRow{}
-		if success && data != nil {
-			rows = data.Skills
-		}
-		return map[string]any{"visible": len(rows) > 0, "rows": rows}
-	},
+	"skill-migration.isBlocked":             IsBlocked,
+	"skill-migration.migrationBannerModel":  MigrationBannerModel,
 	"skill-migration.migrationRowFacts":     MigrationRowFacts,
 	"skill-migration.migrationSummary":      MigrationSummary,
 	"skill-migration.migrationToastMessage": MigrationToastMessage,
@@ -272,25 +260,20 @@ var answers = map[string]any{
 	"source-coordinate.sourceCoordinate":      func(r LockSource) string { return SourceCoordinate(r.Source, r.SourceURL) },
 	"source-skill-selection.toggleAgentGroup": ToggleAgentGroup,
 	"source-skill-selection.toggleSkillPath":  ToggleSelection,
-	"source-skill-selection.allSkillPaths": func(skills []struct{ SkillPath string }) []string {
-		return mapped(skills, func(s struct{ SkillPath string }) string { return s.SkillPath })
+	"source-skill-selection.allSkillPaths":    AllSkillPaths,
+	"source-skill-selection.selectedSkills": func(skills []api.SourceSkillDiff, selected []string) any {
+		return mapped(SelectedSkills(skills, selected), func(s api.SourceSkillDiff) any {
+			return map[string]any{"name": s.Name, "skillPath": s.SkillPath}
+		})
 	},
-	"source-skill-selection.selectedSkills": func(skills []map[string]any, selected []string) any {
-		return filter(skills, func(s map[string]any) bool { return slices.Contains(selected, s["skillPath"].(string)) })
-	},
-	"source-skill-url.sourceSkillUrl":          func(source, path, ref string) any { return orNil(SourceSkillURL(source, path, ref)) },
-	"sidebar-navigation.normalizeSidebarItems": NormalizeSidebarItems,
-	"sidebar-navigation.getDefaultSidebarHref": DefaultSidebarHref,
-	"sidebar-navigation.isSidebarHrefActive":   IsSidebarHrefActive,
-	"plugin-version.formatPluginVersion":       FormatPluginVersion,
-	"disabled-agents.disabledAgentsKey":        DisabledAgentsKey,
-	"disabled-agents.resolveDisabledAgents":    ResolveDisabledAgents,
-	"disabled-agents.resolveLegacyDisabledAgents": func(own, local []string) []string {
-		if own == nil && local == nil {
-			return nil
-		}
-		return ResolveDisabledAgents(own, local)
-	},
+	"source-skill-url.sourceSkillUrl":             func(source, path, ref string) any { return orNil(SourceSkillURL(source, path, ref)) },
+	"sidebar-navigation.normalizeSidebarItems":    NormalizeSidebarItems,
+	"sidebar-navigation.getDefaultSidebarHref":    DefaultSidebarHref,
+	"sidebar-navigation.isSidebarHrefActive":      IsSidebarHrefActive,
+	"plugin-version.formatPluginVersion":          FormatPluginVersion,
+	"disabled-agents.disabledAgentsKey":           DisabledAgentsKey,
+	"disabled-agents.resolveDisabledAgents":       ResolveDisabledAgents,
+	"disabled-agents.resolveLegacyDisabledAgents": ResolveLegacyDisabledAgents,
 	"delete-skill.splitDeleteTargets": func(items []DeleteItem, h Holders, unmanaged bool) any {
 		return SplitDeleteTargets(items, h, unmanaged)
 	},
@@ -307,15 +290,15 @@ var answers = map[string]any{
 	"delete-skill.collectUnmanagedDeleteTargets": CollectUnmanagedDeleteTargets,
 	"delete-skill.interpretRemovalVerdict":       InterpretRemovalVerdict,
 	"installed-set.installedKey":                 InstalledKey,
-	"installed-set.buildInstalledSet": func(entries []struct{ Source, Name string }) []string {
-		var keys []string
-		for _, e := range entries {
-			keys = union(keys, []string{InstalledKey(e.Source, e.Name)})
-		}
-		return union(keys)
+	"installed-set.buildInstalledSet": func(entries []InstalledSkillRef) []string {
+		return slices.Sorted(maps.Keys(BuildInstalledSet(entries)))
 	},
-	"installed-set.isSkillInstalled": func(set []string, source, name string) bool {
-		return slices.Contains(set, InstalledKey(source, name))
+	"installed-set.isSkillInstalled": func(keys []string, source, name string) bool {
+		set := map[string]bool{}
+		for _, k := range keys {
+			set[k] = true
+		}
+		return IsSkillInstalled(set, source, name)
 	},
 	"featured.isInstallShapedSource": IsInstallShapedSource,
 	"featured.asMarketSkill":         AsMarketSkill,
@@ -390,6 +373,10 @@ func normal(v any, golden bool, fn string) any {
 	case []any:
 		for i := range x {
 			x[i] = normal(x[i], golden, fn)
+		}
+		// A Go set keeps no order.
+		if fn == "installed-set.buildInstalledSet" {
+			slices.SortFunc(x, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		}
 	case string:
 		// A Go map keeps no order, so env and header lines come out sorted.

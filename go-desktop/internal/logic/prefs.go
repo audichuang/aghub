@@ -181,6 +181,15 @@ func ResolveDisabledAgents(own, local []string) []string {
 	return []string{}
 }
 
+// ResolveLegacyDisabledAgents is nil when neither was ever saved, so that a
+// server is not seeded with a choice nobody made.
+func ResolveLegacyDisabledAgents(own, local []string) []string {
+	if own == nil && local == nil {
+		return nil
+	}
+	return ResolveDisabledAgents(own, local)
+}
+
 // DisabledAgentsSource is where the selection is read and saved.
 type DisabledAgentsSource struct {
 	// Read returns nil when the server has no such setting (an older remote).
@@ -188,6 +197,7 @@ type DisabledAgentsSource struct {
 	Write func(agents []string) ([]string, error)
 	// Legacy is the pre-server selection, nil if never saved.
 	Legacy           func() ([]string, error)
+	SaveLegacy       func(agents []string) error
 	Known, Available []string
 }
 
@@ -217,6 +227,24 @@ func LoadDisabledAgents(s DisabledAgentsSource) ([]string, error) {
 		return s.Write(filter(s.Known, func(id string) bool { return !slices.Contains(s.Available, id) }))
 	}
 	return s.Write(filter(legacy, func(id string) bool { return slices.Contains(s.Known, id) }))
+}
+
+// SetAgentDisabled turns one agent on or off, on the server when it has the
+// setting.
+func SetAgentDisabled(s DisabledAgentsSource, agent string, disabled bool) error {
+	stored, err := s.Read()
+	if err != nil {
+		return err
+	}
+	if stored != nil {
+		_, err = s.Write(ToggleDisabled(stored.Agents, agent, disabled))
+		return err
+	}
+	legacy, err := s.Legacy()
+	if err != nil {
+		return err
+	}
+	return s.SaveLegacy(ToggleDisabled(legacy, agent, disabled))
 }
 
 // ToggleDisabled returns current with agent disabled or not.

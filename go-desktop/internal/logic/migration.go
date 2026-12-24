@@ -9,6 +9,22 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 )
 
+// MigrationBanner is whether to offer the migration, and for which skills.
+type MigrationBanner struct {
+	Visible bool                  `json:"visible"`
+	Rows    []api.RepairReportDto `json:"rows"`
+}
+
+// MigrationBannerModel shows nothing unless the preview succeeded: a refetch
+// that failed leaves old data behind, which must not count.
+func MigrationBannerModel(preview api.RepairResponse, success bool) MigrationBanner {
+	rows := []api.RepairReportDto{}
+	if success {
+		rows = append(rows, preview.Skills...)
+	}
+	return MigrationBanner{Visible: len(rows) > 0, Rows: rows}
+}
+
 // IsBlocked: repair leaves the skill as it is.
 func IsBlocked(row api.RepairReportDto) bool {
 	return row.Outcome == "refused" || row.Outcome == "failed"

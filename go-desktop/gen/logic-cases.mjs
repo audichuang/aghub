@@ -50,6 +50,21 @@ export async function cases(real, record, encode) {
 		run("apply-all-outcome.applyAllToast", [outcome, t], [JSON.parse(JSON.stringify(outcome))]);
 	}
 
+	// Long enough that the divisors and every edge of the CJK blocks show.
+	for (const text of ["技".repeat(100), "a".repeat(475), "技a".repeat(300)]) run("skill-context-cost.estimateTokens", [text]);
+	for (const code of [0x2fff, 0x3000, 0x30ff, 0x3100, 0x33ff, 0x3400, 0x4dbf, 0x4dc0, 0x4dff, 0x4e00, 0x9fff, 0xa000, 0xf8ff, 0xf900, 0xfaff, 0xfb00, 0xfeff, 0xff00, 0xffef, 0xfff0, 0x20000]) {
+		run("skill-context-cost.estimateTokens", [String.fromCodePoint(code).repeat(100)]);
+	}
+
+	const ref = (source, name) => ({ source, name });
+	run("installed-set.buildInstalledSet", [[ref("github/o/r", "b"), ref("o/r", "b"), ref("github.com/o/r", "a"), ref("github/github/r", "c")]]);
+	for (const error of [undefined, "kind", ["kind"], {}, { message: "m" }, { kind: null, hint: "h" }, { kind: "deployFailed", message: "m", stderr: "s" }]) {
+		run("remote-errors.asRemotePayload", [error]);
+	}
+	for (const pair of [[["a"], ["b"]], [[], ["b"]], [null, []]]) run("disabled-agents.resolveLegacyDisabledAgents", pair);
+	const listed = ["a", "b", "c"].map((name) => ({ name, skillPath: name + "/SKILL.md" }));
+	for (const selected of [[], ["gone/SKILL.md", "c/SKILL.md"]]) run("source-skill-selection.selectedSkills", [listed, new Set(selected)]);
+
 	const items = Array.from({ length: 5 }, (_, i) => ({ name: "s" + i, ...(i % 2 ? { agent: "claude" } : { error: "boom" }) }));
 	run("bulk-errors.bulkFailureItemsLabel", [items]);
 
