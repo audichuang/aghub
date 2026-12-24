@@ -1,17 +1,16 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/audichuang/aghub/go/internal/agents"
-	"github.com/audichuang/aghub/go/internal/load"
+	"github.com/audichuang/aghub/go/internal/batch"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
-	"github.com/audichuang/aghub/go/internal/plugins"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
@@ -30,11 +29,8 @@ func (a *app) withSkills(cmd *cobra.Command, h func(*Context, *cobra.Command, []
 
 // mutation loads the agent's config as every single-agent command does and
 // returns what a skill write of it needs.
-func mutation(c *Context) (skills.Mutation, []model.Skill, error) {
-	if c.AgentList {
-		return skills.Mutation{}, nil, fmt.Errorf("`aghub-cli %s` with an --agent list is not implemented in the Go build yet", c.Path)
-	}
-	_, loaded, err := loadAgent(c)
+func mutation(c *Context, agent model.AgentType) (skills.Mutation, []model.Skill, error) {
+	_, loaded, err := loadAgentFor(c, agent)
 	if err != nil {
 		return skills.Mutation{}, nil, err
 	}
@@ -42,16 +38,28 @@ func mutation(c *Context) (skills.Mutation, []model.Skill, error) {
 	if err != nil {
 		return skills.Mutation{}, nil, err
 	}
-	log := c.Log()
-	probe := func(agent model.AgentType) {
-		if c.Verbose {
-			logAvailability(c, agents.Get(agent))
+	return skillMutation(c, scope.ProjectRoot), loaded.Skills, nil
+}
+
+// listedSkills runs one for each agent of a --agent list.
+func listedSkills(c *Context, verb string, one func(model.AgentType) (skills.View, error)) error {
+	texts := map[string]string{}
+	view, err := batch.RunSkill(c.Agents.List, c.Scope.Kind(), func(id model.AgentType) (any, error) {
+		c.Log().Debugf("Running for agent: %s", id)
+		row, err := one(id)
+		if err != nil {
+			return nil, errors.New(strings.Join(errorChain(err), ": "))
 		}
+		texts[string(id)] = verb + " skill '" + row.Name + "'\n"
+		if row.AlreadyInstalled {
+			texts[string(id)] = "skill '" + row.Name + "' is already installed\n"
+		}
+		return row, nil
+	})
+	if err != nil {
+		return err
 	}
-	return skills.Mutation{Scope: scope, Log: log, Probe: probe, Load: func(agent model.AgentType) ([]model.Skill, error) {
-		r, err := load.Load(agents.Get(agent), scope.ProjectRoot, c.Scope.Kind(), log)
-		return r.Skills, err
-	}}, loaded.Skills, nil
+	return emitAgentView(c, view, func(agent string) string { return texts[agent] })
 }
 
 // flagValue is a string flag as clap's Option: nil unless given.
@@ -74,24 +82,44 @@ func toolList(cmd *cobra.Command) []string {
 }
 
 func addSkill(c *Context, cmd *cobra.Command, _ []string) error {
-	m, _, err := mutation(c)
+	if c.AgentList {
+		return listedSkills(c, "added", func(id model.AgentType) (skills.View, error) { return addSkillFor(c, cmd, id) })
+	}
+	view, err := addSkillFor(c, cmd, c.Agents.List[0])
 	if err != nil {
 		return err
+	}
+	if c.JSON {
+		return output.JSON(c.Stdout, view)
+	}
+	if view.AlreadyInstalled {
+		_, err = fmt.Fprintf(c.Stdout, "skill '%s' is already installed\n", view.Name)
+	} else {
+		_, err = fmt.Fprintf(c.Stdout, "added skill '%s'\n", view.Name)
+	}
+	return err
+}
+
+func addSkillFor(c *Context, cmd *cobra.Command, agent model.AgentType) (skills.View, error) {
+	var none skills.View
+	m, _, err := mutation(c, agent)
+	if err != nil {
+		return none, err
 	}
 	if universal, _ := cmd.Flags().GetBool("universal"); universal {
 		fmt.Fprintln(c.Stderr, "warning: --universal is deprecated and ignored; skill installs are always symlink-only (.aghub master + per-agent link)")
 	}
 	if cmd.Flags().Changed("instruction") {
-		return fmt.Errorf("--instruction is only valid for sub-agents")
+		return none, fmt.Errorf("--instruction is only valid for sub-agents")
 	}
-	agent, name, log := c.Agents.List[0], flagValue(cmd, "name"), m.Log
+	name, log := flagValue(cmd, "name"), m.Log
 
 	var added skills.Installed
 	from := flagValue(cmd, "from")
 	if from != nil {
 		log.Debugf("Importing skill from: %s", strings.ToValidUTF8(*from, "\uFFFD"))
 		if added, err = m.InstallLocal(*from, []model.AgentType{agent}, name); err != nil {
-			return err
+			return none, err
 		}
 		if added.AlreadyInstalled {
 			fmt.Fprintf(c.Stderr, "note: nothing was written — the existing master was left as-is. To take the source's current content, "+
@@ -100,13 +128,13 @@ func addSkill(c *Context, cmd *cobra.Command, _ []string) error {
 		log.Debugf("Skill '%s' added successfully", added.Skill.Name)
 	} else {
 		if name == nil {
-			return fmt.Errorf("--name is required when not using --from")
+			return none, fmt.Errorf("--name is required when not using --from")
 		}
 		log.Debugf("Adding skill: %s", *name)
 		added, err = m.Add(agent, model.Skill{Name: *name, Enabled: true, Description: flagValue(cmd, "description"),
 			Author: flagValue(cmd, "author"), Version: flagValue(cmd, "version"), Tools: toolList(cmd)})
 		if err != nil {
-			return err
+			return none, err
 		}
 		log.Debugf("Skill added successfully")
 	}
@@ -129,24 +157,32 @@ func addSkill(c *Context, cmd *cobra.Command, _ []string) error {
 
 	view := skills.NewView(added.Skill, "")
 	view.SharedWith, view.AlreadyInstalled = shared, added.AlreadyInstalled
-	if c.JSON {
-		return output.JSON(c.Stdout, view)
-	}
-	if view.AlreadyInstalled {
-		_, err = fmt.Fprintf(c.Stdout, "skill '%s' is already installed\n", view.Name)
-	} else {
-		_, err = fmt.Fprintf(c.Stdout, "added skill '%s'\n", view.Name)
-	}
-	return err
+	return view, nil
 }
 
 func updateSkill(c *Context, cmd *cobra.Command, args []string) error {
-	m, loaded, err := mutation(c)
+	if c.AgentList {
+		return listedSkills(c, "updated", func(id model.AgentType) (skills.View, error) { return updateSkillFor(c, cmd, args, id) })
+	}
+	view, err := updateSkillFor(c, cmd, args, c.Agents.List[0])
 	if err != nil {
 		return err
 	}
+	if c.JSON {
+		return output.JSON(c.Stdout, view)
+	}
+	_, err = fmt.Fprintf(c.Stdout, "updated skill '%s'\n", view.Name)
+	return err
+}
+
+func updateSkillFor(c *Context, cmd *cobra.Command, args []string, agent model.AgentType) (skills.View, error) {
+	var none skills.View
+	m, loaded, err := mutation(c, agent)
+	if err != nil {
+		return none, err
+	}
 	if cmd.Flags().Changed("instruction") {
-		return fmt.Errorf("--instruction is only valid for sub-agents")
+		return none, fmt.Errorf("--instruction is only valid for sub-agents")
 	}
 	name, log := args[1], m.Log
 	log.Debugf("Updating skill: %s", name)
@@ -158,27 +194,17 @@ func updateSkill(c *Context, cmd *cobra.Command, args []string) error {
 		}
 	}
 	if current == nil {
-		return model.ResourceNotFound("skill", name)
+		return none, model.ResourceNotFound("skill", name)
 	}
 	patch := skills.Patch{Description: flagValue(cmd, "description"), Author: flagValue(cmd, "author"), Version: flagValue(cmd, "version")}
 	if cmd.Flags().Changed("tools") {
 		tools := toolList(cmd)
 		patch.Tools = &tools
 	}
-	updated, err := m.Update(c.Agents.List[0], *current, patch, func() []skills.PluginRoot {
-		var roots []skills.PluginRoot
-		for _, r := range plugins.OwnedRoots(log) {
-			roots = append(roots, skills.PluginRoot(r))
-		}
-		return roots
-	})
+	updated, err := m.Update(agent, *current, patch, func() []skills.PluginRoot { return pluginRoots(log) })
 	if err != nil {
-		return err
+		return none, err
 	}
 	log.Debugf("Skill updated successfully")
-	if c.JSON {
-		return output.JSON(c.Stdout, skills.NewView(updated, ""))
-	}
-	_, err = fmt.Fprintf(c.Stdout, "updated skill '%s'\n", updated.Name)
-	return err
+	return skills.NewView(updated, ""), nil
 }
