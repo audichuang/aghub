@@ -251,7 +251,7 @@ func (v *view) editor(m *models, fetch func() []string, hasPreset func() bool, p
 									return t.T("providerModelGroupCountWithSelected", "selected", selected, "total", len(g.rows))
 								}
 								return t.T("providerModelGroupCount", "count", len(g.rows))
-							}).Style(smallMuted, s.MarginX(kit.Space2))
+							}).Style(smallMuted, s.MarginLeft(kit.Space2)) // the accordion has 8px on the right
 						},
 						Body: func() {
 							ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {

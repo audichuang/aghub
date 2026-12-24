@@ -236,7 +236,7 @@ func (a *agentView) content(refetch func()) {
 		d := a.data()
 		if !d.loaded {
 			if d.err == nil {
-				ui.Row().Style(s.Justify(s.Center), s.PaddingY(32)).Children(func() { kit.Spinner(32) })
+				ui.Row().Style(s.Justify(s.Center), s.PaddingY(32)).Children(func() { kit.Spinner(24) })
 				return
 			}
 			// Not the official login or an empty list: neither is known.
@@ -290,7 +290,8 @@ func providerRow(r row) {
 				ui.Row().Style(s.Gap(kit.Space1), s.Align(s.Center), s.MinWidth(s.Px(0))).Children(func() {
 					kit.Text(r.description, kit.TextXS, kit.LineXS, kit.Muted)
 					if r.help != "" {
-						helpMark(r.help)
+						// React's mark sits on a text baseline, whose line is 4px taller.
+						helpMark(r.help).Style(s.MarginBottom(kit.Space1))
 					}
 				})
 			}
@@ -301,9 +302,9 @@ func providerRow(r row) {
 
 // activeBadge is the chip of the provider in use.
 func (a *agentView) activeBadge() {
-	ui.Row().Style(s.Gap(kit.Space1), s.Align(s.Center), s.PaddingX(kit.Space1), s.NoShrink(true)).Children(func() {
-		kit.Icon("CheckCircle", 14, kit.Accent)
-		kit.Text(a.v.e.T.T("active"), kit.TextXS, kit.LineXS, kit.Accent).Style(s.FontWeight(s.Medium))
+	ui.Row().Style(s.Gap(kit.Space0_5), s.Align(s.Center), s.PaddingX(kit.Space1), s.NoShrink(true)).Children(func() {
+		kit.Icon("CheckCircle", 14, kit.AccentSoftForeground)
+		kit.Text(a.v.e.T.T("active"), kit.TextXS, kit.LineXS, kit.AccentSoftForeground).Style(s.FontWeight(s.Medium))
 	})
 }
 
@@ -618,7 +619,7 @@ func (a *agentView) addDialog() {
 				}, func(st state) {
 					switch {
 					case st.loading:
-						ui.Row().Style(s.Justify(s.Center), s.PaddingY(kit.Space6)).Children(func() { kit.Spinner(32) })
+						ui.Row().Style(s.Justify(s.Center), s.PaddingY(kit.Space6)).Children(func() { kit.Spinner(24) })
 					case st.unread:
 						// Not "no providers": the list could not be read.
 						v.failed(func() error { return v.providers.State().Err }, v.providers.Refetch)
@@ -636,7 +637,8 @@ func (a *agentView) addDialog() {
 
 // dialogContent is the body of a dialog's form, inset as Modal.Body is.
 func dialogContent(body func()) {
-	ui.Column().Style(s.Padding(13), s.Gap(kit.Space4), s.Align(s.Stretch)).Children(body)
+	// React's p-4, less the 3px margin at the sides and what kit.Modal puts above.
+	ui.Column().Style(s.Padding(kit.Space4-kit.Space2, 13, kit.Space4, 13), s.Gap(kit.Space4), s.Align(s.Stretch)).Children(body)
 }
 
 func dangerNotice(message *ui.Signal[string]) {

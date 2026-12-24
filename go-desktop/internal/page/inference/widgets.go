@@ -86,7 +86,7 @@ func pendingButton(label string, pending func() bool, click func()) ui.Element {
 func twoLineSelect(selected *ui.Signal[string], ids []string, option func(id string) (name, detail string)) ui.Element {
 	lines := func(id string) {
 		name, detail := option(id)
-		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0))).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Gap(kit.Space0_5)).Children(func() {
 			kit.Line(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
 			kit.Line(detail, kit.TextXS, kit.LineXS, kit.Muted)
 		})
@@ -100,9 +100,10 @@ func twoLineSelect(selected *ui.Signal[string], ids []string, option func(id str
 }
 
 // helpMark is the question mark beside a label, which tells help.
-func helpMark(help string) {
+func helpMark(help string) ui.Element {
 	b := ui.ButtonBase().Style(
 		s.Width(kit.Space4), s.Height(kit.Space4), s.Radius(kit.Space2), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
 	).Label(help).Tooltip(help)
 	b.Children(func() { kit.Icon("QuestionMarkCircle", kit.Space4, kit.Muted) })
+	return b
 }

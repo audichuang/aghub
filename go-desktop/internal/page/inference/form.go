@@ -464,7 +464,12 @@ func field(o fieldOptions, control func() ui.Element) {
 		var name ui.Element
 		invalid := func() bool { return o.problem != nil && o.problem() != "" }
 		ui.Row().Style(s.Justify(s.SpaceBetween), s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
-			ui.Row().Style(s.Gap(kit.Space1), s.Align(s.Center)).Children(func() {
+			line := ui.Row().Style(s.Gap(kit.Space1), s.Align(s.Center))
+			if o.help != "" {
+				// The mark sits on a text baseline in React, which makes the line 21px.
+				line.Style(s.PaddingBottom(1))
+			}
+			line.Children(func() {
 				name = kit.Label(o.label)
 				name.Style(s.When(invalid, s.TextColor(kit.Danger)))
 				if o.help != "" {
@@ -663,7 +668,7 @@ func (f *form) syncPrompt() {
 						s.FontSize(kit.TextBase), s.FixedLineHeight(kit.LineBase), s.FontWeight(s.Medium), s.TextColor(kit.Foreground),
 						s.PaddingRight(32),
 					)
-					ui.Column().Style(s.Gap(kit.Space2), s.PaddingTop(kit.Space2), s.Align(s.Stretch)).Children(func() {
+					ui.Column().Style(s.Gap(kit.Space2), s.Padding(kit.Space2+3, 0, 3, 0), s.Align(s.Stretch)).Children(func() { // the 3px kit.AlertDialog keeps too
 						kit.Text(t.T("confirmInferenceProviderAgentSyncBody"), kit.TextSm, kit.LineSm, kit.Muted)
 						kit.Text(t.T("confirmInferenceProviderAgentSyncManualHint"), kit.TextSm, kit.LineSm, kit.Muted)
 					})
