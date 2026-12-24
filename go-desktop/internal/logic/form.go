@@ -109,6 +109,16 @@ func (e *PreferenceNotReadError) Error() string {
 	return fmt.Sprintf(`refusing to write "%s": its stored value was never read, so any write would overwrite it with a fallback`, e.Preference)
 }
 
+// PreferenceWriteBasis is what a change is applied to: the value read, the
+// fallback when nothing was saved yet. It is false when the read failed, as the
+// fallback then on screen would replace what is stored.
+func PreferenceWriteBasis[T any](read bool, cached *T, fallback T) (T, bool) {
+	if !read || cached == nil {
+		return fallback, read
+	}
+	return *cached, true
+}
+
 // WritePreference shows next at once, and puts previous back, on screen and in
 // storage, when it cannot be saved.
 func WritePreference[T any](previous, next T, show func(T), save func(T) error) error {

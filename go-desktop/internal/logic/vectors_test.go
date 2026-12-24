@@ -266,10 +266,48 @@ var answers = map[string]any{
 			return map[string]any{"name": s.Name, "skillPath": s.SkillPath}
 		})
 	},
-	"source-skill-url.sourceSkillUrl":             func(source, path, ref string) any { return orNil(SourceSkillURL(source, path, ref)) },
-	"sidebar-navigation.normalizeSidebarItems":    NormalizeSidebarItems,
-	"sidebar-navigation.getDefaultSidebarHref":    DefaultSidebarHref,
-	"sidebar-navigation.isSidebarHrefActive":      IsSidebarHrefActive,
+	"source-skill-url.sourceSkillUrl":          func(source, path, ref string) any { return orNil(SourceSkillURL(source, path, ref)) },
+	"sidebar-navigation.normalizeSidebarItems": NormalizeSidebarItems,
+	"sidebar-navigation.getDefaultSidebarHref": DefaultSidebarHref,
+	"sidebar-navigation.isSidebarHrefActive":   IsSidebarHrefActive,
+	"preference-write.preferenceWriteBasis": func(read bool, cached *[]string, fallback []string) any {
+		if basis, ok := PreferenceWriteBasis(read, cached, fallback); ok {
+			return basis
+		}
+		return nil
+	},
+	"use-plugin-install-state.usePluginInstallState": func(ops []struct {
+		Do, ID string
+		MS     int
+	}) any {
+		var p PluginInstalls
+		now, out := time.UnixMilli(1_000_000), []any{}
+		for _, op := range ops {
+			switch op.Do {
+			case "installing":
+				p.MarkInstalling(api.CCPluginMarketResponse{ID: op.ID}, now)
+			case "installed":
+				if wait := p.MarkInstalled(op.ID, now); p.State(op.ID, now.Add(wait)) != "installed" {
+					return "not installed when announced"
+				}
+			case "clear":
+				p.Clear(op.ID)
+			case "wait":
+				now = now.Add(time.Duration(op.MS) * time.Millisecond)
+				states, transient := map[string]string{}, []string{}
+				for _, id := range []string{"a", "b"} {
+					if s := p.State(id, now); s != "" {
+						states[id] = s
+					}
+				}
+				for _, plugin := range p.Transient() {
+					transient = append(transient, plugin.ID)
+				}
+				out = append(out, map[string]any{"states": states, "transient": transient})
+			}
+		}
+		return out
+	},
 	"plugin-version.formatPluginVersion":          FormatPluginVersion,
 	"disabled-agents.disabledAgentsKey":           DisabledAgentsKey,
 	"disabled-agents.resolveDisabledAgents":       ResolveDisabledAgents,
