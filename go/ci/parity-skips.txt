@@ -70,6 +70,12 @@ windows internal/parity TestCases/not_UTF-8_6 # arguments are UTF-16
 windows internal/parity TestCases/not_UTF-8_7 # arguments are UTF-16
 windows internal/parity TestCases/not_UTF-8_8 # arguments are UTF-16
 windows internal/parity TestCases/not_UTF-8_9 # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_install # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_marketplace_add # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_marketplace_add_x_--sparse # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_marketplace_remove # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_marketplace_update # arguments are UTF-16
+windows internal/parity TestPluginWrites/validate_not_UTF-8 # arguments are UTF-16
 windows internal/parity TestInferenceURIDataDir # ':' and '?' are not allowed in a directory name
 #
 # These write to the real credential store, so only ci/native-keyring.sh runs them.
