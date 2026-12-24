@@ -56,17 +56,21 @@ MyGo 沒有的，與因此和現在不同的地方：
 
 - 系統匣沒有雙擊事件：500 毫秒內兩次左鍵單擊算雙擊，不讀使用者的雙擊速度。
 - 分不出最小化是按鈕還是 Win+D／Win+M／工作列：Windows 上全部收進系統匣（Tauri 版只有自繪的最小化鈕會）。
-- **macOS 的深層連結還沒完成**：要打包設定 `urlSchemes: ["aghub"]`（`mygo.config.ts`，同 `tauri.conf.json` 的
-  `plugins.deep-link`），`go build` 的執行檔收不到。原生版還沒有打包步驟，留給打包那張票。
+- macOS 的深層連結靠 .app 的宣告，`go build` 的執行檔收不到。打包設定在 `ci/macos/mygo.json`，指令見 `go-desktop.yml`；產出的
+  `Info.plist` 有 `aghub`。**沒有實際登錄、點過連結**：開啟 .app 就會登錄 scheme。正式的識別碼、簽章與 dmg 留給打包。
 - 開機啟動的 Run 值是 MyGo 的格式。Tauri 版寫的舊項目（`--minimized`）照樣啟動到系統匣，但 `OpenAtLogin()` 會回
   false，設定頁上線時要處理。
 - Tauri 版沒有 window-state 外掛，不記視窗位置；原生版會記。
 
 還沒接上（畫面不存在）：深層連結只解析、寫 log（不含網址，MCP 連結可能帶密鑰），沒有匯入對話框與錯誤 toast；選單的
 關於／設定／探索技能／管理 MCP 只寫 log；開機啟動沒有設定開關（先用 `-autostart on|off`，之後用
-`mygo.App.SetOpenAtLogin`）；store 裡存的主題偏好沒套用。
+`mygo.App.SetOpenAtLogin`）。
 
-沒移植：`lib.rs` 的檔案日誌（依 `logConfig` 寫檔與輪替）。原生版的 log 只到 stderr，`-H=windowsgui` 的執行檔雙擊啟動時看不到。
+主題偏好：啟動時套用 `store.json` 的 `theme`。Tauri 版把它存在 webview，要等 `store.Migrate` 搬進檔案才有值；平台層只讀檔、不呼叫
+Migrate，因為那會改到已安裝版的資料。語言偏好同樣還沒接。
+
+檔案日誌（`internal/platform/log.go`）：行格式、`logConfig` 上限與輪替同 tauri-plugin-log，寫進 MyGo 的 log 目錄，Windows 是
+`%APPDATA%\aghub-go-dev\logs`（Tauri 版在 `%LOCALAPPDATA%`）。目標欄一律是 `aghub`。讀取、匯出、清除日誌屬於設定頁，還沒做。
 
 英文版 Windows 上沒標語言的中文：使用者的語言清單沒有中日韓時用繁中字形（自行選的預設）。
 
@@ -74,7 +78,8 @@ MyGo 沒有的，與因此和現在不同的地方：
 
 - ⌘F「搜尋」發出 `window-search-requested`，沒有人收，按了沒反應。
 - ⌘M 給了「管理 MCP」，和「最小化」同鍵，最小化的快捷鍵被蓋掉。
-- `Info.plist` 的 `CFBundleLocalizations` 沒有 `zh-Hant`。
+- `Info.plist` 的 `CFBundleLocalizations` 沒有 `zh-Hant`（原生版的打包設定補上了）。
+- `logConfig.max_archives` 是 0 時，tauri-plugin-log 輪替算 `keep_count - 1` 會溢位：debug 版 panic，release 版那次不刪舊檔。原生版照字面不留（只讀原始碼得知，沒實測）。
 
 ## 刻意沒做
 
