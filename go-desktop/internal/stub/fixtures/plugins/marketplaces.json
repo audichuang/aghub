@@ -19,7 +19,7 @@
     {
       "name": "本機社群市集",
       "source": {
-        "kind": "directory",
+        "kind": "local",
         "path": "/Users/dev/社群市集"
       },
       "install_location": "/Users/dev/社群市集"

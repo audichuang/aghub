@@ -315,6 +315,17 @@ func TestListFailsAndRetries(t *testing.T) {
 	f.see("figma-bridge")
 }
 
+func TestDetailBeingReadSpins(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.set(func() { f.holdReads = "plugins/detail" })
+	f.click("context7")
+	f.until("the request", func() bool { return f.count("GET plugins/detail?plugin_id="+docs) == 1 })
+	f.Advance(time.Second)
+	if _, ok := f.AccessNamed("Loading"); !ok {
+		t.Fatalf("a detail being read shows as one with nothing in it: %q", f.Texts())
+	}
+}
+
 func TestDetailFailureSaysWhy(t *testing.T) {
 	f := open(t, stub.Options{Broken: "plugins/detail"})
 	f.see("status code 500")
@@ -393,6 +404,17 @@ func TestFailedWritesSayWhy(t *testing.T) {
 			}
 		})
 	}
+}
+
+// It may have been removed before the failure, by a request that timed out say.
+func TestFailedUninstallReadsAgain(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.set(func() { f.fails["plugins/uninstall"] = "disk is full" })
+	read := f.count("GET plugins")
+	f.click(f.tr("uninstallPlugin"))
+	f.click(f.tr("uninstall"))
+	f.see("disk is full")
+	f.until("a reread", func() bool { return f.count("GET plugins") > read })
 }
 
 func TestScopeChoosesWhereTheyGo(t *testing.T) {
@@ -860,7 +882,7 @@ func TestMarketplaceRows(t *testing.T) {
 	}
 	// The recorded folder is not on this machine.
 	f.click("/Users/dev/社群市集")
-	f.see(f.tr("openFolder"))
+	f.see("社群市集: ") // the system's reason follows the path
 	if len(revealed) != 0 {
 		t.Fatalf("revealed %q", revealed)
 	}
