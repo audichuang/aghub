@@ -80,7 +80,7 @@ func DirectoryPicker(e *page.Env, open *ui.Signal[bool], initial func() string, 
 	}, func() {
 		kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) })
 		refresh := kit.IconOnly(kit.Secondary, kit.ButtonMd, "ArrowPathOutline", t.T("refreshRemoteDirectories"), func() {
-			p.browse(p.browsing)
+			p.read(p.browsing)
 		})
 		refresh.Disabled(func() bool { e.Version(); return p.fetching })
 		kit.Button(kit.Primary, kit.ButtonMd, "", t.T("selectCurrentDirectory"), func() {
@@ -95,15 +95,21 @@ func DirectoryPicker(e *page.Env, open *ui.Signal[bool], initial func() string, 
 // listHeight is h-72; what fills it takes the height less its border.
 const listHeight = 288
 
-// browse lists path, keeping what shows while the same one is read again.
+// browse puts path in the field and lists it.
 func (p *picker) browse(path string) {
 	if path = strings.TrimSpace(path); path == "" {
 		path = "~"
 	}
+	p.input.Set(path)
+	p.read(path)
+}
+
+// read lists path, keeping what shows while the same one is read again. What is
+// typed in the field and not sent yet stays.
+func (p *picker) read(path string) {
 	if path != p.browsing {
 		p.listing = nil
 	}
-	p.input.Set(path)
 	p.browsing, p.err, p.fetching = path, nil, true
 	p.seq++
 	m, seq, c := p.m, p.seq, p.m.Active()
