@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,25 +14,36 @@ import (
 )
 
 func (a *app) pluginCmd() *cobra.Command {
-	leaf := func(use, short string, args cobra.PositionalArgs) *cobra.Command {
-		return &cobra.Command{Use: use, Short: short, Args: args, RunE: a.run(pluginMutation)}
+	leaf := func(use, short string, args cobra.PositionalArgs, run handler) *cobra.Command {
+		return &cobra.Command{Use: use, Short: short, Args: args, RunE: a.run(run)}
+	}
+	// change is a mutation; --json is refused before anything runs.
+	change := func(use, short string, args cobra.PositionalArgs, run handler) *cobra.Command {
+		return leaf(use, short, args, func(c *Context, args []string) error {
+			if c.JSON {
+				return errPluginJSON
+			}
+			return run(c, args)
+		})
 	}
 	// byID is a mutation that takes a PLUGIN_ID.
-	byID := func(use, short string) *cobra.Command {
-		cmd := leaf(use, short, cobra.ExactArgs(1))
-		cmd.RunE = a.run(pluginIDMutation)
-		return cmd
+	byID := func(use, short string, run func(*Context, plugins.ID) error) *cobra.Command {
+		return change(use, short, cobra.ExactArgs(1), func(c *Context, args []string) error {
+			id, err := plugins.ParseID(args[0])
+			if err != nil {
+				return &model.ContextError{Context: "Invalid plugin ID: " + args[0], Cause: err}
+			}
+			return run(c, id)
+		})
 	}
 	scopes := []string{"global", "project", "local", "managed"}
-	scoped := func(cmd *cobra.Command, def string) *cobra.Command {
-		value := def
-		cmd.Flags().Var(checked{one: &value, check: oneOf(scopes...)},
-			"scope", "")
+	// scoped gives cmd a --scope that run reads from the returned variable.
+	scoped := func(cmd *cobra.Command, value *plugins.InstallScope) {
+		cmd.Flags().Var(checked{one: (*string)(value), check: oneOf(scopes...)}, "scope", "")
 		valued(cmd, "scope", "<SCOPE>", scopes...)
-		return cmd
 	}
 
-	list := leaf("list", "List installed plugins; pass --available to also show marketplace catalog", cobra.NoArgs)
+	list := leaf("list", "List installed plugins; pass --available to also show marketplace catalog", cobra.NoArgs, nil)
 	available := list.Flags().Bool("available", false, "Include plugins available in configured marketplaces")
 	list.RunE = a.run(func(c *Context, _ []string) error {
 		if *available {
@@ -39,34 +51,67 @@ func (a *app) pluginCmd() *cobra.Command {
 		}
 		return listInstalled(c)
 	})
-	marketplaces := leaf("list", "List configured marketplaces", cobra.NoArgs)
-	marketplaces.RunE = a.run(listMarketplaces)
-	uninstall := scoped(byID("uninstall <PLUGIN_ID>", "Uninstall a plugin"), "global")
-	uninstall.Flags().Bool("keep-data", false, "Preserve the plugin's persistent data directory")
-	uninstall.Flags().Bool("prune", false, "Also remove auto-installed dependencies that are no longer needed")
-	prune := scoped(leaf("prune", "Remove auto-installed dependencies that are no longer needed", cobra.NoArgs), "global")
-	prune.Flags().Bool("dry-run", false, "List what would be removed without removing")
 
-	add := scoped(leaf("add <SOURCE>", "Add a marketplace (owner/repo, git URL, local path, or marketplace.json URL)", cobra.ExactArgs(1)), "global")
-	add.Flags().StringArray("sparse", nil, "Limit checkout to specific directories via git sparse-checkout (for monorepos). Example: --sparse .claude-plugin plugins")
+	installScope := plugins.ScopeGlobal
+	install := byID("install <PLUGIN_ID>", `Install a plugin (e.g. "frontend-design@claude-plugins-official")`,
+		func(c *Context, id plugins.ID) error { return installPlugin(c, id, installScope) })
+	scoped(install, &installScope)
+
+	uninstallScope := plugins.ScopeGlobal
+	var keepData, pruneToo *bool
+	uninstall := byID("uninstall <PLUGIN_ID>", "Uninstall a plugin", func(c *Context, id plugins.ID) error {
+		return uninstallPlugin(c, id, uninstallScope, *keepData, *pruneToo)
+	})
+	scoped(uninstall, &uninstallScope)
+	keepData = uninstall.Flags().Bool("keep-data", false, "Preserve the plugin's persistent data directory")
+	pruneToo = uninstall.Flags().Bool("prune", false, "Also remove auto-installed dependencies that are no longer needed")
+
+	updateScope := plugins.ScopeGlobal
+	update := byID("update <PLUGIN_ID>", "Update a plugin to its latest version (restart required to apply)",
+		func(c *Context, id plugins.ID) error { return updatePlugin(c, id, updateScope) })
+	scoped(update, &updateScope)
+
+	// No default: claude then picks the scope.
+	var enableScope, disableScope plugins.InstallScope
+	enable := byID("enable <PLUGIN_ID>", "Enable a plugin (optionally in a specific scope)",
+		func(c *Context, id plugins.ID) error {
+			return togglePlugin(c, id, enableScope, (*plugins.Manager).Enable, "Enabled")
+		})
+	scoped(enable, &enableScope)
+	disable := byID("disable <PLUGIN_ID>", "Disable a plugin (optionally in a specific scope)",
+		func(c *Context, id plugins.ID) error {
+			return togglePlugin(c, id, disableScope, (*plugins.Manager).Disable, "Disabled")
+		})
+	scoped(disable, &disableScope)
+
+	pruneScope := plugins.ScopeGlobal
+	var dryRun *bool
+	prune := change("prune", "Remove auto-installed dependencies that are no longer needed", cobra.NoArgs,
+		func(c *Context, _ []string) error { return prunePlugins(c, pruneScope, *dryRun) })
+	scoped(prune, &pruneScope)
+	dryRun = prune.Flags().Bool("dry-run", false, "List what would be removed without removing")
+
+	addScope := plugins.ScopeGlobal
+	var sparse *[]string
+	add := change("add <SOURCE>", "Add a marketplace (owner/repo, git URL, local path, or marketplace.json URL)",
+		cobra.ExactArgs(1), func(c *Context, args []string) error {
+			return addMarketplace(c, args[0], addScope, *sparse)
+		})
+	scoped(add, &addScope)
+	sparse = add.Flags().StringArray("sparse", nil, "Limit checkout to specific directories via git sparse-checkout (for monorepos). Example: --sparse .claude-plugin plugins")
 	valued(add, "sparse", "<PATHS>...")
 	greedy(add, "sparse")
+
 	marketplace := a.group(&cobra.Command{Use: "marketplace", Short: "Manage plugin marketplaces"},
-		marketplaces,
+		leaf("list", "List configured marketplaces", cobra.NoArgs, listMarketplaces),
 		add,
-		leaf("remove <NAME>", "Remove a marketplace by name", cobra.ExactArgs(1)),
-		leaf("update [NAME]", "Refresh marketplaces (no name = refresh all)", cobra.MaximumNArgs(1)),
+		change("remove <NAME>", "Remove a marketplace by name", cobra.ExactArgs(1), removeMarketplace),
+		change("update [NAME]", "Refresh marketplaces (no name = refresh all)", cobra.MaximumNArgs(1), updateMarketplaces),
 	)
 
 	return a.group(&cobra.Command{Use: "plugin", Short: "Manage Claude Code plugins"},
-		list,
-		scoped(byID("install <PLUGIN_ID>", `Install a plugin (e.g. "frontend-design@claude-plugins-official")`), "global"),
-		uninstall,
-		scoped(byID("update <PLUGIN_ID>", "Update a plugin to its latest version (restart required to apply)"), "global"),
-		scoped(byID("enable <PLUGIN_ID>", "Enable a plugin (optionally in a specific scope)"), ""),
-		scoped(byID("disable <PLUGIN_ID>", "Disable a plugin (optionally in a specific scope)"), ""),
-		prune,
-		leaf("validate <PATH>", "Validate a plugin or marketplace manifest at the given path", pathArg),
+		list, install, uninstall, update, enable, disable, prune,
+		change("validate <PATH>", "Validate a plugin or marketplace manifest at the given path", pathArg, validatePlugin),
 		marketplace,
 	)
 }
@@ -76,21 +121,125 @@ func (a *app) pluginCmd() *cobra.Command {
 var errPluginJSON = errors.New("--json is supported only by `plugin list` and `plugin " +
 	"marketplace list`; this action prints a human-readable result")
 
-func pluginMutation(c *Context, args []string) error {
-	if c.JSON {
-		return errPluginJSON
+func newPluginManager(c *Context) (*plugins.Manager, error) {
+	manager, err := plugins.NewManager(c.Log())
+	if err != nil {
+		return nil, &model.ContextError{
+			Context: "Failed to initialize plugin manager. Is Claude Code installed?", Cause: err,
+		}
 	}
-	return stub(c, args)
+	return manager, nil
 }
 
-func pluginIDMutation(c *Context, args []string) error {
-	if c.JSON {
-		return errPluginJSON
+// changeInstalled runs an install or an update and returns what claude left.
+func changeInstalled(c *Context, id plugins.ID, scope plugins.InstallScope,
+	run func(*plugins.Installer, plugins.ID, plugins.InstallScope) (plugins.InstalledInfo, error),
+) (plugins.InstalledInfo, error) {
+	installer, err := plugins.NewInstaller(plugins.NewSystemGit(), c.Log())
+	if err != nil {
+		return plugins.InstalledInfo{}, err
 	}
-	if _, err := plugins.ParseID(args[0]); err != nil {
-		return &model.ContextError{Context: "Invalid plugin ID: " + args[0], Cause: err}
+	return run(installer, id, scope)
+}
+
+func installPlugin(c *Context, id plugins.ID, scope plugins.InstallScope) error {
+	info, err := changeInstalled(c, id, scope, (*plugins.Installer).Install)
+	if err != nil {
+		return err
 	}
-	return stub(c, args)
+	fmt.Fprintf(c.Stdout, "Installed %s %s (%s scope) at %s\n", id, info.Version, scope, info.InstallPath)
+	return nil
+}
+
+func updatePlugin(c *Context, id plugins.ID, scope plugins.InstallScope) error {
+	info, err := changeInstalled(c, id, scope, (*plugins.Installer).Update)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.Stdout, "Updated %s to %s (%s scope) — restart Claude Code to apply\n", id, info.Version, scope)
+	return nil
+}
+
+// claudeDo runs one claude command and prints done when it succeeds.
+func claudeDo(c *Context, done string, run func(*plugins.CLI) error) error {
+	cli, err := plugins.NewCLI(c.Log())
+	if err != nil {
+		return err
+	}
+	if err := run(cli); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.Stdout, done)
+	return nil
+}
+
+func uninstallPlugin(c *Context, id plugins.ID, scope plugins.InstallScope, keepData, prune bool) error {
+	done := fmt.Sprintf("Uninstalled %s (%s scope)", id, scope)
+	if keepData {
+		done += ", data preserved"
+	}
+	if prune {
+		done += ", pruned dependencies"
+	}
+	return claudeDo(c, done, func(cli *plugins.CLI) error { return cli.PluginUninstall(id, scope, keepData, prune) })
+}
+
+func togglePlugin(c *Context, id plugins.ID, scope plugins.InstallScope,
+	run func(*plugins.Manager, plugins.ID, plugins.InstallScope) error, done string,
+) error {
+	manager, err := newPluginManager(c)
+	if err != nil {
+		return err
+	}
+	if err := run(manager, id, scope); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.Stdout, done, id)
+	return nil
+}
+
+func prunePlugins(c *Context, scope plugins.InstallScope, dryRun bool) error {
+	cli, err := plugins.NewCLI(c.Log())
+	if err != nil {
+		return err
+	}
+	summary, err := cli.PluginPrune(scope, dryRun)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(c.Stdout, cmp.Or(summary, "(no output from claude plugin prune)"))
+	return nil
+}
+
+func validatePlugin(c *Context, args []string) error {
+	// claude gets the same lossy text the Rust build passes and prints.
+	path := plugins.Lossy(args[0])
+	return claudeDo(c, "Validation passed: "+path, func(cli *plugins.CLI) error { return cli.PluginValidate(path) })
+}
+
+func addMarketplace(c *Context, source string, scope plugins.InstallScope, sparse []string) error {
+	cli, err := plugins.NewCLI(c.Log())
+	if err != nil {
+		return err
+	}
+	entry, err := cli.MarketplaceAdd(source, scope, sparse)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.Stdout, "Added marketplace %s (%s)\n", entry.Name, entry.Source)
+	return nil
+}
+
+func removeMarketplace(c *Context, args []string) error {
+	return claudeDo(c, "Removed marketplace "+args[0], func(cli *plugins.CLI) error { return cli.MarketplaceRemove(args[0]) })
+}
+
+func updateMarketplaces(c *Context, args []string) error {
+	done := "Updated all marketplaces"
+	if len(args) > 0 {
+		done = "Updated marketplace " + args[0]
+	}
+	return claudeDo(c, done, func(cli *plugins.CLI) error { return cli.MarketplaceUpdate(args...) })
 }
 
 func listInstalled(c *Context) error {
