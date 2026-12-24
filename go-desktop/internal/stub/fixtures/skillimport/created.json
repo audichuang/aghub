@@ -1,0 +1,11 @@
+{
+	"name": "release-notes",
+	"enabled": true,
+	"source_path": "/Users/demo/.claude/skills/release-notes/SKILL.md",
+	"description": "Writes release notes.",
+	"author": null,
+	"version": null,
+	"tools": [],
+	"shared_with": [],
+	"already_installed": false
+}
