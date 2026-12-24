@@ -56,7 +56,8 @@ MyGo 沒有的，與因此和現在不同的地方：
 
 - 系統匣沒有雙擊事件：500 毫秒內兩次左鍵單擊算雙擊，不讀使用者的雙擊速度。
 - 分不出最小化是按鈕還是 Win+D／Win+M／工作列：Windows 上全部收進系統匣（Tauri 版只有自繪的最小化鈕會）。
-- macOS 的深層連結要打包設定 `urlSchemes: ["aghub"]`（`mygo.config.ts`），`go build` 的執行檔收不到。
+- **macOS 的深層連結還沒完成**：要打包設定 `urlSchemes: ["aghub"]`（`mygo.config.ts`，同 `tauri.conf.json` 的
+  `plugins.deep-link`），`go build` 的執行檔收不到。原生版還沒有打包步驟，留給打包那張票。
 - 開機啟動的 Run 值是 MyGo 的格式。Tauri 版寫的舊項目（`--minimized`）照樣啟動到系統匣，但 `OpenAtLogin()` 會回
   false，設定頁上線時要處理。
 - Tauri 版沒有 window-state 外掛，不記視窗位置；原生版會記。
@@ -64,6 +65,8 @@ MyGo 沒有的，與因此和現在不同的地方：
 還沒接上（畫面不存在）：深層連結只解析、寫 log（不含網址，MCP 連結可能帶密鑰），沒有匯入對話框與錯誤 toast；選單的
 關於／設定／探索技能／管理 MCP 只寫 log；開機啟動沒有設定開關（先用 `-autostart on|off`，之後用
 `mygo.App.SetOpenAtLogin`）；store 裡存的主題偏好沒套用。
+
+沒移植：`lib.rs` 的檔案日誌（依 `logConfig` 寫檔與輪替）。原生版的 log 只到 stderr，`-H=windowsgui` 的執行檔雙擊啟動時看不到。
 
 英文版 Windows 上沒標語言的中文：使用者的語言清單沒有中日韓時用繁中字形（自行選的預設）。
 
