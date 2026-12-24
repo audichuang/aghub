@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -152,7 +153,9 @@ func (m *Model) searchHeader() {
 				busy := m.loadingSkills || m.checking
 				b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, m.t.T("refreshSkills"), m.refresh)
 				if busy {
-					b.Disabled(true)
+					// The React icon's animate-spin. The button is round, so
+					// turning all of it looks the same.
+					kit.Spin(b.Disabled(true), time.Second)
 				}
 			})
 		})

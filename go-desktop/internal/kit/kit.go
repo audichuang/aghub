@@ -135,11 +135,16 @@ func Card() ui.Element {
 
 // Spinner is HeroUI's turning arc.
 func Spinner(size float32) ui.Element {
-	el := ui.Box()
-	spin := ui.Loop(750*time.Millisecond, ui.Linear)
-	el.Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Rotate(func() float32 { return 360 * spin.Get() }))
+	el := Spin(ui.Box(), 750*time.Millisecond)
+	el.Style(s.Width(size), s.Height(size), s.NoShrink(true))
 	el.Label("Loading").Children(func() { Icon("Spinner", size, Accent) })
 	return el
+}
+
+// Spin turns el one round every period for as long as it is drawn.
+func Spin(el ui.Element, period time.Duration) ui.Element {
+	spin := ui.Loop(period, ui.Linear)
+	return el.Style(s.Rotate(func() float32 { return 360 * spin.Get() }))
 }
 
 // Centered fills its parent and centers what it holds in a column.
