@@ -68,6 +68,7 @@ for (const name of [
 	"ChevronUpDown",
 	"CodeBracket",
 	"Cog6Tooth",
+	"ComputerDesktop",
 	"CpuChip",
 	"Document",
 	"EllipsisVertical",
@@ -79,6 +80,7 @@ for (const name of [
 	"Link",
 	"LockClosed",
 	"MagnifyingGlass",
+	"Moon",
 	"Plus",
 	"PuzzlePiece",
 	"QuestionMarkCircle",
@@ -86,6 +88,7 @@ for (const name of [
 	"Server",
 	"SquaresPlus",
 	"Star",
+	"Sun",
 	"TableCells",
 	"Tag",
 	"Trash",
@@ -97,9 +100,19 @@ for (const name of [
 }
 icons.StarOutline = svg(outline.StarIcon);
 icons.SelectChevron = svg(heroui.IconChevronDown);
+icons.SelectChevronUp = svg(heroui.IconChevronUp);
 icons.Search = svg(heroui.IconSearch);
 icons.Close = svg(heroui.CloseIcon);
 icons.Info = svg(heroui.InfoIcon);
+icons.Danger = svg(heroui.DangerIcon);
+icons.Warning = svg(heroui.WarningIcon);
+icons.Success = svg(heroui.SuccessIcon);
+// The glyphs HeroUI draws inside its check box, without the dash trick that
+// hides them while unchecked.
+const stroke = (box, width, shape) =>
+	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>\n`;
+icons.Check = stroke("0 0 17 18", 2, '<polyline points="1 9 7 14 15 4"/>');
+icons.Dash = stroke("0 0 24 24", 3, '<line x1="3" x2="21" y1="12" y2="12"/>');
 icons.Spinner = svg(SpinnerRoot);
 icons.GitHub = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="${siGithub.path}"/></svg>\n`;
 

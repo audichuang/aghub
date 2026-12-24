@@ -1,0 +1,291 @@
+package kit
+
+import (
+	"slices"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// MenuItem is one row of a Dropdown.
+type MenuItem struct {
+	Label, Icon string
+	// Danger shows it red, as a delete.
+	Danger, Disabled bool
+	OnClick          func()
+}
+
+// Dropdown makes trigger, a button that keeps its look, open HeroUI's dropdown
+// menu at its end.
+func Dropdown(trigger ui.Element, items []MenuItem) {
+	menu := trigger.MenuBase(ui.NewSignal(false))
+	menu.Popup(func(panel ui.Element) {
+		popoverLook(panel)
+		panel.Style(s.MinWidth(220), s.Gap(Space0_5))
+		for _, item := range items {
+			fg, mark := Foreground, Muted
+			if item.Danger {
+				fg, mark = Danger, Danger
+			}
+			row := menu.Item().Label(item.Label)
+			optionLook(row)
+			row.Style(s.PaddingX(Space2_5), s.Focused(s.Background(Default))).Disabled(item.Disabled)
+			if item.OnClick != nil {
+				row.OnClick(item.OnClick)
+			}
+			// React Aria keeps Tab inside the menu; MyGo's closes on it.
+			row.OnKey(func(k ui.KeyEvent) bool { return k.Key == ui.KeyTab })
+			row.Children(func() {
+				if item.Icon != "" {
+					Icon(item.Icon, Space4, mark)
+				}
+				Line(item.Label, TextSm, LineSm, fg).Style(s.FontWeight(s.Medium), s.Grow(1))
+			})
+		}
+	}, ui.Placement{Align: s.End, Offset: 8})
+}
+
+// DialogWidth is HeroUI's default (sm:max-w-md).
+const DialogWidth = 448
+
+// Appearing and going, as HeroUI's dialogs: from 105%, to 95%.
+var dialogMotion = s.Of(
+	ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: 250 * time.Millisecond}, ExitDuration: 100 * time.Millisecond}),
+	s.Enter(s.Opacity(0), s.Scale(1.05)),
+	s.Exit(s.Opacity(0), s.Scale(.95)),
+)
+
+// dialogPanel styles the box of a dialog. Focusable and no stop of Tab, it is
+// the first thing inside to take the focus as the dialog opens, as with React
+// Aria.
+func dialogPanel(panel ui.Element, width float32, title string) {
+	if width == 0 {
+		width = DialogWidth
+	}
+	panel.Label(title).TabStop(false).FocusRing(false).Style(
+		s.Width(width), s.MaxHeight(s.Percent(86)), s.Padding(Space6), s.Radius(RadiusCard), s.Background(Overlay),
+		s.Shadow(OverlayShadow), s.Align(s.Stretch), s.Gap(0), s.BorderWidth(0), dialogMotion,
+	)
+}
+
+func heading(text string) ui.Element {
+	return ui.Text(text).Role(ui.RoleHeading).Level(2).Style(
+		s.FontSize(TextBase), s.FixedLineHeight(LineBase), s.FontWeight(s.Medium), s.TextColor(Foreground),
+	)
+}
+
+// closeAt puts a dialog's close button in the corner.
+func closeAt(label string, click func()) {
+	CloseButton(label, click).Style(s.Position(s.Absolute), s.Top(Space4), s.Right(Space4))
+}
+
+// dialogBody and dialogFooter are the Modal.Body and Modal.Footer of both
+// dialogs.
+func dialogBody(body func()) ui.Element {
+	el := ui.Column().Style(s.PaddingTop(Space2), s.MinHeight(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Scroll),
+		s.TextColor(Muted), s.FontSize(TextSm), s.FixedLineHeight(LineSm))
+	el.Children(body)
+	return el
+}
+
+func dialogFooter(footer func()) {
+	ui.Row().Style(s.PaddingTop(Space5), s.Gap(Space2), s.Justify(s.End), s.Align(s.Center), s.NoShrink(true)).Children(footer)
+}
+
+// ModalOptions describe a Modal.
+type ModalOptions struct {
+	Title string
+	// Width is DialogWidth when 0.
+	Width float32
+	// Close names the X in the corner; "" leaves it out.
+	Close string
+}
+
+// Modal is HeroUI's Modal, shown while open is true. Escape, the X and a
+// press outside set open to false; an app that must keep it, as while saving,
+// sets it back to true. The focus is trapped inside, and goes back where it
+// was. footer may be nil.
+func Modal(open *ui.Signal[bool], o ModalOptions, body, footer func()) {
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(Backdrop))
+		dialogPanel(panel, o.Width, o.Title)
+		panel.Children(func() {
+			if o.Close != "" {
+				closeAt(o.Close, func() { open.Set(false) })
+			}
+			if o.Title != "" {
+				heading(o.Title)
+			}
+			dialogBody(body)
+			if footer != nil {
+				dialogFooter(footer)
+			}
+		})
+	})
+}
+
+// AlertOptions describe an AlertDialog.
+type AlertOptions struct {
+	Title, Body string
+	// Width is DialogWidth when 0.
+	Width float32
+	// Danger shows the warning circle over the title and a red Confirm.
+	Danger                 bool
+	Cancel, Confirm, Close string
+	OnConfirm              func()
+	// Pending is true while the confirmed action runs: Confirm spins, and
+	// the dialog keeps itself open.
+	Pending func() bool
+}
+
+// AlertDialog is HeroUI's AlertDialog, shown while open is true. As there,
+// neither Escape nor a press outside closes it. Confirm leaves it open; the
+// app closes it when the action is done.
+func AlertDialog(open *ui.Signal[bool], o AlertOptions) {
+	pending := func() bool { return o.Pending != nil && o.Pending() }
+	cancel := func() {
+		if !pending() {
+			open.Set(false)
+		}
+	}
+	// ui.DialogBase would close on Escape and a press outside.
+	ui.Show(open.Get, func() {
+		ui.Overlay(func() {
+			back := ui.Column().Style(
+				s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center), s.Background(Backdrop),
+				ui.Animate(&ui.Transition{Opacity: true, Animation: ui.Animation{Duration: 150 * time.Millisecond}}),
+				s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
+			).Modal()
+			back.Children(func() {
+				panel := ui.Column().Role(ui.RoleAlertDialog)
+				dialogPanel(panel, o.Width, o.Title)
+				panel.Children(func() {
+					if o.Close != "" {
+						closeAt(o.Close, cancel)
+					}
+					if o.Danger {
+						ui.Box().Style(
+							s.Width(Space10), s.Height(Space10), s.Radius(RadiusCard), s.Background(DangerSoft),
+							s.Align(s.Center), s.Justify(s.Center), s.AlignSelf(s.Start), s.MarginBottom(Space3),
+						).Children(func() { Icon("Danger", Space5, DangerSoftForeground) })
+					}
+					heading(o.Title)
+					// The 3px the body keeps for focus rings, which the Modal's
+					// callers replace with a padding of their own.
+					dialogBody(func() { ui.Text(o.Body) }).Style(s.Padding(Space2+3, 0, 3, 0))
+					dialogFooter(func() {
+						Button(Tertiary, ButtonMd, "", o.Cancel, cancel).Disabled(pending)
+						v := Primary
+						if o.Danger {
+							v = Destructive
+						}
+						PendingButton(v, ButtonMd, "", o.Confirm, pending, o.OnConfirm)
+					})
+				})
+			})
+		})
+	})
+}
+
+// Status is the color of an Alert, a Chip or a toast.
+type Status int
+
+const (
+	StatusDefault Status = iota
+	StatusAccent
+	StatusSuccess
+	StatusWarning
+	StatusDanger
+)
+
+// text is the status's color on a soft or a plain background.
+func (st Status) text() s.Color {
+	switch st {
+	case StatusAccent:
+		return AccentSoftForeground
+	case StatusSuccess:
+		return SuccessSoftForeground
+	case StatusWarning:
+		return WarningSoftForeground
+	case StatusDanger:
+		return DangerSoftForeground
+	}
+	return Foreground
+}
+
+func (st Status) icon() string {
+	switch st {
+	case StatusSuccess:
+		return "Success"
+	case StatusWarning:
+		return "Warning"
+	case StatusDanger:
+		return "Danger"
+	}
+	return "Info"
+}
+
+// toastTypes carry a Status through ui.Toast.Type.
+var toastTypes = [...]string{"", "info", "success", "warning", "danger"}
+
+// Toast shows message near the bottom right for four seconds: HeroUI's
+// toast.info is StatusAccent, toast.success StatusSuccess and so on. The
+// window's view must call Toasts.
+func Toast(c *ui.Context, status Status, message string) string {
+	return c.AddToast(ui.Toast{Title: message, Type: toastTypes[status]})
+}
+
+// Toasts places HeroUI's toasts, the newest in front of the older ones, which
+// peek out above it; close names each one's X.
+func Toasts(close string) {
+	// The toasts showing, oldest first, from which each knows how deep it is.
+	live := ui.NewSignalFunc[[]string](nil, nil).OwnedWrite()
+	ui.ToastViewportBase(func(v ui.Element) {
+		v.Style(s.Position(s.Absolute), s.Right(Space4), s.Bottom(Space4), s.Width(460))
+	}, func(t ui.ToastParts) {
+		status := StatusDefault
+		for i, name := range toastTypes {
+			if name == t.Type {
+				status = Status(i)
+			}
+		}
+		color := status.text()
+		id := t.ID
+		live.Set(append(slices.Clone(live.Peek()), id))
+		ui.OnCleanup(func() {
+			live.Set(slices.DeleteFunc(slices.Clone(live.Peek()), func(other string) bool { return other == id }))
+		})
+		depth := func() int {
+			ids := live.Get()
+			return max(0, len(ids)-1-slices.Index(ids, id))
+		}
+		t.Root.Group()
+		t.Root.Style(
+			s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0),
+			s.Padding(Space3, Space4), s.Radius(RadiusCard), s.Background(Surface), s.BorderWidth(0), s.Shadow(OverlayShadow),
+			s.Y(func() float32 { return float32(-12 * depth()) }),
+			s.Scale(func() float32 { return 1 - .055*float32(depth()) }),
+			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: 350 * time.Millisecond}}),
+			s.Enter(s.Opacity(0), s.Y(48)), s.Exit(s.Opacity(0)),
+		)
+		ui.Row().Style(s.Gap(Space1_5), s.Align(s.Center), s.Opacity(func() float32 {
+			if depth() > 0 {
+				return 0
+			}
+			return 1
+		})).Children(func() {
+			ui.Box().Style(s.Padding(Space1), s.NoShrink(true)).Children(func() { Icon(status.icon(), Space4, color) })
+			ui.Text(t.Title).Style(
+				s.Grow(1), s.MinWidth(s.Px(0)), s.FontSize(TextSm), s.FixedLineHeight(LineSm), s.FontWeight(s.Medium), s.TextColor(color),
+			)
+		})
+		x := t.CloseButton()
+		x.Label(close).Style(
+			s.Position(s.Absolute), s.Top(-Space1), s.Right(-Space1), s.Width(Space5), s.Height(Space5), s.Radius(10),
+			s.Align(s.Center), s.Justify(s.Center), s.Background(Overlay), s.BorderWidth(1), s.BorderColor(Border),
+			s.Opacity(0), s.GroupHover(s.Opacity(1)), s.FocusVisible(s.Opacity(1)),
+		)
+		x.Children(func() { Icon("Close", Space3, Muted) })
+	})
+}

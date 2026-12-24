@@ -49,51 +49,134 @@ const (
 	Primary Variant = iota
 	Secondary
 	Ghost
+	Tertiary
+	Outline
+	Destructive // HeroUI's "danger"
+	DangerSoftButton
 )
 
-// Button sizes: the height of HeroUI's sm and md, and the h-6 override.
+// Button sizes: the height of HeroUI's sm, md and lg, and the h-6 override.
 const (
 	ButtonXS = 24
 	ButtonSm = 32
 	ButtonMd = 36
+	ButtonLg = 40
 )
 
-// Button is a HeroUI button: a pill holding an optional icon and a label. A
-// nil click leaves it showing and doing nothing.
-func Button(v Variant, height float32, icon, label string, click func()) ui.Element {
-	bg, hover, fg := s.Transparent, Default, DefaultForeground
+// colors of a variant: background, hovered background and content.
+func (v Variant) colors() (bg, hover, fg s.Color) {
 	switch v {
 	case Primary:
-		bg, hover, fg = Accent, AccentHover, AccentForeground
+		return Accent, AccentHover, AccentForeground
 	case Secondary:
-		bg, hover, fg = Default, DefaultHover, AccentSoftForeground
+		return Default, DefaultHover, AccentSoftForeground
+	case Tertiary:
+		return Default, DefaultHover, DefaultForeground
+	case Outline:
+		return s.Transparent, Default.Alpha(.6), DefaultForeground
+	case Destructive:
+		return Danger, DangerHover, DangerForeground
+	case DangerSoftButton:
+		return DangerSoft, DangerSoftHover, DangerSoftForeground
 	}
-	size, line, pad, mark := float32(TextSm), float32(LineSm), float32(Space4), float32(16)
-	switch {
-	case height == ButtonXS:
-		size, line, pad, mark = TextXS, LineXS, Space2, 14
-	case height == ButtonSm:
-		pad = Space3
-	}
-	if icon != "" && height != ButtonXS {
-		pad -= Space0_5
-	}
-	b := ui.ButtonBase().Style(
-		s.Height(height), s.PaddingX(pad), s.Gap(Space2), s.Radius(RadiusCard), s.NoShrink(true),
-		s.Background(bg), s.Hover(s.Background(hover)), s.Cursor(s.CursorPointer),
-	)
-	if height == ButtonXS {
-		b.Style(s.Gap(Space1), s.PaddingX(Space1_5))
-	}
+	return s.Transparent, Default, DefaultForeground
+}
+
+// Button is a HeroUI button: a pill holding an optional icon and a label. A
+// nil click leaves it showing and doing nothing. Disabled on the result fades
+// it.
+func Button(v Variant, height float32, icon, label string, click func()) ui.Element {
+	b := buttonShell(v, height).Label(label)
 	if click != nil {
 		b.OnClick(click)
 	}
-	b.Label(label).Children(func() {
-		if icon != "" {
-			Icon(icon, mark, fg)
+	b.Children(func() { buttonContent(v, height, icon, label) })
+	return b
+}
+
+// PendingButton is a Button that shows a spinner in place of its content and
+// takes no presses while pending is true. Like React Aria's it keeps the
+// focus, which a disabled element would lose.
+func PendingButton(v Variant, height float32, icon, label string, pending func() bool, click func()) ui.Element {
+	b := buttonShell(v, height).Label(label)
+	b.AccessDisabled(pending).Style(s.When(pending, s.Opacity(.5)))
+	b.OnClick(func() {
+		if !pending() && click != nil {
+			click()
 		}
-		Line(label, size, line, fg).Style(s.FontWeight(s.Medium))
 	})
+	b.Children(func() {
+		ui.Show(pending, func() {
+			_, _, fg := v.colors()
+			SpinnerColor(16, fg)
+		}, func() { buttonContent(v, height, icon, label) })
+	})
+	return b
+}
+
+// IconOnly is a HeroUI icon-only button, a circle as high as height, named by
+// label.
+func IconOnly(v Variant, height float32, icon, label string, click func()) ui.Element {
+	_, _, fg := v.colors()
+	b := buttonShell(v, height).Label(label).Style(s.Width(height), s.PaddingX(0))
+	if click != nil {
+		b.OnClick(click)
+	}
+	b.Children(func() { Icon(icon, 16, fg) })
+	return b
+}
+
+func buttonShell(v Variant, height float32) ui.Element {
+	bg, hover, _ := v.colors()
+	pad, press := float32(Space4), float32(.97)
+	switch height {
+	case ButtonXS:
+		pad = Space1_5
+	case ButtonSm:
+		pad, press = Space3, .98
+	case ButtonLg:
+		press = .96
+	}
+	b := ui.ButtonBase().Style(
+		s.Height(height), s.PaddingX(pad), s.Gap(Space2), s.Radius(RadiusCard), s.NoShrink(true),
+		s.Background(bg), s.Hover(s.Background(hover)), s.Pressed(s.Background(hover), s.Scale(press)),
+		s.Cursor(s.CursorPointer),
+	)
+	switch {
+	case height == ButtonXS:
+		b.Style(s.Gap(Space1))
+	case v == Outline:
+		b.Style(s.BorderWidth(1), s.BorderColor(Border))
+	}
+	return b
+}
+
+func buttonContent(v Variant, height float32, icon, label string) {
+	_, _, fg := v.colors()
+	size, line, mark := float32(TextSm), float32(LineSm), float32(16)
+	switch height {
+	case ButtonXS:
+		size, line, mark = TextXS, LineXS, 14
+	case ButtonLg:
+		size, line = TextBase, LineBase
+	}
+	if icon != "" {
+		// HeroUI pulls a button's icons 2px into the padding and gap.
+		Icon(icon, mark, fg).Style(s.Margin(0, -Space0_5))
+	}
+	Line(label, size, line, fg).Style(s.FontWeight(s.Medium))
+}
+
+// CloseButton is HeroUI's 24px round close button.
+func CloseButton(label string, click func()) ui.Element {
+	b := ui.ButtonBase().Style(
+		s.Width(Space6), s.Height(Space6), s.Radius(RadiusField), s.NoShrink(true), s.Background(Default),
+		s.Hover(s.Background(DefaultHover)), s.Pressed(s.Scale(.93)), s.Cursor(s.CursorPointer),
+	).Label(label)
+	if click != nil {
+		b.OnClick(click)
+	}
+	b.Children(func() { Icon("Close", 16, Muted) })
 	return b
 }
 
@@ -102,7 +185,7 @@ func IconButton(icon string, mark, box float32, color s.Color, label string, cli
 	b := ui.ButtonBase().Style(
 		s.Width(box), s.Height(box), s.Radius(box/2), s.NoShrink(true),
 		s.Hover(s.Background(Default)), s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(.5)),
-	).Label(label).Tooltip(label)
+	).Label(label).Tooltip(label).TooltipPlacement(ui.Placement{Side: ui.SideTop, Offset: 3})
 	if click != nil {
 		b.OnClick(click)
 	}
@@ -134,11 +217,14 @@ func Card() ui.Element {
 	)
 }
 
-// Spinner is HeroUI's turning arc.
-func Spinner(size float32) ui.Element {
+// Spinner is HeroUI's turning arc, 16 (sm), 24 (md) or 32 (lg) DIPs.
+func Spinner(size float32) ui.Element { return SpinnerColor(size, Accent) }
+
+// SpinnerColor is a Spinner in the color of the text around it.
+func SpinnerColor(size float32, color s.Color) ui.Element {
 	el := Spin(ui.Box(), 750*time.Millisecond)
 	el.Style(s.Width(size), s.Height(size), s.NoShrink(true))
-	el.Label("Loading").Children(func() { Icon("Spinner", size, Accent) })
+	el.Label("Loading").Children(func() { Icon("Spinner", size, color) })
 	return el
 }
 
@@ -222,11 +308,26 @@ func Select(icon, value, label string, grow float32, menu func(*ui.Menu)) {
 
 // SearchField is HeroUI's search field, bound to query and named by label.
 func SearchField(query *ui.Signal[string], label string) {
+	search(query, label, false)
+}
+
+// SearchFieldSecondary is the filled SearchField used on cards.
+func SearchFieldSecondary(query *ui.Signal[string], label string) {
+	search(query, label, true)
+}
+
+func search(query *ui.Signal[string], label string, secondary bool) {
 	field := ui.Row().Style(
 		s.Grow(1), s.Basis(s.Px(0)), s.Height(36), s.Align(s.Center), s.PaddingLeft(Space3), s.PaddingRight(Space0_5),
 		s.Radius(RadiusField), s.Background(Surface), s.Shadow(SurfaceShadow),
 		s.FocusWithin(s.Shadow(FocusShadow)), s.Overflow(s.Clip),
 	)
+	if secondary {
+		field.Style(
+			s.Background(Default), s.Shadow(s.BoxShadow{}), s.Hover(s.Background(DefaultHover)),
+			s.FocusWithin(s.Background(Default), s.Shadow(s.BoxShadow{Spread: 2, Color: Accent})),
+		)
+	}
 	field.Children(func() {
 		Icon("Search", 16, Muted)
 		in := ui.TextInputBase(query).Search().Placeholder(label)
@@ -236,6 +337,16 @@ func SearchField(query *ui.Signal[string], label string) {
 		)
 		// HeroUI's SearchField clears on Escape.
 		in.OnShortcut(0, ui.KeyEscape, func() { query.Set("") })
+		ui.Show(func() bool { return query.Get() != "" }, func() {
+			clear := ui.ButtonBase().Style(
+				s.Width(20), s.Height(20), s.MarginRight(Space1_5), s.Radius(RadiusField), s.NoShrink(true),
+				s.Background(Default), s.Cursor(s.CursorPointer),
+			).Label("Clear search").TabStop(false).OnClick(func() {
+				query.Set("")
+				in.Focus()
+			})
+			clear.Children(func() { Icon("Close", 12, Muted) })
+		})
 	})
 }
 
