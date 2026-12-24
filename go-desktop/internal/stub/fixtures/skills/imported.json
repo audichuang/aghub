@@ -1,0 +1,13 @@
+{
+	"name": "old-report",
+	"enabled": true,
+	"source_path": "/Users/demo/.claude/skills/old-report/SKILL.md",
+	"description": "把舊的週報整理成固定格式。",
+	"author": null,
+	"version": null,
+	"tools": [],
+	"source": "global",
+	"agent": "claude",
+	"shared_with": [],
+	"already_installed": false
+}

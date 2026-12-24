@@ -1,0 +1,64 @@
+{
+	"dry_run": true,
+	"scope": "global",
+	"skills": [
+		{
+			"name": "pdf",
+			"shape": null,
+			"outcome": "migrated",
+			"reason": null,
+			"fix": null,
+			"master": "/Users/demo/.aghub/pdf",
+			"referrers": [
+				"/Users/demo/.claude/skills/pdf",
+				"/Users/demo/.codex/skills/pdf"
+			],
+			"unlinked": [],
+			"quarantined": null,
+			"fused": [
+				"cursor"
+			]
+		},
+		{
+			"name": "docx",
+			"shape": null,
+			"outcome": "relinked",
+			"reason": null,
+			"fix": null,
+			"master": "/Users/demo/.aghub/docx",
+			"referrers": [
+				"/Users/demo/.claude/skills/docx"
+			],
+			"unlinked": [],
+			"quarantined": null,
+			"fused": []
+		},
+		{
+			"name": "dataviz",
+			"shape": null,
+			"outcome": "tidied",
+			"reason": null,
+			"fix": null,
+			"master": "/Users/demo/.aghub/dataviz",
+			"referrers": [],
+			"unlinked": [
+				"/Users/demo/.agents/skills/dataviz"
+			],
+			"quarantined": null,
+			"fused": []
+		},
+		{
+			"name": "my-notes",
+			"shape": null,
+			"outcome": "refused",
+			"reason": "兩份內容不同，無法判斷哪一份是正本",
+			"fix": "aghub-cli repair my-notes --from /Users/demo/.claude/skills/my-notes",
+			"master": "/Users/demo/.aghub/my-notes",
+			"referrers": [],
+			"unlinked": [],
+			"quarantined": null,
+			"fused": []
+		}
+	],
+	"refused": true
+}

@@ -9,4 +9,21 @@ func init() {
 	serve("DELETE skills/by-path", "skills/delete-by-path")
 	serve("POST skills/reconcile", "skills/batch")
 	serve("POST skills/transfer", "skills/batch")
+	serve("POST skills/apply-update", "skills/apply-update")
+	serve("POST skills/apply-updates", "skills/apply-updates-partial")
+	serve("POST skills/git/scan", "skills/git-scan")
+	serve("POST skills/git/sync", "skills/git-sync")
+	serve("POST credentials", "skills/credential-created")
+	serve("POST agents/{agent}/skills/import", "skills/imported")
+	serve("DELETE agents/{agent}/skills/{name}", "skills/delete-by-path")
+}
+
+// SkillsFixture is the recording fixtures/skills/<name>.json, for a test or a
+// screenshot that answers a route with it.
+func SkillsFixture(name string) string {
+	b, err := fixtures.ReadFile("fixtures/skills/" + name + ".json")
+	if err != nil {
+		panic(err) // embedded at build time
+	}
+	return string(b)
 }
