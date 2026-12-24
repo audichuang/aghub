@@ -161,9 +161,9 @@ func (d *Dialogs) migrationSummary(m migration, isPicked func(string) bool) {
 		s.MarginBottom(kit.Space3), s.Padding(kit.Space3), s.Gap(kit.Space1), s.Align(s.Stretch), s.Radius(kit.RadiusSm),
 		s.BorderWidth(1), s.BorderColor(kit.Default), s.Background(kit.SurfaceSecondary),
 	).Children(func() {
-		line := func(text string, color s.Color) { kit.Text(text, kit.TextXS, kit.LineXS, color) }
+		line := func(text string, color s.Color) ui.Element { return kit.Text(text, kit.TextXS, kit.LineXS, color) }
 		if sum.Migrating > 0 && sum.MasterParent != nil {
-			line(t.T(move, "count", sum.Migrating, "path", *sum.MasterParent, "links", sum.MigratingLinks), kit.Muted) //keys: skillLayoutSummary skillLayoutSummaryDone
+			line(t.T(move, "count", sum.Migrating, "path", *sum.MasterParent, "links", sum.MigratingLinks), kit.Muted).Style(s.BreakAll(true)) //keys: skillLayoutSummary skillLayoutSummaryDone
 		}
 		if sum.Linking > 0 {
 			line(t.T(link, "count", sum.Linking, "links", sum.LinkingLinks), kit.Muted) //keys: skillLayoutSummaryLinked skillLayoutSummaryLinkedDone
@@ -201,7 +201,7 @@ func (d *Dialogs) migrationRow(row api.RepairReportDto, done bool, isPicked func
 			// The command that unsticks the user, verbatim and selectable.
 			if fix := deref(row.Fix); fix != "" {
 				ui.Column().Style(s.MarginTop(kit.Space1), s.MaxHeight(112), s.Overflow(s.Scroll), s.Padding(kit.Space2, kit.Space3), s.Radius(kit.Radius), s.Background(kit.SurfaceSecondary), s.Align(s.Stretch)).Children(func() {
-					kit.Text(fix, kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Font("monospace")).Selectable()
+					kit.Text(fix, kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Font("monospace"), s.BreakAll(true)).Selectable()
 				})
 			}
 		})
@@ -210,7 +210,8 @@ func (d *Dialogs) migrationRow(row api.RepairReportDto, done bool, isPicked func
 	ui.Row().Style(s.Padding(kit.Space1, kit.Space1), s.Gap(kit.Space3), s.Align(s.Center)).Children(func() {
 		if !done {
 			box := ui.NewSignal(isPicked(row.Name))
-			kit.Checkbox(box, "", kit.CheckOptions{}).Label(row.Name).Disabled(pending).OnChange(func() { toggle(row.Name) })
+			kit.Checkbox(box, "", kit.CheckOptions{}).Label(row.Name).Disabled(pending).OnChange(func() { toggle(row.Name) }).
+				Style(s.AlignSelf(s.Center))
 		}
 		kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.Grow(1), s.Basis(s.Px(0))).Tooltip(row.Name)
 		text := outcome

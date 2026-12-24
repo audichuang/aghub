@@ -286,7 +286,7 @@ func (d *Dialogs) scanPreview(open *ui.Signal[bool], m *api.GitScanSkillEntry) {
 					kit.Line(strings.ToUpper(label), kit.TextXS, kit.LineXS, kit.Muted).
 						Style(s.FontWeight(s.Medium), s.LetterSpacing(.3), s.MarginBottom(kit.Space1))
 					if mono {
-						kit.Text(value, kit.TextXS, kit.LineXS, kit.Muted).Style(s.Font("monospace"))
+						kit.Text(value, kit.TextXS, kit.LineXS, kit.Muted).Style(s.Font("monospace"), s.BreakAll(true))
 						return
 					}
 					kit.Text(value, kit.TextSm, kit.LineSm, kit.Foreground)

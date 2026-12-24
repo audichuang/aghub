@@ -78,7 +78,7 @@ func (d *Dialogs) Delete(g page.SkillGroup, projectPath string) {
 				})
 			}()
 		}
-		kit.WarnModal(open, kit.ModalOptions{Title: t.T("deleteSkill"), Close: t.T("menu.close")}, func() {
+		kit.IconModal(open, kit.ModalOptions{Title: t.T("deleteSkill"), Close: t.T("menu.close")}, "ExclamationTriangle", kit.Warning, func() {
 			type shown struct {
 				fetching bool
 				why      string
