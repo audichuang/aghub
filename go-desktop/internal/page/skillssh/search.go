@@ -150,9 +150,9 @@ func results(e *page.Env, locks *installed, in *installer, q string) {
 				})
 			})
 		case "empty":
-			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(kit.Space2)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(kit.Space4)).Children(func() {
 				kit.Icon("MagnifyingGlass", 32, kit.Muted)
-				kit.Text(e.T.T("noResults"), kit.TextSm, kit.LineSm, kit.Muted)
+				kit.Text(e.T.T("noResults"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.LetterSpacing(-.025 * kit.TextSm))
 			})
 		case "table":
 			x.table(locks, in)

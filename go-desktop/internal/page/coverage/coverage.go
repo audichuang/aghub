@@ -84,7 +84,12 @@ func (v *view) header() {
 			kit.Text(t.T("coverageDescription"), kit.TextXS, kit.LineXS, kit.Muted)
 		})
 		ui.Row().Style(s.Width(176), s.NoShrink(true)).Children(func() {
-			kit.SearchField(v.search, t.T("search"))
+			// In a browser the input is no narrower than twenty characters,
+			// which pushes the clear button past the edge of a field this
+			// narrow. Up to the edge, 148, still shows the caret of a long
+			// query, which the browser's 170 hides.
+			_, in := kit.SearchField(v.search, t.T("search"))
+			in.Style(s.MinWidth(s.Px(148)))
 		})
 		picker := ui.Row().Style(s.NoShrink(true))
 		picker.Children(func() {
@@ -388,7 +393,7 @@ func (v *view) sectionRow(r row) {
 	ui.Row().Role(ui.RoleRow).Style(
 		s.Background(kit.SurfaceSecondary.Alpha(.7)), s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.Separator.Alpha(.3)),
 	).Children(func() {
-		ui.Row().Style(s.Position(s.Sticky), s.Left(0), s.Padding(kit.Space2_5, kit.Space4), s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Padding(kit.Space2_5, kit.Space4), s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(s.Width(kit.Space1), s.Height(kit.Space3_5), s.Radius(2), s.Background(mark))
 			kit.Line(strings.ToUpper(name), kit.TextXS, kit.LineXS, kit.Foreground.Alpha(.8)).
 				Style(s.FontWeight(s.Bold), s.LetterSpacing(.6)).Role(ui.RoleHeading)
@@ -402,7 +407,8 @@ func (v *view) sectionRow(r row) {
 					}
 					return ""
 				}
-				ui.Text(count).Style(s.FontSize(10), s.FixedLineHeight(15), s.FontWeight(s.Semibold), s.TextColor(kit.Muted))
+				// text-[10px] inherits text-xs's 4/3, not a whole number: the thirds add up over the sections.
+				ui.Text(count).Style(s.FontSize(10), s.FixedLineHeight(10*4./3), s.FontWeight(s.Semibold), s.TextColor(kit.Muted))
 			})
 		})
 	})
