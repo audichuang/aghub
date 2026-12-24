@@ -1,14 +1,18 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/settings"
 )
 
@@ -19,7 +23,7 @@ func (a *app) agentsCmd() *cobra.Command {
 			Short: short,
 			Long:  "Reversible preference toggle (no preview / `--yes` needed). `-a all`, `source sync -a all`, repair, rename, and delete-from-all skip unmanaged agents.",
 			Args:  cobra.ExactArgs(1),
-			RunE:  a.run(stub),
+			RunE:  a.run(func(c *Context, args []string) error { return setManaged(c, args[0], strings.HasPrefix(use, "enable")) }),
 		}
 		return argHelp(cmd, "<AGENTS>", "Agent id, alias, comma-separated list, or 'all'")
 	}
@@ -28,6 +32,53 @@ func (a *app) agentsCmd() *cobra.Command {
 		toggle("enable <AGENTS>", "Turn one or more agents on (managed=true)"),
 		toggle("disable <AGENTS>", "Turn one or more agents off (managed=false)"),
 	)
+}
+
+// setManaged turns the named agents on or off, keeping every other choice.
+func setManaged(c *Context, spec string, managed bool) error {
+	selection, err := model.ParseAgentSelection(spec)
+	if err != nil {
+		return fmt.Errorf("invalid agents: %w", err)
+	}
+	named := selection.List
+	if selection.All {
+		named = model.AllAgents
+	}
+	disabled, _, err := settings.ReadDisabled()
+	if err != nil {
+		return err
+	}
+	on := []string{}
+	for _, d := range agents.All {
+		if slices.Contains(named, d.ID) && managed || !slices.Contains(named, d.ID) && !slices.Contains(disabled, d.ID) {
+			on = append(on, string(d.ID))
+		}
+	}
+	slices.Sort(on) // the file's order
+	if err := writeEnabled(on); err != nil {
+		return errors.New(model.IOMessage(err))
+	}
+	return agentsList(c, nil)
+}
+
+// writeEnabled stores the allow-list. A temp file and a rename: a half-written
+// file would read as "manage everything".
+func writeEnabled(on []string) error {
+	dir := paths.AppDataDir()
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return err
+	}
+	text, err := output.Marshal(struct {
+		Enabled []string `json:"enabled"`
+	}{on})
+	if err != nil {
+		return err
+	}
+	path := paths.Join(dir, "agents.json")
+	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 func agentsList(c *Context, _ []string) error {
