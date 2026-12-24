@@ -1,0 +1,151 @@
+package git
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Prints the credential from the environment, so argv never carries it.
+const envCredentialHelper = `!f() { test "$1" = get && printf '%s\n' "username=$AGHUB_GIT_USERNAME" "password=$AGHUB_GIT_PASSWORD"; :; }; f`
+
+// remote is a git URL made safe for argv, plus the config and environment that
+// carry what was removed from it.
+type remote struct {
+	url    string
+	config []string // -c values
+	env    []string
+	// username is a bare https userinfo name; it may be a token.
+	username, origin string
+}
+
+// remoteFor moves URL userinfo out of argv. A password goes to an environment
+// backed credential helper scoped to the URL's origin, so a redirect to another
+// host cannot collect it.
+func remoteFor(url string) remote {
+	u, err := parseWebURL(url)
+	if err != nil || !u.hasHost {
+		if s, ok := stripSCPLikePassword(url); ok {
+			url = s
+		} else if strings.Contains(url, "://") && SourceHasCredentials(url) {
+			// Unparseable or remote-helper URL: git will reject the redacted
+			// form, which beats showing the secret in the process list.
+			url = RedactSourceCredentials(url)
+		}
+		return remote{url: url}
+	}
+	if u.username == "" && u.password == "" {
+		return remote{url: url}
+	}
+	user, password := percentDecode(u.username), percentDecode(u.password)
+	if u.scheme != "http" && u.scheme != "https" {
+		if password == "" {
+			return remote{url: url}
+		}
+		u.password = ""
+		return remote{url: u.String()}
+	}
+	u.username, u.password = "", ""
+	r := remote{url: u.String()}
+	r.origin = u.scheme + "://" + u.host
+	if u.port != "" {
+		r.origin += ":" + u.port
+	}
+	if password == "" {
+		r.username = user
+		return r
+	}
+	r.config = []string{"credential.helper=", "credential." + r.origin + ".helper=" + envCredentialHelper}
+	r.env = []string{"AGHUB_GIT_USERNAME=" + user, "AGHUB_GIT_PASSWORD=" + password}
+	return r
+}
+
+// cleanEnv drops variables that would retarget git at another repository or make
+// it print HTTP headers into stderr, which ends up in errors.
+func cleanEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		switch name {
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+			"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CURL_VERBOSE":
+			return true
+		}
+		return strings.HasPrefix(name, "GIT_TRACE")
+	})
+}
+
+func command(ctx context.Context, config, env, args []string) *exec.Cmd {
+	var argv []string
+	for _, c := range config {
+		argv = append(argv, "-c", c)
+	}
+	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
+	cmd.Env = append(cleanEnv(), env...)
+	cmd.WaitDelay = 5 * time.Second
+	hideWindow(cmd)
+	return cmd
+}
+
+// plumbing builds a command standing in for gix: no prompts, no OS credential
+// helpers, no hooks, no eol conversion, only the protocols gix speaks.
+func plumbing(ctx context.Context, r remote, args ...string) *exec.Cmd {
+	config := append([]string{
+		"credential.helper=",
+		"core.hooksPath=" + os.DevNull,
+		"core.autocrlf=false",
+	}, r.config...)
+	env := append([]string{
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_ASKPASS=",
+		"SSH_ASKPASS=",
+		"GCM_INTERACTIVE=Never",
+		"GIT_ALLOW_PROTOCOL=file:git:ssh:http:https",
+		"LC_ALL=C",
+	}, r.env...)
+	return command(ctx, config, env, args)
+}
+
+// run returns stdout; on failure the error text is git's stderr.
+func run(cmd *exec.Cmd, stdin io.Reader) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, &stdout, &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil, errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success():
+		return stdout.Bytes(), nil
+	case errors.As(err, &exit):
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = "git exited with status " + strconv.Itoa(exit.ExitCode())
+		}
+		return nil, errors.New(msg)
+	default:
+		return nil, errors.New("Failed to run git: " + err.Error())
+	}
+}
+
+// runPlumbing is run for network commands. A missing credential must still read
+// as an auth failure ("credential"), as gix's did: callers classify on the text.
+func runPlumbing(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
+	out, err := run(cmd, nil)
+	switch {
+	case err == nil:
+		return out, nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return nil, errors.New("operation timed out")
+	}
+	for _, s := range []string{"could not read Username", "could not read Password", "terminal prompts disabled"} {
+		if strings.Contains(err.Error(), s) {
+			return nil, errors.New("could not obtain credentials: " + err.Error())
+		}
+	}
+	return nil, err
+}

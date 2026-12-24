@@ -1,0 +1,214 @@
+package git
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+)
+
+const maxTreeDepth = 64
+
+// BlobHasher computes a git blob object id: SHA-1 over "blob <len>\0<bytes>".
+type BlobHasher struct {
+	h              hash.Hash
+	declared, seen uint64
+}
+
+// NewBlobHasher takes the byte count Update will be fed.
+func NewBlobHasher(declared uint64) *BlobHasher {
+	h := sha1.New()
+	fmt.Fprintf(h, "blob %d\x00", declared)
+	return &BlobHasher{h: h, declared: declared}
+}
+
+// Update feeds content.
+func (b *BlobHasher) Update(p []byte) {
+	b.seen += uint64(len(p))
+	b.h.Write(p)
+}
+
+// Finish returns the hex oid, or false when the fed length differs.
+func (b *BlobHasher) Finish() (string, bool) {
+	if b.seen != b.declared {
+		return "", false
+	}
+	return hex.EncodeToString(b.h.Sum(nil)), true
+}
+
+func blobOID(data []byte) string {
+	h := NewBlobHasher(uint64(len(data)))
+	h.Update(data)
+	oid, _ := h.Finish()
+	return oid
+}
+
+// IsSafeTreeEntryName rejects names that could leave their directory.
+func IsSafeTreeEntryName(name []byte) bool {
+	switch string(name) {
+	case "", ".", "..":
+		return false
+	}
+	if bytes.ContainsAny(name, "\x00/\\") {
+		return false
+	}
+	return runtime.GOOS != "windows" || !bytes.ContainsRune(name, ':')
+}
+
+type object struct {
+	kind string
+	size uint64
+	data []byte
+}
+
+// catFile reads objects from gitDir in one git process. With contents false only
+// type and size are filled in.
+func catFile(gitDir string, oids []string, contents bool) (map[string]object, error) {
+	out := make(map[string]object, len(oids))
+	if len(oids) == 0 {
+		return out, nil
+	}
+	mode := "--batch-check"
+	if contents {
+		mode = "--batch"
+	}
+	for _, oid := range oids {
+		if !isSHA(oid) {
+			return nil, fmt.Errorf("invalid object id '%s'", oid)
+		}
+	}
+	cmd := plumbing(context.Background(), remote{}, "--git-dir="+gitDir, "cat-file", mode)
+	raw, err := run(cmd, strings.NewReader(strings.Join(oids, "\n")+"\n"))
+	if err != nil {
+		return nil, err
+	}
+	r := bufio.NewReader(bytes.NewReader(raw))
+	for _, oid := range oids {
+		header, err := r.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		fields := strings.Fields(header)
+		if len(fields) != 3 {
+			return nil, fmt.Errorf("object %s not found", oid)
+		}
+		o := object{kind: fields[1]}
+		if o.size, err = strconv.ParseUint(fields[2], 10, 64); err != nil {
+			return nil, err
+		}
+		if contents {
+			o.data = make([]byte, o.size+1) // trailing LF
+			if _, err := io.ReadFull(r, o.data); err != nil {
+				return nil, err
+			}
+			o.data = o.data[:o.size]
+		}
+		out[oid] = o
+	}
+	return out, nil
+}
+
+type rawEntry struct {
+	mode, name, oid string
+}
+
+func parseTree(o object) ([]rawEntry, error) {
+	if o.kind != "tree" {
+		return nil, fmt.Errorf("expected a tree, got a %s", o.kind)
+	}
+	var out []rawEntry
+	for data := o.data; len(data) > 0; {
+		space := bytes.IndexByte(data, ' ')
+		nul := bytes.IndexByte(data, 0)
+		if space < 0 || nul < space || len(data) < nul+21 {
+			return nil, errors.New("malformed tree object")
+		}
+		out = append(out, rawEntry{
+			mode: string(data[:space]),
+			name: string(data[space+1 : nul]),
+			oid:  hex.EncodeToString(data[nul+1 : nul+21]),
+		})
+		data = data[nul+21:]
+	}
+	return out, nil
+}
+
+// readTrees loads root and every sub-tree, one git process per depth level.
+func readTrees(gitDir, root string, maxDepth int) (map[string][]rawEntry, error) {
+	trees := map[string][]rawEntry{}
+	level := []string{root}
+	for depth := 0; len(level) > 0; depth++ {
+		if maxDepth >= 0 && depth > maxDepth {
+			return nil, fmt.Errorf("max git tree depth %d exceeded", maxDepth)
+		}
+		objects, err := catFile(gitDir, level, true)
+		if err != nil {
+			return nil, err
+		}
+		var next []string
+		queued := map[string]bool{}
+		for _, oid := range level {
+			entries, err := parseTree(objects[oid])
+			if err != nil {
+				return nil, err
+			}
+			trees[oid] = entries
+			for _, e := range entries {
+				if _, done := trees[e.oid]; e.mode == "40000" && !done && !queued[e.oid] {
+					queued[e.oid] = true
+					next = append(next, e.oid)
+				}
+			}
+		}
+		level = next
+	}
+	return trees, nil
+}
+
+// MaterializeTree writes the regular files of a tree in gitDir under dest.
+// shortcut: one git process per file (nothing calls it yet); batch the reads if
+// something does.
+func MaterializeTree(gitDir, treeOID, dest string) error {
+	trees, err := readTrees(gitDir, treeOID, maxTreeDepth)
+	if err != nil {
+		return err
+	}
+	var write func(oid, dir string) error
+	write = func(oid, dir string) error {
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			return err
+		}
+		for _, e := range trees[oid] {
+			if !IsSafeTreeEntryName([]byte(e.name)) {
+				return fmt.Errorf("unsafe git tree entry name: %s", e.name)
+			}
+			target := filepath.Join(dir, e.name)
+			switch {
+			case e.mode == "40000":
+				if err := write(e.oid, target); err != nil {
+					return err
+				}
+			case strings.HasPrefix(e.mode, "100"):
+				objects, err := catFile(gitDir, []string{e.oid}, true)
+				if err != nil {
+					return err
+				}
+				if err := os.WriteFile(target, objects[e.oid].data, 0o666); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return write(treeOID, dest)
+}

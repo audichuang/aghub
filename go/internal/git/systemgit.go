@@ -1,0 +1,122 @@
+package git
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// systemCommand runs git with the user's own credential helpers, for hosts gix
+// could not authenticate to (Git Credential Manager, TFS).
+func systemCommand(env []string, args ...string) *exec.Cmd {
+	// The full repo path goes into the helper query: TFS stores credentials per
+	// collection. Terminal prompts are off so a headless run fails fast.
+	return command(context.Background(), []string{"credential.useHttpPath=true"},
+		append([]string{"GIT_TERMINAL_PROMPT=0"}, env...), args)
+}
+
+// systemRemote is systemCommand for a URL that may carry userinfo.
+func systemRemote(r remote, args ...string) *exec.Cmd {
+	env := r.env
+	if r.username != "" {
+		// Through the environment: the name may be a token.
+		n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+		i := strconv.Itoa(n)
+		env = append(env,
+			"GIT_CONFIG_KEY_"+i+"=credential."+r.origin+".username",
+			"GIT_CONFIG_VALUE_"+i+"="+r.username,
+			"GIT_CONFIG_COUNT="+strconv.Itoa(n+1))
+	}
+	cmd := systemCommand(env, args...)
+	for _, c := range slices.Backward(r.config) {
+		cmd.Args = slices.Insert(cmd.Args, 1, "-c", c)
+	}
+	return cmd
+}
+
+// ProbeCredential reports whether the helpers can return a credential for url
+// without any prompt.
+func ProbeCredential(url string) bool {
+	_, ok := CredentialFillPassword(url)
+	return ok
+}
+
+// CredentialFillPassword asks git's credential helpers for url's password,
+// never interactively.
+func CredentialFillPassword(url string) (string, bool) {
+	// The protocol is line based: a control character could inject fields.
+	if strings.IndexFunc(url, unicode.IsControl) >= 0 {
+		return "", false
+	}
+	cmd := systemCommand([]string{"GCM_INTERACTIVE=Never"},
+		"-c", "credential.interactive=false", "credential", "fill")
+	out, err := run(cmd, strings.NewReader("url="+url+"\n\n"))
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "password="); ok {
+			return v, v != ""
+		}
+	}
+	return "", false
+}
+
+// SystemGitAvailable reports whether git is on PATH and runs.
+func SystemGitAvailable() bool {
+	_, err := run(systemCommand(nil, "--version"), nil)
+	return err == nil
+}
+
+// CloneToTempSystemGit makes a depth-1 clone with the system helpers. The caller
+// removes the directory.
+func CloneToTempSystemGit(url, branch string) (string, error) {
+	dir, err := tempDir()
+	if err != nil {
+		return "", err
+	}
+	args := []string{"clone", "--depth", "1"}
+	if branch != "" {
+		args = append(args, "--branch", branch)
+	}
+	r := remoteFor(url)
+	if _, err := run(systemRemote(r, append(args, "--", r.url, dir)...), nil); err != nil {
+		os.RemoveAll(dir)
+		return "", systemFailure(err)
+	}
+	return dir, nil
+}
+
+func systemFailure(err error) error {
+	if strings.HasPrefix(err.Error(), "Failed to run git: ") {
+		return cloneFailed(err.Error())
+	}
+	return cloneFailed("Fetch failed: " + err.Error())
+}
+
+// ListRemoteBranchesSystemGit lists branches with the system helpers.
+func ListRemoteBranchesSystemGit(url string) ([]string, error) {
+	r := remoteFor(url)
+	out, err := run(systemRemote(r, "ls-remote", "--heads", "--", r.url), nil)
+	if err != nil {
+		return nil, systemFailure(err)
+	}
+	return parseLsRemoteHeads(string(out)), nil
+}
+
+func parseLsRemoteHeads(stdout string) []string {
+	var branches []string
+	for _, line := range strings.Split(stdout, "\n") {
+		if fields := strings.Fields(line); len(fields) > 1 {
+			if name, ok := strings.CutPrefix(fields[1], "refs/heads/"); ok {
+				branches = append(branches, name)
+			}
+		}
+	}
+	slices.Sort(branches)
+	return slices.Compact(branches)
+}

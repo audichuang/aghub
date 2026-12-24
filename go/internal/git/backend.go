@@ -1,0 +1,338 @@
+package git
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// RepoSnapshot pins a resolved repository state. CommitOID is the only value a
+// lock's refCommit may record.
+type RepoSnapshot struct {
+	CommitOID, TreeOID string
+	CommitTime         string // RFC 3339, "" when unknown
+}
+
+// SourceRef is a clone URL plus a branch or tag ("" = default branch).
+type SourceRef struct {
+	URL, Ref string
+}
+
+// TreeEntry is one non-tree entry of a snapshot.
+type TreeEntry struct {
+	Path string
+	Mode StagedEntryMode
+	OID  string
+	Size *uint64 // nil for symlink / gitlink
+}
+
+// RepoTree is the flat listing of a snapshot.
+type RepoTree struct{ Entries []TreeEntry }
+
+// Blob is the content of one blob.
+type Blob struct {
+	OID   string
+	Bytes []byte
+}
+
+// RepoFetchBackend is the git-object-only fetch seam.
+type RepoFetchBackend interface {
+	Resolve(source SourceRef, auth *Credentials) (RepoSnapshot, error)
+	ReadTree(snapshot RepoSnapshot) (RepoTree, error)
+	ReadBlobs(snapshot RepoSnapshot, oids []string) ([]Blob, error)
+	// ReadTreeAndBlobs shares one deadline across both phases.
+	ReadTreeAndBlobs(snapshot RepoSnapshot, selectOIDs func(RepoTree) []string) (RepoTree, []Blob, error)
+	// Materialize writes the selected folders ("" = whole repo) into dest.
+	Materialize(snapshot RepoSnapshot, paths []string, dest string) error
+	// AdvertiseTip is the tip commit without downloading objects; "" = absent.
+	AdvertiseTip(source SourceRef, auth *Credentials) (string, error)
+	ListBranches(source SourceRef, auth *Credentials) ([]string, error)
+	// DefaultBranch is "" when the remote does not say.
+	DefaultBranch(source SourceRef, auth *Credentials) (string, error)
+}
+
+// NoRefBackend declines the ref operations; embed it in a backend that does not
+// serve them.
+type NoRefBackend struct{}
+
+func (NoRefBackend) AdvertiseTip(SourceRef, *Credentials) (string, error) {
+	return "", restFallback("tip advertisement not served by this backend")
+}
+
+func (NoRefBackend) ListBranches(SourceRef, *Credentials) ([]string, error) {
+	return nil, restFallback("branch listing not served by this backend")
+}
+
+func (NoRefBackend) DefaultBranch(SourceRef, *Credentials) (string, error) {
+	return "", restFallback("default branch not served by this backend")
+}
+
+// entryMatchesSelection is shared by every backend so the rule cannot drift.
+func entryMatchesSelection(path string, paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool { return pathIsInRoot(path, p) })
+}
+
+// stageSelected materializes the selected entries, reading bytes through load.
+func stageSelected(tree RepoTree, paths []string, dest string, load func(oids []string) (map[string][]byte, error)) error {
+	var selected []TreeEntry
+	var oids []string
+	for _, e := range tree.Entries {
+		if !entryMatchesSelection(e.Path, paths) {
+			continue
+		}
+		selected = append(selected, e)
+		if e.Mode != Gitlink {
+			oids = append(oids, e.OID)
+		}
+	}
+	blobs, err := load(oids)
+	if err != nil {
+		return err
+	}
+	staged := make([]StagedEntry, 0, len(selected))
+	for _, e := range selected {
+		var data []byte
+		if e.Mode != Gitlink {
+			var ok bool
+			if data, ok = blobs[e.OID]; !ok {
+				return restFallback("missing blob bytes for oid " + e.OID)
+			}
+		}
+		staged = append(staged, StagedEntry{Path: e.Path, Bytes: data, Mode: e.Mode})
+	}
+	if err := StageTreeEntries(staged, paths, dest); err != nil {
+		return cloneFailed("Staging materialize failed: " + err.Error())
+	}
+	return nil
+}
+
+// GitShallow fetches a depth-1 bare clone with git, falling back to the system
+// credential helpers for non-GitHub HTTPS hosts. It takes the place of the Rust
+// GixShallow. Close removes the clones.
+type GitShallow struct {
+	timeout time.Duration
+
+	mu    sync.Mutex
+	repos map[string]shallowRepo // by commit oid
+	trees map[string]RepoTree    // by tree oid
+}
+
+type shallowRepo struct{ dir, gitDir string }
+
+// NewGitShallow takes the network timeout, zero for none.
+func NewGitShallow(timeout time.Duration) *GitShallow {
+	return &GitShallow{timeout: timeout, repos: map[string]shallowRepo{}, trees: map[string]RepoTree{}}
+}
+
+// Close removes every fetched repository.
+func (g *GitShallow) Close() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, r := range g.repos {
+		os.RemoveAll(r.dir)
+	}
+	clear(g.repos)
+	clear(g.trees)
+	return nil
+}
+
+func (g *GitShallow) fetchTip(source SourceRef, auth *Credentials) (shallowRepo, string, error) {
+	dir, oid, err := FetchRefToTemp(source.URL, source.Ref, auth, g.timeout)
+	if err == nil {
+		return shallowRepo{dir, dir}, oid, nil
+	}
+	if !shouldTrySystemGit(source.URL) {
+		return shallowRepo{}, "", err
+	}
+	dir, serr := CloneToTempSystemGit(source.URL, source.Ref)
+	if serr != nil {
+		return shallowRepo{}, "", err
+	}
+	repo := shallowRepo{dir, filepath.Join(dir, ".git")}
+	oid, serr = revParse(repo.gitDir, "HEAD^{commit}")
+	if serr != nil {
+		os.RemoveAll(dir)
+		return shallowRepo{}, "", cloneFailed("Resolving system-git HEAD failed: " + serr.Error())
+	}
+	return repo, oid, nil
+}
+
+func shouldTrySystemGit(url string) bool {
+	u, err := parseWebURL(url)
+	return err == nil && u.scheme == "https" && u.host != "" &&
+		!IsGithubComHost(u.host) && SystemGitAvailable()
+}
+
+func (g *GitShallow) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot, error) {
+	repo, commit, err := g.fetchTip(source, auth)
+	if err != nil {
+		return RepoSnapshot{}, err
+	}
+	tree, err := revParse(repo.gitDir, commit+"^{tree}")
+	if err != nil {
+		os.RemoveAll(repo.dir)
+		return RepoSnapshot{}, cloneFailed("Peeling tip to tree failed: " + err.Error())
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	// Never replace: the first clone may still be in use.
+	if _, ok := g.repos[commit]; ok {
+		os.RemoveAll(repo.dir)
+	} else {
+		g.repos[commit] = repo
+	}
+	return RepoSnapshot{CommitOID: commit, TreeOID: tree}, nil
+}
+
+func (g *GitShallow) cached(snapshot RepoSnapshot) (shallowRepo, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	repo, ok := g.repos[snapshot.CommitOID]
+	if !ok {
+		return repo, cloneFailed("snapshot commit " + snapshot.CommitOID + " is not in the GixShallow cache; call resolve first")
+	}
+	return repo, nil
+}
+
+func (g *GitShallow) ReadTree(snapshot RepoSnapshot) (RepoTree, error) {
+	g.mu.Lock()
+	tree, ok := g.trees[snapshot.TreeOID]
+	g.mu.Unlock()
+	if ok {
+		return tree, nil
+	}
+	repo, err := g.cached(snapshot)
+	if err != nil {
+		return RepoTree{}, err
+	}
+	if !isSHA(snapshot.TreeOID) {
+		return RepoTree{}, cloneFailed("Invalid snapshot tree oid '" + snapshot.TreeOID + "'")
+	}
+	if tree, err = walkTree(repo.gitDir, snapshot.TreeOID); err != nil {
+		return RepoTree{}, err
+	}
+	g.mu.Lock()
+	g.trees[snapshot.TreeOID] = tree
+	g.mu.Unlock()
+	return tree, nil
+}
+
+var treeModes = map[string]StagedEntryMode{"120000": Symlink, "160000": Gitlink, "100755": Executable}
+
+func walkTree(gitDir, root string) (RepoTree, error) {
+	trees, err := readTrees(gitDir, root, -1)
+	if err != nil {
+		return RepoTree{}, cloneFailed("Looking up root tree failed: " + err.Error())
+	}
+	var entries []TreeEntry
+	var walk func(oid, prefix string) error
+	walk = func(oid, prefix string) error {
+		for _, e := range trees[oid] {
+			if !IsSafeTreeEntryName([]byte(e.name)) {
+				return cloneFailed("unsafe git tree entry name: " + e.name)
+			}
+			path := strings.ToValidUTF8(e.name, "\uFFFD")
+			if prefix != "" {
+				path = prefix + "/" + path
+			}
+			if e.mode == "40000" {
+				if err := walk(e.oid, path); err != nil {
+					return err
+				}
+				continue
+			}
+			entries = append(entries, TreeEntry{Path: path, Mode: treeModes[e.mode], OID: e.oid})
+		}
+		return nil
+	}
+	if err := walk(root, ""); err != nil {
+		return RepoTree{}, err
+	}
+	// Sizes from object headers only. A gitlink's commit was never fetched.
+	var sized []string
+	for _, e := range entries {
+		if e.Mode == Regular || e.Mode == Executable {
+			sized = append(sized, e.OID)
+		}
+	}
+	headers, err := catFile(gitDir, sized, false)
+	if err != nil {
+		return RepoTree{}, cloneFailed("Reading blob header failed: " + err.Error())
+	}
+	for i, e := range entries {
+		if e.Mode == Regular || e.Mode == Executable {
+			size := headers[e.OID].size
+			entries[i].Size = &size
+		}
+	}
+	return RepoTree{entries}, nil
+}
+
+func (g *GitShallow) ReadBlobs(snapshot RepoSnapshot, oids []string) ([]Blob, error) {
+	repo, err := g.cached(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	objects, err := catFile(repo.gitDir, oids, true)
+	if err != nil {
+		return nil, cloneFailed(fmt.Sprintf("Looking up blobs failed: %v", err))
+	}
+	out := make([]Blob, 0, len(oids))
+	for _, oid := range oids {
+		out = append(out, Blob{OID: oid, Bytes: objects[oid].data})
+	}
+	return out, nil
+}
+
+func (g *GitShallow) ReadTreeAndBlobs(snapshot RepoSnapshot, selectOIDs func(RepoTree) []string) (RepoTree, []Blob, error) {
+	tree, err := g.ReadTree(snapshot)
+	if err != nil {
+		return tree, nil, err
+	}
+	blobs, err := g.ReadBlobs(snapshot, selectOIDs(tree))
+	return tree, blobs, err
+}
+
+func (g *GitShallow) Materialize(snapshot RepoSnapshot, paths []string, dest string) error {
+	tree, err := g.ReadTree(snapshot)
+	if err != nil {
+		return err
+	}
+	return stageSelected(tree, paths, dest, func(oids []string) (map[string][]byte, error) {
+		blobs, err := g.ReadBlobs(snapshot, oids)
+		return blobMap(blobs), err
+	})
+}
+
+func blobMap(blobs []Blob) map[string][]byte {
+	m := make(map[string][]byte, len(blobs))
+	for _, b := range blobs {
+		m[b.OID] = b.Bytes
+	}
+	return m
+}
+
+// AdvertiseTip has no system-git tail: a miss is soft and the fetch that follows
+// has one.
+func (g *GitShallow) AdvertiseTip(source SourceRef, auth *Credentials) (string, error) {
+	return ResolveRefOID(source.URL, auth, source.Ref)
+}
+
+// ListBranches falls back to system git on the same condition as the fetch.
+func (g *GitShallow) ListBranches(source SourceRef, auth *Credentials) ([]string, error) {
+	branches, err := ListRemoteBranches(source.URL, auth)
+	if err != nil && shouldTrySystemGit(source.URL) {
+		if system, serr := ListRemoteBranchesSystemGit(source.URL); serr == nil {
+			return system, nil
+		}
+	}
+	return branches, err
+}
+
+func (g *GitShallow) DefaultBranch(source SourceRef, auth *Credentials) (string, error) {
+	return ResolveDefaultBranch(source.URL, auth)
+}
