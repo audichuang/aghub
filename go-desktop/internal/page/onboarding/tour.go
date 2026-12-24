@@ -12,6 +12,12 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
+// driver.js paints the overlay color, itself translucent, at the same opacity.
+const (
+	shadeTour  = .54 * .54
+	shadeSetup = .52 * .52
+)
+
 const (
 	start = iota
 	center
@@ -114,6 +120,28 @@ func (c *controller) overlay(t *tour) {
 	})
 }
 
+// arrow is driver.js's triangle from the popover's edge to the target.
+func arrow(r ui.Rect, side ui.Side, align int) *ui.Path {
+	const size, inset = 7, 15
+	// along is where on the edge from..from+length the arrow sits.
+	along := func(from, length float32) float32 {
+		return [...]float32{start: from + inset, center: from + length/2, end: from + length - inset}[align]
+	}
+	p := new(ui.Path)
+	switch side {
+	case ui.SideRight:
+		y := along(r.Y, r.H)
+		p.MoveTo(r.X, y-size).LineTo(r.X-size, y).LineTo(r.X, y+size)
+	case ui.SideLeft:
+		x, y := r.X+r.W, along(r.Y, r.H)
+		p.MoveTo(x, y-size).LineTo(x+size, y).LineTo(x, y+size)
+	default:
+		x := along(r.X, r.W)
+		p.MoveTo(x-size, r.Y).LineTo(x, r.Y-size).LineTo(x+size, r.Y)
+	}
+	return p.Close()
+}
+
 // around is r with a rounded hole cut out of it.
 func around(r, hole ui.Rect, radius float32) *ui.Path {
 	x0, y0, x1, y1 := hole.X, hole.Y, hole.X+hole.W, hole.Y+hole.H
@@ -128,9 +156,10 @@ func around(r, hole ui.Rect, radius float32) *ui.Path {
 func (c *controller) popover(panel ui.Element, t *tour, i int) {
 	st, tr := t.steps[i], c.e.T
 	panel.Role(ui.RoleDialog).Label(st.title).Style(
-		s.MinWidth(304), s.MaxWidth(350), s.Padding(16), s.Radius(stageRadius), s.Background(kit.Surface.Alpha(.96)),
+		s.MinWidth(304), s.MaxWidth(350), s.Padding(16), s.Radius(stageRadius), s.Background(kit.Surface),
 		s.BorderWidth(1), s.BorderColor(kit.Border), s.Shadow(kit.OverlayShadow), s.Align(s.Stretch),
 	)
+	panel.DrawOver(func(p *ui.Painter, r ui.Rect) { p.FillPath(arrow(r, st.side, st.align), kit.Surface) })
 	panel.Children(func() {
 		ui.Text(st.title).Role(ui.RoleHeading).Level(2).Style(
 			s.FontSize(15), s.FixedLineHeight(21), s.FontWeight(s.Semibold), s.TextColor(kit.Foreground), s.PaddingRight(kit.Space5),

@@ -191,7 +191,7 @@ func (c *controller) productTour() {
 			_, ok := page.Anchored(c.e, s.anchor)
 			return !ok
 		})
-		c.tour.Set(c.newTour(steps, t.T("onboardingContinue"), .54, func() {
+		c.tour.Set(c.newTour(steps, t.T("onboardingContinue"), shadeTour, func() {
 			c.save(func(p *logic.OnboardingProgress) { p.HasSeenWelcome, p.CompletedTours.ProductMap = true, true })
 			c.projectTour("")
 		}))
@@ -218,7 +218,7 @@ func (c *controller) projectTour(id string) {
 			{"project-add-resource", t.T("onboardingProjectAddTitle"), t.T("onboardingProjectAddDescription"), ui.SideBottom, end},
 			{"project-detail-panel", t.T("onboardingProjectDetailTitle"), t.T("onboardingProjectDetailDescription"), ui.SideLeft, start},
 			{"project-multi-select", t.T("onboardingProjectBulkTitle"), t.T("onboardingProjectBulkDescription"), ui.SideBottom, end},
-		}, t.T("onboardingFinish"), .54, func() {
+		}, t.T("onboardingFinish"), shadeTour, func() {
 			c.save(func(p *logic.OnboardingProgress) { p.HasSeenWelcome, p.CompletedTours.ProjectWorkflow = true, true })
 		}))
 	})
@@ -232,7 +232,7 @@ func (c *controller) setupGuide() {
 		t := c.e.T
 		tour := c.newTour([]step{
 			{"project-add", t.T("onboardingProjectSetupTitle"), t.T("onboardingProjectSetupDescription"), ui.SideRight, start},
-		}, t.T("done"), .52, nil)
+		}, t.T("done"), shadeSetup, nil)
 		tour.plain = true
 		c.tour.Set(tour)
 	})

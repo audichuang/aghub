@@ -70,9 +70,7 @@ type harness struct {
 
 func open(t *testing.T, links ...string) *harness {
 	t.Helper()
-	inbox.Lock()
-	inbox.waiting = nil
-	inbox.Unlock()
+	Clear()
 	for _, link := range links {
 		intent, key := logic.ParseDeepLink(link)
 		if intent == nil {

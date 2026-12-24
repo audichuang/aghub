@@ -67,7 +67,7 @@ func DirectoryPicker(e *page.Env, open *ui.Signal[bool], initial func() string, 
 				})
 			}, submit)
 			ui.Column().Style(
-				s.MarginTop(kit.Space3), s.Height(288), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.Border),
+				s.MarginTop(kit.Space3), s.Height(listHeight), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.Border),
 				s.Overflow(s.Scroll), s.Align(s.Stretch),
 			).Children(func() {
 				ui.Dynamic(func() {
@@ -90,6 +90,9 @@ func DirectoryPicker(e *page.Env, open *ui.Signal[bool], initial func() string, 
 		}).Disabled(func() bool { e.Version(); return p.listing == nil || p.listing.Path == "" })
 	})
 }
+
+// listHeight is h-72; what fills it takes the height less its border.
+const listHeight = 288
 
 // browse lists path, keeping what shows while the same one is read again.
 func (p *picker) browse(path string) {
@@ -122,18 +125,18 @@ func (p *picker) entries() {
 	t := p.m.e.T
 	switch {
 	case p.listing == nil && p.fetching:
-		kit.Centered().Children(func() { kit.Spinner(32) })
+		kit.Centered().Style(s.Height(listHeight - 2)).Children(func() { kit.Spinner(32) })
 	case p.listing == nil || len(p.listing.Entries) == 0:
 		text := t.T("remoteDirectoryEmpty")
 		if p.err != nil {
 			text = t.T("remoteDirectoryLoadFailed")
 		}
-		kit.Centered().Style(s.Gap(kit.Space2)).Children(func() {
+		kit.Centered().Style(s.Height(listHeight-2), s.Gap(kit.Space2)).Children(func() {
 			kit.Icon("FolderOpenOutline", 32, kit.Muted)
 			kit.Text(text, kit.TextSm, kit.LineSm, kit.Muted)
 		})
 	default:
-		ui.Column().Role(ui.RoleList).Label(t.T("remoteDirectoryPickerTitle")).Style(s.Padding(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		ui.Column().Role(ui.RoleList).Label(t.T("remoteDirectoryPickerTitle")).Style(s.Gap(kit.Space1), s.Padding(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			for _, entry := range p.listing.Entries {
 				name := entry.Name
 				if name == ".." {
