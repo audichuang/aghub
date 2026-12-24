@@ -17,7 +17,6 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/api/query"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
-	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
@@ -140,18 +139,9 @@ func (v *view) edit(latinName string) {
 	v.panel.Set(panel{kind: editPanel, name: latinName})
 }
 
-// matches is Fuse's test with ignoreLocation, as far as the port of it goes: a
-// text holding the query matches wherever it holds it.
-//
-// shortcut: what matches is not ranked by score, and presets take the looser
-// threshold of logic.Matches (0.4, not 0.3); port Fuse's ranking if the order
-// of a search matters.
-func matches(q string, texts ...string) bool {
-	q = strings.TrimSpace(q)
-	lower := strings.ToLower(q)
-	return q == "" || slices.ContainsFunc(texts, func(text string) bool {
-		return strings.Contains(strings.ToLower(text), lower) || logic.Matches(q, text)
-	})
+// one is a searched field with a single value.
+func one[T any](weight float64, value func(T) string) fuseKey[T] {
+	return fuseKey[T]{weight, func(item T) []string { return []string{value(item)} }}
 }
 
 func (v *view) listColumn() {
@@ -242,13 +232,9 @@ func rowOption(id, name string, mark func()) kit.Option {
 
 func (v *view) agentRows() {
 	t := v.e.T
-	shown := func() (out []codingAgent) {
-		for _, a := range v.codingAgents() {
-			if matches(v.search.Get(), a.name, a.id) {
-				out = append(out, a)
-			}
-		}
-		return out
+	shown := func() []codingAgent {
+		return fuse(v.search.Get(), v.codingAgents(), .4,
+			one(2, func(a codingAgent) string { return a.name }), one(1, func(a codingAgent) string { return a.id }))
 	}
 	ui.DynamicOn(func() int { return len(shown()) }, func(n int) {
 		page.SectionHeader("CpuChip", t.T("codingAgents"), n)
@@ -274,10 +260,8 @@ func (v *view) agentRows() {
 			ui.Row().Style(s.Padding(kit.Space4), s.Justify(s.Center), s.NoShrink(true)).Children(func() { kit.Spinner(24) })
 		default:
 			var options []kit.Option
-			for _, a := range v.codingAgents() {
-				if matches(v.search.Peek(), a.name, a.id) {
-					options = append(options, rowOption(a.id, a.name, func() { page.AgentIcon(a.id, a.name, page.IconXS, false) }))
-				}
+			for _, a := range shown() {
+				options = append(options, rowOption(a.id, a.name, func() { page.AgentIcon(a.id, a.name, page.IconXS, false) }))
 			}
 			if len(options) == 0 {
 				if st.searching {
@@ -300,15 +284,14 @@ func (v *view) agentRows() {
 	})
 }
 
-func (v *view) filtered() (out []api.InferenceProviderResponse) {
-	q := v.search.Get()
-	for _, p := range v.list() {
-		texts := append([]string{p.DisplayName, p.LatinName, p.APIBaseURL, string(p.Format)}, p.Models...)
-		if matches(q, texts...) {
-			out = append(out, p)
-		}
-	}
-	return out
+func (v *view) filtered() []api.InferenceProviderResponse {
+	type provider = api.InferenceProviderResponse
+	return fuse(v.search.Get(), v.list(), .4,
+		one(2, func(p provider) string { return p.DisplayName }),
+		fuseKey[provider]{2, func(p provider) []string { return p.Models }},
+		one(1, func(p provider) string { return p.LatinName }),
+		one(1, func(p provider) string { return p.APIBaseURL }),
+		one(1, func(p provider) string { return string(p.Format) }))
 }
 
 func (v *view) providerRows() {

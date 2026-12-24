@@ -378,10 +378,9 @@ func (f *form) presetCard() {
 	}
 	matching := func(query string) []string {
 		ids := []string{noPreset}
-		for _, p := range v.presets.State().Data {
-			if matches(query, p.Name) {
-				ids = append(ids, p.ID)
-			}
+		name := one(1, func(p api.InferenceProviderPresetResponse) string { return p.Name })
+		for _, p := range fuse(query, v.presets.State().Data, .3, name) {
+			ids = append(ids, p.ID)
 		}
 		return ids
 	}
