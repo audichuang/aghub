@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/audichuang/aghub/go/internal/inference"
 	"github.com/audichuang/aghub/go/internal/keyring"
 )
 
@@ -57,7 +58,7 @@ func addKeyed(w *world, bin, name, key string) (result, string) {
 // rustReads proves the Rust build reads key exactly: an update whose row write
 // fails puts back the key it read.
 func rustReads(t *testing.T, w *world, id, key string) {
-	db, err := sql.Open("sqlite", w.path("$D/inference.db"))
+	db, err := sql.Open("sqlite", w.path("$D/"+inference.FileName))
 	check(err)
 	defer db.Close()
 	_, err = db.Exec("CREATE TRIGGER boom BEFORE UPDATE ON inference_providers BEGIN SELECT RAISE(ABORT, 'boom'); END")

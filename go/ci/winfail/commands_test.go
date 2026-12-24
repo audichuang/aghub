@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/inference"
 )
 
 // command is one write of the CLI and the state it runs on. A new command is one
@@ -84,7 +86,7 @@ func agentConfigs(w *world) {
   }
 }
 `)
-	db, err := sql.Open("sqlite", w.path("$D/inference.db"))
+	db, err := sql.Open("sqlite", w.path("$D/"+inference.FileName))
 	check(err)
 	defer db.Close()
 	for _, binding := range [][2]string{{"claude", "c1"}, {"codex", "acme"}} {
@@ -122,9 +124,9 @@ var commands = []command{
 	{name: "skill update project", family: "skill", files: source, prep: []string{"-p add skills --from $S/pk"}, args: "-p update skills pk -d changed"},
 	// Being ported: refused for now, and picked up as soon as they are not.
 	{name: "skill delete", family: "skill", files: source, prep: installedSkill, args: "delete skills pk --yes"},
-	{name: "skill repair", family: "skill", files: source, prep: installedSkill, args: "repair"},
-	{name: "skill apply-update", family: "skill", files: source, prep: installedSkill, args: "apply-update pk"},
-	{name: "source sync", family: "skill", files: source, args: "source sync $S -g --install all --yes"},
+	{name: "skill repair", family: "skill", files: source, prep: installedSkill, args: "repair pk --yes"},
+	{name: "skill apply-update", family: "skill", files: source, prep: installedSkill, args: "apply-update skills pk"},
+	{name: "source sync", family: "skill", files: source, args: "source sync o/r -g --install-missing --yes"},
 
 	{name: "agents disable", family: "agents", files: agentsFile, args: "agents disable zed"},
 	{name: "agents enable", family: "agents", files: agentsFile, args: "agents enable cursor"},
@@ -157,6 +159,9 @@ func (w *world) setup(c command) {
 		check(err)
 		check(os.WriteFile(claude, data, 0o755))
 	}
+	if c.family == "mcp" || c.family == "subagent" {
+		w.sidestep()
+	}
 	for path, content := range c.files {
 		w.write(path, content)
 	}
@@ -179,6 +184,12 @@ func (w *world) setup(c command) {
 		c.seed(w)
 	}
 }
+
+// sidestep keeps the global lock file out of ~/.agents. A global MCP or
+// sub-agent write also locks the home as a project, and on Windows both builds
+// spell that one file two ways and wait for themselves until the timeout
+// (TestGlobalWriteLock).
+func (w *world) sidestep() { w.env["XDG_STATE_HOME"] = filepath.Join(w.root, "state") }
 
 // reference is what a clean run of a command does, per build.
 type reference struct {

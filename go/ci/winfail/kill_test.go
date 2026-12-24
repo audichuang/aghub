@@ -197,6 +197,7 @@ type killStats struct {
 	before, after, middle int
 	leftovers             int
 	codes                 map[uint32]int
+	odd                   map[string]int
 }
 
 // killOne starts c, signals it at one point of its work and checks what is left.
@@ -243,6 +244,10 @@ func killOne(t *testing.T, r *report, bin string, c command, ref reference, m ki
 	}
 	code := p.wait()
 	stats.codes[code]++
+	// Anything else is a crash: say what was being done to the process.
+	if code != 0 && code != terminated && code != controlExit {
+		stats.odd[fmt.Sprintf("%#x, %s, signalled %t, at %s", code, m.name, signalled, at.Round(time.Millisecond))]++
+	}
 	if !signalled || code != terminated && code != controlExit {
 		stats.finished++
 		return nil
@@ -315,7 +320,7 @@ func killFamily(t *testing.T, family string) {
 				w.close()
 			}
 		}
-		stats := killStats{codes: map[uint32]int{}}
+		stats := killStats{codes: map[uint32]int{}, odd: map[string]int{}}
 		byMethod := map[string]int{}
 		kinds := map[string]int{}
 		i := 0
@@ -365,6 +370,9 @@ func killFamily(t *testing.T, family string) {
 			codes = append(codes, fmt.Sprintf("%#x×%d", code, n))
 		}
 		slices.Sort(codes)
+		for _, what := range slices.Sorted(maps.Keys(stats.odd)) {
+			r.extraSummaries = append(r.extraSummaries, fmt.Sprintf("- %s unexpected exit %s: %d", build.name, what, stats.odd[what]))
+		}
 		r.extraSummaries = append(r.extraSummaries, fmt.Sprintf("- %s: %d kills (%v) in %d attempts; left the old state %d, the new %d, in between %d; scratch files left %d; exit codes %s",
 			build.name, stats.kills, byMethod, i, stats.before, stats.after, stats.middle, stats.leftovers, strings.Join(codes, " ")))
 	}

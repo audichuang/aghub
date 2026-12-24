@@ -38,8 +38,11 @@ jobs:
             matrix:
                 os: [windows-2022, windows-2025, windows-11-arm]
                 group:
-                    - { name: held, run: "TestHeld|TestLockTimeout" }
-                    - { name: denied, run: "TestDenied" }
+                    - {
+                          name: held,
+                          run: "TestHeld|TestLockTimeout|TestGlobalWriteLock",
+                      }
+                    - { name: denied, run: "TestDenied|TestBackupPrivilege" }
                     - {
                           name: disk-credentials,
                           run: "TestDiskFull|TestCredentials",

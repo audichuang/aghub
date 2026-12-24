@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,6 +137,10 @@ func TestHeld(t *testing.T) {
 			files, dirs := targets(ref)
 			for _, target := range files {
 				for _, f := range fileHolds {
+					// A link to a folder opens as the folder, which has no bytes.
+					if f.name == "byte range locked" && strings.HasPrefix(ref.before[target], "link ") {
+						continue
+					}
 					scenario(t, r, c, ref, f, target)
 				}
 			}
@@ -153,6 +158,37 @@ func TestHeld(t *testing.T) {
 		})
 	}
 	r.t = t
+}
+
+// TestGlobalWriteLock pins a defect both builds share: with XDG_STATE_HOME
+// unset, as on any user's machine, no global MCP or sub-agent write succeeds on
+// Windows. The global lock and the lock of the home as a project are one file
+// spelled two ways ("C:\..." and "\\?\C:\..."), so the process waits for itself.
+func TestGlobalWriteLock(t *testing.T) {
+	r := newReport(t, "global MCP and sub-agent writes without XDG_STATE_HOME")
+	for _, args := range []string{"add mcps -n new -c npx", "add sub-agents -n new -d x --instruction y"} {
+		run := func(bin string) (result, tree, tree) {
+			w := newWorld(t)
+			defer w.close()
+			w.write("~/.claude.json", claudeJSON)
+			before := w.snapshot()
+			res := w.run(bin, args)
+			return res, before, w.snapshot()
+		}
+		rust, _, rustAfter := run(oracleBin)
+		ours, before, after := run(goBin)
+		r.cases++
+		switch {
+		case rust != ours || diff(rustAfter, after) != "":
+			r.fail(args, "differs from Rust\nrust %s\ngo %s\n%s", rust, ours, diff(rustAfter, after))
+		case ours.code == 0 || !strings.Contains(ours.stderr, "timed out waiting for the skill mutation lock"):
+			r.fail(args, "the shared defect changed: %s", ours)
+		case before["~/.claude.json"] != after["~/.claude.json"]:
+			r.fail(args, "refused, but ~/.claude.json changed")
+		default:
+			r.note("DEFECT shared with Rust: every such write times out on its own lock", args)
+		}
+	}
 }
 
 // TestLockTimeout: a mutation lock that stays taken is a clear error.

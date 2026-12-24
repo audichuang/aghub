@@ -32,7 +32,15 @@ type race struct {
 	line  func(i int) string
 	// done reports whether write i is in the state.
 	done func(w *world, i int) bool
+	// intact says what is wrong with the file after a run, if anything.
+	intact func(w *world) error
+	// shared names why both builds get this wrong: it is then counted per mix
+	// and reported, not failed.
+	shared string
 }
+
+// latin is the name of racer i's provider, which takes letters only.
+func latin(i int) string { return "p" + string(rune('a'+i)) }
 
 // servers are the MCP servers an agent's config holds; a file that does not
 // parse is a failure.
@@ -164,23 +172,27 @@ var races = []race{
 		setup: func(w *world) {},
 		line:  func(i int) string { return "agents disable " + allAgents(i) },
 		done: func(w *world, i int) bool {
-			text, err := os.ReadFile(w.path("$D/agents.json"))
-			check(err)
 			var file struct{ Enabled []string }
-			if err := json.Unmarshal(text, &file); err != nil {
-				w.t.Errorf("agents.json does not parse: %v: %s", err, text)
-			}
-			return !slices.Contains(file.Enabled, allAgents(i))
+			text, err := os.ReadFile(w.path("$D/agents.json"))
+			return err == nil && json.Unmarshal(text, &file) == nil && !slices.Contains(file.Enabled, allAgents(i))
 		},
+		intact: func(w *world) error {
+			text, err := os.ReadFile(w.path("$D/agents.json"))
+			if err != nil {
+				return err
+			}
+			return json.Unmarshal(text, &struct{ Enabled []string }{})
+		},
+		shared: "neither build locks agents.json or names its temp file apart: lost updates, failed renames, a corrupted file",
 	},
 	{
 		name:  "inference add",
 		setup: func(w *world) { w.run(oracleBin, "inference list") },
 		line: func(i int) string {
-			return fmt.Sprintf("inference add --latin-name p%02d --display-name p%02d --format anthropic --api-base-url https://x.example --api-key sk-%02d", i, i, i)
+			return fmt.Sprintf("inference add --latin-name %s --display-name %s --format anthropic --api-base-url https://x.example --api-key sk-%02d", latin(i), latin(i), i)
 		},
 		done: func(w *world, i int) bool {
-			return slices.ContainsFunc(providers(w), func(p string) bool { return strings.HasPrefix(p, fmt.Sprintf("p%02d=", i)) })
+			return slices.ContainsFunc(providers(w), func(p string) bool { return strings.HasPrefix(p, latin(i)+"=") })
 		},
 	},
 }
@@ -238,16 +250,14 @@ func TestConcurrent(t *testing.T) {
 		name: "inference delete",
 		setup: func(w *world) {
 			for i := range racers {
-				if r := w.run(oracleBin, fmt.Sprintf("inference add --latin-name p%02d --display-name p --format anthropic --api-base-url https://x.example --api-key sk", i)); r.code != 0 {
+				if r := w.run(oracleBin, "inference add --latin-name "+latin(i)+" --display-name p --format anthropic --api-base-url https://x.example --api-key sk"); r.code != 0 {
 					w.t.Fatal(r)
 				}
 			}
 			ids = make([]string, racers)
 			for _, p := range providers(w) {
 				name, id, _ := strings.Cut(p, "=")
-				var i int
-				fmt.Sscanf(name, "p%d", &i)
-				ids[i] = id
+				ids[name[1]-'a'] = id
 			}
 		},
 		line: func(i int) string { return "inference delete --yes " + ids[i] },
@@ -263,6 +273,9 @@ func TestConcurrent(t *testing.T) {
 			for _, mix := range slices.Backward(mixes) {
 				for round := range rounds {
 					w := newWorld(t)
+					if strings.HasPrefix(rc.name, "mcp") || strings.HasPrefix(rc.name, "sub-agent") {
+						w.sidestep()
+					}
 					rc.setup(w)
 					results := w.race(mix.bins, rc.line)
 					r.cases++
@@ -289,7 +302,21 @@ func TestConcurrent(t *testing.T) {
 						}
 					}
 					scratch = append(scratch, v.leftovers...)
+					var broken error
+					if rc.intact != nil {
+						broken = rc.intact(w)
+					}
 					w.close()
+					if rc.shared != "" {
+						if len(lost)+len(failed)+len(scratch) > 0 || broken != nil {
+							r.note(fmt.Sprintf("shared with Rust (%s): %s, %s: %d lost, %d failed, %d scratch, corrupted %t",
+								rc.shared, rc.name, mix.name, len(lost), len(failed), len(scratch), broken != nil), where)
+						}
+						continue
+					}
+					if broken != nil {
+						r.fail(where, "corrupted: %v", broken)
+					}
 					if mix.name == "rust" {
 						if len(lost) > 0 {
 							rustLost = true

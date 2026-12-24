@@ -53,6 +53,12 @@ func TestMain(m *testing.M) {
 	// A runner may start us with Ctrl+C ignored, which children inherit and
 	// no signal would then reach.
 	kernel32.NewProc("SetConsoleCtrlHandler").Call(0, 0)
+	// An elevated MSYS shell hands down enabled backup privileges, and Go opens
+	// files with backup semantics: with them on, no ACL or share mode stops it.
+	// TestBackupPrivilege covers that case on purpose.
+	if were := privileges(false); len(were) > 0 {
+		fmt.Fprintln(os.Stderr, "winfail: disabled privileges the shell had enabled: "+strings.Join(were, ", "))
+	}
 	for _, path := range profilePaths() {
 		if _, err := os.Lstat(path); err == nil {
 			fail("refusing to use the real profile: " + path + " already exists")

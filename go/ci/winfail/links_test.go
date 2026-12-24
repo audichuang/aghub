@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/inference"
 )
 
 // linked puts the state a command runs on behind a link, or breaks one.
@@ -127,7 +129,8 @@ func TestLinks(t *testing.T) {
 			}{{files, fileLinks}, {dirs, dirLinks}} {
 				for _, target := range group.targets {
 					// The database is not something anyone links.
-					if target == "~" || target == "$D/inference.db" || target == "$W" {
+					if target == "~" || target == "$D/"+inference.FileName || target == "$W" ||
+						strings.HasPrefix(ref.before[target], "link ") {
 						continue
 					}
 					for _, kind := range group.kinds {
@@ -137,16 +140,22 @@ func TestLinks(t *testing.T) {
 								return
 							}
 							away := filepath.Join(w.root, "elsewhere", "moved")
-							if kind.other {
-								away = other + "elsewhere"
+							outside := ""
+							switch {
+							case kind.other:
+								outside = other + "elsewhere"
+							case filepath.VolumeName(path) != filepath.VolumeName(away):
+								// The profile is on C:, the world is not, and a
+								// relative or hard link cannot cross.
+								outside = filepath.VolumeName(path) + `\winfail-moved`
+							}
+							if outside != "" {
+								away = outside
 								remove(away)
 								w.extra = append(w.extra, away)
 								w.undo = append(w.undo, func() { remove(away) })
 							}
-							// A folder that is already a link stays one.
-							if info, err := os.Lstat(path); err == nil && (info.IsDir() || info.Mode().IsRegular()) {
-								kind.make(path, away)
-							}
+							kind.make(path, away)
 						})
 					}
 				}

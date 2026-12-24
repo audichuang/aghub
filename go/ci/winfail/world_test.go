@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	gopath "path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -355,11 +356,20 @@ type verdict struct {
 	old, new  bool     // every file is the old, or the new, version
 }
 
+// resolved spells a relative link as the absolute one it stands for: a build
+// that falls back to a junction reaches the same place.
+func resolved(name, entry string) string {
+	if target, ok := strings.CutPrefix(entry, "link "); ok && strings.HasPrefix(target, "..") {
+		return "link " + gopath.Join(gopath.Dir(name), target)
+	}
+	return entry
+}
+
 func judge(before, clean, after tree) verdict {
 	var v verdict
 	v.old, v.new = true, true
 	for _, path := range slices.Sorted(maps.Keys(union(before, clean, after))) {
-		was, will, is := before[path], clean[path], after[path]
+		was, will, is := resolved(path, before[path]), resolved(path, clean[path]), resolved(path, after[path])
 		if is == "dir" || (is == "" && (was == "dir" || will == "dir")) {
 			continue
 		}
