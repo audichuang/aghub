@@ -4,16 +4,13 @@ package skills
 // needs: every agent, no single-agent keep rules.
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
@@ -115,48 +112,16 @@ func gitKeeps(dir, root string) string {
 	if err != nil || !info.IsDir() || isLink(dir) || !strictlyContained(dir, allowedRoots(nil, root)) {
 		return ""
 	}
-	parent, _ := splitLeaf(dir)
-	// Without a repository above, decided without git, so that a missing
-	// binary refuses nothing.
-	inRepository := false
-	for at := parent; at != ""; {
-		if paths.Exists(paths.Join(at, ".git")) {
-			inRepository = true
-			break
-		}
-		next, _ := splitLeaf(at)
-		if next == at {
-			break
-		}
-		at = next
-	}
-	if !inRepository {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), gitProbeTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", parent, "ls-files", "--error-unmatch", "--", dir)
-	cmd.WaitDelay = time.Second
-	// Inherited variables would make git answer for another repository.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
-		name, _, _ := strings.Cut(v, "=")
-		return slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
-			"GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"}, name)
-	})
-	err = cmd.Run()
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
+	switch gitTracked(dir) {
+	case gitYes:
 		return dir + " is tracked by git, so deleting it is refused; keep authoring it there, or untrack it deliberately with `git rm -r --cached " +
 			dir + "` (and commit that), then delete again"
-	case errors.As(err, &exit) && exit.ExitCode() == 1 && ctx.Err() == nil:
+	case gitNo:
 		return ""
 	}
 	return "could not tell whether git tracks " + dir + " (git missing, unusable repository or timed out), so deleting it is refused; " +
 		"fix git for that repository and delete again, or remove the directory yourself"
 }
-
-const gitProbeTimeout = 10 * time.Second
 
 // chainPasses reports whether link, or its chain of targets, steps on one of links.
 func chainPasses(link string, links []string) bool {

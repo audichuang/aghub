@@ -359,6 +359,7 @@ func gitTracked(path string) gitAnswer {
 	ctx, cancel := context.WithTimeout(context.Background(), gitProbeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", trimSeparators(parent), "ls-files", "--error-unmatch", "--", path)
+	cmd.WaitDelay = time.Second // a grandchild may hold the pipes open
 	// git hooks set these; inherited, they make git answer for another repository.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
 		key, _, _ := strings.Cut(v, "=")
