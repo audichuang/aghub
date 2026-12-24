@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
@@ -27,14 +28,28 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 		}
 		paths = append(paths, found...)
 	}
+	fset := token.NewFileSet()
+	// The keys a "//keys: a b" comment names, by file and line.
+	noted := map[string][]string{}
+	line := func(p token.Pos) string {
+		at := fset.Position(p)
+		return at.Filename + ":" + strconv.Itoa(at.Line)
+	}
 	var files []*ast.File
 	for _, p := range paths {
-		f, err := parser.ParseFile(token.NewFileSet(), p, nil, 0)
+		f, err := parser.ParseFile(fset, p, nil, parser.ParseComments)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if f.Name.Name != "app_test" && !regexp.MustCompile(`_test\.go$`).MatchString(p) {
 			files = append(files, f)
+			for _, group := range f.Comments {
+				for _, c := range group.List {
+					if keys, ok := strings.CutPrefix(c.Text, "//keys:"); ok {
+						noted[line(c.Pos())] = strings.Fields(keys)
+					}
+				}
+			}
 		}
 	}
 	lit := func(e ast.Expr) (string, bool) {
@@ -53,13 +68,18 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 			dynamic[source] = append(dynamic[source], s)
 		}
 	}
+	// A local variable is told apart by its package, or the keys of one page
+	// would be tried on the calls of another.
+	local := func(f *ast.File, name string) string {
+		return filepath.Dir(fset.Position(f.Pos()).Filename) + "\x00" + name
+	}
 	for _, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.AssignStmt:
 				for i, l := range n.Lhs {
 					if id, ok := l.(*ast.Ident); ok && (id.Name == "key" || id.Name == "tip") && i < len(n.Rhs) {
-						add(id.Name, n.Rhs[i])
+						add(local(f, id.Name), n.Rhs[i])
 					}
 				}
 			case *ast.CallExpr:
@@ -92,27 +112,27 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 			if sel, ok := call.Fun.(*ast.SelectorExpr); !ok || sel.Sel.Name != "T" {
 				return true
 			}
-			var keys []string
+			keys := noted[line(call.Pos())]
 			switch arg := call.Args[0].(type) {
 			case *ast.BasicLit:
 				s, _ := lit(arg)
 				keys = []string{s}
 			case *ast.Ident:
-				keys = dynamic[arg.Name]
+				keys = slices.Concat(keys, dynamic[arg.Name], dynamic[local(f, arg.Name)])
 			case *ast.CallExpr:
 				switch fun := arg.Fun.(type) {
 				case *ast.Ident:
-					keys = dynamic[fun.Name]
+					keys = append(keys, dynamic[fun.Name]...)
 				case *ast.SelectorExpr:
-					keys = dynamic[fun.Sel.Name]
+					keys = append(keys, dynamic[fun.Sel.Name]...)
 				}
 			case *ast.SelectorExpr:
 				if x, ok := arg.X.(*ast.Ident); ok {
-					keys = dynamic[x.Name+"."+arg.Sel.Name]
+					keys = append(keys, dynamic[x.Name+"."+arg.Sel.Name]...)
 				}
 			}
 			if len(keys) == 0 {
-				t.Errorf("a T call takes its key from somewhere this test does not read: %#v", call.Args[0])
+				t.Errorf("%s: this test cannot read where the key comes from; end the line with \"//keys: \" and every key it can be", line(call.Pos()))
 			}
 			var filled []string
 			for i := 1; i < len(call.Args); i += 2 {

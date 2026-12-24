@@ -12,7 +12,7 @@ import (
 
 func TestRoutes(t *testing.T) {
 	m, tt := open(t, stub.New(stub.Options{}))
-	at := func(path, want, text string) {
+	at := func(path, want string) {
 		t.Helper()
 		m.Navigate(path)
 		if err := m.Settle(tt, nil); err != nil {
@@ -21,23 +21,22 @@ func TestRoutes(t *testing.T) {
 		if m.Location() != want {
 			t.Errorf("%s ends at %s, want %s", path, m.Location(), want)
 		}
-		if text != "" && !tt.HasText(text) {
-			t.Errorf("%s does not show %q: %q", path, text, tt.Texts())
-		}
 	}
-	for path, title := range map[string]string{
-		"/mcp?server=github": "mcpServers", "/inference-providers": "inferenceProviders", "/sub-agents": "subAgents",
-		"/coverage": "coverage", "/cc-plugins": "claudeCodePlugins", "/settings?tab=skills": "settings",
-		"/skills-sh": "skillsSh", "/skills-sh/search?q=pdf": "skillsSh",
+	// Staying there is the proof: a path no route takes goes to the default
+	// page. What the pages show is for their own tests, so that porting one
+	// needs no edit here.
+	for _, path := range []string{
+		"/mcp?server=github", "/inference-providers", "/sub-agents", "/coverage", "/cc-plugins",
+		"/settings?tab=skills", "/skills-sh", "/skills-sh/search?q=pdf",
 	} {
-		at(path, path, m.t.T(title))
+		at(path, path)
 	}
-	at("/skills-sh/search?q=p", "/skills-sh", "Not ported yet")
+	at("/skills-sh/search?q=p", "/skills-sh")
 	// The default is the first page the sidebar shows, as in the React app.
-	at("/", "/mcp", "Not ported yet")
-	at("/nowhere", "/mcp", "Not ported yet")
-	at("/skills?skill=docx", "/skills?skill=docx", "anthropics/skills")
-	if m.Selected() != "docx" {
+	at("/", "/mcp")
+	at("/nowhere", "/mcp")
+	at("/skills?skill=docx", "/skills?skill=docx")
+	if m.Selected() != "docx" || !tt.HasText("anthropics/skills") {
 		t.Errorf("?skill= selected %q", m.Selected())
 	}
 	if err := tt.Click("aghub-cli"); err != nil {
@@ -47,6 +46,17 @@ func TestRoutes(t *testing.T) {
 	if m.Location() != "/skills?skill=aghub-cli" {
 		t.Errorf("a selection is at %s", m.Location())
 	}
+}
+
+// inSidebar finds a control of the sidebar by its name: a page may well show one
+// of the same name.
+func inSidebar(tt *ui.Tester, name string) (ui.Point, bool) {
+	for _, n := range tt.AccessAll() {
+		if n.Focusable && n.Name == name && n.Bounds.W > 0 && n.Bounds.X+n.Bounds.W <= 240 {
+			return n.Bounds.Center(), true
+		}
+	}
+	return ui.Point{}, false
 }
 
 func TestSidebarAndProjects(t *testing.T) {
@@ -60,6 +70,16 @@ func TestSidebarAndProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	shows := func(name string) bool { _, ok := inSidebar(tt, name); return ok }
+	click := func(name string) {
+		t.Helper()
+		p, ok := inSidebar(tt, name)
+		if !ok {
+			t.Fatalf("no %q in the sidebar: %q", name, tt.Texts())
+		}
+		tt.ClickAt(p)
+		do(nil)
+	}
 	items := logic.DefaultSidebarItems()
 	for i := range items {
 		items[i].Visible = items[i].ID == "skills" || items[i].ID == "coverage"
@@ -67,7 +87,7 @@ func TestSidebarAndProjects(t *testing.T) {
 	do(m.env.Store.SaveSidebarItems(items))
 	m.env.Queries.Invalidate(nil, true)
 	do(nil)
-	if tt.HasText(m.t.T("mcpServers")) || !tt.HasText(m.t.T("coverage")) {
+	if shows(m.t.T("mcpServers")) || !shows(m.t.T("coverage")) {
 		t.Errorf("hidden pages show: %q", tt.Texts())
 	}
 	m.Navigate("/")
@@ -80,7 +100,7 @@ func TestSidebarAndProjects(t *testing.T) {
 	do(err)
 	m.env.Queries.ProjectsChanged(logic.LocalConnectionID)
 	do(nil)
-	do(tt.Click("demo-app"))
+	click("demo-app")
 	if m.Location() != "/projects/"+project.ID {
 		t.Errorf("the project is at %s", m.Location())
 	}
@@ -106,9 +126,14 @@ func TestSidebarAndProjects(t *testing.T) {
 
 	m.Navigate("/settings")
 	do(nil)
-	do(tt.Click(m.t.T("actions")))
-	do(tt.Click(m.t.T("remove")))
-	if left, err := m.env.Store.Projects(logic.LocalConnectionID); err != nil || len(left) != 0 || tt.HasText("demo-app") {
+	click(m.t.T("actions"))
+	remove, ok := tt.AccessByRole(ui.RoleMenuItem, m.t.T("remove"))
+	if !ok {
+		t.Fatalf("the project's menu did not open: %q", tt.Texts())
+	}
+	tt.ClickAt(remove.Bounds.Center())
+	do(nil)
+	if left, err := m.env.Store.Projects(logic.LocalConnectionID); err != nil || len(left) != 0 || shows("demo-app") {
 		t.Errorf("after removing: %v %v, %q", left, err, tt.Texts())
 	}
 
@@ -116,8 +141,11 @@ func TestSidebarAndProjects(t *testing.T) {
 	do(err)
 	m.env.Queries.ProjectsChanged(logic.LocalConnectionID)
 	do(nil)
-	do(tt.Click(m.t.T("projects")))
-	if tt.HasText(other.Name) {
+	if !shows(other.Name) {
+		t.Fatalf("the added project does not show: %q", tt.Texts())
+	}
+	click(m.t.T("projects"))
+	if shows(other.Name) {
 		t.Error("the project list did not close")
 	}
 }
