@@ -54,6 +54,7 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 
 MyGo 沒有的，與因此和現在不同的地方：
 
+- 首次開窗不會收進工作區（只收還原的視窗），150% 的 1080 列螢幕會蓋住工作列：Windows 上 `platform.Attach` 自己縮。
 - 系統匣沒有雙擊事件：500 毫秒內兩次左鍵單擊算雙擊，不讀使用者的雙擊速度。
 - 分不出最小化是按鈕還是 Win+D／Win+M／工作列：Windows 上全部收進系統匣（Tauri 版只有自繪的最小化鈕會）。
 - macOS 的深層連結靠 .app 的宣告，`go build` 的執行檔收不到。打包設定在 `ci/macos/mygo.json`，指令見 `go-desktop.yml`；產出的

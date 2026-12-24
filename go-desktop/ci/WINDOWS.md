@@ -20,19 +20,22 @@ artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL�
 | 視窗還原   | 最小化進系統匣後退出，下次回到同一位置大小；最大化經系統匣與重啟都保持                             |
 | 系統匣退出 | 程序結束、結束碼 0                                                                                 |
 | 主題與語言 | 沿用 Tauri 版 `store.json` 的深色與繁中                                                            |
-| 畫面       | 100% 頁面 1200x800；150% 收進工作區、版面沒破；搜尋框打 `doc`、`技能` 有過濾                       |
+| 畫面       | 100% 頁面 1200x800；150% 首次開窗 1805x999，在 1920x1008 工作區內；搜尋框打 `doc`、`技能` 有過濾   |
+| 中文字型   | 不帶 `-lang` 與 `-lang zh-Hant` 的搜尋框打 `直骨，。`，截圖 0 像素差                               |
 
 視窗約 0.2 秒出現，工作集 64-88 MB。
 
 ## 字型
 
 - 沒指定語言的中文，不處理時是日文字型（`ja-JP`，Yu Gothic UI）；經 `platform.TagChinese` 後畫得和 `zh-Hant` 一樣。
+- workflow 另編一個拿掉 `TagChinese` 的 `aghub-untagged.exe`，同一張截圖差 308 像素，證明真 exe 的字型檢查會失敗。
 - `zh-Hant` 是 Microsoft JhengHei、`zh-Hans` 是 Microsoft YaHei（逐字比對 0 像素差）。`ci/probe` 不符會讓 CI 失敗。
 
 ## 這次在 runner 上發現的
 
-- 產品行為沒有發現缺陷。紅的兩項都在測試：全選寫死 `Super+A`（Windows 要 `Ctrl+A`）、`TestURLScheme` 沒關記錄檔就刪暫存
-  目錄。兩項已修。
+- 150% 首次開窗高 1097px，蓋住工作列、超出 1080 列的螢幕（MyGo 只替還原的視窗收進工作區）。已修，smoke 每種縮放都
+  檢查視窗不大於工作區。Tauri 版沒有自己收尺寸，是否一樣超出沒實測。
+- 紅的兩項在測試：全選寫死 `Super+A`（Windows 要 `Ctrl+A`）、`TestURLScheme` 沒關記錄檔就刪暫存目錄。已修。
 - 仍有的差異：標題列按鈕是 MyGo 內建樣子（寬 46 DIP，React 版 48px）；toast 是 MyGo 樣子，會蓋到下方按鈕。
 
 ## runner 看不到的
