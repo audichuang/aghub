@@ -182,28 +182,60 @@ func TestLockPaths(t *testing.T) {
 // Interop with the released Rust binary: set AGHUB_ORACLE to its path.
 func TestInteropWithRust(t *testing.T) {
 	oracle := os.Getenv("AGHUB_ORACLE")
-	if oracle == "" || runtime.GOOS == "windows" {
+	if oracle == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("AGHUB_ORACLE is not set")
+		}
 		t.Skip("set AGHUB_ORACLE to the released aghub-cli")
 	}
-	home := t.TempDir()
-	env := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "XDG_CONFIG_HOME=" + home + "/config",
-		"XDG_DATA_HOME=" + home + "/data", "XDG_STATE_HOME=" + home + "/state", "AGHUB_DATA_DIR=" + home + "/aghub"}
-	t.Setenv("XDG_STATE_HOME", home+"/state")
+	t.Run("project", func(t *testing.T) { interop(t, oracle, false) })
+	// A global install writes into the home, which on Windows is always the
+	// real profile (Known Folder API) that internal/parity owns meanwhile.
+	if runtime.GOOS != "windows" {
+		t.Run("global", func(t *testing.T) { interop(t, oracle, true) })
+	}
+}
+
+// interop proves one lock excludes in both directions between this build and
+// the Rust one.
+func interop(t *testing.T, oracle string, global bool) {
+	home, project := t.TempDir(), t.TempDir()
+	must(t, os.Mkdir(filepath.Join(project, ".claude"), 0o755))
+	env := []string{"HOME=" + home, "USERPROFILE=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"),
+		"XDG_DATA_HOME=" + filepath.Join(home, "data"), "XDG_STATE_HOME=" + filepath.Join(home, "state"),
+		"AGHUB_DATA_DIR=" + filepath.Join(home, "aghub")}
+	if runtime.GOOS == "windows" {
+		env = append(env, "PATH="+filepath.Join(os.Getenv("SystemRoot"), "System32"))
+		for _, key := range []string{"SystemRoot", "TEMP", "TMP"} {
+			env = append(env, key+"="+os.Getenv(key))
+		}
+	} else {
+		env = append(env, "PATH=/usr/bin:/bin")
+	}
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	scope, flag, dir := Project(project), "-p", project
+	if global {
+		scope, flag, dir = Global, "-g", home
+	}
 	source := filepath.Join(t.TempDir(), "interop")
 	put(t, filepath.Join(source, "SKILL.md"), "---\nname: interop\ndescription: lock interop probe\n---\n")
 	add := func() *exec.Cmd {
-		cmd := exec.Command(oracle, "-g", "-a", "claude", "add", "skill", "--from", source)
-		cmd.Env, cmd.Dir = env, home
+		cmd := exec.Command(oracle, flag, "-a", "claude", "add", "skill", "--from", source)
+		cmd.Env, cmd.Dir = env, dir
 		return cmd
+	}
+	wouldBlock := func(err error) bool {
+		var own *Error
+		return errors.As(err, &own) && own.Kind == KindWouldBlock
 	}
 
 	// Go holds, Rust is refused after its own 10s bound.
-	g, err := Acquire("interop", Global)
+	g, err := Acquire("interop", scope)
 	must(t, err)
 	started := time.Now()
 	out, err := add().CombinedOutput()
 	g.Release()
-	t.Logf("Go holds %s; oracle after %v: %v\n%s", Global.LockPath(), time.Since(started).Round(time.Millisecond), err, out)
+	t.Logf("Go holds %s; oracle after %v: %v\n%s", scope.LockPath(), time.Since(started).Round(time.Millisecond), err, out)
 	if err == nil || !strings.Contains(string(out), "another aghub mutation is still in progress") {
 		t.Fatal("the Rust process did not respect the Go lock")
 	}
@@ -214,33 +246,37 @@ func TestInteropWithRust(t *testing.T) {
 	put(t, big, "")
 	must(t, os.Truncate(big, 200<<20))
 	cmd := add()
+	var output strings.Builder
+	cmd.Stdout, cmd.Stderr = &output, &output
 	must(t, cmd.Start())
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
+	t.Cleanup(func() { cmd.Process.Kill() }) // a failure may leave it frozen
 	for {
 		select {
 		case err := <-exited:
-			t.Fatalf("oracle finished (%v) before it was seen holding the lock", err)
+			t.Fatalf("oracle finished (%v) before it was seen holding the lock\n%s", err, output.String())
 		default:
 		}
-		probe, err := AcquireTimeout("probe", 0, Global)
-		if err != nil {
+		probe, err := AcquireTimeout("probe", 0, scope)
+		if wouldBlock(err) {
 			break
 		}
+		must(t, err)
 		probe.Release()
 		time.Sleep(time.Millisecond)
 	}
-	must(t, cmd.Process.Signal(stopSignal))
-	_, err = AcquireTimeout("interop", 500*time.Millisecond, Global)
+	must(t, freeze(cmd.Process))
+	_, err = AcquireTimeout("interop", 500*time.Millisecond, scope)
 	t.Logf("oracle (pid %d) frozen while holding; Go: %v", cmd.Process.Pid, err)
-	must(t, cmd.Process.Signal(contSignal))
-	if err == nil {
-		t.Fatal("Go acquired a lock the Rust process holds")
+	must(t, thaw(cmd.Process))
+	if !wouldBlock(err) {
+		t.Fatal("Go was not refused a lock the Rust process holds")
 	}
-	after, err := Acquire("after", Global)
+	after, err := Acquire("after", scope)
 	must(t, err)
 	after.Release()
 	if err := <-exited; err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v\n%s", err, output.String())
 	}
 }

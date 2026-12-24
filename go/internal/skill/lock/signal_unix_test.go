@@ -2,6 +2,10 @@
 
 package lock
 
-import "syscall"
+import (
+	"os"
+	"syscall"
+)
 
-var stopSignal, contSignal = syscall.SIGSTOP, syscall.SIGCONT
+func freeze(p *os.Process) error { return p.Signal(syscall.SIGSTOP) }
+func thaw(p *os.Process) error   { return p.Signal(syscall.SIGCONT) }
