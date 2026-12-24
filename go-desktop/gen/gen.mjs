@@ -5,7 +5,13 @@
 //
 // Locales need only node (>= 22.18, which strips types). Icons also need that
 // directory's node_modules (bun install) and are skipped without it.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	globSync,
+	mkdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -56,50 +62,26 @@ const svg = (component) => {
 	return markup + "\n";
 };
 
+// Every heroicon the app imports: the solid ones by their name, the outline
+// ones with "Outline" after it.
 const icons = {};
-for (const name of [
-	"ArrowPath",
-	"ArrowTopRightOnSquare",
-	"BookOpen",
-	"CheckCircle",
-	"ChevronDown",
-	"ChevronRight",
-	"ChevronUp",
-	"ChevronUpDown",
-	"CodeBracket",
-	"Cog6Tooth",
-	"ComputerDesktop",
-	"CpuChip",
-	"Document",
-	"EllipsisVertical",
-	"ExclamationTriangle",
-	"Eye",
-	"Folder",
-	"GlobeAlt",
-	"Hashtag",
-	"Key",
-	"Link",
-	"LockClosed",
-	"MagnifyingGlass",
-	"Moon",
-	"Plus",
-	"PuzzlePiece",
-	"QuestionMarkCircle",
-	"RectangleStack",
-	"Server",
-	"SquaresPlus",
-	"Star",
-	"Sun",
-	"TableCells",
-	"Tag",
-	"Trash",
-	"UserGroup",
-	"Users",
-	"XMark",
-]) {
-	icons[name] = svg(solid[`${name}Icon`]);
+for (const file of globSync("src/**/*.{ts,tsx}", { cwd: desktop })) {
+	const source = readFileSync(path.join(desktop, file), "utf8");
+	for (const [, names, set] of source.matchAll(
+		/import\s*\{([^}]*)\}\s*from\s*"@heroicons\/react\/24\/(solid|outline)"/g,
+	)) {
+		for (const [icon] of names.matchAll(/\b\w+Icon\b/g)) {
+			const component = (set === "solid" ? solid : outline)[icon];
+			if (component)
+				icons[icon.replace(/Icon$/, set === "solid" ? "" : "Outline")] =
+					svg(component);
+		}
+	}
 }
-icons.StarOutline = svg(outline.StarIcon);
+// What a row of the app turns its outline chevron to when open.
+icons.ChevronUpOutline = svg(outline.ChevronUpIcon);
+// Check is HeroUI's own glyph, below.
+icons.CheckMark = icons.Check;
 icons.SelectChevron = svg(heroui.IconChevronDown);
 icons.SelectChevronUp = svg(heroui.IconChevronUp);
 icons.StepMinus = svg(heroui.IconMinus);
