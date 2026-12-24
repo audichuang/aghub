@@ -64,7 +64,7 @@ func helper() (int, bool) {
 		}
 		// Listed only once everything else of the add is done.
 		if strings.HasPrefix(line, "plugin marketplace add ") {
-			if err := os.WriteFile(added, []byte("y"), 0o644); err != nil {
+			if err := os.WriteFile(added, nil, 0o644); err != nil {
 				os.Stderr.WriteString(err.Error())
 				return 1, true
 			}
