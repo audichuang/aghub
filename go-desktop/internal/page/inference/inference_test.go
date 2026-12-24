@@ -116,10 +116,9 @@ func (s screen) press(name string, roles ...ui.AccessRole) {
 	if len(roles) == 0 {
 		roles = []ui.AccessRole{ui.RoleButton}
 	}
-	n, ok := s.node(name, roles...)
-	if !ok {
-		s.t.Fatalf("no %q: %+v", name, s.AccessAll())
-	}
+	// What it is on may still be loading.
+	s.wait(name, func() bool { _, ok := s.node(name, roles...); return ok })
+	n, _ := s.node(name, roles...)
 	s.ClickAt(n.Bounds.Center())
 	s.Advance(500 * time.Millisecond)
 }
