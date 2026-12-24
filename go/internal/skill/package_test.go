@@ -133,3 +133,25 @@ func TestMangledName(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// Expected values are Rust's Path::new(name).parent().
+func TestArchiveParent(t *testing.T) {
+	for name, want := range map[string]string{
+		"SKILL.md": "", "my-SKILL.md": "", "a/SKILL.md": "a", "a//SKILL.md": "a", "a/./SKILL.md": "a", "a/././/SKILL.md": "a",
+		"a/b/SKILL.md": "a/b", "a./SKILL.md": "a.", "../SKILL.md": "..", "a/../SKILL.md": "a/..", "./SKILL.md": ".", ".//SKILL.md": ".",
+		"././SKILL.md": ".", "/SKILL.md": "/", "//SKILL.md": "/", "/./SKILL.md": "/", "/a/SKILL.md": "/a", "a//b/SKILL.md": "a//b",
+	} {
+		if got := archiveParent(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// The root prefix of an absolute SKILL.md is "//", so nothing is listed.
+func TestAbsoluteSkillMDListsNoResources(t *testing.T) {
+	s, err := ParseSkillFile(writeZip(t, "/SKILL.md", md("ab"), "scripts/x.sh", "x", "/scripts/y.sh", "y", "//scripts/z.sh", "z"))
+	must(t, err)
+	if !slices.Equal(s.Scripts, []string{"scripts/z.sh"}) {
+		t.Errorf("%q", s.Scripts)
+	}
+}

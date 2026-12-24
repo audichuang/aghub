@@ -361,6 +361,25 @@ func ReadSkillMD(skillFile string) (string, error) {
 	return content, err
 }
 
+// archiveParent is Rust's Path::parent of an entry name that ends in a normal
+// component. It drops repeated separators and "." at the end but keeps the root,
+// so for "/SKILL.md" the caller looks for "//", which matches nothing.
+func archiveParent(name string) string {
+	root := len(filepath.VolumeName(name))
+	if root < len(name) && os.IsPathSeparator(name[root]) ||
+		root+1 < len(name) && name[root] == '.' && os.IsPathSeparator(name[root+1]) {
+		root++
+	}
+	i := len(name)
+	for i > root && !os.IsPathSeparator(name[i-1]) {
+		i--
+	}
+	for i > root && (os.IsPathSeparator(name[i-1]) || name[i-1] == '.' && (i-1 == root || os.IsPathSeparator(name[i-2]))) {
+		i--
+	}
+	return name[:i]
+}
+
 // ParseSkillFile parses a .skill or .zip package.
 func ParseSkillFile(path string) (Skill, error) {
 	if !exists(path) {
@@ -380,8 +399,8 @@ func ParseSkillFile(path string) (Skill, error) {
 	}
 	s.Source = Source{SourceSkillFile, path}
 
-	prefix := name[:max(strings.LastIndexByte(name, '/'), 0)]
-	if prefix = strings.TrimRight(prefix, "/"); prefix != "" {
+	prefix := archiveParent(name)
+	if prefix != "" {
 		prefix += "/"
 	}
 	for _, e := range entries {
