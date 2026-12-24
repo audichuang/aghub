@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"bytes"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"

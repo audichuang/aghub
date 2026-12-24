@@ -291,8 +291,3 @@ func (a *app) preflight(cmd *cobra.Command) (*Context, error) {
 	}
 	return c, nil
 }
-
-// stub is the handler of every command that is not ported yet.
-func stub(c *Context, _ []string) error {
-	return fmt.Errorf("`aghub-cli %s` is not implemented in the Go build yet", c.Path)
-}
