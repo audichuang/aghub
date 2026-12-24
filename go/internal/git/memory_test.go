@@ -4,6 +4,13 @@ package git
 // its responses on the fly, so the heap measured is the library's own.
 //
 //	go test -run '^$' -bench Memory -benchtime 1x ./internal/git
+//
+// Peak RSS is a per-process high-water mark, so measure one scenario per run
+// (the loopback server is included):
+//
+//	go test -c -o /tmp/git.test ./internal/git
+//	/usr/bin/time -l /tmp/git.test -test.run '^$' -test.benchtime 1x \
+//		-test.bench 'Memory$/^13sources$'    # GNU time: -v
 
 import (
 	"bufio"
