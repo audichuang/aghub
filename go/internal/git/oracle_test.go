@@ -69,6 +69,8 @@ func TestResolveURLShapes(t *testing.T) {
 		{"https://github.com/o/r^{}", "o/r%5E%7B%7D", "https://github.com/o/r%5E%7B%7D", "github.com"},
 		{"https://host/o/r^", "o/r%5E", "https://host/o/r%5E", "host"},
 		{"https://Bücher.de/o/r", "o/r", "https://xn--bcher-kva.de/o/r", "xn--bcher-kva.de"},
+		{"https://CAFE\u0301.de/o/r", "o/r", "https://xn--caf-dma.de/o/r", "xn--caf-dma.de"},
+		{"https://\uff21\u00adß\u3002de/o/r", "o/r", "https://xn--a-qfa.de/o/r", "xn--a-qfa.de"},
 		{"ssh://[::1]/o/r", "o/r", "ssh://::1/o/r", "::1"},
 		{"[::1]:o/r", "o/r", "[::1]:o/r", "::1"},
 		{"ssh://git@host:0443/o/r", "o/r", "ssh://git@host:443/o/r", "host"},

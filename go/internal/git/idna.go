@@ -1,62 +1,151 @@
 package git
 
 import (
+	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
 
-// domainToASCII is UTS #46 ToASCII as the WHATWG URL parser applies it.
-//
-// shortcut: the mapping covers case, full-width forms, ideographic dots and
-// ignored code points, with no NFC, bidi or joiner checks (those need Unicode
-// tables outside the standard library); revisit if such hosts ever matter.
+// The input limits the idna crate shares with ICU4C.
+const maxPunycodeDecode, maxPunycodeEncode = 2000, 1000
+
+// domainToASCII is UTS #46 ToASCII as the WHATWG URL parser applies it: no
+// hyphen, length or STD3 checks, but the bidi and joiner rules.
 func domainToASCII(domain string) (string, error) {
 	if !utf8.ValidString(domain) {
 		return "", errIDNA
 	}
-	var mapped strings.Builder
-	for _, r := range domain {
-		switch {
-		case r == '\u3002' || r == '\uff0e' || r == '\uff61':
-			r = '.'
-		case r >= '\uff01' && r <= '\uff5e':
-			r -= 0xfee0
-		case r == '\u00ad' || r == '\u200b' || r == '\u2060' || r == '\ufeff' || r >= '\ufe00' && r <= '\ufe0f':
-			continue
-		}
-		if r <= 0x20 || r == 0x7f || r == utf8.RuneError || strings.ContainsRune("#%/:<>?@[\\]^|", r) ||
-			r >= utf8.RuneSelf && (unicode.IsControl(r) || unicode.IsSpace(r)) {
+	// Ordinary hosts do not pay for loading the Unicode data.
+	if lower := strings.ToLower(domain); isASCII(domain) && !strings.Contains(lower, "xn--") {
+		if strings.ContainsFunc(lower, forbiddenInDomain) {
 			return "", errIDNA
 		}
-		mapped.WriteRune(unicode.ToLower(r))
+		return lower, nil
 	}
-	labels := strings.Split(mapped.String(), ".")
-	for i, label := range labels {
-		if rest, ok := strings.CutPrefix(label, "xn--"); ok {
-			if decoded, ok := punycodeDecode(rest); !ok || isASCII(string(decoded)) || !validLabel(decoded) {
-				return "", errIDNA
-			}
-		} else if !isASCII(label) {
-			if !validLabel([]rune(label)) {
-				return "", errIDNA
-			}
-			labels[i] = "xn--" + punycodeEncode([]rune(label))
+	var mapped strings.Builder
+	for _, r := range domain {
+		s, ok := unidata.IDNAMap(r)
+		if !ok {
+			return "", errIDNA
 		}
+		mapped.WriteString(s)
+	}
+	// Only the form after normalizing counts: "\u226f" may be ">" plus a mark.
+	normalized := unidata.NFKC(mapped.String())
+	if strings.ContainsFunc(normalized, forbiddenInDomain) {
+		return "", errIDNA
+	}
+	labels := strings.Split(normalized, ".")
+	decoded := make([][]rune, len(labels))
+	for i, label := range labels {
+		rest, punycode := strings.CutPrefix(label, "xn--")
+		if punycode {
+			var ok bool
+			if len(rest) > maxPunycodeDecode || !isASCII(rest) || rest == "" || strings.HasSuffix(rest, "-") {
+				return "", errIDNA
+			}
+			if decoded[i], ok = punycodeDecode(rest); !ok || !validDecoded(decoded[i]) {
+				return "", errIDNA
+			}
+		} else {
+			decoded[i] = []rune(label)
+		}
+		if punycode || !isASCII(label) {
+			if !validLabel(decoded[i]) {
+				return "", errIDNA
+			}
+			if !punycode {
+				labels[i] = "xn--" + punycodeEncode(decoded[i])
+			}
+		}
+	}
+	if !validBidi(decoded) {
+		return "", errIDNA
 	}
 	return strings.Join(labels, "."), nil
 }
 
-// validLabel reports whether a decoded label holds only code points UTS #46
-// keeps as they are.
+func forbiddenInDomain(r rune) bool {
+	return r <= ' ' || r == 0x7f || strings.ContainsRune("%#/:<>?@[\\]^|", r)
+}
+
+// validDecoded reports whether mapping and normalizing a decoded label again
+// changes nothing.
+func validDecoded(label []rune) bool {
+	return !slices.ContainsFunc(label, func(r rune) bool { return !unidata.IDNAValid(r) }) &&
+		unidata.NFKC(string(label)) == string(label)
+}
+
+// validLabel is the UTS #46 validity check of a non-ASCII label after mapping.
 func validLabel(label []rune) bool {
+	if len(label) > maxPunycodeEncode || unidata.IsMark(label[0]) {
+		return false
+	}
 	for i, r := range label {
-		switch {
-		case i == 0 && unicode.Is(unicode.M, r):
+		if r != '\u200c' && r != '\u200d' || i > 0 && unidata.IsVirama(label[i-1]) {
+			continue
+		}
+		before := slices.Clone(label[:i])
+		slices.Reverse(before)
+		if r == '\u200d' || !joins(before, unidata.JoinLeft) || !joins(label[i+1:], unidata.JoinRight) {
 			return false
-		case r == '\u200c' || r == '\u200d' || r < utf8.RuneSelf:
-		case !unicode.IsGraphic(r) || unicode.IsSpace(r) || unicode.ToLower(r) != r || r == utf8.RuneError ||
-			r == '\u3002' || r >= '\uff01' && r <= '\uff61' || r >= '\ufe00' && r <= '\ufe0f':
+		}
+	}
+	return true
+}
+
+// joins reports whether the first non-transparent rune joins on side.
+func joins(runes []rune, side unidata.JoiningType) bool {
+	for _, r := range runes {
+		if t := unidata.Joining(r); t != unidata.JoinTransparent {
+			return t == side || t == unidata.JoinDual
+		}
+	}
+	return false
+}
+
+// validBidi applies RFC 5893 to every label once one has a right-to-left rune.
+func validBidi(labels [][]rune) bool {
+	const (
+		rtl    = 1<<unidata.BidiR | 1<<unidata.BidiAL
+		arabic = 1 << unidata.BidiAN
+		digit  = 1 << unidata.BidiEN
+		middle = digit | 1<<unidata.BidiES | 1<<unidata.BidiCS | 1<<unidata.BidiET | 1<<unidata.BidiON |
+			1<<unidata.BidiBN | 1<<unidata.BidiNSM
+		ltr = 1 << unidata.BidiL
+	)
+	in := func(r rune, mask int) bool { return 1<<unidata.Bidi(r)&mask != 0 }
+	if !slices.ContainsFunc(labels, func(label []rune) bool {
+		return slices.ContainsFunc(label, func(r rune) bool { return in(r, rtl|arabic) })
+	}) {
+		return true
+	}
+	for _, label := range labels {
+		if len(label) == 0 {
+			continue
+		}
+		allowed, last := ltr|middle, ltr|digit
+		if in(label[0], rtl) {
+			allowed, last = rtl|arabic|middle, rtl|arabic|digit
+		} else if !in(label[0], ltr) {
+			return false
+		}
+		rest := label[1:]
+		for len(rest) > 0 && unidata.Bidi(rest[len(rest)-1]) == unidata.BidiNSM {
+			rest = rest[:len(rest)-1]
+		}
+		seen := 0
+		for _, r := range rest {
+			if !in(r, allowed) {
+				return false
+			}
+			seen |= 1 << unidata.Bidi(r)
+		}
+		if len(rest) > 0 && !in(rest[len(rest)-1], last) || allowed&rtl != 0 && seen&arabic != 0 && seen&digit != 0 {
 			return false
 		}
 	}
@@ -138,7 +227,7 @@ func punycodeEncode(input []rune) string {
 
 func punycodeDecode(input string) ([]rune, bool) {
 	var out []rune
-	if i := strings.LastIndexByte(input, '-'); i >= 0 {
+	if i := strings.LastIndexByte(input, '-'); i > 0 {
 		out, input = []rune(input[:i]), input[i+1:]
 	}
 	n, i, bias := 128, 0, 72
@@ -159,15 +248,17 @@ func punycodeDecode(input string) ([]rune, bool) {
 			default:
 				return nil, false
 			}
-			i += digit * weight
-			t := punyThreshold(k, bias)
-			if i > unicode.MaxRune*64 || weight > unicode.MaxRune*64 {
+			// The Rust decoder counts in u32 and fails on overflow.
+			if i += digit * weight; i > math.MaxUint32 {
 				return nil, false
 			}
+			t := punyThreshold(k, bias)
 			if digit < t {
 				break
 			}
-			weight *= punyBase - t
+			if weight *= punyBase - t; weight > math.MaxUint32 {
+				return nil, false
+			}
 		}
 		points := len(out) + 1
 		bias = punyAdapt(i-old, points, old == 0)

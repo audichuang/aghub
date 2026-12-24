@@ -214,6 +214,14 @@ func deleteCases() []deleteCase {
 			})(s)
 			sqlite(s, "UPDATE inference_providers SET api_base_url = 'https://a.xn--a' WHERE id = '"+idA+"'")
 		}},
+		// It parses only if "xn--cafe-yvc" (decomposed é) skips the NFC check, and
+		// a parsed base URL gains /v1 and stops matching.
+		{name: "opencode denormalized punycode host", setup: func(s *sandbox) {
+			world(func(f *agentFiles) {
+				f.openCode = `{"provider": {"m": {"options": {"baseURL": "https://xn--cafe-yvc.com", "apiKey": "sk-acme"}}, "k": {}}}`
+			})(s)
+			sqlite(s, "UPDATE inference_providers SET api_base_url = 'https://xn--cafe-yvc.com' WHERE id = '"+idA+"'")
+		}},
 		{name: "opencode not an object", setup: world(func(f *agentFiles) { f.openCode = "[]" })},
 		{name: "opencode auth invalid", args: "--json inference delete --yes " + idA, setup: world(func(f *agentFiles) { f.openCodeAuth = "{ nope }" })},
 		{name: "sql delete fails", setup: func(s *sandbox) {

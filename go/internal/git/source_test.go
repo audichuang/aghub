@@ -126,6 +126,24 @@ func TestParseWebURLErrors(t *testing.T) {
 		"https://a.xn--a/v1":   errIDNA,
 		"https://\ue000.com":   errIDNA,
 		"https://xn--ls8h.com": nil,
+		// Not NFC, a mapped code point, and no code point at all.
+		"https://xn--cafe-yvc.com": errIDNA,
+		"https://xn--wba.com":      errIDNA,
+		"https://xn---9ca.com":     errIDNA,
+		"https://xn--a-.com":       errIDNA,
+		"https://\uff58n--é.com":   errIDNA,
+		// A leading mark, joiners in and out of context, bidi rules.
+		"https://\u0301a.com":             errIDNA,
+		"https://a\u200db.com":            errIDNA,
+		"https://\u0915\u094d\u200d.com":  nil,
+		"https://\u0628\u200c\u0628.com":  nil,
+		"https://a\u200c\u0628.com":       errIDNA,
+		"https://\u05d0a.com":             errIDNA,
+		"https://1a.\u05d0":               errIDNA,
+		"https://a1.\u05d0":               nil,
+		"https://\u05d01\u0660\u05d0.com": errIDNA,
+		"https://xn--" + punycodeEncode([]rune(strings.Repeat("é", 1000))): nil,
+		"https://xn--" + punycodeEncode([]rune(strings.Repeat("é", 1001))): errIDNA,
 	} {
 		if _, err := parseWebURL(in); err != want {
 			t.Errorf("%q: %v, want %v", in, err, want)

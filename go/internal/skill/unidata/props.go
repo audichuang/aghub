@@ -20,21 +20,24 @@ type span struct {
 	value             int32
 }
 
-var props = sync.OnceValue(func() map[string][]span {
+var props = sync.OnceValue(func() map[string][]span { return parseSpans(propsData) })
+
+func parseSpans(data string) map[string][]span {
 	out := map[string][]span{}
-	for line := range strings.Lines(propsData) {
+	for line := range strings.Lines(data) {
 		var name string
 		var s span
 		if _, err := fmt.Sscanf(line, "%s %X %X %d %d", &name, &s.first, &s.last, &s.step, &s.value); err != nil {
-			panic("unidata: props.txt: " + err.Error())
+			panic("unidata: property data: " + err.Error())
 		}
 		out[name] = append(out[name], s)
 	}
 	return out
-})
+}
 
-func lookup(name string, r rune) (int32, bool) {
-	spans := props()[name]
+func lookup(name string, r rune) (int32, bool) { return find(props()[name], r) }
+
+func find(spans []span, r rune) (int32, bool) {
 	i, _ := slices.BinarySearchFunc(spans, r, func(s span, r rune) int { return int(s.last - r) })
 	if i == len(spans) || r < spans[i].first || (r-spans[i].first)%spans[i].step != 0 {
 		return 0, false
