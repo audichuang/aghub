@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "agents": [
+    {
+      "name": "pdf",
+      "agent": "claude",
+      "success": true,
+      "error": null
+    },
+    {
+      "name": "pdf",
+      "agent": "codex",
+      "success": true,
+      "error": null
+    }
+  ]
+}
