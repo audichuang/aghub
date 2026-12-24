@@ -59,6 +59,9 @@ func TestRenameRollsBackAFailedRemoval(t *testing.T) {
 	copies := []string{
 		filepath.Join(root, ".claude", "skills", "old-skill"),
 		filepath.Join(root, ".cursor", "skills", "old-skill"),
+		// Found by its declared name, not by the folder's: removed, so it has
+		// to be in the snapshot too.
+		filepath.Join(root, ".claude", "skills", "team", "legacy"),
 	}
 	for _, dir := range copies {
 		put(t, filepath.Join(dir, "SKILL.md"), skillDoc("old-skill", "original"))
