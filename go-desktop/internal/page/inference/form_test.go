@@ -2,7 +2,9 @@ package inference_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -78,7 +80,7 @@ func TestFormatChangeWarns(t *testing.T) {
 		t.Helper()
 		s.press(tr("providerFormat"), ui.RolePopUpButton)
 		s.press(tr(key), ui.RoleListItem) //keys: inferenceFormatAnthropic inferenceFormatOpenAiCompletions
-		s.Advance(200 * 1e6)
+		s.Advance(200 * time.Millisecond)
 	}
 	quiet := func(when string) {
 		t.Helper()
@@ -94,4 +96,76 @@ func TestFormatChangeWarns(t *testing.T) {
 	quiet("for the preset's own format")
 	format("inferenceFormatOpenAiCompletions")
 	s.shows(tr("providerPresetFormatChanged"))
+}
+
+func TestFormCancel(t *testing.T) {
+	s := open(t, stub.Options{})
+	s.press(tr("editInferenceProvider"))
+	s.fill(tr("providerDisplayName"), "OpenAI EU")
+	s.press(tr("cancel"))
+	s.shows("sk-pro**************************Qx9f")
+	if w := s.net.Writes(); len(w) != 0 {
+		t.Errorf("wrote %q", w)
+	}
+}
+
+func TestEnterSubmits(t *testing.T) {
+	s := open(t, stub.Options{})
+	s.press(tr("editInferenceProvider"))
+	// In the models' search field it searches.
+	s.scrollTo(tr("searchProviderModels"))
+	s.fill(tr("searchProviderModels"), "codex")
+	s.Key(0, ui.KeyEnter)
+	s.Advance(500 * time.Millisecond)
+	if s.HasText(tr("confirmInferenceProviderAgentSyncTitle")) {
+		t.Fatalf("a search sent the form: %q", s.Texts())
+	}
+	s.scrollUpTo(tr("revealProviderApiKey"))
+	s.fill(tr("providerApiKey"), "sk-typed-0123456789")
+	s.Key(0, ui.KeyEnter)
+	s.shows(tr("confirmInferenceProviderAgentSyncTitle"))
+
+	s = open(t, stub.Options{})
+	s.row("OpenCode")
+	s.shows("OpenCode Zen")
+	s.press(tr("editOpenCodeProvider"))
+	s.fill(tr("providerName"), "Ollama")
+	s.Key(0, ui.KeyEnter)
+	s.same(s.wrote(1), `PUT /inference/agents/opencode/providers/local-ollama {"name":"Ollama","api_key":null}`)
+}
+
+func TestModelSearchAndUnique(t *testing.T) {
+	s := editModels(t)
+	names := func() (out []string) {
+		for _, n := range s.AccessAll() {
+			if n.Role == ui.RoleTextField && n.Name == tr("providerModelName") {
+				out = append(out, n.Value)
+			}
+		}
+		return out
+	}
+	s.fill(tr("searchProviderModels"), "CODEX")
+	if got := names(); !slices.Equal(got, []string{"gpt-5.2-codex"}) {
+		t.Errorf("found %q", got)
+	}
+	s.fill(tr("searchProviderModels"), "zzzz")
+	s.shows(tr("noProviderModelsMatch"))
+	s.fill(tr("searchProviderModels"), "")
+	s.scrollTo(tr("save"))
+	s.fill(tr("providerModelName"), "GPT-5.2") // the last one, now as the first
+	s.scrollTo(tr("save"))
+	s.press(tr("save"))
+	s.shows(tr("validationProviderModelNameUnique"))
+	if s.HasText(tr("confirmInferenceProviderAgentSyncTitle")) {
+		t.Error("the form was sent")
+	}
+}
+
+func TestBlankModelUnticked(t *testing.T) {
+	s := open(t, stub.Options{})
+	s.press(tr("createInferenceProvider"))
+	s.scrollTo(tr("providerModelName"))
+	s.shows(tr("selectedProviderModelsCount", "selected", 0, "total", 0))
+	s.press(tr("selectProviderModel", "name", tr("providerModelName")), ui.RoleCheckBox)
+	s.shows(tr("selectedProviderModelsCount", "selected", 0, "total", 1))
 }
