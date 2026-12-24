@@ -8,11 +8,13 @@ package api
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -110,6 +112,24 @@ type RepairRequest struct {
 
 func (c *Client) RepairSkills(ctx context.Context, body RepairRequest) (RepairResponse, error) {
 	return post[RepairResponse](ctx, c, "skills/repair", body, repairBudget)
+}
+
+// RepairSkillsNamed repairs names one request after the other and joins the
+// reports; nil names is one bulk repair, as logic.RepairScope answers it.
+func (c *Client) RepairSkillsNamed(ctx context.Context, body RepairRequest, names []string) (RepairResponse, error) {
+	if names == nil {
+		return c.RepairSkills(ctx, body)
+	}
+	all := RepairResponse{DryRun: body.DryRun, Scope: body.Scope, Skills: []RepairReportDto{}}
+	for _, body.Name = range names {
+		part, err := c.RepairSkills(ctx, body)
+		if err != nil {
+			return RepairResponse{}, err
+		}
+		all.Skills = append(all.Skills, part.Skills...)
+		all.Refused = all.Refused || part.Refused
+	}
+	return all, nil
 }
 
 func (c *Client) InstallSkill(ctx context.Context, body InstallSkillRequest) (InstallSkillResponse, error) {
@@ -568,6 +588,43 @@ func (c *Client) InstallPlugin(ctx context.Context, body CCPluginInstallRequest)
 
 func (c *Client) UninstallPlugin(ctx context.Context, body CCPluginUninstallRequest) (CCPluginUninstallResponse, error) {
 	return post[CCPluginUninstallResponse](ctx, c, "plugins/uninstall", body, 60*time.Second)
+}
+
+// ReinstallPlugin uninstalls and installs. A failure may leave it uninstalled.
+func (c *Client) ReinstallPlugin(ctx context.Context, id, scope string, keepData bool) (CCPluginInstallResponse, error) {
+	if _, err := c.UninstallPlugin(ctx, CCPluginUninstallRequest{PluginID: id, Scope: scope, KeepData: keepData}); err != nil {
+		return CCPluginInstallResponse{}, err
+	}
+	return c.InstallPlugin(ctx, CCPluginInstallRequest{PluginID: id, Scope: scope})
+}
+
+// UninstallPlugins removes every plugin from each of its scopes, all at once.
+// One failure stops none of the others; the error names each.
+func (c *Client) UninstallPlugins(ctx context.Context, plugins []CCPluginResponse) error {
+	var requests []CCPluginUninstallRequest
+	for _, p := range plugins {
+		for _, s := range p.Scopes {
+			if r := (CCPluginUninstallRequest{PluginID: p.ID, Scope: s.Scope}); !slices.Contains(requests, r) {
+				requests = append(requests, r)
+			}
+		}
+	}
+	errs := make([]error, len(requests))
+	var wait sync.WaitGroup
+	for i, r := range requests {
+		wait.Go(func() { _, errs[i] = c.UninstallPlugin(ctx, r) })
+	}
+	wait.Wait()
+	var failures []string
+	for i, err := range errs {
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s (%s): %s", requests[i].PluginID, requests[i].Scope, err))
+		}
+	}
+	if len(failures) > 0 {
+		return errors.New(strings.Join(failures, "; "))
+	}
+	return nil
 }
 
 func (c *Client) UpdatePlugin(ctx context.Context, body CCPluginUpdateRequest) (CCPluginUpdateResponse, error) {

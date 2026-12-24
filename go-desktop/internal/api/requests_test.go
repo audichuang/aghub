@@ -3,11 +3,15 @@ package api
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -36,6 +40,7 @@ func TestRequestsMatchTheReactClient(t *testing.T) {
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
 	}
+	var mu sync.Mutex
 	var sent, want []recorded
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := recorded{Method: r.Method, Path: r.URL.EscapedPath()[len("/api/v1/"):], Query: map[string]string{}, Forward: r.Header.Get(ForwardTokensHeader)}
@@ -47,6 +52,8 @@ func TestRequestsMatchTheReactClient(t *testing.T) {
 				t.Errorf("%s %s sent %s: %v", r.Method, r.URL, b, err)
 			}
 		}
+		mu.Lock()
+		defer mu.Unlock()
 		if n := len(sent); n < len(want) {
 			got.Reply = want[n].Reply
 		}
@@ -75,9 +82,14 @@ func TestRequestsMatchTheReactClient(t *testing.T) {
 			}
 			in = append(in, v.Elem())
 		}
-		sent, want = nil, c.Requests
+		sent, want = []recorded{}, c.Requests
 		// The replies are stubs, so decoding one may well fail.
 		method.Call(in)
+		if c.Method == "UninstallPlugins" { // sends all at once
+			for _, list := range [][]recorded{sent, want} {
+				slices.SortFunc(list, func(a, b recorded) int { return strings.Compare(fmt.Sprint(a.Body), fmt.Sprint(b.Body)) })
+			}
+		}
 		if !reflect.DeepEqual(sent, want) {
 			got, _ := json.Marshal(sent, json.Deterministic(true))
 			expected, _ := json.Marshal(want, json.Deterministic(true))

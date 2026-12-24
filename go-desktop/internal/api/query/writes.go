@@ -5,6 +5,12 @@ package query
 // returns. None of them waits for a refetch: a stuck or offline source must not
 // hold up the write that triggered it.
 
+import (
+	"slices"
+
+	"github.com/audichuang/aghub/go-desktop/internal/api"
+)
+
 var (
 	skills       = Key{"skills"}
 	skillLists   = Key{"skills", "list"}
@@ -21,7 +27,7 @@ var (
 )
 
 // SkillsWritten follows create, import, install, git-install, transfer,
-// reconcile (whatever it answered), delete and a repair that wrote.
+// reconcile (whatever it answered), delete and a repair that was no dry run.
 func (c *Client) SkillsWritten() {
 	// The family includes the source diffs, which are too slow to ask for here.
 	c.Invalidate(skills, false)
@@ -99,8 +105,18 @@ func (c *Client) CredentialsChanged() {
 	c.RefetchAfterWrite(updateChecks)
 }
 
-// ProvidersChanged follows creating, updating and deleting a provider or model.
+// ProvidersChanged follows creating and updating a provider, and any change to
+// its models.
 func (c *Client) ProvidersChanged() { c.Invalidate(providers, true) }
+
+// ProviderDeleted takes the provider off the list without waiting for the
+// refetch.
+func (c *Client) ProviderDeleted(latinName string) {
+	Edit(c, Key{"inference-providers", "list"}, func(list []api.InferenceProviderResponse) []api.InferenceProviderResponse {
+		return slices.DeleteFunc(slices.Clone(list), func(p api.InferenceProviderResponse) bool { return p.LatinName == latinName })
+	})
+	c.ProvidersChanged()
+}
 
 // AgentProviderChanged follows a write to what agent ("opencode", "codex" or
 // "claude") has configured, its state included.
@@ -117,8 +133,8 @@ func (c *Client) ClaudeProviderUpdated() {
 // PluginsWritten follows install and update.
 func (c *Client) PluginsWritten() { c.Invalidate(plugins, true) }
 
-// PluginsRemoved follows uninstall and reinstall, a reinstall that failed half
-// way included: plugins carry skills, so those go stale too.
+// PluginsRemoved follows uninstall, and api.Client's UninstallPlugins and
+// ReinstallPlugin whatever they answered, as either may fail half way: plugins carry skills, so those go stale too.
 func (c *Client) PluginsRemoved() {
 	c.PluginsWritten()
 	c.Invalidate(skills, true)
