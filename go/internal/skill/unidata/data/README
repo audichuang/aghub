@@ -1,0 +1,6 @@
+cldr_root, decomp, fcd: copied from the feruca 0.13.0 crate (src/data), the
+collator the Rust build hashes with; MIT, see LICENSE.feruca. Unicode/CLDR data:
+https://www.unicode.org/license.txt
+ccc: feruca src/ccc.rs as 490 little-endian u16 OFFSETS followed by BLOCKS.
+nfkd.txt, compose.txt: Unicode 16.0.0 compatibility decompositions and primary
+composites (Hangul excluded), generated with Python's unicodedata.
