@@ -50,7 +50,7 @@ type yamlToken struct {
 }
 
 // yamlError is a reader, scanner or parser failure; it is thrown with panic and
-// caught in yamlParser.try.
+// recovered in loadYAML and followed.
 type yamlError struct {
 	problem     string
 	mark        yamlMark
