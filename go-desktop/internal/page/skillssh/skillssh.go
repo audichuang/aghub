@@ -147,8 +147,10 @@ func title(e *page.Env, size, line float32) {
 
 // installedChip marks what a lock already has.
 func installedChip(e *page.Env) {
-	kit.Chip(kit.DefaultSoft, 20).Children(func() {
-		kit.Line(e.T.T("installed"), kit.TextXS, kit.LineSm, kit.Success).Style(s.FontWeight(s.Medium), s.PaddingX(kit.Space0_5))
+	// 16 high and unpadded, where kit.TextChip is 20: React's holds a text-xs
+	// span, not the plain text HeroUI wraps in its own label.
+	kit.Chip(kit.DefaultSoft, kit.LineXS).Children(func() {
+		kit.Line(e.T.T("installed"), kit.TextXS, kit.LineXS, kit.Success).Style(s.FontWeight(s.Medium))
 	})
 }
 
