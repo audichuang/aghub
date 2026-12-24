@@ -4,6 +4,7 @@
 package paths
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"os/user"
@@ -109,17 +110,56 @@ func AppDataDir() string {
 }
 
 // Join is PathBuf::join: an absolute elem replaces base, otherwise it is
-// appended as written (no cleaning, no separator rewriting).
+// appended as written (no cleaning, no separator rewriting), except onto a
+// Windows \\?\ path.
 func Join(base, elem string) string {
 	switch {
 	case filepath.IsAbs(elem):
 		return elem
+	case runtime.GOOS == "windows" && elem != "" && strings.HasPrefix(base, verbatimPrefix):
+		return joinVerbatim(base, elem)
 	case base == "":
 		return elem
 	case os.IsPathSeparator(base[len(base)-1]):
 		return base + elem
 	}
 	return base + string(os.PathSeparator) + elem
+}
+
+const verbatimPrefix = `\\?\`
+
+// joinVerbatim is PathBuf::push onto a \\?\ path, which Windows takes literally
+// ("/" is no separator there, ".." no parent): std rebuilds it from the parts.
+// canonicalize returns that spelling, so every path from a lock or a git tree,
+// "/"-joined as they are, lands on one.
+func joinVerbatim(base, elem string) string {
+	sep := func(r rune) bool { return r == '/' || r == '\\' }
+	parts := strings.FieldsFunc(base[len(verbatimPrefix):], func(r rune) bool { return r == '\\' })
+	// The prefix no ".." removes: "C:", or "UNC", server and share.
+	prefix := 1
+	if len(parts) > 0 && parts[0] == "UNC" {
+		prefix = 3
+	}
+	prefix = min(prefix, len(parts))
+	if sep(rune(elem[0])) {
+		parts = parts[:prefix]
+	}
+	for _, part := range strings.FieldsFunc(elem, sep) {
+		switch part {
+		case ".":
+		case "..":
+			if len(parts) > prefix {
+				parts = parts[:len(parts)-1]
+			}
+		default:
+			parts = append(parts, part)
+		}
+	}
+	out := verbatimPrefix + strings.Join(parts, `\`)
+	if len(parts) == 1 && strings.HasSuffix(parts[0], ":") {
+		out += `\` // the drive's root
+	}
+	return out
 }
 
 // Getwd is the physical working directory. os.Getwd prefers $PWD, which keeps
@@ -155,6 +195,30 @@ func FindProjectRoot(start string, markers []string) string {
 		}
 		dir = parent
 	}
+}
+
+// RemoveDirAll is std::fs::remove_dir_all: it takes entries in the directory's
+// own order and stops at the first that stays, so a removal that fails leaves
+// what Rust leaves. os.RemoveAll goes on to delete the rest, and on ext4, where
+// that order is a hash of the names, the difference shows.
+func RemoveDirAll(path string) error {
+	info, err := os.Lstat(path)
+	if err == nil && info.IsDir() {
+		var entries []os.DirEntry
+		entries, err = ReadDir(path)
+		for _, e := range entries {
+			if err = RemoveDirAll(Join(path, e.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	if err == nil {
+		err = os.Remove(path)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // Exists is Path::exists (follows symlinks).

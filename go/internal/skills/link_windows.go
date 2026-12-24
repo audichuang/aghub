@@ -47,10 +47,16 @@ func createLink(target, absolute, link string) error {
 // Unlink removes a link or junction, never what it points at. A missing one is
 // fine.
 func Unlink(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	err := os.Remove(path)
+	// Rust tries remove_dir, then remove_file, and reports the second error: for
+	// a non-empty directory that is "access denied", not "not empty".
+	if errors.Is(err, syscall.ERROR_DIR_NOT_EMPTY) {
+		err = &fs.PathError{Op: "remove", Path: path, Err: syscall.ERROR_ACCESS_DENIED}
 	}
-	return nil
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // canonical is std::fs::canonicalize, \\?\ prefix included: it is what Rust

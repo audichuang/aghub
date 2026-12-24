@@ -1,6 +1,7 @@
 // Command paritygate runs `go test -json ./...` from the module root and fails
-// when the tests fail, when internal/parity executed no case, or when any test of
-// any package skipped that ci/parity-skips.txt does not allow on this OS.
+// when the tests fail, when internal/parity executed no case, when any test of
+// any package skipped that ci/parity-skips.txt does not allow on this OS, or
+// when the file allows one here that ran: a merge can bring a stale entry back.
 //
 //	-shard 2/3 -out f.json   one machine's share of the suite, and what ran
 //	-run regexp              only the parity tests matching (a scenario)
@@ -113,14 +114,19 @@ func isParity(name string) bool {
 // needParity is false for a shard that holds no parity test.
 func judge(results map[string]string, allowed map[string]bool, needParity bool) (string, error) {
 	executed := 0
-	var skipped, refused []string
+	var skipped, refused, stale []string
 	for name, action := range results {
 		// A package without test files "skips" with no test name.
-		if action == "skip" && strings.Contains(name, " ") {
+		if !strings.Contains(name, " ") {
+			continue
+		}
+		if action == "skip" {
 			skipped = append(skipped, name)
 			if !allows(allowed, name) {
 				refused = append(refused, name)
 			}
+		} else if allows(allowed, name) {
+			stale = append(stale, name)
 		}
 	}
 	for _, name := range leaves(results) {
@@ -130,6 +136,7 @@ func judge(results map[string]string, allowed map[string]bool, needParity bool) 
 	}
 	slices.Sort(skipped)
 	slices.Sort(refused)
+	slices.Sort(stale)
 
 	summary := fmt.Sprintf("### Tests\n\nexecuted parity cases: %d, skipped tests: %d\n", executed, len(skipped))
 	for _, name := range skipped {
@@ -140,6 +147,9 @@ func judge(results map[string]string, allowed map[string]bool, needParity bool) 
 	}
 	if len(refused) > 0 {
 		return summary, fmt.Errorf("skipped without an allow list entry: %s", strings.Join(refused, ", "))
+	}
+	if len(stale) > 0 {
+		return summary, fmt.Errorf("allowed to skip here but ran, remove the entry: %s", strings.Join(stale, ", "))
 	}
 	return summary, nil
 }

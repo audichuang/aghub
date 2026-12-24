@@ -60,6 +60,8 @@ type checkView struct {
 	Available *string `json:"available,omitempty"`
 	NewName   *string `json:"newName,omitempty"`
 	Reason    *string `json:"reason,omitempty"`
+	// judged is the commit the row was judged against, for apply-update.
+	judged string
 }
 
 type checkSidecar struct {
@@ -176,7 +178,7 @@ func checkViews(c *Context, locks lockSnapshot, online bool) []checkView {
 	})
 	views := make([]checkView, len(results))
 	for i, r := range results {
-		view := checkView{Name: r.Name, Scope: r.Scope, Checked: online, Status: r.Status}
+		view := checkView{Name: r.Name, Scope: r.Scope, Checked: online, Status: r.Status, judged: r.JudgedCommit}
 		switch r.Status {
 		case update.StatusUpdateAvailable:
 			view.Current, view.Available = &r.Current, &r.Available

@@ -1,6 +1,10 @@
 package skill
 
-import "syscall"
+import (
+	"syscall"
+
+	"github.com/audichuang/aghub/go/internal/paths"
+)
 
 // findable fails as Rust's read_dir does, which lists through the pattern
 // dir\*. A file named " " stats as its parent directory (Win32 trims the name),
@@ -11,7 +15,9 @@ func findable(dir string) error {
 	if dir == "" {
 		return syscall.ERROR_PATH_NOT_FOUND
 	}
-	pattern, err := syscall.UTF16PtrFromString(dir + `\*`)
+	// Joined as Rust does: a \\?\ path takes no doubled separator, and dir may
+	// already end in one.
+	pattern, err := syscall.UTF16PtrFromString(paths.Join(dir, "*"))
 	if err != nil {
 		return err
 	}

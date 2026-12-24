@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 func digest(parts ...string) string {
@@ -24,6 +27,25 @@ func folderHash(t *testing.T, dir string) string {
 	h, err := FolderHash(dir)
 	must(t, err)
 	return h
+}
+
+// The parent of a fetched SKILL.md keeps its separator, on a Windows \\?\ path
+// that nothing may double.
+func TestFolderHashOfACanonicalDirWithASeparator(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a", "b", "SKILL.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	canonical := lock.Verbatim(lock.ResolveExisting(dir))
+	want := folderHash(t, filepath.Join(dir, "a"))
+	for _, spelling := range []string{paths.Join(canonical, "a"), paths.Join(canonical, "a") + string(os.PathSeparator)} {
+		if got := folderHash(t, spelling); got != want {
+			t.Errorf("%q hashes to %s, want %s", spelling, got, want)
+		}
+	}
 }
 
 func TestFolderHashOrder(t *testing.T) {

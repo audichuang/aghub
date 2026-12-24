@@ -276,8 +276,16 @@ func (s *sandbox) symlink(target, link string) {
 func (s *sandbox) junction(target, link string) {
 	s.t.Helper()
 	s.mkdir(filepath.Dir(link))
-	if strings.HasPrefix(link, `\\`) {
+	// A junction needs local paths. Under a share they are made where the share
+	// lives, which is what the server resolves.
+	if share, local := os.Getenv(baseVar), os.Getenv(realVar); local != "" && strings.HasPrefix(share, `\\`) {
+		link, target = strings.Replace(link, share, local, 1), strings.Replace(target, share, local, 1)
+	}
+	if strings.HasPrefix(link, `\\`) || strings.HasPrefix(target, `\\`) {
 		s.t.Skip("a junction needs a local volume")
+	}
+	if len(link) >= 248 {
+		link = `\\?\` + link // cmd refuses a long path without it
 	}
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
 		s.t.Fatalf("mklink: %v: %s", err, out)
@@ -317,6 +325,10 @@ func (s *sandbox) normalize(out string) string {
 		out = strings.ReplaceAll(out, strings.ReplaceAll(path, `\`, `\\`), with)
 	}
 	replace(s.Root, "<ROOT>")
+	replace(filepath.ToSlash(s.Root), "<ROOT>") // as git writes it on Windows
+	if share, ok := strings.CutPrefix(s.Root, `\\`); ok {
+		replace(`\\?\UNC\`+share, `\\?\UNC\<ROOT>`) // a canonical share path
+	}
 	// A tag of its own: printing the target where the oracle prints the path
 	// the user typed must still differ.
 	if base, resolved := os.Getenv(baseVar), os.Getenv(realVar); resolved != "" {

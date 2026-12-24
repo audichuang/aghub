@@ -12,23 +12,24 @@ import (
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
-// Owner is the source a lock entry records for a skill.
+// Owner is what a lock entry records about where a skill came from.
 type Owner struct {
 	Source, SourceType, SourceURL string
+	Ref, Path, Commit             *string
 }
 
 // LockOwner is the owner of name in the scope's lock, false when untracked.
 func LockOwner(name string, scope model.WriteScope) (Owner, bool) {
 	if scope.ProjectRoot == "" {
 		e, ok := lock.ReadGlobal().Skills[name]
-		return Owner{e.Source, e.SourceType, e.SourceURL}, ok
+		return Owner{e.Source, e.SourceType, e.SourceURL, e.Ref, e.SkillPath, e.RefCommit}, ok
 	}
 	e, ok := lock.ReadLocal(scope.ProjectRoot).Skills[name]
 	url := ""
 	if e.SourceURL != nil {
 		url = *e.SourceURL
 	}
-	return Owner{e.Source, e.SourceType, url}, ok
+	return Owner{e.Source, e.SourceType, url, e.Ref, e.SkillPath, e.RefCommit}, ok
 }
 
 // remoteOwner is "host/path" of a remote URL, false for anything else.
@@ -136,45 +137,52 @@ type Adoption struct {
 // other content. adopts says an untracked Master holds the source's content, so
 // the lock may take it over.
 func (a Adoption) Guard() (adopts bool, err error) {
+	_, _, adopts, err = a.check()
+	return adopts, err
+}
+
+// check is Guard that also returns the lock entry it read, so an install reads
+// the lock once and warns about a damaged one as often as Rust does.
+func (a Adoption) check() (owner Owner, tracked, adopts bool, err error) {
 	if _, err := skill.FolderHash(a.SourceRoot); err != nil {
-		return false, model.InvalidConfig("Failed to hash skill: " + err.Error())
+		return owner, tracked, false, model.InvalidConfig("Failed to hash skill: " + err.Error())
 	}
 	master := ""
 	if store := MasterStoreDir(a.Scope); store != "" {
 		master = paths.Join(store, sanitize.Name(a.Name))
 	}
-	owner, tracked := LockOwner(a.Name, a.Scope)
+	owner, tracked = LockOwner(a.Name, a.Scope)
 	regrant := !a.Fetched && master != "" && samePath(master, a.SourceRoot)
 	if tracked && !regrant && !sameOwner(owner, a.Source) {
-		return false, model.ValidationFailed("Skill '" + a.Name + "' is already owned by source '" + owner.SourceType + ":" +
+		return owner, tracked, false, model.ValidationFailed("Skill '" + a.Name + "' is already owned by source '" + owner.SourceType + ":" +
 			git.RedactSourceCredentials(owner.Source) + "'; its canonical source owner differs from requested source '" +
 			a.Source.SourceType + ":" + git.RedactSourceCredentials(a.Source.Source) + "', so reassignment was refused")
 	}
 	if master == "" {
-		return false, nil
+		return owner, tracked, false, nil
 	}
 	if isLink(master) {
-		return false, model.ValidationFailed("Master slot for skill '" + a.Name + "' is a link; refusing to follow or adopt it")
+		return owner, tracked, false, model.ValidationFailed("Master slot for skill '" + a.Name + "' is a link; refusing to follow or adopt it")
 	}
 	if !paths.Exists(master) {
-		return false, nil
+		return owner, tracked, false, nil
 	}
 	if err := ensureLinkFree(a.Name, master); err != nil {
-		return false, err
+		return owner, tracked, false, err
 	}
 	if !a.Fetched {
 		if _, err := skill.Parse(master); err != nil {
-			return false, model.InvalidConfig("the master at '" + master + "' does not parse")
+			return owner, tracked, false, model.InvalidConfig("the master at '" + master + "' does not parse")
 		}
 	}
 	if !a.Fetched && tracked {
-		return false, nil
+		return owner, tracked, false, nil
 	}
 	// Only what the copier carries: a Master lacks what npx leaves out.
 	var hashes [2]string
 	for i, dir := range []string{master, a.SourceRoot} {
 		if hashes[i], err = skill.ComparisonHash(dir); err != nil {
-			return false, model.ValidationFailed("Skill '" + a.Name + "' could not be verified: " + err.Error())
+			return owner, tracked, false, model.ValidationFailed("Skill '" + a.Name + "' could not be verified: " + err.Error())
 		}
 	}
 	equal := hashes[0] == hashes[1]
@@ -183,8 +191,8 @@ func (a Adoption) Guard() (adopts bool, err error) {
 		if a.Fetched {
 			kind = "fetched "
 		}
-		return false, model.ValidationFailed("Pre-existing Master for skill '" + a.Name + "' has different content; " +
+		return owner, tracked, false, model.ValidationFailed("Pre-existing Master for skill '" + a.Name + "' has different content; " +
 			"refusing to adopt it for " + kind + "source '" + git.RedactSourceCredentials(a.Source.Source) + "'")
 	}
-	return !tracked && equal, nil
+	return owner, tracked, !tracked && equal, nil
 }

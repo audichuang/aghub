@@ -62,6 +62,8 @@ func (a *app) sourceCmd() *cobra.Command {
 	argHelp(rename, "<NEW_NAME>", "New upstream name — the `name` of that same `renamed` row (`check --online` calls the same value `newName`)")
 	ref(rename, "Branch/tag/commit to read the new name from (defaults to the locked ref)")
 	rename.Flags().Bool("yes", false, "Actually commit the rename. Without it accept-rename only previews")
+	sync.RunE = a.run(func(c *Context, args []string) error { return syncRun(c, sync, args[0]) })
+	rename.RunE = a.run(func(c *Context, args []string) error { return acceptRename(c, rename, args[0], args[1]) })
 
 	list := leaf("list", "List the git sources the installed skills came from", 0)
 	list.RunE = a.run(func(c *Context, _ []string) error { return listSources(c) })
@@ -147,6 +149,14 @@ type diffScopeView struct {
 	Skills []diffSkillView `json:"skills"`
 }
 
+func diffRow(r update.SkillDiff) diffSkillView {
+	var previous *string
+	if r.State == update.StateRenamed { // a lock can hold an entry named ""
+		previous = &r.PreviousName
+	}
+	return diffSkillView{r.Name, r.State, r.SkillPath, r.Reason, previous, r.UpstreamCommitTime}
+}
+
 func diffSource(c *Context, source string, ref *string) error {
 	if _, err := readLocksChecked(c.Scope); err != nil {
 		return err
@@ -163,11 +173,7 @@ func diffSource(c *Context, source string, ref *string) error {
 		}
 		view := diffScopeView{Scope: scope.Kind().Label(), Origin: origin, Skills: []diffSkillView{}}
 		for _, r := range rows {
-			var previous *string
-			if r.State == update.StateRenamed { // a lock can hold an entry named ""
-				previous = &r.PreviousName
-			}
-			view.Skills = append(view.Skills, diffSkillView{r.Name, r.State, r.SkillPath, r.Reason, previous, r.UpstreamCommitTime})
+			view.Skills = append(view.Skills, diffRow(r))
 		}
 		views = append(views, view)
 	}

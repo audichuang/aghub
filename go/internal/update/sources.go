@@ -162,11 +162,15 @@ type prepared struct {
 
 // prepare resolves what the user typed against the scope's lock.
 func prepare(source string, scope model.WriteScope, explicit *string) (prepared, error) {
+	return prepareEntries(source, entriesOf(scope), explicit)
+}
+
+func prepareEntries(source string, entries []lockEntry, explicit *string) (prepared, error) {
 	sourceType, recordedURL, recordedOrigin := "", "", ""
 	var ref *string
 	origins := map[string]bool{}
 	ambiguousHost := false
-	for _, e := range entriesOf(scope) {
+	for _, e := range entries {
 		if !sourceMatches(source, e.source, e.sourceURL, e.sourceType) {
 			continue
 		}

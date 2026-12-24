@@ -1,7 +1,8 @@
-// Command memory measures the peak resident set of `check skills --online` and
-// `source diff` against 13 sources served from this process, over git and over
-// GitHub REST with an empty cache, for the Go build and, when AGHUB_ORACLE is
-// set, the released Rust binary. It fails when the Go build exceeds the budget.
+// Command memory measures the peak resident set of `check skills --online`,
+// `source diff`, `source sync` (first install and refresh) and `apply-update
+// --outdated --yes` against 13 sources served from this process, over git and
+// over GitHub REST with an empty cache, for the Go build and, when AGHUB_ORACLE
+// is set, the released Rust binary. It fails when the Go build exceeds the budget.
 // Run it from the module root: go run ./ci/memory
 //
 // Rust takes its certificate roots from the OS, and only Linux lets a variable
@@ -30,11 +31,10 @@ import (
 )
 
 const (
-	budgetMB  = 64
-	sources   = 13
-	skills    = 4         // per source
-	assetSize = 256 << 10 // two per skill, so one source is about 2 MB
-	restAsset = 3 << 20   // 24 MB per source: holding one source whole breaks the budget
+	budgetMB = 64
+	sources  = 13
+	skills   = 4       // per source
+	asset    = 3 << 20 // two per skill: holding one 24 MB source whole breaks the budget
 )
 
 func main() {
@@ -73,34 +73,37 @@ func main() {
 			log.Fatal("on Windows this needs AGHUB_PARITY_REAL_HOME=1, on a disposable runner only")
 		}
 		home = os.Getenv("USERPROFILE")
-		if _, err := os.Lstat(filepath.Join(home, ".claude")); err == nil {
-			log.Fatalf("refusing to use the real profile: %s already has .claude", home)
+		for _, dir := range written {
+			if _, err := os.Lstat(filepath.Join(home, dir)); err == nil {
+				log.Fatalf("refusing to use the real profile: %s already has %s", home, dir)
+			}
 		}
-		defer os.RemoveAll(filepath.Join(home, ".claude"))
+		defer func() {
+			for _, dir := range written {
+				os.RemoveAll(filepath.Join(home, dir))
+			}
+		}()
 	}
 
 	api := newGithub()
 	caFile := filepath.Join(root, "ca.pem")
 	write(caFile, string(api.ca))
 
-	var lock, restLock []string
+	var lock, restLock, names []string
 	for s := range sources {
 		repo := map[string][]byte{}
 		work := filepath.Join(root, "work", strconv.Itoa(s))
 		for k := range skills {
 			name := fmt.Sprintf("s%02d-%d", s, k)
+			names = append(names, name)
 			write(filepath.Join(work, "skills", name, "SKILL.md"), skillMD(name, "upstream"))
-			for _, asset := range []string{"a.bin", "b.bin"} {
-				data := make([]byte, assetSize)
+			for _, file := range []string{"a.bin", "b.bin"} {
+				data := make([]byte, asset)
 				rand.Read(data)
-				write(filepath.Join(work, "skills", name, asset), string(data))
-				data = make([]byte, restAsset)
-				rand.Read(data)
-				repo["skills/"+name+"/"+asset] = data
+				write(filepath.Join(work, "skills", name, file), string(data))
+				repo["skills/"+name+"/"+file] = data
 			}
 			repo["skills/"+name+"/SKILL.md"] = []byte(skillMD(name, "upstream"))
-			// An older copy is installed, so every source has to be fetched.
-			write(filepath.Join(home, ".claude", "skills", name, "SKILL.md"), skillMD(name, "installed"))
 			row := func(kind, host string) string {
 				return fmt.Sprintf(`%q:{"source":"o/r%d","sourceType":%q,"sourceUrl":"https://%s/o/r%d.git","skillPath":"skills/%s/SKILL.md","skillFolderHash":"","installedAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}`,
 					name, s, kind, host, s, name)
@@ -130,21 +133,43 @@ func main() {
 
 	failed := false
 	fmt.Printf("%-24s %-5s %-6s %10s %10s   (%d sources, budget %d MB)\n", "command", "from", "build", "process", "tree", sources, budgetMB)
+	const (
+		install = " --install-missing --yes --json -g"
+		refresh = " --update --yes --json -g"
+		apply   = "apply-update skills --outdated --yes --json -g"
+		applied = `"applied": true`
+		updated = `"success": true`
+	)
 	for _, c := range []struct {
 		label, from, args string
 		bins              []build
-		lock              []string
-		row               string // what the answer says once per row
+		lock              []string // nil: nothing is installed
+		row               string   // what the answer says once per row
 		rows, blobs       int
 	}{
 		{"check skills", "git", "check skills --online --json -g", bins, lock, `"status": "updateAvailable"`, sources * skills, 0},
 		{"source diff", "git", "source diff https://fixture.invalid/o/r0.git --json -g", bins, lock, `"scope": "global"`, 1, 0},
+		{"source sync install", "git", "source sync https://fixture.invalid/o/r0.git" + install, bins, nil, applied, skills, 0},
+		{"source sync refresh", "git", "source sync o/r0" + refresh, bins, lock, applied, skills, 0},
+		{"apply-update --outdated", "git", apply, bins, lock, updated, sources * skills, 0},
 		{"check skills", "rest", "check skills --online --json -g", restBins, restLock, `"status": "updateAvailable"`, sources * skills, sources * skills * 3},
 		{"source diff", "rest", "source diff o/r0 --json -g", restBins, restLock, `"state": "installedOutdated"`, skills, skills * 3},
+		{"source sync install", "rest", "source sync o/r0" + install, restBins, nil, applied, skills, skills * 3},
+		{"source sync refresh", "rest", "source sync o/r0" + refresh, restBins, restLock, applied, skills, skills * 3},
+		{"apply-update --outdated", "rest", apply, restBins, restLock, updated, sources * skills, sources * skills * 3},
 	} {
 		for _, bin := range c.bins {
-			// A check that heals the lock would skip the next build's fetch, and a
-			// warm cache its downloads.
+			// Every build starts from the same world: a run heals or rewrites the
+			// lock and the installed copies, and a warm cache skips downloads.
+			for _, dir := range written {
+				check(os.RemoveAll(filepath.Join(home, dir)))
+			}
+			check(os.MkdirAll(filepath.Join(home, ".claude"), 0o755))
+			if c.lock != nil { // an older copy of everything, so each source is fetched
+				for _, name := range names {
+					write(filepath.Join(home, ".claude", "skills", name, "SKILL.md"), skillMD(name, "installed"))
+				}
+			}
 			write(filepath.Join(root, "state", "skills", ".skill-lock.json"), `{"version":3,"skills":{`+strings.Join(c.lock, ",")+"}}")
 			check(os.RemoveAll(filepath.Join(root, "app")))
 			api.blobs.Store(0)
@@ -181,6 +206,9 @@ func main() {
 	}
 	os.RemoveAll(root)
 }
+
+// written are the home directories a run changes.
+var written = []string{".claude", ".aghub", ".agents"}
 
 func mb(bytes int64) float64 { return float64(bytes) / (1 << 20) }
 

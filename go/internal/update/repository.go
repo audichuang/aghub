@@ -44,6 +44,12 @@ var quotedByGit = regexp.MustCompile(`'[^']*'`)
 
 func mapGitError(err error) error {
 	msg := err.Error()
+	// Unlike the Rust build, which has git built in.
+	if strings.HasPrefix(msg, "Failed to run git: ") || strings.Contains(msg, ": Failed to run git: ") {
+		if strings.Contains(msg, "executable file not found") {
+			return networkError("git has to be installed to fetch this source: install git and make sure it is on PATH")
+		}
+	}
 	// gix says only this when nothing answers a git:// URL; the address in git's
 	// own words must not reach the auth test below (a port can spell 401).
 	if head, detail, ok := strings.Cut(msg, "Fetch failed: "); ok &&
@@ -81,6 +87,49 @@ type Repository struct {
 	Git   git.RepoFetchBackend
 	Blobs *git.BlobStore // may be nil
 	Log   output.Log
+	// whole makes plan select every catalog skill folder and the changelog,
+	// exact just the folders it is given.
+	whole, exact bool
+}
+
+// FetchSkills writes the named skill folders, proving none unchanged.
+func (r *Repository) FetchSkills(pinned *Pinned, folders []Folder) (*Fetched, error) {
+	r.exact = true
+	defer func() { r.exact = false }()
+	return r.Fetch(pinned, folders, false)
+}
+
+// FetchCatalog writes every skill folder of the tree and its CHANGELOG.md, for
+// a caller that installs from what it classified.
+func (r *Repository) FetchCatalog(pinned *Pinned) (*Fetched, error) {
+	r.whole = true
+	defer func() { r.whole = false }()
+	return r.Fetch(pinned, nil, false)
+}
+
+type branchNamer interface {
+	DefaultBranch(git.SourceRef, *git.Credentials) (string, error)
+}
+
+// DefaultBranch is the name of the remote's default branch, "" when the remote
+// does not say. It downloads no objects.
+func (r *Repository) DefaultBranch(sr SourceRef, token string) string {
+	if fixtureRoot() != "" {
+		return ""
+	}
+	source, auth, _, err := r.coordinates(sr, token)
+	if err != nil {
+		return ""
+	}
+	lister, ok := r.Git.(branchNamer)
+	if !ok {
+		return ""
+	}
+	branch, err := lister.DefaultBranch(source, auth)
+	if err != nil {
+		return ""
+	}
+	return branch
 }
 
 // NewRepository caches REST responses under cacheDir.
@@ -145,6 +194,9 @@ func urlHost(url string) string {
 
 // Resolve pins the tip, fetching it when the source is served by git.
 func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
+	if root := fixtureRoot(); root != "" {
+		return &Pinned{Snapshot: fixtureSnapshot(root), source: git.SourceRef{URL: sr.Source}}, nil
+	}
 	source, auth, rest, err := r.coordinates(sr, token)
 	if err != nil {
 		return nil, err
@@ -173,6 +225,10 @@ func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
 // Tip is the tip commit without downloading objects. pinned is set only over
 // REST, whose resolve costs the same one request.
 func (r *Repository) Tip(sr SourceRef, token string) (oid string, pinned *Pinned, err error) {
+	if root := fixtureRoot(); root != "" {
+		fixtureLog("resolve")
+		return fixtureSnapshot(root).CommitOID, nil, nil
+	}
 	source, auth, rest, err := r.coordinates(sr, token)
 	if err != nil {
 		return "", nil, err
@@ -230,10 +286,15 @@ type Fetched struct {
 	Snapshot git.RepoSnapshot
 	proven   map[string]*Manifest
 	handled  map[string]bool
+	borrowed bool // the testhooks fixture, not ours to delete
 }
 
 // Remove deletes the tree.
-func (f *Fetched) Remove() { os.RemoveAll(f.Root) }
+func (f *Fetched) Remove() {
+	if !f.borrowed {
+		os.RemoveAll(f.Root)
+	}
+}
 
 // FolderHashes is the upstream raw and comparison hash of folder, materialized
 // at dir unless proven.
@@ -245,6 +306,9 @@ func (f *Fetched) FolderHashes(folder skill.Path, dir string) (raw, comparison s
 }
 
 func (f *Fetched) covers(installed []Folder) bool {
+	if f.borrowed { // the whole tree, not a verified part of it
+		return true
+	}
 	for _, folder := range installed {
 		if !f.handled[string(folder.Path)] {
 			return false
@@ -256,6 +320,9 @@ func (f *Fetched) covers(installed []Folder) bool {
 // Fetch reads the tree at pinned and writes only the installed folders it cannot
 // prove unchanged, plus every SKILL.md of the catalog when catalog is set.
 func (r *Repository) Fetch(pinned *Pinned, installed []Folder, catalog bool) (*Fetched, error) {
+	if root := fixtureRoot(); root != "" {
+		return fixtureFetch(root, pinned.source.URL)
+	}
 	fetched, err := r.fetchOn(pinned.Snapshot, pinned.rest, installed, catalog)
 	if err == nil || !git.IsRestFallback(err) || !pinned.rest {
 		return fetched, asFetchError(err)
@@ -351,7 +418,7 @@ func (r *Repository) fetchOn(snapshot git.RepoSnapshot, rest bool, installed []F
 		}
 		r.Log.Debugf("skill repo materialize: paths=%d took=%v", len(paths), time.Since(started))
 	}
-	return &Fetched{dest, snapshot, proven, handled}, nil
+	return &Fetched{Root: dest, Snapshot: snapshot, proven: proven, handled: handled}, nil
 }
 
 func folderContains(folder, path string) bool {
@@ -368,6 +435,21 @@ func (r *Repository) plan(backend git.RepoFetchBackend, snapshot git.RepoSnapsho
 	tree, err := backend.ReadTree(snapshot)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if r.whole {
+		folders, err := r.catalogFolders(backend, snapshot)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return append(folders, "CHANGELOG.md"), nil, nil, nil
+	}
+	if r.exact {
+		for _, item := range installed {
+			if !slices.Contains(paths, string(item.Path)) {
+				paths = append(paths, string(item.Path))
+			}
+		}
+		return paths, nil, nil, nil
 	}
 	var folders []string
 	if catalog {
