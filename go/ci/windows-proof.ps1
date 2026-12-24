@@ -7,6 +7,9 @@ $ErrorActionPreference = 'Stop'
 if ($env:USERPROFILE -ne [Environment]::GetFolderPath('UserProfile') -or $env:USERPROFILE -notlike '*測試 使用者*') {
     throw 'the process is not in its own profile'
 }
+foreach ($dir in $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP) {
+    if (-not $dir.StartsWith("$env:USERPROFILE\") -or -not (Test-Path $dir)) { throw "'$dir' is not a folder in this profile" }
+}
 if (Get-ChildItem env: | Where-Object Value -Match 'runneradmin') { throw "the administrator's environment leaked in" }
 whoami /groups
 whoami /priv

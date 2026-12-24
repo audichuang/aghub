@@ -36,7 +36,9 @@ function Test-DeepCwd([string]$value) {
     $line = "working directory of $($deep.Length) characters, LongPathsEnabled=${value}: oracle $($answers[0].Trim()) | go $($answers[1].Trim())"
     $line
     $line | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-    if (($answers[0] -split "`n")[0] -ne ($answers[1] -split "`n")[0]) { throw 'the builds differ in a long working directory' }
+    # "not started" quotes each build's own path.
+    $first = $answers | ForEach-Object { (($_ -split "`n")[0] -replace "process '[^']*'", 'process').Trim() }
+    if ($first[0] -ne $first[1]) { throw 'the builds differ in a long working directory' }
 }
 
 $failed = @()
@@ -56,6 +58,7 @@ foreach ($case in $Cases -split ',') {
             # files stay just short of it: Rust cannot write one that does not
             # (TestLongProjectLock).
             $env:AGHUB_PARITY_BASE = Get-Long "$base\$variant-$user" 209
+            $env:AGHUB_CI_SKIPS = 'windows-long'
             New-Item -ItemType Directory -Force $env:AGHUB_PARITY_BASE | Out-Null
         }
         'subst' {
@@ -70,7 +73,6 @@ foreach ($case in $Cases -split ',') {
             New-SmbShare -Name "aghub-$user" -Path "$base\unc-$user" -FullAccess Everyone | Out-Null
             $env:AGHUB_PARITY_BASE = "\\localhost\aghub-$user\u"
             $env:AGHUB_PARITY_BASE_REAL = "$base\unc-$user\u"
-            $env:AGHUB_CI_SKIPS = 'windows-unc'
         }
         'junction' {
             New-Item -ItemType Directory -Force "$base\junction-$user\real" | Out-Null

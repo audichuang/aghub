@@ -15,7 +15,7 @@ on:
     workflow_dispatch:
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
+    group: ${{ github.workflow }}-${{ github.ref }}-probe
     cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -110,14 +110,14 @@ jobs:
                   ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
                   -Command 'go run ./ci/paritygate -shard ${{ matrix.shard }}/3 -out "$env:AGHUB_CI_OUT\results-${{ matrix.env }}-${{ matrix.shard }}.json"'
             - name: Peak memory, limit 64 MB
-              if: matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user')
+              if: ${{ !cancelled() && matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user') }}
               shell: pwsh
               timeout-minutes: 10
               run: >
                   ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
                   -Command 'go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory.txt"'
             - name: Memory in the summary
-              if: matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user')
+              if: ${{ !cancelled() && matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user') }}
               shell: pwsh
               run: |
                   '### Peak memory', '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
@@ -130,6 +130,68 @@ jobs:
                   path: ${{ runner.temp }}/out/results-*.json
                   if-no-files-found: error
                   retention-days: 7
+
+    # Temporary: which group of tests takes the arm64 runner down. A dead runner
+    # leaves no log, only the name of its job.
+    armprobe:
+        name: Arm probe ${{ matrix.name }}
+        runs-on: windows-11-arm
+        timeout-minutes: 25
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - {
+                          name: writes,
+                          pkgs: ./internal/parity,
+                          run: "^TestWriteScenarios$",
+                      }
+                    - {
+                          name: skills,
+                          pkgs: ./internal/parity,
+                          run: "^(TestSkillWrites|TestSkillUpdates)$",
+                      }
+                    - {
+                          name: locks,
+                          pkgs: ./internal/parity,
+                          run: "^(TestSkillWritesLockHeld|TestUpdateHealBusyLock|TestWriteLockBusy)$",
+                      }
+                    - {
+                          name: rest,
+                          pkgs: ./internal/parity,
+                          run: "^(TestAgentToggles|TestResources|TestUnreadable|TestWindowsNames|TestHelp|TestSkillWritesFileInTheWay|TestSkillWritesFileMetadata|TestUpdateCommitRef|TestUpdateTransport|TestPluginWrites|TestInferenceDelete|TestInferenceTrace)$",
+                      }
+                    - {
+                          name: packages 2,
+                          pkgs: "./internal/agents ./internal/cli ./internal/keyring ./internal/model ./internal/plugins ./internal/serdeyaml ./internal/skill/codec/zstd ./internal/skill/unidata",
+                          run: ".",
+                      }
+                    - {
+                          name: packages 3,
+                          pkgs: "./ci/paritygate ./internal/atomicfile ./internal/format ./internal/git ./internal/inference ./internal/load ./internal/output ./internal/settings ./internal/skill ./internal/skill/profiletest ./internal/subagent",
+                          run: ".",
+                      }
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: Tests
+              working-directory: go
+              shell: bash
+              timeout-minutes: 15
+              run: go test -v -p 1 -timeout 10m -run '${{ matrix.run }}' ${{ matrix.pkgs }}
 
     # Proves that the three machines of each environment ran everything once.
     shards:

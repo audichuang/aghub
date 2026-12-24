@@ -11,7 +11,10 @@ foreach ($item in Get-ChildItem env:) {
 $env:USERPROFILE = $ownProfile
 $env:HOMEDRIVE = Split-Path -Qualifier $ownProfile
 $env:HOMEPATH = Split-Path -NoQualifier $ownProfile
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+# A new profile may not have these folders yet, and GetFolderPath answers ""
+# for a folder that is missing.
+$env:APPDATA = [Environment]::GetFolderPath('ApplicationData', 'DoNotVerify')
+$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify')
 $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
+New-Item -ItemType Directory -Force $env:APPDATA, $env:TEMP | Out-Null
 $env:USERNAME = [Environment]::UserName
