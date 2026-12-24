@@ -1,0 +1,10 @@
+[
+	{
+		"name": "code-reviewer",
+		"description": null,
+		"instruction": null,
+		"source_path": "/Users/demo/.claude/agents/code-reviewer.md",
+		"source": "project",
+		"agent": "claude"
+	}
+]

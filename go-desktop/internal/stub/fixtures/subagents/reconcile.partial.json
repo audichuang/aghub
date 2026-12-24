@@ -1,0 +1,23 @@
+{
+	"success_count": 1,
+	"failed_count": 1,
+	"results": [
+		{
+			"agent": "claude",
+			"scope": "global",
+			"action": "delete",
+			"success": false,
+			"ok": false,
+			"already_present": false,
+			"error": "Permission denied (os error 13)"
+		},
+		{
+			"agent": "codex",
+			"scope": "global",
+			"action": "copy",
+			"success": true,
+			"ok": true,
+			"already_present": false
+		}
+	]
+}

@@ -1,0 +1,8 @@
+{
+	"name": "test-writer",
+	"description": "Writes a test.",
+	"instruction": "Write the test that fails without the change.",
+	"source_path": "/Users/demo/.claude/agents/test-writer.md",
+	"source": "global",
+	"agent": "claude"
+}

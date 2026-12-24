@@ -1,0 +1,49 @@
+[
+	{
+		"name": "code-reviewer",
+		"description": "Reviews a diff for correctness before it is merged.",
+		"instruction": "You are a senior code reviewer.\n\n- Read the diff before anything else.\n- Report only defects you can name an input for.\n- Keep the summary under ten lines.",
+		"source_path": "/Users/demo/.claude/agents/code-reviewer.md",
+		"source": "global",
+		"agent": "claude"
+	},
+	{
+		"name": "code-reviewer",
+		"description": "Reviews a diff for correctness before it is merged.",
+		"instruction": "You are a senior code reviewer.\n\n- Read the diff before anything else.\n- Report only defects you can name an input for.\n- Keep the summary under ten lines.",
+		"source_path": "/Users/demo/.codex/agents/code-reviewer.md",
+		"source": "global",
+		"agent": "codex"
+	},
+	{
+		"name": "test-writer",
+		"description": "Writes a failing test first, then the smallest fix.",
+		"instruction": "Write the test that fails without the change.",
+		"source_path": "/Users/demo/.claude/agents/test-writer.md",
+		"source": "global",
+		"agent": "claude"
+	},
+	{
+		"name": "翻譯助手",
+		"description": "把英文文件翻成繁體中文，保留程式碼與指令原文。",
+		"instruction": "你是技術文件譯者。\n請逐段翻譯，專有名詞保留原文。",
+		"source_path": "/Users/demo/.codex/agents/翻譯助手.md",
+		"source": "global",
+		"agent": "codex"
+	},
+	{
+		"name": "release-notes-writer-for-every-package-in-the-monorepo-including-the-desktop-app",
+		"description": "A description long enough to wrap onto a second line in the detail card, so that the header keeps its two buttons in place while the text runs on and on.",
+		"instruction": "Summarize what changed for users. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. Do not list internal refactors. ",
+		"source_path": "/Users/demo/.claude/agents/release-notes-writer-for-every-package-in-the-monorepo-including-the-desktop-app.md",
+		"source": "global",
+		"agent": "claude"
+	},
+	{
+		"name": "scratch",
+		"description": null,
+		"instruction": null,
+		"source": "global",
+		"agent": "claude"
+	}
+]
