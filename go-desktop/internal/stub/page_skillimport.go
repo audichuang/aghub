@@ -20,6 +20,7 @@ func init() {
 		"POST skills/prune-lock":               "prune",
 		"POST skills/apply-update":             "apply",
 		"POST skills/accept-rename":            "rename",
+		"POST skills/apply-updates":            "apply-updates",
 		"DELETE agents/{agent}/skills/{skill}": "delete",
 	} {
 		serve(pattern, "skillimport/"+name)

@@ -3,6 +3,8 @@ package skillimport_test
 import (
 	"regexp"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -49,14 +51,175 @@ func TestSourceDetail(t *testing.T) {
 	click(t, p, "更新")
 	wait(t, p, "the update", func() bool { return len(rec.sent("GET", "skills/sources/diff")) > 1 })
 	same(t, body(rec.sent("POST", "skills/apply-update")[0]), `{"name":"pdf-tools","scope":"global","projectRoot":null,"confirm":true}`)
+	wait(t, p, "the update's message", func() bool { return p.HasText("Skill 同步成功") })
 
 	click(t, p, "接受改名")
-	wait(t, p, "the rename", func() bool { return len(rec.sent("POST", "skills/accept-rename")) == 1 })
+	wait(t, p, "the rename", func() bool { return p.HasText("已將 `old-notes` 改名為 `release-notes`。") })
 	same(t, body(rec.sent("POST", "skills/accept-rename")[0]), `{"oldName":"old-notes","newName":"release-notes","scope":"global","projectRoot":null,"confirm":true}`)
+}
+
+func TestSourcePrune(t *testing.T) {
+	imported := 0
+	var refuse, cleaned atomic.Bool
+	refuse.Store(true)
+	p, rec := open(t, stub.Options{}, detail(&imported), func(c call) (int, string, bool) {
+		switch {
+		case c.path != "skills/prune-lock":
+		case c.body["confirm"] != true:
+			return 200, `{"pruned":[],"dryRun":true,"error":null}`, cleaned.Load()
+		case refuse.Load():
+			return 500, `{"error":"lock is busy","code":"INTERNAL"}`, true
+		default:
+			cleaned.Store(true)
+		}
+		return 0, "", false
+	})
+	wait(t, p, "the orphans", func() bool { return p.HasText("找到孤兒 lock") })
+	confirmed := func() (out []call) {
+		for _, c := range rec.sent("POST", "skills/prune-lock") {
+			if c.body["confirm"] == true {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
 
 	// The orphan banner's button comes first of the two named so.
 	pressNth(t, p, ui.RoleButton, "清理", 0)
-	wait(t, p, "the prune", func() bool { return len(rec.sent("POST", "skills/prune-lock")) > 1 })
+	wait(t, p, "the refusal", func() bool { return p.HasText("無法清理孤兒 lock。") })
+	shows(t, p, "lock is busy", "找到孤兒 lock")
+
+	refuse.Store(false)
+	pressNth(t, p, ui.RoleButton, "清理", 0)
+	wait(t, p, "the prune", func() bool { return p.HasText("已清理 2 個孤兒 lock。") })
+	wait(t, p, "the banner to go", func() bool { return !p.HasText("找到孤兒 lock") })
+	if sent := confirmed(); len(sent) != 2 {
+		t.Fatalf("pruned %d times", len(sent))
+	}
+	same(t, body(confirmed()[1]), `{"scope":"global","projectRoot":null,"confirm":true}`)
+}
+
+func TestSourcePruneUnknown(t *testing.T) {
+	imported := 0
+	var fail atomic.Bool
+	fail.Store(true)
+	p, _ := open(t, stub.Options{Empty: true}, detail(&imported), func(c call) (int, string, bool) {
+		return 200, `{"pruned":[],"dryRun":true,"error":"lock is unreadable"}`, c.path == "skills/prune-lock" && fail.Load()
+	})
+	wait(t, p, "the failure", func() bool { return p.HasText("無法檢查孤兒 lock。") })
+	fail.Store(false)
+	click(t, p, "重試")
+	wait(t, p, "the answer", func() bool { return p.HasText("此來源無法作為 repo 比對") })
+	hides(t, p, "無法檢查孤兒 lock。")
+}
+
+func TestSourceUpdateAll(t *testing.T) {
+	imported := 0
+	p, rec := open(t, stub.Options{}, detail(&imported), nil)
+	wait(t, p, "the diff", func() bool { return p.HasText("pdf-tools") })
+	click(t, p, "全部更新")
+	wait(t, p, "the message", func() bool { return p.HasText("已更新 1 個技能。") })
+	sent := rec.sent("POST", "skills/apply-updates")
+	if len(sent) != 1 {
+		t.Fatalf("updated %d times", len(sent))
+	}
+	same(t, body(sent[0]), `{"source":"https://github.com/acme/agent-skills","names":["pdf-tools"],"scope":"global","projectRoot":null,"confirm":true}`)
+}
+
+func TestSourceCleanAll(t *testing.T) {
+	imported := 0
+	p, rec := open(t, stub.Options{}, detail(&imported), nil)
+	wait(t, p, "the diff", func() bool { return p.HasText("legacy-helper") })
+	click(t, p, "全部清理")
+	wait(t, p, "the message", func() bool { return p.HasText("已清理 1 個已移除技能。") })
+	sent := rec.sent("DELETE", "agents/claude/skills/legacy-helper")
+	if len(sent) != 1 || sent[0].query != "all_agents=true&confirm=true&scope=global" {
+		t.Errorf("deleted as %+v", sent)
+	}
+}
+
+func TestSourceSelection(t *testing.T) {
+	imported := 0
+	p, rec := open(t, stub.Options{}, detail(&imported), nil)
+	wait(t, p, "the diff", func() bool { return p.HasText("pdf-tools-extra") })
+
+	click(t, p, "全選")
+	shows(t, p, "安裝已選取 (2)")
+	click(t, p, "清除")
+	shows(t, p, "全部安裝", "全選")
+	hides(t, p, "安裝已選取 (2)")
+	click(t, p, "選取 pdf-tools-extra")
+	shows(t, p, "安裝已選取 (1)")
+	click(t, p, "全選", "清除")
+
+	// Cancelling the confirmation installs nothing.
+	click(t, p, "全部安裝")
+	shows(t, p, "pdf-tools-extra, 繁體中文技術寫作指引")
+	click(t, p, "取消")
+	hides(t, p, "確認安裝")
+	if n := len(rec.sent("POST", "skills/git/scan")); n != 0 {
+		t.Fatalf("cancelled, yet scanned %d times", n)
+	}
+
+	click(t, p, "全部安裝", "Claude Code", "確認安裝")
+	wait(t, p, "the install", func() bool { return len(rec.sent("POST", "skills/git/install")) == 1 })
+	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools-extra","skills/繁體中文技術寫作指引"],"agents":["claude"],"scope":"global","project_root":null}`)
+
+	// One row's own button asks about that skill alone.
+	press(t, p, ui.RoleButton, "安裝")
+	click(t, p, "Codex", "確認安裝")
+	wait(t, p, "the second install", func() bool { return len(rec.sent("POST", "skills/git/install")) == 2 })
+	same(t, body(rec.sent("POST", "skills/git/install")[1]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools-extra"],"agents":["codex"],"scope":"global","project_root":null}`)
+}
+
+func TestSourceFolds(t *testing.T) {
+	imported := 0
+	p, _ := open(t, stub.Options{}, detail(&imported), nil)
+	wait(t, p, "the diff", func() bool { return p.HasText("pdf-tools") })
+	const long = "a-very-long-skill-name-that-keeps-going"
+	shown := func() bool {
+		return slices.ContainsFunc(p.Texts(), func(s string) bool { return strings.HasPrefix(s, long) })
+	}
+	if shown() {
+		t.Fatal("up-to-date skills start open")
+	}
+	press(t, p, ui.RoleButton, "已安裝最新")
+	if !shown() {
+		t.Errorf("the section did not open: %q", p.Texts())
+	}
+	press(t, p, ui.RoleButton, "已安裝最新")
+	if shown() {
+		t.Error("the section did not close")
+	}
+}
+
+// Every way from the source view to the binding dialog, and out of it.
+func TestSourceBinding(t *testing.T) {
+	imported := 0
+	p, rec := open(t, stub.Options{}, detail(&imported), nil)
+	wait(t, p, "the diff", func() bool { return p.HasText("private-notes") })
+
+	press(t, p, ui.RoleButton, "綁定憑證") // the row that failed to authenticate
+	shows(t, p, "將憑證綁定到來源")
+	click(t, p, "取消")
+	hides(t, p, "將憑證綁定到來源")
+
+	click(t, p, "設定憑證", "新增憑證並綁定")
+	shows(t, p, "在 GitHub 生成 →")
+	click(t, p, "取消") // the dialog on top
+	hides(t, p, "在 GitHub 生成 →")
+	if n := len(rec.sent("POST", "credentials")) + len(rec.sent("PUT", "credentials/source-bindings")); n != 0 {
+		t.Fatalf("cancelled, yet wrote %d times", n)
+	}
+
+	click(t, p, "新增憑證並綁定")
+	fill(t, p, "權杖", "ghp_topsecret123")
+	click(t, p, "建立")
+	wait(t, p, "the binding", func() bool { return p.HasText("憑證已綁定到來源") })
+	// The host of the source is offered as the name.
+	same(t, body(rec.sent("POST", "credentials")[0]), `{"name":"github.com","token":"ghp_topsecret123"}`)
+	same(t, body(rec.sent("PUT", "credentials/source-bindings")[0]), `{"source":"https://github.com/acme/agent-skills","credentialId":"c3"}`)
+	hides(t, p, "將憑證綁定到來源")
 }
 
 func TestSourceClean(t *testing.T) {
