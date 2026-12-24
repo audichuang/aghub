@@ -1,0 +1,121 @@
+{
+  "plugins": [
+    {
+      "id": "frontend-design@claude-plugins-official",
+      "name": "frontend-design",
+      "version": "1.2.0",
+      "display_scope": "global",
+      "description": "Create distinctive, production-grade frontend interfaces with high design quality. 建立有質感的前端介面。",
+      "enabled": true,
+      "source": "claude-plugins-official",
+      "has_skills": true,
+      "has_hooks": false,
+      "has_mcp": true,
+      "author": {
+        "name": "Anthropic"
+      },
+      "source_info": {
+        "label": "anthropics/claude-plugins-official",
+        "url": "https://github.com/anthropics/claude-plugins-official",
+        "is_github": true,
+        "can_reinstall": true
+      },
+      "scopes": [
+        {
+          "scope": "global",
+          "folder_path": "~/.claude/plugins/cache/claude-plugins-official/frontend-design/1.2.0",
+          "version": "1.2.0",
+          "installed_at": "2026-11-02T09:12:00Z",
+          "updated_at": "2026-12-01T17:40:00Z"
+        },
+        {
+          "scope": "project",
+          "folder_path": "~/.claude/plugins/cache/claude-plugins-official/frontend-design/1.2.0",
+          "version": "1.2.0",
+          "installed_at": "2026-11-02T09:12:00Z",
+          "updated_at": "2026-12-01T17:40:00Z"
+        }
+      ]
+    },
+    {
+      "id": "context7@claude-plugins-official",
+      "name": "context7",
+      "version": "1.0.2",
+      "display_scope": "global",
+      "description": "Up-to-date documentation lookup for any library, straight from the source.",
+      "enabled": false,
+      "source": "claude-plugins-official",
+      "has_skills": false,
+      "has_hooks": false,
+      "has_mcp": true,
+      "source_info": {
+        "label": "anthropics/claude-plugins-official",
+        "url": "https://github.com/anthropics/claude-plugins-official",
+        "is_github": true,
+        "can_reinstall": true
+      },
+      "scopes": [
+        {
+          "scope": "global",
+          "folder_path": "~/.claude/plugins/cache/claude-plugins-official/context7/1.0.2",
+          "version": "1.0.2",
+          "installed_at": "2026-11-02T09:12:00Z",
+          "updated_at": "2026-12-01T17:40:00Z"
+        }
+      ]
+    },
+    {
+      "id": "superpowers@superpowers-marketplace",
+      "name": "superpowers",
+      "version": "a1b2c3d4e5f6",
+      "display_scope": "global",
+      "description": "Core skills library for Claude Code.",
+      "enabled": true,
+      "source": "superpowers-marketplace",
+      "has_skills": true,
+      "has_hooks": true,
+      "has_mcp": false,
+      "source_info": {
+        "label": "obra/superpowers-marketplace",
+        "url": "https://github.com/obra/superpowers-marketplace",
+        "is_github": true,
+        "can_reinstall": true
+      },
+      "scopes": [
+        {
+          "scope": "global",
+          "folder_path": "~/.claude/plugins/cache/superpowers-marketplace/superpowers/a1b2c3d4e5f6",
+          "version": "a1b2c3d4e5f6",
+          "installed_at": "2026-11-02T09:12:00Z",
+          "updated_at": "2026-12-01T17:40:00Z"
+        }
+      ]
+    },
+    {
+      "id": "繁體中文超長名稱外掛-用來確認清單與標題在很窄的欄位裡會正確截斷而不是撐破版面@本機社群市集",
+      "name": "繁體中文超長名稱外掛-用來確認清單與標題在很窄的欄位裡會正確截斷而不是撐破版面",
+      "version": "0.0.1",
+      "display_scope": "global",
+      "description": "非常長的中文說明。非常長的中文說明。非常長的中文說明。非常長的中文說明。非常長的中文說明。非常長的中文說明。非常長的中文說明。非常長的中文說明。",
+      "enabled": false,
+      "source": "本機社群市集",
+      "has_skills": false,
+      "has_hooks": false,
+      "has_mcp": false,
+      "source_info": {
+        "label": "/Users/dev/社群市集",
+        "is_github": false,
+        "can_reinstall": false
+      },
+      "scopes": [
+        {
+          "scope": "global",
+          "folder_path": "~/.claude/plugins/cache/本機社群市集/繁體中文超長名稱外掛-用來確認清單與標題在很窄的欄位裡會正確截斷而不是撐破版面/0.0.1",
+          "version": "0.0.1",
+          "installed_at": "2026-11-02T09:12:00Z",
+          "updated_at": "2026-12-01T17:40:00Z"
+        }
+      ]
+    }
+  ]
+}

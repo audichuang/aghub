@@ -1,0 +1,12 @@
+{
+  "success": true,
+  "message": "Marketplace added",
+  "marketplace": {
+    "name": "acme-marketplace",
+    "source": {
+      "kind": "github",
+      "repo": "acme/marketplace"
+    },
+    "install_location": "~/.claude/plugins/marketplaces/acme-marketplace"
+  }
+}
