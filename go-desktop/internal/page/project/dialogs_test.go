@@ -222,14 +222,18 @@ func TestCreateRemoteProject(t *testing.T) {
 	was := project.ListRemoteDirectories
 	t.Cleanup(func() { project.ListRemoteDirectories = was })
 	var asked []string
-	failing := false
+	failing, extra := false, ""
 	project.ListRemoteDirectories = func(_ context.Context, _ logic.Connection, path string) (project.DirectoryListing, error) {
 		asked = append(asked, path)
 		if failing {
 			return project.DirectoryListing{}, errors.New("ssh: connection refused")
 		}
 		if path == "~" {
-			return project.DirectoryListing{Path: "/home/demo", Entries: []project.DirectoryEntry{{Name: "..", Path: "/home"}, {Name: "work", Path: "/home/demo/work"}}}, nil
+			entries := []project.DirectoryEntry{{Name: "..", Path: "/home"}, {Name: "work", Path: "/home/demo/work"}}
+			if extra != "" {
+				entries = append(entries, project.DirectoryEntry{Name: extra, Path: "/home/demo/" + extra})
+			}
+			return project.DirectoryListing{Path: "/home/demo", Entries: entries}, nil
 		}
 		return project.DirectoryListing{Path: path}, nil
 	}
@@ -246,6 +250,47 @@ func TestCreateRemoteProject(t *testing.T) {
 	}
 	if !slices.Equal(asked, []string{"~", "/home/demo/work"}) {
 		t.Errorf("asked %q", asked)
+	}
+
+	// A typed path is read by the button and by Enter, a blank one is the home.
+	asked = nil
+	h, opened, prefs = sidebar(t, "remote-3")
+	h.button(h.tr("browseRemoteDirectory"))
+	h.into(h.tr("projectPath"), "/srv/甲")
+	h.button(h.tr("goToPath"))
+	h.shows(h.tr("remoteDirectoryEmpty"))
+	h.into(h.tr("projectPath"), " /srv/乙 ")
+	h.Key(0, ui.KeyEnter)
+	h.Settle(t)
+	h.into(h.tr("projectPath"), " ")
+	h.button(h.tr("goToPath"))
+	h.shows("work")
+	if want := []string{"~", "/srv/甲", "/srv/乙", "~"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+	// Refreshing reads the same directory again and shows what it now has.
+	asked, extra = nil, "new-folder"
+	h.button(h.tr("refreshRemoteDirectories"))
+	h.shows("new-folder")
+	if !slices.Equal(asked, []string{"~"}) {
+		t.Errorf("a refresh asked %q", asked)
+	}
+	// One that fails says why, keeps what was read, and can be asked again.
+	failing = true
+	h.button(h.tr("refreshRemoteDirectories"))
+	h.shows("ssh: connection refused", "new-folder")
+	failing = false
+	h.button(h.tr("refreshRemoteDirectories"))
+	if h.has("ssh: connection refused") {
+		t.Error("the reason stayed")
+	}
+	h.into(h.tr("projectPath"), "/srv/乙")
+	h.Key(0, ui.KeyEnter)
+	h.Settle(t)
+	h.button(h.tr("selectCurrentDirectory"))
+	h.button(h.tr("create"))
+	if got := stored(t, prefs, "remote-3"); !slices.Equal(got, []string{"乙 /srv/乙"}) || opened.Peek() {
+		t.Errorf("stored %q", got)
 	}
 
 	// A path never read has nothing to fall back on.

@@ -5,6 +5,7 @@ package project
 import (
 	"net/url"
 	"slices"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -128,27 +129,12 @@ func show(e *page.Env, r *ui.Route, project logic.Project) {
 		}
 	})
 
-	ui.DynamicOn(func() string {
-		if st := d.state(); st.missing {
-			return st.err.Error()
-		}
-		return ""
-	}, func(why string) {
-		// A read that left nothing is not shown as a project with nothing.
-		if why != "" {
-			failed(d.e, why, func() {
-				d.e.RetryAgents()
-				d.refetch()
-			})
-			return
-		}
-		d.banner()
-		ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-			d.list()
-			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(d.panel)
-		})
-		d.bulkDelete()
+	d.banner()
+	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
+		d.list()
+		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(d.panel)
 	})
+	d.bulkDelete()
 }
 
 // choose puts the resource on show in the address.
@@ -171,39 +157,39 @@ func (d *detail) refetch() {
 	}
 }
 
-type readState struct {
-	loading, fetching bool
-	// err is the first failure; missing reports that it left nothing to show.
-	err     error
-	missing bool
+// failure is a read of the page that did not answer.
+type failure struct {
+	what  string
+	err   error
+	retry func()
+	// unread is that nothing is left of an earlier answer either.
+	unread bool
 }
 
-func read[T any](all *readState, q *page.Query[T]) {
+func waiting[T any](q *page.Query[T]) bool {
 	st := q.State()
-	all.fetching = all.fetching || st.Fetching
-	switch {
-	case st.Err != nil && !st.Fetching:
-		if all.err == nil {
-			all.err = st.Err
-		}
-		all.missing = all.missing || !st.HasData
-	case !st.HasData:
-		all.loading = true
-	}
+	return !st.HasData && (st.Err == nil || st.Fetching)
 }
 
-func (d *detail) state() readState {
-	var all readState
-	read(&all, d.mcp.Query())
-	read(&all, d.skills)
-	read(&all, d.sub.Query())
-	switch a := d.e.Agents(); {
-	case a.Err != nil:
-		all.err, all.missing = a.Err, true
-	case !a.Loaded:
-		all.loading = true
+func (d *detail) failures() []failure {
+	t := d.e.T
+	var out []failure
+	out = addFailure(out, t.T("mcpServers"), d.mcp.Query())
+	out = addFailure(out, t.T("skills"), d.skills)
+	// Without the lock every skill would seem to have no recorded source.
+	out = addFailure(out, t.T("skills"), d.lock)
+	out = addFailure(out, t.T("subAgents"), d.sub.Query())
+	if err := d.e.Agents().Err; err != nil {
+		out = append(out, failure{t.T("agents"), err, d.e.RetryAgents, true})
 	}
-	return all
+	return out
+}
+
+func addFailure[T any](out []failure, what string, q *page.Query[T]) []failure {
+	if st := q.State(); st.Err != nil && !st.Fetching {
+		out = append(out, failure{what, st.Err, q.Refetch, !st.HasData})
+	}
+	return out
 }
 
 // projectOnly keeps what the project itself has, of an answer of every scope.
@@ -224,19 +210,20 @@ func (d *detail) projectSkills() []api.SkillResponse {
 }
 
 func (d *detail) data() page.ResourceData {
-	st := d.state()
 	sources := map[string]string{}
 	for _, entry := range d.lock.State().Data.Skills {
 		sources[entry.Name] = entry.Source
 	}
 	data := page.ResourceData{
-		Sources: sources, StarredSkills: d.starredSkills.State().Data, StarredMcps: d.starredMcps.State().Data,
-		Loading: st.loading && !st.missing, Refreshing: st.fetching,
+		Mcps: d.mcps(), Skills: d.projectSkills(),
+		SubAgents: projectOnly(d.sub.Query().State().Data, func(x api.SubAgentResponse) *api.ConfigSource { return x.Source }),
+		Sources:   sources, StarredSkills: d.starredSkills.State().Data, StarredMcps: d.starredMcps.State().Data,
+		Refreshing: d.mcp.Query().State().Fetching || d.skills.State().Fetching || d.sub.Query().State().Fetching,
 	}
-	if !data.Loading {
-		data.Mcps, data.Skills = d.mcps(), d.projectSkills()
-		data.SubAgents = projectOnly(d.sub.Query().State().Data, func(x api.SubAgentResponse) *api.ConfigSource { return x.Source })
-	}
+	agents := d.e.Agents()
+	data.Loading = waiting(d.mcp.Query()) || waiting(d.skills) || !agents.Loaded && agents.Err == nil ||
+		// React does not wait for the sub-agents, and says there is nothing.
+		waiting(d.sub.Query()) && len(data.Mcps)+len(data.Skills) == 0
 	return data
 }
 
@@ -270,7 +257,11 @@ func (d *detail) list() {
 			d.e.Go("/skills?" + url.Values{"scope": {"project:" + d.project.Path}, "source": {source}}.Encode())
 		},
 	}
-	list.Show()
+	list.ShowOr(func() bool {
+		return slices.ContainsFunc(d.failures(), func(f failure) bool { return f.unread })
+	}, func() {
+		kit.Text(d.e.T.T("errorBoundaryTitle"), kit.TextSm, kit.LineSm, kit.Muted)
+	})
 }
 
 // selected follows a click on a server or a skill, kind saying which.
@@ -298,24 +289,29 @@ func (d *detail) selected(kind string) {
 
 type panelKey struct {
 	mode, kind, key string
-	// waiting is that not everything is read yet.
+	// waiting is that the agents are not read yet.
 	waiting bool
 }
 
 func (d *detail) panelKey() panelKey {
-	if d.state().loading {
+	k := panelKey{mode: d.mode.Get(), kind: d.r.Query("type"), key: d.r.Query("resource")}
+	// A form picks its agents as it is made.
+	if !d.e.Agents().Loaded {
 		return panelKey{waiting: true}
 	}
-	return panelKey{mode: d.mode.Get(), kind: d.r.Query("type"), key: d.r.Query("resource")}
+	return k
 }
 
 func (d *detail) panel() {
-	// A refetch that failed leaves what was read; say so over it.
+	// React leaves out what it could not read; say what and why over the rest.
 	ui.DynamicOn(func() string {
-		if st := d.state(); st.err != nil {
-			return st.err.Error()
+		var why []string
+		for _, f := range d.failures() {
+			if line := f.what + ": " + f.err.Error(); !slices.Contains(why, line) {
+				why = append(why, line)
+			}
 		}
-		return ""
+		return strings.Join(why, "\n")
 	}, func(why string) {
 		if why == "" {
 			return
@@ -323,7 +319,13 @@ func (d *detail) panel() {
 		ui.Column().Style(s.Padding(kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			kit.Notice(kit.NoticeOptions{
 				Status: kit.StatusDanger, Title: d.e.T.T("errorBoundaryTitle"), Description: why,
-				Trailing: func() { kit.Button(kit.Secondary, kit.ButtonSm, "", d.e.T.T("retry"), d.refetch) },
+				Trailing: func() {
+					kit.Button(kit.Secondary, kit.ButtonSm, "", d.e.T.T("retry"), func() {
+						for _, f := range d.failures() {
+							f.retry()
+						}
+					})
+				},
 			})
 		})
 	})

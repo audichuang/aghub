@@ -183,6 +183,61 @@ func TestLoadingFailureAndEmpty(t *testing.T) {
 	h.hides(h.tr("skillLayoutReview"))
 }
 
+func (h harness) has(text string) bool {
+	return strings.Contains(strings.Join(h.Texts(), "\n"), text)
+}
+
+// A list that cannot be read takes nothing but itself away.
+func TestOneListFails(t *testing.T) {
+	for _, c := range []struct{ path, name, lost, kept, other string }{
+		{"all/mcps", "mcpServers", "postgres", "deploy", "code-reviewer"},
+		{"all/skills", "skills", "deploy", "postgres", "code-reviewer"},
+		{"all/sub-agents", "subAgents", "code-reviewer", "postgres", "deploy"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := open(t, "", stub.Options{}, stub.SubagentsRule{Method: "GET", Path: c.path, Status: 500, Body: `{"error":"disk on fire"}`})
+			h.shows(h.tr(c.name)+": disk on fire", c.kept, c.other, h.tr("skillLayoutOutdatedTitle"), h.tr("selectResourceToView")) //keys: mcpServers skills subAgents
+			if h.has(c.lost) {
+				t.Errorf("%q is shown: %q", c.lost, h.Texts())
+			}
+			h.click(c.kept)
+			if got := h.Env.Router.Query("resource"); got == "" {
+				t.Error("what was read cannot be chosen")
+			}
+			// Reading it again leaves a form that is being filled in.
+			h.add("manualCreation")
+			h.into(h.tr("name"), "half-typed")
+			h.net.Set()
+			h.button(h.tr("retry"))
+			h.shows(c.lost, "half-typed")
+			if h.has("disk on fire") {
+				t.Error("the reason stayed")
+			}
+		})
+	}
+}
+
+// With nothing else to list, a failed list is not an empty project.
+func TestOneListFailsAndTheRestIsEmpty(t *testing.T) {
+	h := open(t, "", stub.Options{Empty: true}, stub.SubagentsRule{Method: "GET", Path: "all/mcps", Status: 500, Body: `{"error":"disk on fire"}`})
+	h.shows(h.tr("mcpServers") + ": disk on fire")
+	h.hides(h.tr("noProjectResources"))
+	h.add("manualCreation")
+	h.shows(h.tr("createMcpServer"))
+	h.net.Set()
+	h.button(h.tr("retry"))
+	h.shows(h.tr("noProjectResources"), h.tr("createMcpServer"))
+}
+
+// Without the lock the skills lose their sources, which is said.
+func TestLockFails(t *testing.T) {
+	h := open(t, "", stub.Options{}, stub.SubagentsRule{Method: "GET", Path: "lock/project", Status: 500, Body: `{"error":"lock is not JSON"}`})
+	h.shows(h.tr("skills")+": lock is not JSON", "deploy")
+	h.net.Set()
+	h.button(h.tr("retry"))
+	h.shows("acme/project-skills")
+}
+
 func TestUnknownProject(t *testing.T) {
 	h := open(t, "", stub.Options{})
 	h.Env.Go("/projects/nowhere")
@@ -209,8 +264,10 @@ const (
 // into types text over what the field named label holds.
 func (h harness) into(label, text string) {
 	h.t.Helper()
-	for _, a := range h.AccessAll() {
-		if a.Name == label && a.Role == ui.RoleTextField {
+	all := h.AccessAll()
+	// The last: a dialog draws over a field of the same name.
+	for i := len(all) - 1; i >= 0; i-- {
+		if a := all[i]; a.Name == label && a.Role == ui.RoleTextField {
 			h.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			h.Key(ui.Super, ui.KeyA)
 			h.Type(text)
