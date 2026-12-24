@@ -55,6 +55,46 @@ func TestBulkDelete(t *testing.T) {
 	h.wrote(append(serverDeletes, skillDelete(`["claude","codex"]`))...)
 }
 
+// What was deleted goes from the list and from the address.
+func TestBulkDeleteRefreshes(t *testing.T) {
+	h := open(t, "", stub.Options{})
+	h.click("postgres")
+	h.button(h.tr("multiSelect"))
+	h.click("deploy")
+	h.button(h.tr("deleteSelected"))
+	h.net.Set(stub.SubagentsRule{Method: "GET", Path: "all/mcps", Status: 200, Body: "[]"},
+		stub.SubagentsRule{Method: "GET", Path: "all/skills", Status: 200, Body: "[]"})
+	h.button(h.tr("deleteSelected"))
+	h.hides("postgres", "deploy")
+	h.shows("code-reviewer")
+	if got := h.Env.Router.Query("resource"); got != "" {
+		t.Errorf("the address still names %q", got)
+	}
+}
+
+// Choosing a skill forgets several chosen servers, which the multi-select mode
+// would otherwise offer to delete.
+func TestChoosingASkillForgetsTheServers(t *testing.T) {
+	h := open(t, "", stub.Options{})
+	h.click("postgres")
+	h.HoldModifiers(ui.Super)
+	h.click("公司內部知識庫搜尋（正式環境・含簡體與繁體索引，僅供查詢不可寫入）")
+	h.HoldModifiers(0)
+	h.click("deploy")
+	h.button(h.tr("multiSelect"))
+	h.shows("1/4")
+}
+
+// Unchecking the last one ends the mode.
+func TestUncheckingTheLastEndsMultiSelect(t *testing.T) {
+	h := open(t, "", stub.Options{})
+	h.button(h.tr("multiSelect"))
+	h.click("deploy")
+	h.shows("1/4", h.tr("doneSelecting"))
+	h.click("deploy")
+	h.hides("1/4", "0/4", h.tr("doneSelecting"))
+}
+
 func TestBulkDeletePartly(t *testing.T) {
 	h := open(t, "", stub.Options{}, stub.SubagentsRule{Method: "DELETE", Path: "agents/codex/", Status: 403, Body: `{"error":"read only"}`})
 	checkTwo(h)
@@ -111,6 +151,36 @@ func TestMigration(t *testing.T) {
 	// Everything selected is one request.
 	h.wrote(repair(""))
 	h.shows(h.tr("skillLayoutSummaryDone", "count", 1, "path", root+"/.aghub", "links", 2), h.tr("skillRepairOutcome_done_migrated"))
+}
+
+// A finished migration is announced and read again: the banner goes, the account
+// stays until the dialog is closed.
+func TestMigrationRefreshes(t *testing.T) {
+	h := open(t, "", stub.Options{})
+	h.button(h.tr("skillLayoutReview"))
+	done, left := repaired(), repaired()
+	done.Sent = `"dry_run":false`
+	left.Body = `{"dry_run":true,"scope":"project","refused":false,"skills":[]}`
+	h.net.Set(done, left)
+	// Settling would outlast the toast.
+	h.press(h.tr("skillLayoutApplyN", "count", 2))
+	h.shows(h.tr("skillLayoutMigrated", "count", 1), h.tr("skillRepairOutcome_done_migrated"))
+	h.Settle(t)
+	h.hides(h.tr("skillLayoutOutdatedTitle"))
+	h.button(h.tr("cancel"))
+	h.hides(h.tr("skillLayoutMigrateTitle"))
+}
+
+// Each review starts with everything ticked.
+func TestMigrationReviewStartsAfresh(t *testing.T) {
+	h := open(t, "", stub.Options{})
+	h.button(h.tr("skillLayoutReview"))
+	h.control(longSkill, ui.AccessRole(ui.RoleCheckBox))
+	h.shows(h.tr("skillLayoutApplyN", "count", 1))
+	h.button(h.tr("cancel"))
+	h.hides(h.tr("skillLayoutMigrateTitle"))
+	h.button(h.tr("skillLayoutReview"))
+	h.shows(h.tr("skillLayoutApplyN", "count", 2))
 }
 
 func TestMigrationOfSome(t *testing.T) {
@@ -216,6 +286,99 @@ func TestCreateProjectPickerFails(t *testing.T) {
 	h.button(h.tr("selectProjectFolder"))
 	h.shows("no permission")
 	h.button(h.tr("cancel"))
+}
+
+// Enter sends the form as the button does, and says as much when it cannot.
+func TestCreateProjectByEnter(t *testing.T) {
+	pickFolder(t, "/Users/demo/工作區/新專案", nil)
+	h, opened, prefs := sidebar(t, logic.LocalConnectionID)
+	enter := func() {
+		h.control(h.tr("projectName"), ui.RoleTextField)
+		h.Key(0, ui.KeyEnter)
+		h.Settle(t)
+	}
+	enter()
+	h.shows(h.tr("validationProjectPathRequired"), h.tr("validationProjectNameRequired"))
+	h.into(h.tr("projectName"), " 自訂名稱 ")
+	// A name of one's own is not replaced by the folder's.
+	h.button(h.tr("selectProjectFolder"))
+	enter()
+	if got := stored(t, prefs, logic.LocalConnectionID); !slices.Equal(got, []string{"自訂名稱 /Users/demo/工作區/新專案"}) || opened.Peek() {
+		t.Errorf("stored %q, still open: %v", got, opened.Peek())
+	}
+}
+
+// What cannot be stored is said in the dialog, which keeps what was typed;
+// Cancel stores nothing.
+func TestCreateProjectNotStored(t *testing.T) {
+	h, opened, prefs := sidebar(t, "remote-1")
+	h.into(h.tr("projectPath"), "/srv/a")
+	h.into(h.tr("projectName"), "Alpha")
+	if err := prefs.Set(logic.ProjectsKey("remote-1"), "not a list"); err != nil {
+		t.Fatal(err)
+	}
+	h.button(h.tr("create"))
+	h.shows(logic.ProjectsKey("remote-1")+"\"", "/srv/a", "Alpha")
+	if err := prefs.Set(logic.ProjectsKey("remote-1"), []any{}); err != nil {
+		t.Fatal(err)
+	}
+	h.button(h.tr("cancel"))
+	if got := stored(t, prefs, "remote-1"); len(got) != 0 || opened.Peek() {
+		t.Errorf("stored %q, still open: %v", got, opened.Peek())
+	}
+}
+
+// Leaving a typed remote path names the project after its folder, unless it
+// has a name.
+func TestRemotePathNamesTheProject(t *testing.T) {
+	h, opened, prefs := sidebar(t, "remote-1")
+	h.into(h.tr("projectPath"), " /srv/資料平台/ ")
+	h.control(h.tr("projectName"), ui.RoleTextField)
+	h.into(h.tr("projectPath"), "/srv/other")
+	h.control(h.tr("projectName"), ui.RoleTextField)
+	h.button(h.tr("create"))
+	if got := stored(t, prefs, "remote-1"); !slices.Equal(got, []string{"資料平台 /srv/other"}) || opened.Peek() {
+		t.Errorf("stored %q, still open: %v", got, opened.Peek())
+	}
+}
+
+// One folder picker at a time, and its answer is for the dialog that asked.
+func TestFolderPickedTooLate(t *testing.T) {
+	was := project.PickFolder
+	asked, answer := make(chan bool, 2), make(chan string)
+	project.PickFolder = func() (string, error) { asked <- true; return <-answer, nil }
+	t.Cleanup(func() { project.PickFolder = was })
+	h, opened, _ := sidebar(t, logic.LocalConnectionID)
+	h.button(h.tr("selectProjectFolder"))
+	h.button(h.tr("selectProjectFolder"))
+	if len(asked) != 1 {
+		t.Errorf("%d folder pickers opened", len(asked))
+	}
+	h.button(h.tr("cancel"))
+	opened.Set(true)
+	h.Settle(t)
+	answer <- "/Users/demo/late"
+	h.Settle(t)
+	h.shows(h.tr("clickToBrowse"))
+	h.hides("/Users/demo/late", "late")
+}
+
+func TestRemotePickerCancel(t *testing.T) {
+	was := project.ListRemoteDirectories
+	t.Cleanup(func() { project.ListRemoteDirectories = was })
+	project.ListRemoteDirectories = func(_ context.Context, _ logic.Connection, path string) (project.DirectoryListing, error) {
+		return project.DirectoryListing{Path: path}, nil
+	}
+	h, opened, _ := sidebar(t, "remote-1")
+	h.into(h.tr("projectPath"), "/srv/a")
+	h.button(h.tr("browseRemoteDirectory"))
+	h.into(h.tr("projectPath"), "/srv/b")
+	h.button(h.tr("cancel"))
+	h.hides(h.tr("remoteDirectoryPickerTitle"), "/srv/b")
+	h.shows("/srv/a")
+	if !opened.Peek() {
+		t.Error("the project dialog closed too")
+	}
 }
 
 func TestCreateRemoteProject(t *testing.T) {

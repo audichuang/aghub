@@ -238,6 +238,23 @@ func TestLockFails(t *testing.T) {
 	h.shows("acme/project-skills")
 }
 
+// Projects that cannot be read are not a project that is gone.
+func TestProjectsUnreadable(t *testing.T) {
+	var prefs *store.Store
+	p := pagetest.Open(t, "/projects/nowhere", project.View, stub.Options{}, func(s *store.Store) error {
+		prefs = s
+		return s.Set("projects", "not a list")
+	})
+	h := harness{Page: p, t: t}
+	h.shows(h.tr("errorBoundaryTitle"))
+	h.hides(h.tr("projectNotFound"))
+	if err := prefs.Set("projects", []any{}); err != nil {
+		t.Fatal(err)
+	}
+	h.button(h.tr("retry"))
+	h.shows(h.tr("projectNotFound"))
+}
+
 func TestUnknownProject(t *testing.T) {
 	h := open(t, "", stub.Options{})
 	h.Env.Go("/projects/nowhere")

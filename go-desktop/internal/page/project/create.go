@@ -85,6 +85,7 @@ func CreateDialog(e *page.Env, open *ui.Signal[bool]) {
 				f.picking.Set(false)
 				switch {
 				case err != nil:
+					// React only logs it.
 					f.failure.Set(err.Error())
 				case path != "":
 					choose(path)
@@ -177,6 +178,8 @@ func folderArea(e *page.Env, f *projectForm, browse func(), pathError func() str
 				kit.Input(f.path, true).ReadOnly(true).Label(e.T.T("projectPath")).Style(s.MarginTop(kit.Space2))
 			}
 		})
+		// React writes this too, but its FieldError draws nothing outside a field,
+		// so "create" seems to do nothing.
 		ui.DynamicOn(pathError, func(message string) {
 			if message != "" {
 				kit.ErrorText(message)
