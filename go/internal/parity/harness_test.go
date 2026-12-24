@@ -1,0 +1,254 @@
+// Package parity runs the Go build and the released Rust binary (the oracle)
+// on identical fixtures and compares what they print.
+package parity
+
+import (
+	"bytes"
+	"errors"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/model"
+)
+
+var (
+	oracleBin = os.Getenv("AGHUB_ORACLE")
+	goBin     string
+)
+
+func TestMain(m *testing.M) {
+	os.Exit(run(m))
+}
+
+func run(m *testing.M) int {
+	if oracleBin == "" {
+		return m.Run() // every test skips, or fails under CI
+	}
+	dir, err := os.MkdirTemp("", "aghub-parity")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	version, err := exec.Command(oracleBin, "--version").Output()
+	if err != nil {
+		panic("AGHUB_ORACLE does not run: " + err.Error())
+	}
+	goBin = filepath.Join(dir, "aghub-cli")
+	if runtime.GOOS == "windows" {
+		goBin += ".exe"
+	}
+	stamp := "-X github.com/audichuang/aghub/go/internal/cli.Version=" +
+		strings.TrimPrefix(strings.TrimSpace(string(version)), "aghub-cli ")
+	build := exec.Command("go", "build", "-ldflags", stamp, "-o", goBin, "../../cmd/aghub-cli")
+	build.Stderr = os.Stderr
+	if err := build.Run(); err != nil {
+		panic("building the Go binary: " + err.Error())
+	}
+	return m.Run()
+}
+
+// unavailable skips locally but fails CI, which must never pass vacuously.
+func unavailable(t *testing.T, why string) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatal(why)
+	}
+	t.Skip(why)
+}
+
+// sandbox is one isolated world for one binary run.
+type sandbox struct {
+	t       *testing.T
+	Root    string // temp tree, replaced by <ROOT> in output
+	Home    string
+	Project string            // empty directory; add a marker to make it one
+	Dir     string            // cwd of the run
+	Vars    map[string]string // the complete child environment
+	wipe    func()            // empties the real profile (Windows only)
+}
+
+// newSandbox creates <base>/<name>. Sandboxes compared with each other need
+// names of equal length, or table widths differ.
+//
+// On Windows the oracle asks the Known Folder API and ignores HOME, so the real
+// profile is the home; that is only allowed on a disposable runner.
+func newSandbox(t *testing.T, base, name string) *sandbox {
+	t.Helper()
+	if oracleBin == "" {
+		unavailable(t, "AGHUB_ORACLE is not set")
+	}
+	root := filepath.Join(base, name)
+	s := &sandbox{t: t, Root: root, Home: filepath.Join(root, "home"), Project: filepath.Join(root, "proj"), wipe: func() {}}
+	if runtime.GOOS == "windows" {
+		s.Home, s.wipe = realProfile(t)
+	}
+	for _, dir := range []string{s.Home, s.Project, filepath.Join(root, "bin")} {
+		s.mkdir(dir)
+	}
+	s.Dir = s.Home
+	s.Vars = map[string]string{
+		"HOME":              s.Home,
+		"USERPROFILE":       s.Home,
+		"APPDATA":           filepath.Join(s.Home, "AppData", "Roaming"),
+		"LOCALAPPDATA":      filepath.Join(s.Home, "AppData", "Local"),
+		"XDG_STATE_HOME":    filepath.Join(root, "state"),
+		"XDG_DATA_HOME":     filepath.Join(root, "data"),
+		"AGHUB_DATA_DIR":    filepath.Join(root, "app"),
+		"PATH":              filepath.Join(root, "bin") + string(os.PathListSeparator) + "/usr/bin:/bin",
+		"GIT_CONFIG_GLOBAL": os.DevNull,
+	}
+	if runtime.GOOS == "windows" {
+		s.Vars["PATH"] = filepath.Join(os.Getenv("SystemRoot"), "System32")
+		for _, key := range []string{"SystemRoot", "TEMP", "TMP"} {
+			s.Vars[key] = os.Getenv(key)
+		}
+	} else {
+		// Keep any real `claude` (network, writes under HOME) out of the run.
+		s.write(filepath.Join(root, "bin", "claude"), "#!/bin/sh\necho '[]'\n")
+		if err := os.Chmod(filepath.Join(root, "bin", "claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s
+}
+
+func tempBase(t *testing.T) string {
+	t.Helper()
+	// The binaries see the physical cwd, so fixtures must use it too.
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base
+}
+
+// realProfile returns the Windows profile after checking that no agent state is
+// in it, plus a func that removes what a run left there.
+func realProfile(t *testing.T) (string, func()) {
+	t.Helper()
+	if os.Getenv("AGHUB_PARITY_REAL_HOME") != "1" {
+		unavailable(t, "on Windows parity needs AGHUB_PARITY_REAL_HOME=1 (disposable runner only)")
+	}
+	for _, key := range agents.PathOverrideVars {
+		t.Setenv(key, "")
+		os.Unsetenv(key)
+	}
+	home := os.Getenv("USERPROFILE")
+	var candidates []string
+	for _, dir := range []string{".aghub", ".agents", ".clawdbot", ".moltbot"} {
+		candidates = append(candidates, filepath.Join(home, dir))
+	}
+	for _, d := range agents.All {
+		candidates = append(candidates, d.DataDir(), d.MCPPath("", model.GlobalOnly), d.SubAgentDir("", model.GlobalOnly))
+		candidates = append(candidates, d.SkillReadPaths("", model.GlobalOnly)...)
+	}
+	candidates = slices.DeleteFunc(candidates, func(p string) bool { return !strings.HasPrefix(p, home) })
+	for _, path := range candidates {
+		if _, err := os.Lstat(path); err == nil {
+			t.Fatalf("refusing to use the real profile: %s already exists", path)
+		}
+	}
+	wipe := func() {
+		for _, path := range candidates {
+			os.RemoveAll(path)
+		}
+	}
+	t.Cleanup(wipe)
+	return home, wipe
+}
+
+func (s *sandbox) mkdir(path string) {
+	s.t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *sandbox) write(path, content string) {
+	s.t.Helper()
+	s.mkdir(filepath.Dir(path))
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *sandbox) symlink(target, link string) {
+	s.t.Helper()
+	s.mkdir(filepath.Dir(link))
+	if err := os.Symlink(target, link); err != nil {
+		s.t.Skip("symlinks unavailable: ", err)
+	}
+}
+
+type result struct {
+	code           int
+	stdout, stderr string
+}
+
+func (s *sandbox) exec(bin string, args ...string) result {
+	s.t.Helper()
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = s.Dir
+	for _, key := range slices.Sorted(maps.Keys(s.Vars)) {
+		cmd.Env = append(cmd.Env, key+"="+s.Vars[key])
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var exit *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
+		s.t.Fatal(err)
+	}
+	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}
+}
+
+// normalize replaces the sandbox root, plain and as JSON escapes it.
+func (s *sandbox) normalize(out string) string {
+	out = strings.ReplaceAll(out, s.Root, "<ROOT>")
+	return strings.ReplaceAll(out, strings.ReplaceAll(s.Root, `\`, `\\`), "<ROOT>")
+}
+
+type parityCase struct {
+	name     string
+	args     []string
+	fixture  func(*sandbox) // may be nil
+	unixOnly bool           // needs to choose HOME or make symlinks
+}
+
+// check runs the case against both binaries and compares exit code and stdout.
+// A usage error's prose is clap's own and is not compared; a runtime error's
+// code and message are on stdout under --json, else in a one-line stderr.
+func check(t *testing.T, c parityCase) {
+	t.Helper()
+	if c.unixOnly && runtime.GOOS == "windows" {
+		t.Skip("unix only")
+	}
+	base := tempBase(t)
+	one := func(name, bin string) result {
+		s := newSandbox(t, base, name)
+		if c.fixture != nil {
+			c.fixture(s)
+		}
+		r := s.exec(bin, c.args...)
+		s.wipe() // the next run shares the profile
+		r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+		return r
+	}
+	want := one("o", oracleBin)
+	got := one("g", goBin)
+	if got.code != want.code {
+		t.Fatalf("%q: exit %d, oracle %d\ngo stderr: %s\noracle stderr: %s", c.args, got.code, want.code, got.stderr, want.stderr)
+	}
+	if got.stdout != want.stdout {
+		t.Errorf("%q: stdout differs\n--- oracle\n%s\n--- go\n%s", c.args, want.stdout, got.stdout)
+	}
+	if want.code == 1 && strings.Count(want.stderr, "\n") == 1 && got.stderr != want.stderr {
+		t.Errorf("%q: stderr differs\n--- oracle\n%s--- go\n%s", c.args, want.stderr, got.stderr)
+	}
+}

@@ -171,7 +171,7 @@ func (a *app) newRoot() *cobra.Command {
 // group makes cmd a parent of subs: run without one it prints help and exits 2.
 func (a *app) group(cmd *cobra.Command, subs ...*cobra.Command) *cobra.Command {
 	cmd.AddCommand(subs...)
-	if cmd.HasParent() || cmd.Name() != "aghub-cli" {
+	if cmd.Name() != "aghub-cli" { // the root's help is set in newRoot
 		cmd.AddCommand(a.helpCmd())
 	}
 	cmd.Args = cobra.ArbitraryArgs
