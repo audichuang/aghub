@@ -1,13 +1,14 @@
 package platform
 
 import (
-	"log"
 	"log/slog"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page/deeplink"
 )
 
 // Links answers the deep links as src/App.tsx does. The one that starts the app
@@ -26,9 +27,9 @@ func (l *Links) Receive(intent *logic.DeepLinkIntent, errKey string) {
 		l.show()
 		return
 	}
-	// The import dialog is not ported. Not the URL: an MCP link can carry
-	// secrets.
-	log.Printf("deep link: %s %q", intent.Kind, intent.Name)
+	// Not the URL: an MCP link can carry secrets.
+	slog.Info("deep link: " + intent.Kind)
+	deeplink.Deliver(*intent)
 }
 
 // Ready gives the window's context and strings; call it in the view.
@@ -42,8 +43,7 @@ func (l *Links) show() {
 		return
 	}
 	for _, key := range l.failed {
-		// The type kit.Toasts draws as HeroUI's toast.danger.
-		l.c.AddToast(ui.Toast{Title: l.t.T(key), Type: "danger"})
+		kit.Toast(l.c, kit.StatusDanger, l.t.T(key))
 	}
 	l.failed = nil
 }

@@ -7,10 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/page/deeplink"
 )
 
 func TestABadLinkIsAnswered(t *testing.T) {
 	standIn(t, "darwin")
+	// The good link below is queued for a window this test does not make.
+	t.Cleanup(deeplink.Clear)
 	var links Links
 	Prepare(logs, links.Receive)
 	// The link that starts the app arrives before there is a view.

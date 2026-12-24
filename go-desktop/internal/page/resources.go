@@ -116,10 +116,12 @@ func (r *Resources) Show() {
 		Changed:      r.Env.Changed,
 		OnViewSource: r.OnViewSource,
 	}
-	ui.Column().Style(
+	TourAnchor(r.Env, "project-resources", ui.Column()).Style(
 		s.Width(320), s.NoShrink(true), s.Align(s.Stretch), s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
 	).Children(func() {
-		SearchHeader(r.Query, t.T("searchResources"), r.actions)
+		TourAnchor(r.Env, "project-search", ui.Column()).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+			SearchHeader(r.Query, t.T("searchResources"), r.actions)
+		})
 		// Outside the scroll view, which is as high as what it holds.
 		ui.DynamicOn(func() bool { return r.Data().Loading }, func(loading bool) {
 			if loading {
@@ -152,13 +154,13 @@ func (r *Resources) actions() {
 			if on {
 				icon, label, color = "CheckCircle", t.T("doneSelecting"), kit.Accent
 			}
-			b := kit.IconButton(icon, 16, 32, color, label, func() {
+			b := TourAnchor(r.Env, "project-multi-select", kit.IconButton(icon, 16, 32, color, label, func() {
 				r.MultiSelect.Set(!on)
 				if on {
 					r.Mcps.Set()
 					r.Skills.Set()
 				}
-			})
+			}))
 			if on {
 				b.Style(s.Background(kit.AccentSoft))
 			}
@@ -181,7 +183,7 @@ func (r *Resources) actions() {
 			kit.MenuItem{Label: t.T("createSubAgent"), Icon: "Plus", Indent: true, OnClick: r.OnCreateSubAgent},
 		)
 	}
-	kit.Dropdown(kit.IconButton("Plus", 16, 32, kit.DefaultForeground, t.T("add"), nil), items)
+	kit.Dropdown(TourAnchor(r.Env, "project-add-resource", kit.IconButton("Plus", 16, 32, kit.DefaultForeground, t.T("add"), nil)), items)
 	ui.DynamicOn(func() bool { return r.Data().Refreshing }, func(busy bool) {
 		b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, t.T("refreshResources"), r.OnRefresh)
 		if busy {

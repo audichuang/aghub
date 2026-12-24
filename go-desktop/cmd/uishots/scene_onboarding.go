@@ -60,10 +60,8 @@ func init() {
 				for range 6 {
 					connWait(tt)
 				}
-				// Until the project's page names its parts (page.TourAnchor) the
-				// picture is the toast saying the tour could not start.
 				if _, ok := page.Anchored(m.Env(), "project-resources"); !ok {
-					return nil
+					return errors.New("the project page has no tour anchor")
 				}
 				for range i {
 					if err := next(tt); err != nil {

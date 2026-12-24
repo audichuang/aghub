@@ -13,6 +13,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/app"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page/deeplink"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
@@ -123,4 +124,10 @@ func TestEveryEntryShowsItsPage(t *testing.T) {
 	if chosen != len(menu) {
 		t.Errorf("chose %d menu entries, want %d", chosen, len(menu))
 	}
+
+	// A deep link opens its import dialog over whatever page shows.
+	t.Cleanup(deeplink.Clear)
+	var links platform.Links
+	links.Receive(logic.ParseDeepLink("aghub://import?type=skill&source=owner/repo&name=probe"))
+	shows("deep link", "/mcp", "owner/repo")
 }
