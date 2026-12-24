@@ -13,6 +13,11 @@ import (
 
 func hardLinked(_ string, info fs.FileInfo) bool { return info.Sys().(*syscall.Stat_t).Nlink > 1 }
 
+// createTemp makes the empty file a replacement is written into.
+func createTemp(_, name string, _ bool, perm fs.FileMode) (*os.File, error) {
+	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+}
+
 // Rename is os.Rename; an open file is replaced anyway here.
 func Rename(from, to string) error { return os.Rename(from, to) }
 
@@ -31,14 +36,14 @@ func giveOwner(info fs.FileInfo, temp string) error {
 
 // copyAttributes carries extended attributes over, as far as the target takes
 // them.
-func copyAttributes(from, to string) {
+func copyAttributes(from, to string) error {
 	size, err := unix.Listxattr(from, nil)
 	if err != nil || size == 0 {
-		return
+		return nil
 	}
 	names := make([]byte, size)
 	if size, err = unix.Listxattr(from, names); err != nil {
-		return
+		return nil
 	}
 	for name := range strings.SplitSeq(strings.TrimRight(string(names[:size]), "\x00"), "\x00") {
 		size, err := unix.Getxattr(from, name, nil)
@@ -50,4 +55,5 @@ func copyAttributes(from, to string) {
 			_ = unix.Setxattr(to, name, value[:size], 0)
 		}
 	}
+	return nil
 }

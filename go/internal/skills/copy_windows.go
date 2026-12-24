@@ -6,6 +6,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 )
 
 var copyFileEx = windows.NewLazySystemDLL("kernel32.dll").NewProc("CopyFileExW")
@@ -27,10 +29,11 @@ func copyFile(from, to string) error {
 	return nil
 }
 
-// copyXattrs and copyOwner have nothing to add to copyFile here.
+// copyXattrs has nothing to add to copyFile here.
 func copyXattrs(_, _ string) {}
 
-func copyOwner(_, _ string) error { return nil }
+// copyOwner keeps who may use the file, which copyFile does not.
+func copyOwner(from, to string) error { return atomicfile.CopyMetadata(from, to) }
 
 // held reports that another process's open handle refused a rename.
 func held(err error) bool { return errors.Is(err, windows.ERROR_SHARING_VIOLATION) }

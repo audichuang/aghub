@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -106,7 +107,8 @@ func (s Settings) save(path string) error {
 	if err := os.WriteFile(temp, text, 0o666); err != nil {
 		return wrap(osError(err), "Failed to write temporary settings to %s", temp)
 	}
-	if err := os.Rename(temp, path); err != nil {
+	if err := atomicfile.Rename(temp, path); err != nil {
+		os.Remove(temp)
 		return wrap(osError(err), "Failed to replace settings at %s", path)
 	}
 	return nil

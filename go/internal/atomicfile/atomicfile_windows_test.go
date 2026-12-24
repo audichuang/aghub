@@ -3,6 +3,7 @@ package atomicfile
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,5 +61,38 @@ func TestFileOpenWithDeleteSharing(t *testing.T) {
 	entries, listErr := os.ReadDir(dir)
 	if oldErr != nil || err != nil || listErr != nil || string(old) != "original" || string(data) != "new" || len(entries) != 1 {
 		t.Fatalf("read %q then %q and %d entries, %v %v %v", old, data, len(entries), oldErr, err, listErr)
+	}
+}
+
+// Rust writes these files in place, which keeps what hangs on them.
+func TestKeepsStreamsAndAccessList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	for name, content := range map[string]string{path: "original", path + ":mark": "kept"} {
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A list of its own, protected from the folder's.
+	if out, err := exec.Command("icacls", path, "/inheritance:d").CombinedOutput(); err != nil {
+		t.Fatalf("icacls: %v: %s", err, out)
+	}
+	access := func() string {
+		descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return descriptor.String()
+	}
+	before := access()
+	if err := WriteFile(path, []byte("new"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	mark, markErr := os.ReadFile(path + ":mark")
+	if err != nil || markErr != nil || string(data) != "new" || string(mark) != "kept" {
+		t.Fatalf("content %q, stream %q, %v %v", data, mark, err, markErr)
+	}
+	if after := access(); after != before {
+		t.Fatalf("access list %s, was %s", after, before)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -79,7 +80,11 @@ func writeEnabled(on []string) error {
 	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
 		return err
 	}
-	return os.Rename(path+".tmp", path)
+	if err := atomicfile.Rename(path+".tmp", path); err != nil {
+		os.Remove(path + ".tmp") // Rust leaves it
+		return err
+	}
+	return nil
 }
 
 func agentsList(c *Context, _ []string) error {

@@ -48,6 +48,9 @@ func makeParent(path string) error {
 // here a crash or a full disk leaves the old config whole.
 func writeText(path, content string) error {
 	if err := atomicfile.WriteFile(path, []byte(content), 0o666); err != nil {
+		if errors.Is(err, atomicfile.ErrHeld) {
+			return fmt.Errorf("IO error: %w", err)
+		}
 		return ioError(err)
 	}
 	return nil

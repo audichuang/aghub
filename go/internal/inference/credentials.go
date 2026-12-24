@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/keyring"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
@@ -158,7 +159,7 @@ func (c FileCredentials) store(keys map[string]string) error {
 		err = os.WriteFile(temp, data, 0o600)
 	}
 	if err == nil {
-		err = os.Rename(temp, c.Path)
+		err = atomicfile.Rename(temp, c.Path)
 	}
 	if err != nil {
 		return fmt.Errorf("IO error: %s", model.IOMessage(err))

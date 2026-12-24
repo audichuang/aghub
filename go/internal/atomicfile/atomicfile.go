@@ -26,6 +26,10 @@ type TempError struct {
 func (e *TempError) Error() string { return e.Err.Error() }
 func (e *TempError) Unwrap() error { return e.Err }
 
+// ErrHeld is in WriteFile's error when another program has the file open in a
+// way that refuses a replacement.
+var ErrHeld = errors.New("close the program that has it open and retry")
+
 // Replace writes content to a new file beside path, syncs it and renames it over
 // path. keep is the file being replaced, whose mode and extended attributes
 // carry over, or nil for a new file, created with perm. check, if set, gets the
@@ -43,7 +47,7 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 	var name string
 	for {
 		name = dir + string(os.PathSeparator) + ".tmp" + randomSuffix()
-		tmp, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+		tmp, err = createTemp(path, name, keep != nil, perm)
 		if !errors.Is(err, fs.ErrExist) {
 			break
 		}
@@ -66,7 +70,9 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 		return &TempError{name, err}
 	}
 	if keep != nil {
-		copyAttributes(path, name)
+		if err := copyAttributes(path, name); err != nil {
+			return err
+		}
 	}
 	if err := tmp.Sync(); err != nil {
 		return err
@@ -129,7 +135,7 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 	switch {
 	case runtime.GOOS == "windows" && errors.As(err, &rename):
 		// Writing in place under the program holding it could tear the file.
-		return fmt.Errorf("cannot replace %s, close the program that has it open and retry: %s", target, model.IOMessage(err))
+		return fmt.Errorf("cannot replace %s, %w: %s", target, ErrHeld, model.IOMessage(err))
 	// EBUSY: a file that is itself a mount point, as in a container.
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EBUSY):
 		return inPlace(target, content)
