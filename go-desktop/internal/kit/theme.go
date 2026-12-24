@@ -46,6 +46,21 @@ const (
 	RadiusCard  = 24 // cards, accordions, buttons
 )
 
+// Tailwind's 4px spacing scale, for gaps, paddings and margins: Space1_5 is the
+// 1.5 of gap-1.5.
+const (
+	Space0_5 = 2
+	Space1   = 4
+	Space1_5 = 6
+	Space2   = 8
+	Space2_5 = 10
+	Space3   = 12
+	Space3_5 = 14
+	Space4   = 16
+	Space5   = 20
+	Space6   = 24
+)
+
 // Text sizes and their line heights (text-xs, text-sm, text-lg, text-xl).
 const (
 	TextXS, LineXS = 12, 16
