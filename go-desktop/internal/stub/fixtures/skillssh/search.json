@@ -1,0 +1,212 @@
+[
+	{
+		"name": "pdf",
+		"slug": "pdf",
+		"source": "anthropics/skills",
+		"installs": 1234567,
+		"author": "anthropics"
+	},
+	{
+		"name": "pdf-to-markdown-with-tables-figures-footnotes-and-a-very-long-descriptive-name",
+		"slug": "pdf-to-markdown-with-tables-figures-footnotes-and-a-very-long-descriptive-name",
+		"source": "github/some-organisation-with-a-long-name/a-repository-of-document-conversion-skills",
+		"installs": 99999,
+		"author": "some-organisation-with-a-long-name"
+	},
+	{
+		"name": "PDF 表單自動填寫與簽核流程助手",
+		"slug": "PDF 表單自動填寫與簽核流程助手",
+		"source": "github/文件團隊/辦公室技能集",
+		"installs": 12345,
+		"author": "文件團隊"
+	},
+	{
+		"name": "docx",
+		"slug": "docx",
+		"source": "anthropics/skills",
+		"installs": 10000,
+		"author": "anthropics"
+	},
+	{
+		"name": "pdf-ocr",
+		"slug": "pdf-ocr",
+		"source": "vercel-labs/agent-skills",
+		"installs": 9999,
+		"author": "vercel-labs"
+	},
+	{
+		"name": "pdf-merge",
+		"slug": "pdf-merge",
+		"source": "vercel-labs/agent-skills",
+		"installs": 1234,
+		"author": "vercel-labs"
+	},
+	{
+		"name": "pdf-split",
+		"slug": "pdf-split",
+		"source": "vercel-labs/agent-skills",
+		"installs": 999,
+		"author": "vercel-labs"
+	},
+	{
+		"name": "pdf-forms",
+		"slug": "pdf-forms",
+		"source": "skills.example.com",
+		"installs": 0,
+		"author": "skills.example.com"
+	},
+	{
+		"name": "pdf-helper-09",
+		"slug": "pdf-helper-09",
+		"source": "github/example/skills",
+		"installs": 837,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-10",
+		"slug": "pdf-helper-10",
+		"source": "github/example/skills",
+		"installs": 830,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-11",
+		"slug": "pdf-helper-11",
+		"source": "github/example/skills",
+		"installs": 823,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-12",
+		"slug": "pdf-helper-12",
+		"source": "github/example/skills",
+		"installs": 816,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-13",
+		"slug": "pdf-helper-13",
+		"source": "github/example/skills",
+		"installs": 809,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-14",
+		"slug": "pdf-helper-14",
+		"source": "github/example/skills",
+		"installs": 802,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-15",
+		"slug": "pdf-helper-15",
+		"source": "github/example/skills",
+		"installs": 795,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-16",
+		"slug": "pdf-helper-16",
+		"source": "github/example/skills",
+		"installs": 788,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-17",
+		"slug": "pdf-helper-17",
+		"source": "github/example/skills",
+		"installs": 781,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-18",
+		"slug": "pdf-helper-18",
+		"source": "github/example/skills",
+		"installs": 774,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-19",
+		"slug": "pdf-helper-19",
+		"source": "github/example/skills",
+		"installs": 767,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-20",
+		"slug": "pdf-helper-20",
+		"source": "github/example/skills",
+		"installs": 760,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-21",
+		"slug": "pdf-helper-21",
+		"source": "github/example/skills",
+		"installs": 753,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-22",
+		"slug": "pdf-helper-22",
+		"source": "github/example/skills",
+		"installs": 746,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-23",
+		"slug": "pdf-helper-23",
+		"source": "github/example/skills",
+		"installs": 739,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-24",
+		"slug": "pdf-helper-24",
+		"source": "github/example/skills",
+		"installs": 732,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-25",
+		"slug": "pdf-helper-25",
+		"source": "github/example/skills",
+		"installs": 725,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-26",
+		"slug": "pdf-helper-26",
+		"source": "github/example/skills",
+		"installs": 718,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-27",
+		"slug": "pdf-helper-27",
+		"source": "github/example/skills",
+		"installs": 711,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-28",
+		"slug": "pdf-helper-28",
+		"source": "github/example/skills",
+		"installs": 704,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-29",
+		"slug": "pdf-helper-29",
+		"source": "github/example/skills",
+		"installs": 697,
+		"author": "example"
+	},
+	{
+		"name": "pdf-helper-30",
+		"slug": "pdf-helper-30",
+		"source": "github/example/skills",
+		"installs": 690,
+		"author": "example"
+	}
+]
