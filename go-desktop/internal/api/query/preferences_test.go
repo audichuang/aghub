@@ -144,3 +144,34 @@ func TestComingBackOnline(t *testing.T) {
 	held.answer(t, 2, nil)
 	<-drained
 }
+
+func TestConnectionWritesRefetchTheList(t *testing.T) {
+	c, _, _ := testClient(t)
+	s := store.Open(filepath.Join(t.TempDir(), "store.json"))
+	seen := read(t, c, Connections(s))
+	listed := func(labels ...string) {
+		t.Helper()
+		c.ConnectionsChanged()
+		eventually(t, func() bool {
+			var got []string
+			for _, v := range seen.State().Data {
+				got = append(got, v.Label)
+			}
+			return slices.Equal(got, labels)
+		}, "the list was not read again")
+	}
+	added, err := s.AddConnection(logic.Connection{Label: "a", SSHTarget: "h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed("a")
+	added.Label = "b"
+	if err := s.UpdateConnection(added); err != nil {
+		t.Fatal(err)
+	}
+	listed("b")
+	if err := s.RemoveConnection(added.ID); err != nil {
+		t.Fatal(err)
+	}
+	listed()
+}
