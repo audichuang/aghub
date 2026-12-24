@@ -114,6 +114,14 @@ func TestOracleHashOddName(t *testing.T) {
 	put(t, filepath.Join(source, " :s"), "stream")
 	out, rustErr := run("add", "skill", "--from", source)
 	got, err := FolderHash(source)
+	if runtime.GOOS == "windows" {
+		if rustErr == nil {
+			t.Fatalf("the oracle hashed it, so this compares nothing new: %s", out)
+		}
+		// What findable guards against: the name opens as the folder itself.
+		again, listErr := os.ReadDir(source + `\ `)
+		t.Logf("rust: %s; listing %q by handle: %v %v", out, source+`\ `, again, listErr)
+	}
 	if (rustErr != nil) != (err != nil) {
 		t.Fatalf("rust %v %s; go %q %v", rustErr, out, got, err)
 	}
