@@ -89,7 +89,7 @@ func (v *view) failed() {
 		why = reason(err)
 	}
 	ui.Column().Style(s.Grow(1), s.Justify(s.Center), s.Align(s.Stretch)).Children(func() {
-		errorCard(kit.ErrorLabels{
+		kit.ErrorState(kit.ErrorLabels{
 			Title: t.T("errorBoundaryTitle"), Description: t.T("errorBoundaryDescription"),
 			Retry: t.T("retry"), Details: t.T("errorBoundaryDetailsToggle"),
 		}, why, func() {
@@ -211,11 +211,7 @@ func (v *view) body() {
 				}
 				return len(v.sel.Keys())
 			}
-			// The bar is wider than the column and centered over it, cut at the
-			// page's edge; within the column alone it would be squeezed.
-			ui.Box().Style(s.Position(s.Absolute), s.Left(-kit.Space10), s.Right(-kit.Space10), s.Bottom(0)).PassThrough(true).Children(func() {
-				page.FloatingBar(v.e.T, count, func() int { return len(v.groups()) }, bulk.manage, nil, bulk.remove)
-			})
+			page.FloatingBar(v.e.T, count, func() int { return len(v.groups()) }, bulk.manage, nil, bulk.remove)
 		})
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 			ui.DynamicOn(v.panel.Get, func(p panel) {
