@@ -71,3 +71,12 @@ windows internal/parity TestCases/not_UTF-8_7 # arguments are UTF-16
 windows internal/parity TestCases/not_UTF-8_8 # arguments are UTF-16
 windows internal/parity TestCases/not_UTF-8_9 # arguments are UTF-16
 windows internal/parity TestInferenceURIDataDir # ':' and '?' are not allowed in a directory name
+#
+# These write to the real credential store, so only ci/native-keyring.sh runs them.
+linux internal/keyring TestNativeRoundTrip # runs in the native keyring step
+linux internal/keyring TestNativeSharedWithRust # runs in the native keyring step
+darwin internal/keyring TestNativeRoundTrip # runs in the native keyring step
+darwin internal/keyring TestNativeSharedWithRust # runs in the native keyring step
+windows internal/keyring TestNativeRoundTrip # runs in the native keyring step
+windows internal/keyring TestNativeSharedWithRust # runs in the native keyring step
+darwin internal/keyring TestNativeSharedWithRustMacOS # runs in the native keyring step
