@@ -98,7 +98,7 @@ func (d *Dialogs) Migrate(scope, projectPath string) {
 				})
 			}()
 		}
-		kit.Modal(open, kit.ModalOptions{Title: t.T("skillLayoutMigrateTitle"), Width: dialogWidth, Close: t.T("menu.close")}, func() {
+		kit.IconModal(open, kit.ModalOptions{Title: t.T("skillLayoutMigrateTitle"), Width: dialogWidth, Close: t.T("menu.close")}, "ArrowPath", kit.Warning, func() {
 			ui.Column().Style(bodyInset, s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 				kit.Text(t.T("skillLayoutMigrateExplain"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginBottom(kit.Space3))
 				ui.Dynamic(func() {

@@ -313,7 +313,7 @@ func (m *Model) statusRows() {
 				} else {
 					kit.Icon(f.icon, 16, f.color)
 				}
-				kit.Line(f.text, kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0))).Tooltip(f.text)
+				kit.Line(f.text, kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)))
 				kit.Button(kit.Ghost, kit.ButtonSm, "", f.button, f.press).Disabled(f.busy || f.pressed)
 			})
 		}

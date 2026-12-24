@@ -126,7 +126,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 					in.ReadOnly(true).Style(s.Font("monospace"))
 					return in.Element
 				})
-				kit.Checkbox(private, t.T("privateRepo"), kit.CheckOptions{Secondary: true}).
+				kit.CheckboxFadingLabel(private, t.T("privateRepo"), kit.CheckOptions{Secondary: true}).
 					Disabled(func() bool { return !idle() || scanning.Get() }).
 					OnChange(func() {
 						if !private.Peek() {
@@ -248,8 +248,10 @@ func (d *Dialogs) scanMatch(m *api.GitScanSkillEntry, preview func()) {
 			s.Padding(kit.Space3), s.Gap(kit.Space3), s.Align(s.Start), s.Justify(s.Start), s.Radius(kit.Radius), s.Cursor(s.CursorPointer),
 			s.BorderWidth(1), s.BorderColor(kit.Accent.Alpha(.3)), s.Background(kit.Accent.Alpha(.05)), s.Hover(s.Background(kit.Accent.Alpha(.1))),
 		).Label(m.Name).OnClick(preview)
+		// The card's Align does not take effect on a ButtonBase, so each icon
+		// places itself.
 		card.Children(func() {
-			kit.Icon("BookOpen", 16, kit.Accent).Style(s.MarginTop(kit.Space0_5))
+			kit.Icon("BookOpen", 16, kit.Accent).Style(s.AlignSelf(s.Start), s.MarginTop(kit.Space0_5))
 			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Start)).Children(func() {
 				ui.Row().Style(s.Wrap(true), s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 					kit.Text(m.Name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
@@ -264,7 +266,7 @@ func (d *Dialogs) scanMatch(m *api.GitScanSkillEntry, preview func()) {
 					kit.Text(m.Description, kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginTop(kit.Space1))
 				}
 			})
-			kit.Icon("Eye", 16, kit.Muted).Style(s.MarginTop(kit.Space0_5))
+			kit.Icon("Eye", 16, kit.Muted).Style(s.AlignSelf(s.Start), s.MarginTop(kit.Space0_5))
 		})
 	})
 }
