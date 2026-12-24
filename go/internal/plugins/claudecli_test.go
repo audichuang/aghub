@@ -48,6 +48,14 @@ func TestPluginListSkipsBadEntry(t *testing.T) {
 	}
 }
 
+// Whether a claude is installed outside PATH depends on the machine; an error
+// must say how to get one.
+func TestNewCLIFindsBinaryOrReturnsInstallHint(t *testing.T) {
+	if _, err := NewCLI(Log{}); err != nil && !strings.Contains(err.Error(), "claude CLI not found") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
 func TestInstallScope(t *testing.T) {
 	for scope, want := range map[InstallScope]string{ScopeGlobal: "user", ScopeProject: "project", ScopeLocal: "local"} {
 		if got := scope.cli(); got != want {

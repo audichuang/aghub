@@ -31,14 +31,21 @@ func TestParseID(t *testing.T) {
 func TestUpdateSettingsKeepsConcurrentChanges(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	writeFile(t, path, `{"theme":"dark","pluginConfig":{},"after":1}`)
-	names := []string{"alpha", "beta", "gamma", "delta"}
+	var ids []ID
+	for _, text := range []string{"alpha@example", "beta@example", "gamma@example", "delta@example"} {
+		id, err := ParseID(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
 	var wg sync.WaitGroup
-	for _, name := range names {
+	for _, id := range ids {
 		wg.Go(func() {
 			err := UpdateSettings(path, Log{}, func(o *Object) {
 				config := &Object{}
 				config.Set("k", "v")
-				o.Set(ID{name, "example"}.String(), config)
+				o.Set(id.String(), config)
 			})
 			if err != nil {
 				t.Error(err)
@@ -47,13 +54,18 @@ func TestUpdateSettingsKeepsConcurrentChanges(t *testing.T) {
 	}
 	wg.Wait()
 	settings, err := LoadSettings(path, Log{})
-	if err != nil || len(settings.PluginConfig.Keys) != len(names) {
+	if err != nil || len(settings.PluginConfig.Keys) != 4 {
 		t.Fatalf("%v %v", settings.PluginConfig.Keys, err)
 	}
-	for _, name := range names {
-		got, _ := settings.Config(ID{name, "example"})
-		if o, _ := got.(*Object); o == nil || !slices.Equal(o.Keys, []string{"k"}) {
-			t.Errorf("%s: %v", name, got)
+	for _, id := range ids {
+		got, _ := settings.Config(id)
+		o, _ := got.(*Object)
+		if o == nil || !slices.Equal(o.Keys, []string{"k"}) {
+			t.Errorf("%s: %v", id, got)
+			continue
+		}
+		if v, _ := o.Get("k"); v != "v" {
+			t.Errorf("%s: %v", id, v)
 		}
 	}
 	// Other settings survive, in place.
