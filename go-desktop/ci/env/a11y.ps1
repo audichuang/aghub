@@ -1,0 +1,287 @@
+# What a screen reader and a keyboard get, on every page and dialog of the built
+# exe: the UI Automation rules of a scan (names, roles, patterns), a Tab walk
+# that visits everything and comes round with visible focus, Esc closing dialogs
+# and focus returning, then high contrast and 200% text.
+param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
+. "$PSScriptRoot/lib.ps1"
+StartSuite 'a11y'
+StartStub
+
+$needName = 'Button', 'CheckBox', 'RadioButton', 'ComboBox', 'Edit', 'Hyperlink', 'ListItem', 'MenuItem',
+'SplitButton', 'TabItem', 'TreeItem', 'Slider', 'Spinner', 'DataItem', 'Tab'
+$needInvoke = 'Button', 'SplitButton', 'Hyperlink', 'MenuItem'
+# Reached by the arrow keys of their group, as in the browser.
+$arrowed = 'ListItem', 'RadioButton', 'TabItem', 'TreeItem', 'DataItem', 'MenuItem'
+
+function ScanTree($elements, [string]$where) {
+    $findings = [ordered]@{}
+    $count = 0
+    foreach ($e in $elements) {
+        try {
+            $c = $e.Current
+            $count++
+            if ($c.IsOffscreen) { continue }
+            $type = TypeOf $e
+            $named = ($c.Name -and $c.Name.Trim()) -or $c.LabeledBy
+            $at = Describe (Box $e)
+            if ($needName -contains $type -and -not $named) { $findings["unnamed-control $type at $at"] = $true }
+            elseif ($c.IsKeyboardFocusable -and -not $named -and $type -ne 'Window') { $findings["unnamed-focusable $type at $at"] = $true }
+            if ($c.IsKeyboardFocusable -and -not $c.IsControlElement) { $findings["focusable-not-control $type '$($c.Name)'"] = $true }
+            if ($needInvoke -contains $type -and $c.IsEnabled) {
+                $patterns = ($e.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }) -join ' '
+                if ($patterns -notmatch 'Invoke|Toggle|ExpandCollapse|SelectionItem') { $findings["no-invoke $type '$($c.Name)'"] = $true }
+            }
+        }
+        catch [Windows.Automation.ElementNotAvailableException] { }
+    }
+    Say "     $where scanned $count elements"
+    Check ($count -gt 0 -and $findings.Count -eq 0) "$where - names, roles and actions: $(if ($findings.Count) { $findings.Keys -join '; ' } else { 'clean' })"
+}
+
+function InList($e) {
+    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+    $p = $walker.GetParent($e)
+    while ($p) {
+        if ('List', 'ListItem', 'Menu', 'Tab', 'DataGrid' -contains (TypeOf $p)) { return $true }
+        $p = $walker.GetParent($p)
+    }
+    $false
+}
+
+# Presses Tab until focus is back at the first stop. $inside, when given, holds
+# the ids focus must stay in, those of a dialog.
+function TabWalk($app, [string]$where, $inside) {
+    $hwnd = $app.hwnd
+    $known = @{}
+    foreach ($e in (UiaAll $hwnd)) { $known[(Id $e)] = $true }
+    $s = [Env.Win]::GetDpiForWindow($hwnd) / 96
+    $problems = [Collections.Generic.List[string]]::new()
+    $visited = @{}
+    $stops = [Collections.Generic.List[string]]::new()
+    $first = $null; $cycle = 0
+    $before = Grab (FrameRect $hwnd)
+    foreach ($n in 1..250) {
+        KeyTap 0x09 350
+        $f = Focused
+        $now = Grab (FrameRect $hwnd)
+        if (-not $f) { $problems.Add("Tab $n focused nothing"); break }
+        if ($f.Current.ProcessId -ne $app.p.Id) { $problems.Add("Tab $n left the app: $(Label $f)"); break }
+        $id = Id $f
+        $stops.Add((Label $f))
+        if ($id -eq $first) { $cycle = $n; break }
+        if (-not $first) { $first = $id }
+        $visited[$id] = $true
+        if (-not $known[$id]) {
+            foreach ($e in (UiaAll $hwnd)) { $known[(Id $e)] = $true }
+            if (-not $known[$id]) { $problems.Add("Tab $n focused an element that is not in the tree: $(Label $f)") }
+        }
+        if ($inside -and -not $inside[$id]) { $problems.Add("Tab $n left the dialog: $(Label $f)") }
+        if (-not $f.Current.Name.Trim()) { $problems.Add("Tab $n focused an element without a name: $(Label $f) at $(Describe (Box $f))") }
+        # The element's picture must differ from the stop before, where it was not focused.
+        $b = Box $f
+        $frame = FrameRect $hwnd
+        $l = [Math]::Max(0, $b.Left - $frame.Left - 5 * $s); $t = [Math]::Max(0, $b.Top - $frame.Top - 5 * $s)
+        $r = [Math]::Min($now.Width, $b.Right - $frame.Left + 5 * $s); $bt = [Math]::Min($now.Height, $b.Bottom - $frame.Top + 5 * $s)
+        if ($r - $l -gt 2 -and $bt - $t -gt 2 -and $before.Size -eq $now.Size) {
+            $area = [Drawing.Rectangle]::new([int]$l, [int]$t, [int]($r - $l), [int]($bt - $t))
+            $x = $before.Clone($area, $before.PixelFormat); $y = $now.Clone($area, $now.PixelFormat)
+            if ((PictureDiff $x $y).Count -lt 8) {
+                $problems.Add("focus is not visible on $(Label $f)")
+                $now.Save((Join-Path $Out "$($where -replace '\W', '-')-invisible-$n.png"))
+            }
+            $x.Dispose(); $y.Dispose()
+        }
+        $before.Dispose()
+        $before = $now
+    }
+    $before.Dispose()
+    if (-not $cycle) { $problems.Add("focus never came back to the first stop in $($stops.Count) presses") }
+    $missed = @{}
+    foreach ($e in (UiaAll $hwnd)) {
+        $c = $e.Current
+        if (-not $c.IsKeyboardFocusable -or -not $c.IsEnabled -or $c.IsOffscreen) { continue }
+        if ($visited[(Id $e)] -or ($inside -and -not $inside[(Id $e)])) { continue }
+        if ($arrowed -contains (TypeOf $e) -or (InList $e)) { continue }
+        $missed[(Label $e)] = $true
+    }
+    if ($missed.Count) { $problems.Add("Tab never reached: $($missed.Keys -join ', ')") }
+    Say "     $where Tab order: $($stops -join ' > ')"
+    Check ($problems.Count -eq 0) "$where - Tab walk ($($visited.Count) stops): $(if ($problems.Count) { @($problems | Select-Object -Unique) -join '; ' } else { 'clean' })"
+}
+
+# Sidebar item, then the tab of the settings page.
+function OpenPage($hwnd, $page) {
+    GoTo $hwnd $page.nav
+    if ($page.tab) { Click (Find $hwnd (T $page.tab) 'TabItem'); Settle $hwnd }
+}
+
+$pages = @(
+    @{ id = 'skills'; nav = 'skills' }
+    @{ id = 'mcp'; nav = 'mcpServers' }
+    @{ id = 'inference'; nav = 'inferenceProviders' }
+    @{ id = 'coverage'; nav = 'coverage' }
+    @{ id = 'skills-sh'; nav = 'skillsSh' }
+    @{ id = 'sub-agents'; nav = 'subAgents' }
+    @{ id = 'plugins'; nav = 'claudeCodePlugins' }
+    @{ id = 'settings-appearance'; nav = 'settings' }
+    @{ id = 'settings-agents'; nav = 'settings'; tab = 'agentManagement' }
+    @{ id = 'settings-integrations'; nav = 'settings'; tab = 'integrations' }
+    @{ id = 'settings-logs'; nav = 'settings'; tab = 'logs' }
+    @{ id = 'settings-about'; nav = 'settings'; tab = 'application' }
+)
+
+# open: the button, by its string's key or, with name, by its text. select: a
+# row to choose first.
+$dialogs = @(
+    @{ id = 'tags'; nav = 'skills'; open = 'manageTags' }
+    @{ id = 'delete-skill'; nav = 'skills'; open = 'deleteSkill' }
+    @{ id = 'skill-agents'; nav = 'skills'; open = 'manageAgents' }
+    @{ id = 'skill-copy'; nav = 'skills'; open = 'transfer' }
+    @{ id = 'skill-sync'; nav = 'skills'; open = 'syncFromSource' }
+    @{ id = 'skill-add-menu'; nav = 'skills'; open = 'addSkill' }
+    @{ id = 'mcp-add-menu'; nav = 'mcpServers'; open = 'addMcpServer' }
+    @{ id = 'mcp-delete'; nav = 'mcpServers'; open = 'deleteTooltip' }
+    @{ id = 'mcp-copy'; nav = 'mcpServers'; open = 'transfer' }
+    @{ id = 'mcp-agents'; nav = 'mcpServers'; open = 'addToAgent' }
+    @{ id = 'subagent-delete'; nav = 'subAgents'; select = 'code-reviewer'; open = 'deleteSubAgent' }
+    @{ id = 'subagent-copy'; nav = 'subAgents'; select = 'code-reviewer'; open = 'transfer' }
+    @{ id = 'subagent-agents'; nav = 'subAgents'; select = 'code-reviewer'; open = 'addToAgent' }
+    @{ id = 'plugin-market'; nav = 'claudeCodePlugins'; open = 'installFromMarket' }
+    @{ id = 'plugin-uninstall'; nav = 'claudeCodePlugins'; open = 'uninstallPlugin' }
+    @{ id = 'log-rotation'; nav = 'settings'; tab = 'logs'; open = 'logRotationSettings' }
+    @{ id = 'clear-logs'; nav = 'settings'; tab = 'logs'; open = 'clearLogs' }
+    @{ id = 'add-credential'; nav = 'settings'; tab = 'integrations'; open = 'createCredential' }
+    @{ id = 'add-project'; nav = 'skills'; open = 'addProject' }
+    @{ id = 'skills-sh-install'; nav = 'skillsSh'; name = 'pdf' }
+)
+
+foreach ($page in $pages) {
+    Scenario "page $($page.id)" {
+        ResetProfile
+        $app = StartApp "page-$($page.id)"
+        OpenPage $app.hwnd $page
+        WindowShot "page-$($page.id)" $app.hwnd
+        ScanTree (UiaAll $app.hwnd) $page.id
+        TabWalk $app $page.id
+    }
+}
+NotCovered 'project page' 'the stub profile has no project, and the page says "Not ported yet" in this build'
+
+foreach ($d in $dialogs) {
+    Scenario "dialog $($d.id)" {
+        ResetProfile
+        $app = StartApp "dialog-$($d.id)"
+        OpenPage $app.hwnd $d
+        if ($d.select) { Click (Find $app.hwnd $d.select 'ListItem'); Settle $app.hwnd }
+        $name = if ($d.name) { $d.name } else { T $d.open }
+        $opener = Find $app.hwnd $name 'Button'
+        $opened = Id $opener
+        $before = @{}
+        foreach ($e in (UiaAll $app.hwnd)) { $before[(Id $e)] = $true }
+        $opener.SetFocus()
+        Start-Sleep -Milliseconds 500
+        KeyTap 0x0D 800
+        Settle $app.hwnd
+        $new = @(UiaAll $app.hwnd | Where-Object { -not $before[(Id $_)] })
+        if ($new.Count -lt 2) { throw "Enter on '$name' opened nothing" }
+        Check $true "$($d.id) - Enter opens it ($($new.Count) elements)"
+        WindowShot "dialog-$($d.id)" $app.hwnd
+        ScanTree $new "$($d.id) dialog"
+        $inside = @{}
+        foreach ($e in $new) { $inside[(Id $e)] = $true }
+        # A menu moves focus by the arrow keys, and Tab closes it.
+        if ($d.id -notlike '*-menu') { TabWalk $app "$($d.id) dialog" $inside }
+        KeyTap 0x1B 1000
+        $left = @(UiaAll $app.hwnd | Where-Object { $inside[(Id $_)] -and $_.Current.IsKeyboardFocusable })
+        Check ($left.Count -eq 0) "$($d.id) - Esc closes it ($($left.Count) focusable elements left)"
+        $now = Focused
+        Check ((Id $now) -eq $opened -or $now.Current.Name -ceq $name) "$($d.id) - focus returns to '$name': $(Label $now)"
+    }
+}
+
+# Every line of text on screen keeps its contrast (WCAG's 3:1 of large text).
+function CheckContrast($hwnd, [string]$where) {
+    $frame = FrameRect $hwnd
+    $picture = Grab $frame
+    $low = [Collections.Generic.List[string]]::new()
+    $n = 0
+    foreach ($e in (UiaAll $hwnd)) {
+        $c = $e.Current
+        if ((TypeOf $e) -ne 'Text' -or $c.IsOffscreen -or -not $c.IsEnabled -or -not $c.Name.Trim()) { continue }
+        $b = Box $e
+        $area = [Drawing.Rectangle]::Intersect([Drawing.Rectangle]::new($b.Left - $frame.Left, $b.Top - $frame.Top, $b.Right - $b.Left, $b.Bottom - $b.Top), [Drawing.Rectangle]::new(0, 0, $picture.Width, $picture.Height))
+        if ($area.Width -lt 4 -or $area.Height -lt 4) { continue }
+        $crop = $picture.Clone($area, $picture.PixelFormat)
+        $ratio = [Env.Win]::Contrast((Bytes $crop))
+        $crop.Dispose()
+        $n++
+        if ($ratio -lt 3) { $low.Add("'$($c.Name)' $([Math]::Round($ratio, 2)):1") }
+    }
+    $picture.Dispose()
+    Check ($n -gt 5 -and $low.Count -eq 0) "$where - $n texts read at 3:1 or better$(if ($low.Count) { ', not: ' + ($low -join ', ') })"
+}
+
+# Lines of text must not lie on one another.
+function CheckOverlap($hwnd, [string]$where) {
+    $texts = @(UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and -not $_.Current.IsOffscreen -and $_.Current.Name.Trim() } |
+            ForEach-Object { @{ name = $_.Current.Name; box = (Box $_) } })
+    $bad = [Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt $texts.Count; $i++) {
+        for ($j = $i + 1; $j -lt $texts.Count; $j++) {
+            $a = $texts[$i].box; $b = $texts[$j].box
+            $w = [Math]::Min($a.Right, $b.Right) - [Math]::Max($a.Left, $b.Left)
+            $h = [Math]::Min($a.Bottom, $b.Bottom) - [Math]::Max($a.Top, $b.Top)
+            if ($w -gt 3 -and $h -gt 3 -and $texts[$i].name -cne $texts[$j].name) { $bad.Add("'$($texts[$i].name)' on '$($texts[$j].name)'") }
+        }
+    }
+    Check ($texts.Count -gt 5 -and $bad.Count -eq 0) "$where - $($texts.Count) texts, none on another$(if ($bad.Count) { ': ' + ($bad -join ', ') })"
+}
+
+$shown = 'skills', 'mcp', 'settings-appearance', 'settings-logs'
+function ContrastTheme([bool]$on) {
+    $hc = [Env.HIGHCONTRAST]::new()
+    $hc.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($hc)
+    $hc.dwFlags = if ($on) { 1 } else { 0 }
+    $hc.scheme = 'High Contrast Black'
+    $ok = [Env.Win]::SetHighContrast(0x43, $hc.cbSize, [ref]$hc, 3)
+    Start-Sleep -Seconds 5
+    $ok
+}
+Scenario 'high contrast theme' {
+    try {
+        Check (ContrastTheme $true) 'the system takes the high contrast theme'
+        foreach ($page in $pages | Where-Object { $shown -contains $_.id }) {
+            ResetProfile
+            $app = StartApp "contrast-$($page.id)"
+            OpenPage $app.hwnd $page
+            WindowShot "contrast-$($page.id)" $app.hwnd
+            CheckContrast $app.hwnd "high contrast $($page.id)"
+            StopApp $app
+        }
+    }
+    finally { [void](ContrastTheme $false) }
+}
+
+Scenario 'text size 200%' {
+    $key = 'HKCU:\Software\Microsoft\Accessibility'
+    if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null }
+    function TitleHeight($hwnd) { $b = Box (Find $hwnd (T 'subAgents') 'Button'); $t = (UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and $_.Current.Name -ceq 'anthropics/skills' } | Select-Object -First 1); if ($t) { $x = Box $t; $x.Bottom - $x.Top } else { $b.Bottom - $b.Top } }
+    ResetProfile
+    $app = StartApp 'text-100'
+    $small = TitleHeight $app.hwnd
+    StopApp $app
+    try {
+        Set-ItemProperty $key TextScaleFactor 200 -Type DWord
+        foreach ($page in $pages | Where-Object { $shown -contains $_.id }) {
+            ResetProfile
+            $app = StartApp "text-200-$($page.id)"
+            OpenPage $app.hwnd $page
+            WindowShot "text-200-$($page.id)" $app.hwnd
+            CheckOverlap $app.hwnd "text 200% $($page.id)"
+            if ($page.id -eq 'skills') { Say "     OBSERVED: a line of text is $small px high at 100% and $(TitleHeight $app.hwnd) px at 200%" }
+            StopApp $app
+        }
+    }
+    finally { Remove-ItemProperty $key TextScaleFactor -ErrorAction SilentlyContinue }
+}
+FinishSuite

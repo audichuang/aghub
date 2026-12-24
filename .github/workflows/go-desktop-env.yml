@@ -1,0 +1,99 @@
+name: Go desktop environments
+
+# The native window of go-desktop/ on other Windows systems: Chinese input, a
+# Traditional Chinese system, accessibility, displays and its life cycle. What
+# each image covers: go-desktop/ci/env/README.md.
+
+on:
+    push:
+        branches: ["main", "go-win-ui-env"]
+        paths: ["go-desktop/**", ".github/workflows/go-desktop-env.yml"]
+    pull_request:
+        branches: ["main"]
+        paths: ["go-desktop/**", ".github/workflows/go-desktop-env.yml"]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Build the exes
+        runs-on: windows-2025
+        timeout-minutes: 20
+        defaults:
+            run:
+                working-directory: go-desktop
+                shell: bash
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version-file: go-desktop/go.mod
+                  cache-dependency-path: go-desktop/go.sum
+            - name: Build
+              run: |
+                  cp ci/env/crash.go.txt "$RUNNER_TEMP/crash.go"
+                  printf '{"Replace":{"%s":"%s"}}' "$(pwd -W)/zz_ci_crash.go" "$(cygpath -m "$RUNNER_TEMP/crash.go")" > "$RUNNER_TEMP/overlay.json"
+                  for arch in amd64 arm64; do
+                      export GOARCH=$arch
+                      go build -ldflags "-H=windowsgui" -o "bin/$arch/aghub.exe" .
+                      go build -overlay "$RUNNER_TEMP/overlay.json" -ldflags "-H=windowsgui" -o "bin/$arch/aghub-crash.exe" .
+                      go build -o "bin/$arch/stubapi.exe" ./cmd/stubapi
+                      go build -o "bin/$arch/probe.exe" ./ci/probe
+                      go build -o "bin/$arch/folderpick.exe" ./ci/env/folderpick
+                  done
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: go-desktop-env-bin
+                  path: go-desktop/bin
+                  if-no-files-found: error
+                  retention-days: 1
+
+    env:
+        name: ${{ matrix.suite }} (${{ matrix.os }})
+        needs: build
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-2025, windows-2022, windows-11-arm]
+                suite: [chinese, a11y, display, lifecycle]
+        defaults:
+            run:
+                working-directory: go-desktop
+                shell: pwsh
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/download-artifact@v7
+              with:
+                  name: go-desktop-env-bin
+                  path: go-desktop/bin
+            - name: Pick the exes of this processor
+              run: |
+                  $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
+                  "BIN=bin/$arch" >> $env:GITHUB_ENV
+            - name: Chinese input
+              if: matrix.suite == 'chinese'
+              timeout-minutes: 45
+              run: ./ci/env/ime.ps1 -Bin $env:BIN -Out out/ime
+            - name: A system in Traditional Chinese
+              if: matrix.suite == 'chinese' && !cancelled()
+              timeout-minutes: 12
+              run: ./ci/env/locale.ps1 -Bin $env:BIN -Out out/locale
+            - name: ${{ matrix.suite }}
+              if: matrix.suite != 'chinese'
+              timeout-minutes: 30
+              run: ./ci/env/${{ matrix.suite }}.ps1 -Bin $env:BIN -Out out
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: go-desktop-env-${{ matrix.suite }}-${{ matrix.os }}
+                  path: go-desktop/out
+                  if-no-files-found: error
+                  retention-days: 14
