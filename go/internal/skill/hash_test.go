@@ -158,7 +158,9 @@ func TestCoveringAll(t *testing.T) {
 		must(t, os.Mkdir(filepath.Dir(p), 0o755))
 		switch {
 		case runtime.GOOS == "windows" && skipped == "socket":
-			continue // Go cannot make a socket file Windows reports as one
+			// Not compared with Rust: its std should class an AF_UNIX reparse
+			// point as a regular file where Go says socket.
+			continue
 		case skipped == "link":
 			must(t, os.Symlink(filepath.Join(dir, "a.txt"), p))
 		case skipped == "socket":
