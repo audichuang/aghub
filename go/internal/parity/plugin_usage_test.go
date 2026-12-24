@@ -82,7 +82,40 @@ plugin help bogus
 help help plugin
 plugin help help x
 -a x plugin bogus
--a claude -a x plugin --sparse`, "\n") {
+-a claude -a x plugin --sparse
+-ga claude plugin list
+-vga cursor plugin list
+plugin -va claude list
+plugin list -vaclaude
+-a --version plugin list
+-a a -a b --version plugin
+-a= plugin list
+plugin list -a=
+plugin list -va=
+plugin list -a==
+plugin list -a=,
+plugin list -a=claude
+plugin list -a= -h
+-a a -a b plugin
+-a a -a b plugin --
+-a a -a b plugin -h
+-a a -a b plugin --help
+-a a -a b plugin list
+-a a -a b plugin list -h
+-a a -a b plugin list --help
+-a a -a b plugin --json
+-a a -a b plugin help
+-a a -a b plugin help list
+-a a -a b plugin help help
+-a a -a b help plugin list
+-a a -a b plugin install
+plugin -a a -a b marketplace
+plugin -a a -a b marketplace list -h
+plugin -a a -a b help marketplace add
+plugin marketplace -a a -a b add --help
+-a a -g -a b plugin list -h
+-a a -a b plugin -a a -a b list
+-g get -h plugin`, "\n") {
 		cases = append(cases, line(args))
 	}
 	for _, args := range cases {

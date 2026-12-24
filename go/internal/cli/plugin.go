@@ -259,15 +259,23 @@ func listMarketplaces(c *Context, _ []string) error {
 // usage line lists what had been matched when it gave up, and a value or
 // positional still "pending" is not yet matched: the order of the checks below
 // is what reproduces that.
-func pluginUsage(root *cobra.Command, args []string) error {
+//
+// It returns the line for precheck and cobra to run, rewritten where they would
+// read it differently: help ignores an outer level's pending option, pflag
+// takes "-a=" for the value "=", and cobra takes the value after "-ga" for a
+// subcommand.
+func pluginUsage(root *cobra.Command, args []string) ([]string, error) {
 	if !slices.Contains(args, "plugin") {
-		return nil
+		return args, nil
 	}
 	p := &usageParse{cmd: root}
 	var outer []usageParse
 	trailing := false
+	level := func(rest ...string) []string { return append(strings.Fields(p.cmd.CommandPath())[1:], rest...) }
+	line := []string{}
 	for i := 0; i < len(args); i++ {
 		tok := args[i]
+		line = append(line, tok)
 		switch {
 		case !trailing && tok == "--":
 			trailing = true
@@ -275,27 +283,27 @@ func pluginUsage(root *cobra.Command, args []string) error {
 			name, value, inline := strings.Cut(tok[2:], "=")
 			if name == "help" {
 				if inline {
-					return p.unexpectedValue(value, p.helpFlag())
+					return nil, p.unexpectedValue(value, p.helpFlag())
 				}
-				return p.resolve()
+				return level("--help"), p.resolve()
 			}
 			flag := lookup(p.cmd, func(f *pflag.FlagSet) *pflag.Flag { return f.Lookup(name) })
 			if flag == nil {
-				return p.unknownLong(name, args[i+1:])
+				return nil, p.unknownLong(name, args[i+1:])
 			}
 			if flag.Name == "version" && !p.cmd.HasParent() {
-				return nil
+				return append(line, args[i+1:]...), p.resolve()
 			}
 			// Comes before a pending option's missing value.
 			if inline && flag.Value.Type() == "bool" {
-				return p.unexpectedValue(value, flag)
+				return nil, p.unexpectedValue(value, flag)
 			}
 			if err := p.start(flag); err != nil {
-				return err
+				return nil, err
 			}
 			if inline {
 				if err := p.match(flag, value); err != nil {
-					return err
+					return nil, err
 				}
 			} else if flag.Value.Type() != "bool" {
 				p.opt = flag
@@ -303,24 +311,30 @@ func pluginUsage(root *cobra.Command, args []string) error {
 		case !trailing && len(tok) > 1 && tok[0] == '-':
 			for j := 1; j < len(tok); j++ {
 				if tok[j] == 'h' {
-					return p.resolve()
+					return level("-h"), p.resolve()
 				}
 				flag := lookup(p.cmd, func(f *pflag.FlagSet) *pflag.Flag { return f.ShorthandLookup(tok[j : j+1]) })
 				if flag == nil {
-					return p.unexpected("-"+string([]rune(tok[j:])[0]), true)
+					return nil, p.unexpected("-"+string([]rune(tok[j:])[0]), true)
 				}
 				if flag.Name == "version" && !p.cmd.HasParent() {
-					return nil
+					return append(line, args[i+1:]...), p.resolve()
 				}
 				if err := p.start(flag); err != nil {
-					return err
+					return nil, err
 				}
 				if flag.Value.Type() == "bool" {
 					continue
 				}
+				if j > 1 {
+					line = append(line[:len(line)-1], tok[:j], "-"+tok[j:])
+				}
 				if rest := tok[j+1:]; rest != "" {
+					if rest == "=" {
+						line[len(line)-1] = "--" + flag.Name + "="
+					}
 					if err := p.match(flag, strings.TrimPrefix(rest, "=")); err != nil {
-						return err
+						return nil, err
 					}
 				} else {
 					p.opt = flag
@@ -333,21 +347,22 @@ func pluginUsage(root *cobra.Command, args []string) error {
 			sub := subcommand(p.cmd, tok)
 			switch {
 			case sub == nil:
-				return p.unrecognized(tok, similar(tok, subcommandNames(p.cmd)))
+				return nil, p.unrecognized(tok, similar(tok, subcommandNames(p.cmd)))
 			case trailing:
-				return fmt.Errorf("unexpected argument '%s' found\n\n  tip: subcommand '%[1]s' exists; to use it, "+
+				return nil, fmt.Errorf("unexpected argument '%s' found\n\n  tip: subcommand '%[1]s' exists; to use it, "+
 					"remove the '--' before it\n\nUsage: %s", tok, p.fullUsage())
 			case sub.Name() == "help":
+				line = level(args[i:]...)
 				for _, name := range args[i+1:] {
 					if sub = subcommand(p.cmd, name); sub == nil {
-						return p.unrecognized(name, nil)
+						return nil, p.unrecognized(name, nil)
 					}
 					p.cmd = sub
 				}
-				return nil
+				return line, nil
 			}
 			if !p.cmd.HasParent() && sub.Name() != "plugin" {
-				return nil
+				return append(line, args[i+1:]...), nil
 			}
 			// clap matches an option still pending here only after the
 			// subcommand's line parsed, so that line's error wins.
@@ -362,38 +377,41 @@ func pluginUsage(root *cobra.Command, args []string) error {
 				taken++
 			}
 			if taken >= len(p.positionals()) {
-				return p.unexpected(tok, false)
+				return nil, p.unexpected(tok, false)
 			}
 			if err := p.resolve(); err != nil {
-				return err
+				return nil, err
 			}
 			p.word = &tok
 		}
 	}
 	if err := p.resolve(); err != nil {
-		return err
+		return nil, err
 	}
 	if p.cmd.HasSubCommands() {
 		// With nothing at all on its level a group prints its help instead.
-		if !p.cmd.HasParent() || len(p.used) == 0 {
-			return nil
+		if !p.cmd.HasParent() {
+			return line, nil
+		}
+		if len(p.used) == 0 {
+			return level(), nil
 		}
 		names := strings.Join(subcommandNames(p.cmd), ", ")
-		return fmt.Errorf("'%s' requires a subcommand but one was not provided\n  [subcommands: %s]\n\nUsage: %s",
+		return nil, fmt.Errorf("'%s' requires a subcommand but one was not provided\n  [subcommands: %s]\n\nUsage: %s",
 			p.cmd.CommandPath(), names, p.fullUsage())
 	}
 	for _, name := range p.positionals()[p.words:] {
 		if strings.HasPrefix(name, "<") {
-			return fmt.Errorf("the following required arguments were not provided:\n  %s\n\nUsage: %s",
+			return nil, fmt.Errorf("the following required arguments were not provided:\n  %s\n\nUsage: %s",
 				name, p.smartUsage(p.used))
 		}
 	}
-	for i := range outer {
-		if err := outer[i].resolve(); err != nil {
-			return err
+	for _, level := range slices.Backward(outer) {
+		if err := level.resolve(); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return line, nil
 }
 
 // usageParse is one command level of the walk above.

@@ -71,7 +71,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	a := &app{stdout: stdout, stderr: stderr}
 	root := a.newRoot()
 	var version bool
-	err := pluginUsage(root, args)
+	args, err := pluginUsage(root, args)
 	if err == nil {
 		args, version, err = a.precheck(root, args)
 	}
