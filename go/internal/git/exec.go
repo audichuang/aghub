@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +40,12 @@ func remoteFor(url string) remote {
 			// Unparseable or remote-helper URL: git will reject the redacted
 			// form, which beats showing the secret in the process list.
 			url = RedactSourceCredentials(url)
+		} else if g, err := parseGitURL(url); err == nil && g.alternative && g.isFile() && !filepath.IsAbs(url) {
+			// ls-remote runs in another directory. Not filepath.Join: it would
+			// resolve ".." without following symlinks.
+			if cwd, err := os.Getwd(); err == nil {
+				url = cwd + string(filepath.Separator) + url
+			}
 		}
 		return remote{url: url}
 	}

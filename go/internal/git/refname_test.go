@@ -3,6 +3,7 @@ package git
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -106,5 +107,37 @@ func TestCheckRefName(t *testing.T) {
 	_, _, err := FetchRefToTemp("https://127.0.0.1:1/r", new(""), nil, 0)
 	if err == nil || err.Error() != "Git clone failed: Invalid ref name '': Reference name cannot be empty" {
 		t.Error(err)
+	}
+}
+
+func TestRelativeSourceResolvesAgainstTheWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "real", "repo")
+	check(t, os.MkdirAll(filepath.Join(root, "real", "sub"), 0o777))
+	gitT(t, root, "init", "-q", "-b", "main", repo)
+	gitT(t, repo, "commit", "-q", "--allow-empty", "-m", "c")
+	gitT(t, repo, "tag", "v1")
+	tip := gitT(t, repo, "rev-parse", "HEAD")
+	t.Chdir(root)
+
+	sources := []string{"./real/repo", "real/repo", "real/sub/../repo"}
+	// ".." after a symlink means the parent of its target.
+	if err := os.Symlink(filepath.Join(root, "real", "sub"), filepath.Join(root, "link")); err == nil && runtime.GOOS != "windows" {
+		sources = append(sources, "link/../repo")
+	}
+	for _, source := range sources {
+		for _, ref := range []*string{nil, new("main"), new("v1")} {
+			dir, oid, err := FetchRefToTemp(source, ref, nil, 0)
+			if err != nil || oid != tip {
+				t.Errorf("fetch %s: %q %v", source, oid, err)
+			}
+			os.RemoveAll(dir)
+			dest := filepath.Join(t.TempDir(), "clone")
+			if err := cloneInto(source, dest, ref); err != nil {
+				t.Errorf("clone %s: %v", source, err)
+			} else if got := gitT(t, dest, "rev-parse", "HEAD"); got != tip {
+				t.Errorf("clone %s = %s", source, got)
+			}
+		}
 	}
 }
