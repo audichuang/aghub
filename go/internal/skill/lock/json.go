@@ -123,7 +123,7 @@ func parseValue(dec *json.Decoder, depth int) (any, error) {
 }
 
 // number respells s the way serde_json writes it back: integers that fit u64 or
-// i64 stay integers, everything else is an f64 in ryu's format.
+// i64 stay integers, everything else is an f64 as serde_json 1.0.157 prints it.
 func number(s string) (json.Number, error) {
 	if !strings.ContainsAny(s, ".eE") && s != "-0" {
 		if _, err := strconv.ParseUint(s, 10, 64); err == nil {
@@ -162,6 +162,9 @@ func formatFloat(f float64) string {
 	}
 	if len(digits) > 1 {
 		digits = digits[:1] + "." + digits[1:]
+	}
+	if exp > 0 {
+		return sign + digits + "e+" + strconv.Itoa(exp)
 	}
 	return sign + digits + "e" + strconv.Itoa(exp)
 }

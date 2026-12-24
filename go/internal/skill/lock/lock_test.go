@@ -108,7 +108,7 @@ func TestGlobalLockBytes(t *testing.T) {
     100.0,
     -0.0,
     18446744073709551615,
-    1e30,
+    1e+30,
     1e-7,
     {}
   ],
