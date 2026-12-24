@@ -166,11 +166,15 @@ func TestMacBundleDeclaresTheScheme(t *testing.T) {
 
 func TestURLScheme(t *testing.T) {
 	for system, want := range map[string][]string{"windows": {"aghub"}, "linux": {"aghub"}, "darwin": nil} {
-		a, _ := standIn(t, system)
-		Prepare(logs, nil)
-		if !slices.Equal(a.schemes, want) {
-			t.Errorf("%s registers %q, want %q", system, a.schemes, want)
-		}
+		// A subtest each, so the log file is closed before its directory goes,
+		// which Windows insists on.
+		t.Run(system, func(t *testing.T) {
+			a, _ := standIn(t, system)
+			Prepare(logs, nil)
+			if !slices.Equal(a.schemes, want) {
+				t.Errorf("registers %q, want %q", a.schemes, want)
+			}
+		})
 	}
 }
 
