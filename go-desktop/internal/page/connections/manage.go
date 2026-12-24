@@ -54,9 +54,9 @@ func newDialog(m *Manager) *dialog {
 		}
 	})
 	kit.ScrollModal(d.open, kit.ModalOptions{Title: t.T("connManageTitle"), Width: 512, Close: t.T("menu.close")}, 85, kit.Space4, 20, d.body, d.footer)
-	kit.AlertDialog(d.confirm, kit.AlertOptions{
-		Title: t.T("connForceReinstallConfirmTitle"), Body: t.T("connForceReinstallConfirmBody"), Width: 420, Danger: true,
-		Cancel: t.T("cancel"), Confirm: t.T("connForceReinstallAction"), Close: t.T("menu.close"),
+	kit.IconAlertDialog(d.confirm, "ExclamationTriangle", func() string { return t.T("connForceReinstallAction") }, kit.AlertOptions{
+		Title: t.T("connForceReinstallConfirmTitle"), Body: t.T("connForceReinstallConfirmBody"), Width: 420,
+		Cancel: t.T("cancel"), Close: t.T("menu.close"),
 		OnConfirm: d.reinstall,
 	})
 	return d
@@ -428,6 +428,8 @@ func (d *dialog) disconnect(id string) {
 				return
 			}
 			m.toast(kit.StatusSuccess, m.e.T.T("connDisconnect"))
+			// Unlike React, which stays on the host it just cut off, its pages
+			// failing until the window regains focus.
 			if m.e.Connection == id {
 				m.SetActive(local)
 			}

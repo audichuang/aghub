@@ -49,7 +49,8 @@ func DirectoryPicker(e *page.Env, open *ui.Signal[bool], initial func() string, 
 		}
 	}
 	kit.Modal(open, kit.ModalOptions{Title: t.T("remoteDirectoryPickerTitle"), Close: t.T("menu.close")}, func() {
-		ui.Column().Style(s.Padding(kit.Space2, 0, 0, 0), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		// The body's p-2, less the 3px HeroUI gives back at the sides.
+		ui.Column().Style(s.Padding(kit.Space2, 5, kit.Space2, 5), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			kit.Form(func() {
 				failed := func() string {
 					e.Version()
@@ -149,7 +150,7 @@ func (p *picker) entries() {
 				row.OnClick(func() { p.browse(entry.Path) })
 				row.Children(func() {
 					kit.Icon("FolderOutline", 16, kit.Muted)
-					kit.Line(name, kit.TextSm, kit.LineSm, kit.Foreground)
+					kit.Line(name, kit.TextSm, kit.LineSm, kit.Muted)
 					kit.Line(entry.Path, kit.TextXS, kit.LineXS, kit.Muted)
 				})
 			}

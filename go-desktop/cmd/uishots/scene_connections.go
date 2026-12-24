@@ -4,20 +4,20 @@ import (
 	"errors"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/app"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
-	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
-	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/connections"
+	"github.com/audichuang/aghub/go-desktop/internal/page/project"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
 )
@@ -229,7 +229,20 @@ func init() {
 	connScene("pending", true, holds("connect_remote"), connConnect)
 	connScene("error", true, fails("connect_remote", errors.New("ssh: connect to host devbox port 2222: No route to host")), connConnect)
 	connScene("incompatible", true, incompatible, connConnect)
-	connScene("incompatible-confirm", true, incompatible, connConnect, connClick("強制重新安裝"))
+	connScene("incompatible-confirm", true, incompatible, connConnect, connClick("Force redeploy"))
+	connScene("incompatible-redeploying", true, func(f *connections.Fake) {
+		incompatible(f)
+		holds("force_redeploy_remote")(f)
+	}, connConnect, connClick("Force redeploy", "Redeploy"))
+	connScene("incompatible-refused", true, func(f *connections.Fake) {
+		incompatible(f)
+		hint := "Install aghub-api on the VM with: cargo install aghub-api"
+		f.Err["force_redeploy_remote"] = &connections.Error{Payload: logic.RemotePayload{Kind: "crossPlatformRedeploy", Hint: &hint}}
+	}, connConnect, connClick("Force redeploy", "Redeploy"))
+	connScene("incompatible-nosource", true, func(f *connections.Fake) {
+		incompatible(f)
+		f.NoSource = true
+	}, connConnect)
 
 	connPicker("picker", func(f *connections.Fake) {
 		f.Listing = map[string]connections.DirectoryListing{"": {Path: "/home/deploy", Entries: []connections.DirectoryEntry{
@@ -242,33 +255,48 @@ func init() {
 	})
 }
 
-// connPicker shows the directory picker alone: the project page's dialog, which
-// opens it, is another page's.
+// connPicker shows the directory picker over the app and the dialog that opens
+// it, both another ticket's, on a connected remote.
 func connPicker(name string, change func(*connections.Fake)) {
 	scenes = append(scenes, scene{name: "connections-" + name, view: func() func() {
 		fake := connFake()
 		change(fake)
 		connections.DefaultBackend = fake
-		prefs := store.Open("")
-		env := page.NewEnv(i18n.Load("zh-Hant"), api.New("http://127.0.0.1:1/api/v1"), prefs)
-		open := ui.NewSignal(false)
-		opened := false
+		dir, err := os.MkdirTemp("", "aghub-uishots-")
+		if err != nil {
+			panic(err)
+		}
+		prefs := store.Open(filepath.Join(dir, "store.json"))
+		if err := errors.Join(prefs.Migrate(), connSeed(prefs)); err != nil {
+			panic(err)
+		}
+		model := app.New(api.New("http://127.0.0.1:"+strconv.Itoa(connRemote())+"/api/v1"), i18n.Load("zh-Hant"), "", prefs)
+		model.Navigate("/skills")
+		under, open := ui.NewSignal(false), ui.NewSignal(false)
 		return func() {
-			c := ui.Current()
-			kit.Themes(c)
-			env.Mount()
-			connections.Mount(env, nil)
-			if !opened {
-				opened = true
-				c.Post(func() {
-					env.Switch("remote")
-					open.Set(true)
-				})
-			}
-			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(kit.Background))
+			c, env := ui.Current(), model.Env()
+			ui.OnCleanup(func() { _ = os.RemoveAll(dir) })
+			model.View()
+			project.CreateDialog(env, under)
 			connections.DirectoryPicker(env, open, func() string { return "" }, func(string) {})
-			// The listing answers on a goroutine, and this view has no act.
-			time.Sleep(5 * time.Millisecond)
+			c.Post(func() { connections.For(env).SetActive(env.Connections()[1].ID) })
+			// A view has no act, and what it reads answers on goroutines: the
+			// frames of the second before the picture give them time.
+			frames := 0
+			var tick func()
+			tick = func() {
+				time.Sleep(10 * time.Millisecond)
+				switch frames++; frames {
+				case 15:
+					under.Set(true)
+				case 16:
+					open.Set(true)
+				}
+				if frames < 30 {
+					c.After(20*time.Millisecond, tick)
+				}
+			}
+			tick()
 		}
 	}})
 }
