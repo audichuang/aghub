@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
+	"github.com/audichuang/aghub/go-desktop/internal/api/query"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/pagetest"
@@ -36,6 +38,8 @@ type backend struct {
 	sent []string
 	// fails answers a request whose "METHOD path" or body holds the key.
 	fails map[string]string
+	// answers takes the place of the recording for a path.
+	answers map[string]string
 	// hold, while open, keeps every write unanswered.
 	hold chan struct{}
 	// holdReads keeps the reads of that path unanswered.
@@ -61,6 +65,7 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failure = reason
 		}
 	}
+	answer := b.answers[path]
 	held := b.holdReads != "" && b.holdReads == path
 	b.mu.Unlock()
 	if held {
@@ -78,6 +83,11 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": failure, "code": "PLUGIN_FAILED"})
+		return
+	}
+	if answer != "" {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, answer)
 		return
 	}
 	b.inner.ServeHTTP(w, r)
@@ -118,7 +128,7 @@ type fixture struct {
 
 func open(t *testing.T, o stub.Options) fixture {
 	t.Helper()
-	b := &backend{inner: stub.PluginDetails(stub.New(stub.Options{Page: "plugins", Empty: o.Empty})), fails: map[string]string{}}
+	b := &backend{inner: stub.PluginDetails(stub.New(stub.Options{Page: "plugins", Empty: o.Empty})), fails: map[string]string{}, answers: map[string]string{}}
 	server := httptest.NewServer(b)
 	t.Cleanup(func() {
 		server.CloseClientConnections()
@@ -199,6 +209,47 @@ func TestSearch(t *testing.T) {
 	f.see(f.tr("noPluginsMatch"))
 }
 
+func TestRefresh(t *testing.T) {
+	f := open(t, stub.Options{})
+	skills := query.Observe(f.Env.Queries, query.SkillList(f.Env.API, "global", ""))
+	defer skills.Close()
+	f.until("the skills", func() bool { return skills.State().HasData })
+	lists, skillLists := f.count("GET plugins"), f.count("GET agents/all/skills")
+	f.click(f.tr("refreshPlugins"))
+	f.until("both read again", func() bool {
+		return f.count("GET plugins") == lists+1 && f.count("GET agents/all/skills") == skillLists+1
+	})
+	f.Settle(t)
+	f.see("figma-bridge")
+
+	// A refresh that fails says why and keeps what was read.
+	f.set(func() { f.fails["GET plugins"] = "claude is gone" })
+	f.click(f.tr("refreshPlugins"))
+	f.see("claude is gone")
+	f.see("superpowers")
+}
+
+func TestGroupsFold(t *testing.T) {
+	f := open(t, stub.Options{})
+	group := "obra/superpowers-marketplace"
+	listed := func() bool { _, ok := f.AccessNamed("superpowers"); return ok }
+	if !listed() {
+		t.Fatalf("shown %q", f.Texts())
+	}
+	f.click(group)
+	f.until("it folded", func() bool { return !listed() })
+	// A search opens it, and leaves it folded after.
+	f.click(f.tr("searchPlugins"))
+	f.Type("superp")
+	f.until("the match", listed)
+	for range "superp" {
+		f.Key(0, ui.KeyBackspace)
+	}
+	f.until("it folded again", func() bool { return !listed() })
+	f.click(group)
+	f.until("it open", listed)
+}
+
 func TestLoadingIsNotEmpty(t *testing.T) {
 	f := open(t, stub.Options{Delay: time.Hour})
 	if f.says(f.tr("noPluginsInstalled")) || f.says("frontend-design") {
@@ -267,6 +318,9 @@ func TestDetailFailureSaysWhy(t *testing.T) {
 	if !f.says("frontend-design") {
 		t.Fatalf("shown %q", f.Texts())
 	}
+	f.Stub.Set(f.options)
+	f.click(f.tr("retry"))
+	f.see("figma-bridge")
 }
 
 func TestEnableAndDisable(t *testing.T) {
@@ -292,6 +346,49 @@ func TestUpdate(t *testing.T) {
 	f.see(f.tr("pluginUpdated", "version", "1.3.0"))
 	f.see(f.tr("pluginUpdateRestartHint"))
 	f.until("a reread", func() bool { return f.count("GET plugins") > read })
+}
+
+// Nothing newer is a success of its own, not "updated to" the version it had.
+func TestUpdateWithNothingNewer(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.set(func() {
+		f.answers["plugins/update"] = `{"success":true,"message":"Plugin is already up to date","restart_required":false}`
+	})
+	f.click(f.tr("updatePlugin"))
+	f.sends(`POST plugins/update {"plugin_id":"` + design + `","scope":"global"}`)
+	f.see(f.tr("sourceStateCurrent"))
+	if f.says(f.tr("pluginUpdated", "version", "1.2.0")) || f.says(f.tr("pluginUpdateRestartHint")) {
+		t.Fatalf("shown %q", f.Texts())
+	}
+}
+
+// A failed write shows the reason alone, as the React app does.
+func TestFailedWritesSayWhy(t *testing.T) {
+	for _, c := range []struct {
+		name, path string
+		act        func(f fixture)
+	}{
+		{"update", "plugins/update", func(f fixture) { f.click(f.tr("updatePlugin")) }},
+		{"uninstall", "plugins/uninstall", func(f fixture) { f.click(f.tr("uninstallPlugin")); f.click(f.tr("uninstall")) }},
+		{"reinstall", "plugins/uninstall", func(f fixture) { f.click(f.tr("reinstallPlugin")); f.click(f.tr("reinstall")) }},
+		{"install", "plugins/install", func(f fixture) { f.market(); f.click(f.tr("install") + " code-review") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := open(t, stub.Options{})
+			f.set(func() { f.fails[c.path] = "disk is full" })
+			c.act(f)
+			f.see("disk is full")
+			f.Advance(time.Second)
+			for _, text := range f.Texts() {
+				if text == "code-review@claude-plugins-official" {
+					t.Fatalf("shown %q", f.Texts())
+				}
+			}
+			if n := len(f.writes()); n != 1 {
+				t.Fatalf("sent %q", f.writes())
+			}
+		})
+	}
 }
 
 func TestScopeChoosesWhereTheyGo(t *testing.T) {
@@ -361,6 +458,24 @@ func twoPlugins(f fixture) {
 	f.see("2/4")
 	f.click(f.tr("deleteSelected"))
 	f.see(f.tr("bulkUninstallPluginsConfirm", "count", 2))
+}
+
+func TestMultiSelectDone(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.click(f.tr("multiSelect"))
+	f.click("context7")
+	f.see("2/4")
+	f.click(f.tr("doneSelecting"))
+	f.until("the bar gone", func() bool { return !f.says("2/4") })
+	// Nothing stays checked for the next time.
+	f.click(f.tr("multiSelect"))
+	f.Advance(time.Second)
+	if f.says("/4") {
+		t.Fatalf("still checked: %q", f.Texts())
+	}
+	if w := f.writes(); len(w) != 0 {
+		t.Fatalf("sent %q", w)
+	}
 }
 
 func TestBulkUninstall(t *testing.T) {
@@ -525,7 +640,7 @@ func TestMarketInstallSelected(t *testing.T) {
 	f.sends(installLine("security-guidance@claude-plugins-official"))
 }
 
-func TestMarketSearchAndRows(t *testing.T) {
+func TestMarketRows(t *testing.T) {
 	f := open(t, stub.Options{})
 	f.market()
 	f.click(f.tr("uninstallPlugin") + " context7")
@@ -557,6 +672,82 @@ func TestMarketFailsAndRetries(t *testing.T) {
 	f.set(func() { clear(f.fails) })
 	f.click(f.tr("retry"))
 	f.see("code-review")
+}
+
+func TestMarketSearchAndCategory(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.market()
+	f.click(f.tr("searchPlugins"))
+	f.Type("SECURITY")
+	f.see(f.tr("showingPluginsCount", "filtered", 1, "total", 8))
+	if !f.says("security-guidance") || f.says("postgres-tools") {
+		t.Fatalf("the search shows %q", f.Texts())
+	}
+	f.Type(" zzzzz")
+	f.see(f.tr("noPluginsFound"))
+	// Leaving forgets the search, so that the next look shows all.
+	f.closeMarket(1)
+	f.market()
+
+	f.click(f.tr("pluginMarketCategory"))
+	f.click(f.tr("pluginCategories.database"))
+	f.see(f.tr("showingPluginsCount", "filtered", 1, "total", 8))
+	if !f.says("postgres-tools") || f.says("security-guidance") {
+		t.Fatalf("the category shows %q", f.Texts())
+	}
+	// What is not listed is not installed by "all".
+	f.click(f.tr("pluginInstallAll"))
+	f.sends(installLine("postgres-tools@claude-plugins-official"))
+	f.click(f.tr("pluginMarketCategory"))
+	f.click(f.tr("all"))
+	f.see(f.tr("availablePluginsCount", "count", 8))
+	if w := f.writes(); len(w) != 1 {
+		t.Fatalf("sent %q", w)
+	}
+}
+
+// closeMarket presses the cross and the button of the footer, 0 and 1, which
+// have one name.
+func (f fixture) closeMarket(which int) {
+	f.t.Helper()
+	f.Advance(time.Second)
+	var at []ui.Point
+	for _, el := range f.AccessAll() {
+		if el.Name == f.tr("menu.close") && el.Role == ui.RoleButton {
+			at = append(at, el.Bounds.Center())
+		}
+	}
+	if len(at) != 2 {
+		f.t.Fatalf("%d ways to close", len(at))
+	}
+	slices.SortFunc(at, func(a, b ui.Point) int { return cmp.Compare(a.Y, b.Y) })
+	f.ClickAt(at[which])
+	f.until("the market gone", func() bool { return !f.says(f.tr("pluginMarketTabMarketplaces")) })
+}
+
+func TestMarketCloses(t *testing.T) {
+	f := open(t, stub.Options{})
+	for which := range 2 {
+		f.market()
+		f.closeMarket(which)
+	}
+	if w := f.writes(); len(w) != 0 {
+		t.Fatalf("closing sent %q", w)
+	}
+}
+
+func TestMarketGroupsFold(t *testing.T) {
+	f := open(t, stub.Options{})
+	f.Resize(1200, 2400)
+	f.market()
+	group := "x/superpowers-marketplace"
+	if !f.says("episodic-memory") {
+		t.Fatalf("shown %q", f.Texts())
+	}
+	f.click(group)
+	f.until("it folded", func() bool { return !f.says("episodic-memory") })
+	f.click(group)
+	f.see("episodic-memory")
 }
 
 func (f fixture) sourcesTab() {
