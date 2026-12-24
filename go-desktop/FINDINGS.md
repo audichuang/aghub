@@ -34,12 +34,44 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 - **視覺 1:1**：這一頁可行。其他頁的表單、對話框、toast、拖放沒試，不能外推工期。
 - **繁中輸入法**：MyGo 原始碼有 macOS（NSTextInputClient）與 Windows（WM_IME）實作。無頭測試確認組字中的
   注音不會拿去搜尋、送出後才過濾。**沒用真的注音輸入法打過**，候選窗位置未知。上線前要人試打。
-- **Windows**：`GOOS=windows` 交叉編譯與 `go vet` 通過，**從未執行**。字型、HiDPI、視窗按鈕、輸入法全部未知。
+- **Windows**：原型在 CI 實跑過（見 `ci/WINDOWS.md`）；平台層與中文字型修正**還沒在 Windows 上跑**。中文輸入法、
+  實機 HiDPI 仍未知。
 - **長清單**：500 個技能只建立畫面上的 15 列；捲 200 次的版面計算約 10 ms（無頭，不含繪製）。
   真視窗的幀率沒量。列高不固定，捲軸長度是 MyGo 估的。SKILL.md 內文是單一文字元件，超大檔未測。
 - **大小**：macOS arm64 23.5 MB（`-s -w` 16.5 MB），Windows amd64 25.5 MB（18.2 MB），不含 aghub-api。
   開窗記憶體約 111 MB（單次取樣）。沒跟 Tauri 版比。
 - **框架**：beta 版，API 仍可能變動；需要 Go 1.27.3。
+
+## 平台層（`internal/platform`，對照 `src-tauri/src/lib.rs` 與 `src/lib/menu.ts`）
+
+移植了：macOS 應用程式選單與快捷鍵；Windows 系統匣（顯示／退出，跟系統語言；右鍵開選單、左鍵雙擊開回）、關閉隱藏、
+最小化進系統匣；單一實例；`aghub://`（Windows／Linux 每次啟動登錄）；Windows 開機啟動到系統匣；視窗大小位置還原；
+淺深色跟隨系統（MyGo 內建）。
+
+開發版的識別是 `aghub-go-dev`（資料夾、單一實例、Run 登錄值），打包時要換。**scheme 仍是 `aghub`**：在裝了 Tauri
+版的 Windows 上跑開發版會接走深層連結，下次開 Tauri 版才搶回去。Windows 的行為只有假桌面單元測試；真的登錄與系統匣
+要等 `go-desktop.yml` 跑過。macOS 只開窗一次：系統語言的選單列、第二個實例直接結束、SIGTERM 正常退出。
+
+MyGo 沒有的，與因此和現在不同的地方：
+
+- 系統匣沒有雙擊事件：500 毫秒內兩次左鍵單擊算雙擊，不讀使用者的雙擊速度。
+- 分不出最小化是按鈕還是 Win+D／Win+M／工作列：Windows 上全部收進系統匣（Tauri 版只有自繪的最小化鈕會）。
+- macOS 的深層連結要打包設定 `urlSchemes: ["aghub"]`（`mygo.config.ts`），`go build` 的執行檔收不到。
+- 開機啟動的 Run 值是 MyGo 的格式。Tauri 版寫的舊項目（`--minimized`）照樣啟動到系統匣，但 `OpenAtLogin()` 會回
+  false，設定頁上線時要處理。
+- Tauri 版沒有 window-state 外掛，不記視窗位置；原生版會記。
+
+還沒接上（畫面不存在）：深層連結只解析、寫 log（不含網址，MCP 連結可能帶密鑰），沒有匯入對話框與錯誤 toast；選單的
+關於／設定／探索技能／管理 MCP 只寫 log；開機啟動沒有設定開關（先用 `-autostart on|off`，之後用
+`mygo.App.SetOpenAtLogin`）；store 裡存的主題偏好沒套用。
+
+英文版 Windows 上沒標語言的中文：使用者的語言清單沒有中日韓時用繁中字形（自行選的預設）。
+
+疑似 React／Rust 版問題（照抄或只記錄）：
+
+- ⌘F「搜尋」發出 `window-search-requested`，沒有人收，按了沒反應。
+- ⌘M 給了「管理 MCP」，和「最小化」同鍵，最小化的快捷鍵被蓋掉。
+- `Info.plist` 的 `CFBundleLocalizations` 沒有 `zh-Hant`。
 
 ## 刻意沒做
 
