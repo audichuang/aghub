@@ -146,6 +146,17 @@ function Set-SystemProxy([hashtable]$values) {
     foreach ($option in 39, 37) { [void][Lab.WinINet]::InternetSetOption([IntPtr]::Zero, $option, [IntPtr]::Zero, 0) }
 }
 
+# What Windows itself keeps of these settings, for the user (HKCU) or the machine
+# (HKLM): $flags is 1, plus 2 for a proxy and 8 for "automatically detect settings".
+function Set-Connections([string]$hive, [int]$flags, [string]$server) {
+    $bytes = [byte[]](0x46, 0, 0, 0) + [BitConverter]::GetBytes(1000 + $script:run) + [BitConverter]::GetBytes($flags) +
+        [BitConverter]::GetBytes($server.Length) + [Text.Encoding]::ASCII.GetBytes($server) + [byte[]]::new(40)
+    foreach ($name in 'DefaultConnectionSettings', 'SavedLegacySettings') {
+        Set-ItemProperty "$($hive):\Software\Microsoft\Windows\CurrentVersion\Internet Settings\Connections" $name ([byte[]]$bytes) -Type Binary
+    }
+    foreach ($option in 39, 37) { [void][Lab.WinINet]::InternetSetOption([IntPtr]::Zero, $option, [IntPtr]::Zero, 0) }
+}
+
 # See the policy type of ci/blockproxy.
 function Set-Policy([hashtable]$policy) {
     ConvertTo-Json $policy | Set-Content -Encoding utf8NoBOM "$work\policy.json"
@@ -558,7 +569,7 @@ try {
             param($send)
             $r = & $send 'POST /skills/git/scan' @{ url = 'https://github.com/o/r' }
             Assert ($r.StatusCode -eq 400) $r.Content
-            Assert-Text $r.Content 'https://github.com/o/r/archive/main.zip'
+            Assert-Text $r.Content 'CLONE_FAILED'
         }
         Assert (-not (Get-Installed)) "something was written: $(Get-Installed)"
         # As the browser of another machine saves it.
@@ -595,17 +606,41 @@ try {
             Set-ItemProperty $policies ProxySettingsPerUser 0 -Type DWord
             Set-ItemProperty $machine ProxyEnable 1 -Type DWord
             Set-ItemProperty $machine ProxyServer $proxy
-            foreach ($option in 39, 37) { [void][Lab.WinINet]::InternetSetOption([IntPtr]::Zero, $option, [IntPtr]::Zero, 0) }
+            Set-Connections HKLM 3 $proxy
             Set-Policy @{ Block = @('api.github.com'); Git = 'refuse' }
+            Write-Host (Invoke-Aghub 'doctor --network').Out
             Test-Lifecycle
         } finally {
             Remove-ItemProperty $policies ProxySettingsPerUser
+            Set-Connections HKLM 1 ''
             foreach ($name in 'ProxyEnable', 'ProxyServer') { Remove-ItemProperty $machine $name -ErrorAction SilentlyContinue }
         }
     }
 
+    # The network names the script: http://wpad/wpad.dat.
+    Test-Scenario 'Only "automatically detect settings"' {
+        $hosts = "$system\drivers\etc\hosts"
+        $was = Get-Content -Raw $hosts
+        try {
+            Set-SystemProxy @{}
+            Add-Content $hosts "`n127.0.0.1 wpad"
+            netsh interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=80 connectaddress=127.0.0.1 connectport=$(($proxy -split ':')[1]) | Out-Null
+            Set-Connections HKCU 9 ''
+            Restart-Service WinHttpAutoProxySvc -Force -ErrorAction Continue
+            Write-Host (Invoke-WebRequest -NoProxy http://wpad/wpad.dat).StatusCode
+            Set-Policy @{ Block = @('api.github.com'); Git = 'refuse' }
+            Write-Host (Invoke-Aghub 'doctor --network').Out
+            Test-Lifecycle
+        } finally {
+            netsh interface portproxy reset | Out-Null
+            [IO.File]::WriteAllText($hosts, $was)
+            Set-Connections HKCU 1 ''
+        }
+    }
+
     # Where git gets through, claude takes github.com over ssh unless told otherwise.
-    $overHTTPS = "`n[url `"https://github.com/`"]`n`tinsteadOf = git@github.com:`n"
+    # Its checkout has the line endings of the repository, as a ZIP does.
+    $overHTTPS = "`n[core]`n`tautocrlf = false`n[url `"https://github.com/`"]`n`tinsteadOf = git@github.com:`n"
     $gitconfig = Get-Content -Raw "$work\gitconfig"
     Test-Scenario 'Plugins, reference: git allowed' {
         [IO.File]::WriteAllText("$work\gitconfig", $gitconfig + $overHTTPS)
@@ -620,10 +655,10 @@ try {
         'git refused' = @{ Git = 'refuse' }; 'git hangs' = @{ Git = 'drop' }; 'no git installed' = @{ Git = 'refuse' }
         'a proxy that wants the logged-in user' = @{ Git = 'refuse'; Auth = 'Negotiate' }
     }
-    foreach ($name in $pluginNetworks.Keys) {
-        Test-Scenario "Plugins, $name" {
-            Set-Policy (@{ Block = @('api.github.com') } + $pluginNetworks[$name])
-            Test-PluginLifecycle -NoGit:($name -eq 'no git installed')
+    foreach ($network in $pluginNetworks.Keys) {
+        Test-Scenario "Plugins, $network" {
+            Set-Policy (@{ Block = @('api.github.com') } + $pluginNetworks[$network])
+            Test-PluginLifecycle -NoGit:($network -eq 'no git installed')
         }
     }
     Test-Scenario 'Plugins, only a PAC script' {

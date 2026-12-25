@@ -113,6 +113,16 @@ The default branch's name, which the lock records, is what the server states (Gi
 `commits.atom` feed, the GitLab and Gitea APIs); when it states none, the lock holds no ref and
 later runs follow HEAD. A ref GitHub serves only because the branch was renamed counts as missing.
 
+**Is git reachable?** `git.Reach` is the one answer, for skills and plugins. It runs `git ls-remote`
+(for plugins over https and ssh, as claude tries both) and beside it asks the host's web server for
+its front page through aghub's own HTTP client. git gets 6 s or six times what the web answer took,
+whichever is longer, at most 30 s; while the web does not answer either, git gets the full 30 s. So a
+slow network is not taken for a blocked one: there both are slow. git commands of the skill routes
+run as before; only one still running after 2 s is watched this way and ended when git does not get
+through, so a git that works costs no extra request. A hang is remembered for 10 minutes, per host,
+in the process and in `<app data>/cache/git-hangs.json` (ignored when unreadable), and forgotten
+when git answers. A refusal comes at once and is asked for every time.
+
 **Plugins** (`internal/plugins`, `Installer.Apply`, the one way in for both surfaces). claude only
 installs through git, so for a GitHub source git cannot reach, the repository ZIP is downloaded into
 `<app data>/plugin-marketplaces/<name>/` (`marketplace/` plus `origin.json`: repository and commit)
@@ -120,12 +130,15 @@ and claude is pointed there with `plugin marketplace add <dir>`. claude then kee
 plugins, their scope and enabled state. What claude 2.1.358 does by itself (probed with a git that
 always fails): `marketplace add` and `update` of a GitHub source, and `install`/`update` of a plugin
 with its own repository, all need git; a plugin that is a folder of an already cloned marketplace
-installs without. With a git that hangs, claude was still waiting after 15 minutes, so aghub asks
-git itself first (6 s) and skips claude when nothing answers. Where a ZIP cannot stand in, the user
-gets the reason after those 6 s, or after 20 s more where claude may do without git. `git credential fill` (the token of a
+installs without. With a git that hangs, claude was still waiting after 15 minutes, so aghub watches
+it as above and ends it. claude runs first: a marketplace becomes a copy, which claude cannot turn
+back, only when git is not installed, or failed for claude and again for `git.Reach`, or hung in two
+checks in a row. Only `install` of a plugin with its own repository asks git beforehand: a claude
+that is ended there leaves the plugin enabled, and every later claude command then tries to clone it.
+Where a ZIP cannot stand in, the user gets the reason after those checks, or after 20 s where claude
+may do without git. claude's git is given the system's proxy, as aghub's is. `git credential fill` (the token of a
 download) gets 10 s, then the helpers are left alone for a minute; Rust waits for them.
 
-- git is asked again after 10 minutes. Unchanged when claude succeeds.
 - A copy stays a copy when git works again (claude refuses to switch a declared marketplace back):
   aghub keeps updating it over the ZIP, claude's own auto-update reads only the folder.
 - A plugin never goes to a lower version; one that had a version and lost it is refused. A refused or
@@ -134,10 +147,13 @@ download) gets 10 s, then the helpers are left alone for a minute; Rust waits fo
   `anthropics/*` never becomes a copy, claude's own answer stands. Its plugins from other
   repositories need a network where git works.
 - Last resort: `plugin marketplace add <owner/repo> --archive <file.zip>` and
-  `plugin marketplace update <name> --archive <file.zip>`; the second also takes the ZIP of one
-  plugin's own repository. It updates the installed plugins the ZIP holds; one without a version
-  always, since only claude can tell whether its files changed.
-- A GET or HEAD of the ZIP route is sent once more after a 407.
+  `plugin marketplace update <name> --archive <file.zip>`; the second also takes the ZIP of a
+  repository the marketplace's plugins come from. It updates the installed plugins the ZIP holds; one
+  without a version always, since only claude can tell whether its files changed. An error names the
+  ZIP that is missing and the commands to run with it, and a marketplace that arrives without the
+  plugins of other repositories says which of the installed ones still need theirs.
+- A plugin claude downloads itself (source `archive`) needs claude to get through the proxy, which it
+  cannot where that asks for NTLM or Negotiate.
 
 Run against the real services: github.com with public repositories (install, check, diff). For
 gitlab.com, codeberg.org and gitea.com only the download, its commit and the default branch;
@@ -150,9 +166,10 @@ is followed, and a proxy that asks for NTLM or Negotiate (Kerberos) gets the log
 through Windows' own WinHTTP (`internal/git/winhttp_windows.go`); the user is offered to the proxy
 only, never to a web server. Elsewhere neither is supported and `doctor --network` says when they
 are in the way. A GET or HEAD is repeated once after a 407, which some proxies answer now and then.
-Every HTTP client wraps its transport in `git.ThroughProxy` for this. Not covered: proxies found by
-"Automatically detect settings" (WPAD) alone, and a second proxy of a PAC answer when the first is
-down. The settings are read once per process. `doctor --network --json` is
+Every HTTP client wraps its transport in `git.ThroughProxy` for this. "Automatically detect settings"
+(WPAD) and settings a group policy makes for the whole machine count as Windows reports them. The
+settings and what a script answered, failures too, are read again after a minute. Not covered: a
+second proxy of a PAC answer when the first is down. `doctor --network --json` is
 
     {"proxy": {"source": "environment|system|none", "url": "…", "pacUrl": "…", "authSchemes": ["NTLM"]},
      "interceptor": "CN=…",
@@ -165,7 +182,7 @@ opened) are absent when empty; `detail` and `advice` are prose.
 `ci/windows-network.ps1` rebuilds a company Windows PC on a CI runner: a firewall that stops git and
 aghub, a proxy known to the Windows settings only (`ci/blockproxy`), a company certificate. Each
 scenario installs, checks and updates with `aghub-cli` and through `aghub-api` and must leave the
-files git leaves. `bash ci/real-github.sh` runs install, check and diff against the real github.com
+files git leaves; the plugin scenarios do so with the real claude program from npm, without a login. `bash ci/real-github.sh` runs install, check and diff against the real github.com
 with a git that always fails (macOS, Linux). `.github/workflows/go-windows-network.yml` runs them all
 on every push to go-cli and on pull requests that touch these packages.
 
