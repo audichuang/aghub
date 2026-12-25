@@ -92,3 +92,19 @@ func TestUpdateSettingsReadOnlyTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateSettingsKeepsByteOrderMark(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("\ufeff{\"theme\":\"dark\",\"pluginConfig\":{\"c@d\":1}}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateSettings(path, output.Log{}, func(o *jsonc.Object) { o.Set("a@b", "v") }); err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(path)
+	for _, want := range []string{"\ufeff{", `"theme": "dark"`, `"a@b": "v"`, `"c@d": 1`} {
+		if err != nil || !strings.Contains(string(text), want) {
+			t.Errorf("no %q in %q %v", want, text, err)
+		}
+	}
+}

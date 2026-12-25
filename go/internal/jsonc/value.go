@@ -193,3 +193,13 @@ func Quote(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
+
+// CutMark splits off the byte order mark Windows editors put at the start of a
+// file. The parsers here refuse one, as Rust's do; whoever reads a config cuts
+// it first and puts it back when writing.
+func CutMark(text string) (mark, rest string) {
+	if rest, ok := strings.CutPrefix(text, "\ufeff"); ok {
+		return "\ufeff", rest
+	}
+	return "", text
+}

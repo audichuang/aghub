@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/atomicfile"
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
@@ -26,6 +27,28 @@ func readText(path string) (content string, found bool, err error) {
 		return "", false, ioError(err)
 	}
 	return content, true, nil
+}
+
+// readJSON is readText without the byte order mark, which writeJSON keeps.
+func readJSON(path string) (content string, found bool, err error) {
+	content, found, err = readText(path)
+	_, content = jsonc.CutMark(content)
+	return content, found, err
+}
+
+// marked is content with the byte order mark of the file it replaces.
+func marked(path, content string) (string, error) {
+	old, _, err := readText(path)
+	mark, _ := jsonc.CutMark(old)
+	return mark + content, err
+}
+
+func writeJSON(path, content string) error {
+	content, err := marked(path, content)
+	if err != nil {
+		return err
+	}
+	return writeText(path, content)
 }
 
 // makeParent is create_dir_all(path.parent()). The parent is cut off as

@@ -102,7 +102,7 @@ var jsonTokens = regexp.MustCompile(`"(?:\\.|[^"\\])*"|//[^\r\n]*|(?s:/\*.*?\*/)
 // readAsWritten reads a config LoadProviders accepted, with -0 as jsonc.Patch
 // reads it, so that patching it back leaves the arrays holding one alone.
 func readAsWritten(path string, t *jsonc.Type) (*jsonc.Object, error) {
-	content, _, err := readText(path)
+	content, _, err := readJSON(path)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func readAsWritten(path string, t *jsonc.Type) (*jsonc.Object, error) {
 
 // readJSONC reads a document as an object, empty for a missing or blank file.
 func readJSONC(path string, t *jsonc.Type, invalid func(string, string, string) error) (*jsonc.Object, error) {
-	content, found, err := readText(path)
+	content, found, err := readJSON(path)
 	if err != nil || !found {
 		return jsonc.NewObject(), err
 	}
@@ -187,7 +187,7 @@ func serialized(v any, t *jsonc.Type) any {
 }
 
 func patched(path string, value *jsonc.Object, invalid func(string, string, string) error) (string, error) {
-	existing, _, err := readText(path)
+	existing, _, err := readJSON(path)
 	if err != nil {
 		return "", err
 	}
@@ -206,7 +206,7 @@ func (a OpenCode) write(config *jsonc.Object) error {
 	if err != nil {
 		return err
 	}
-	return writeText(a.ConfigPath, content)
+	return writeJSON(a.ConfigPath, content)
 }
 
 // writeAuth keeps auth.json private to the user.
@@ -221,6 +221,9 @@ func (a OpenCode) writeAuth(auth *jsonc.Object) error {
 	}
 	content, err := patched(a.AuthPath, sorted, invalidCredentialStore)
 	if err != nil {
+		return err
+	}
+	if content, err = marked(a.AuthPath, content); err != nil {
 		return err
 	}
 	if err := atomicfile.WriteFile(a.AuthPath, []byte(content), 0o600); err != nil {
@@ -639,7 +642,7 @@ func (a OpenCode) RemoveProvider(providerID string) (AgentBinding, error) {
 			if err != nil {
 				return none, err
 			}
-			if err := writeText(a.ConfigPath, content); err != nil {
+			if err := writeJSON(a.ConfigPath, content); err != nil {
 				return none, err
 			}
 		}

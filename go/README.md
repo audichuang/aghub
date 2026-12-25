@@ -201,6 +201,15 @@ files git leaves; the plugin scenarios do so with the real claude program from n
 with a git that always fails (macOS, Linux). `.github/workflows/go-windows-network.yml` runs them all
 on every push to go-cli and on pull requests that touch these packages.
 
+## The Rust CLI's own tests
+
+    bash go/ci/rust-cli-tests.sh [ssh-host]
+
+compiles `crates/cli/tests` and runs them against this build, on the host in a copy that is removed
+afterwards. The build gets the tag `testhooks`: the tests serve their sources through hooks only a
+Rust debug build has. `ci/rust-cli-tests-known.txt` lists the tests expected to fail, with the reason;
+the run fails when that list and the outcome differ in either direction.
+
 ## Files the user wrote
 
 Adding, changing, enabling, disabling or deleting an MCP server changes that server's entry only
@@ -220,6 +229,10 @@ Adding, changing, enabling, disabling or deleting an MCP server changes that ser
   another server, commented out. In YAML the ones below that are indented deeper than its name go.
 - A renamed server gets its new name in place, with all its comments. In a JSON file without comments
   it moves to the end of the map, as in Rust.
+- A JSON config that starts with a byte order mark, which Rust refuses, is read and keeps it. Not so
+  for aghub's own files (lock files, `agents.json`), which no editor writes.
+- `enabled = true` in a Codex server is what its absence means, so it does not stand in the way of
+  renaming or moving the server, as it does in Rust. A field aghub does not know still does.
 - A changed value takes along the comments inside the old value (a list of args, say).
 - Still rewritten whole, comments lost: a file where the edit does not read back right. Known case:
   Hermes entries that share a YAML anchor, when the one with the anchor changes. A non-empty
