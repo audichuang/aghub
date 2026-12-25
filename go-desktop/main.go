@@ -11,6 +11,8 @@ import (
 	mygo "github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/audichuang/aghub/go/server"
+
 	// MyGo's own strings, as the menu of a text field.
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	_ "github.com/egoist/mygo/locales/zh-Hant"
@@ -23,7 +25,8 @@ import (
 )
 
 func main() {
-	base := flag.String("api", "http://127.0.0.1:8899/api/v1", "base URL of a running aghub-api")
+	other := flag.String("api", "", "base URL of another aghub-api, for development; default the one inside the app")
+	noKeyring := flag.Bool("no-keyring", false, "never open the system keyring, for development")
 	lang := flag.String("lang", "", "interface language: en, zh-Hant or zh-Hans; default the system's")
 	minimized := flag.Bool("minimized", false, "start in the tray (Windows), as the Tauri build's login item asks")
 	autostart := flag.String("autostart", "", "turn start at login \"on\" or \"off\" and exit (Windows)")
@@ -56,6 +59,26 @@ func main() {
 	if err := errors.Join(prefsErr, logsErr); err != nil {
 		slog.Warn("preferences not applied", "error", err)
 	}
+	// The server inside the app, started before the window asks for it. Its
+	// git, claude and editors are found on the login shell's PATH.
+	connect := func() (string, error) { return *other, nil }
+	if *other == "" {
+		if err := platform.FixPath(); err != nil {
+			slog.Warn("PATH of the login shell not read", "error", err)
+		}
+		connect = func() (string, error) {
+			var o server.Options
+			if *noKeyring {
+				o.Keyring = server.NoKeyring
+			}
+			s, base, err := platform.StartServer(o)
+			if err == nil {
+				// The requests in flight finish: one may be writing skills.
+				mygo.App.OnQuit(func() { _ = s.Close() })
+			}
+			return base, err
+		}
+	}
 	// Without declared languages MyGo reports "en" on every system. The list
 	// also decides which Chinese glyphs the system's fonts draw.
 	languages := []string{"en", "zh-Hant", "zh-Hans"}
@@ -66,6 +89,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		var model *app.Model
+		var content func()
 		opts := mygo.WindowOptions{
 			Title: "aghub",
 			Width: 1200, Height: 800,
@@ -83,10 +107,13 @@ func main() {
 				}
 				table := i18n.Load(*lang)
 				links.Ready(ui.Current(), table)
-				if model == nil {
-					model = app.New(api.New(*base), table, "")
+				if content == nil {
+					content = app.Start(table, connect, func(base string) *app.Model {
+						model = app.New(api.New(base), table, "")
+						return model
+					})
 				}
-				model.View()
+				content()
 			}),
 		}
 		// The view draws the title bar; MyGo keeps the system's window buttons
