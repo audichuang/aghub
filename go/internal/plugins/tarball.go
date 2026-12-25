@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/git"
 )
 
 const userAgent = "aghub-plugin-installer"
@@ -22,6 +24,7 @@ const userAgent = "aghub-plugin-installer"
 func httpClient(timeout time.Duration) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableCompression = true
+	transport.Proxy = git.Proxy
 	return &http.Client{Transport: transport, Timeout: timeout}
 }
 

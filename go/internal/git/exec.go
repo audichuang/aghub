@@ -101,7 +101,7 @@ func command(ctx context.Context, config, env, args []string) *exec.Cmd {
 		argv = append(argv, "-c", c)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
-	cmd.Env = append(cleanEnv(), env...)
+	cmd.Env = append(append(cleanEnv(), GitProxyEnv()...), env...)
 	cmd.WaitDelay = 5 * time.Second
 	hideWindow(cmd)
 	return cmd
