@@ -109,6 +109,7 @@ type SkillDiff struct {
 	Description     string
 	Version, Author *string
 	InstalledIn     string // scope label of the installed copy
+	LockStale       bool   // as in Result
 }
 
 // RefusalKind is why a source could not be diffed.
@@ -440,6 +441,7 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 			case err != nil:
 			case entry.upstream == "":
 				state, _, _ = judge(&entry.storedHash, entry.localComparison, raw, comparison)
+				row.LockStale = state == upToDate && !skill.LockHashUnknown(&entry.storedHash) && entry.storedHash != raw
 			// As in classify: the copy differs by its name, so the stored hash decides.
 			case skill.LockHashUnknown(&entry.storedHash):
 			case entry.storedHash != raw:

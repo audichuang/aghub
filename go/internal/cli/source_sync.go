@@ -211,7 +211,8 @@ func syncSource(c *Context, o syncOptions) error {
 	}
 	if o.update {
 		for _, r := range rows {
-			if r.State == update.StateInstalledOutdated {
+			// A killed update may have left only the lock behind.
+			if r.State == update.StateInstalledOutdated || r.LockStale {
 				actions = append(actions, planRow{"update", r})
 			}
 		}

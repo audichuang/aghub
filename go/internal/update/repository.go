@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/git"
@@ -32,6 +33,8 @@ type FetchError struct {
 	TooLarge bool
 	// Routes: Detail lists every route tried and how to import by hand.
 	Routes bool
+	// DiskFull: what was fetched could not be stored here.
+	DiskFull bool
 }
 
 func (e *FetchError) Error() string {
@@ -43,6 +46,13 @@ func (e *FetchError) Error() string {
 
 func networkError(detail string) error { return &FetchError{Detail: detail} }
 
+// diskFull reads the words, because git's own errors are only text.
+func diskFull(err error) bool {
+	text := strings.ToLower(err.Error())
+	return errors.Is(err, syscall.ENOSPC) || strings.Contains(text, "no space left on device") ||
+		strings.Contains(text, "not enough space on the disk")
+}
+
 // git quotes the URL and temp directory in its errors.
 var quotedByGit = regexp.MustCompile(`'[^']*'`)
 
@@ -50,6 +60,9 @@ func mapGitError(err error) error {
 	var archive *git.ArchiveError
 	if errors.As(err, &archive) {
 		return networkError(archive.Msg)
+	}
+	if diskFull(err) {
+		return &FetchError{Detail: "the disk is full", DiskFull: true}
 	}
 	msg := err.Error()
 	// Unlike the Rust build, which has git built in.

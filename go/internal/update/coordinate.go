@@ -42,6 +42,7 @@ func debugRef(ref *string) string {
 const (
 	ReasonAuth              = "auth"
 	ReasonNetwork           = "network"
+	ReasonDiskFull          = "diskFull"
 	ReasonLocal             = "local"
 	ReasonSSH               = "ssh"
 	ReasonUnsupportedScheme = "unsupportedScheme"
