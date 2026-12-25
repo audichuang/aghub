@@ -8,10 +8,12 @@ name: Go desktop on Windows
 on:
     push:
         branches: ["main", "go-app-win"]
-        paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
+        paths:
+            ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
     pull_request:
         branches: ["main"]
-        paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
+        paths:
+            ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
     workflow_dispatch:
 
 concurrency:
