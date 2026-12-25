@@ -25,10 +25,13 @@ const (
 	// BulkHandoff marks that deliberate handoff; it is not a failure.
 	BulkHandoff = "bulk download handed to git"
 	// maxBlobsInFlight bounds the listed size of the blobs being downloaded at
-	// once, across every repository of a backend: net/http buffers up to 4 MiB of
-	// each HTTP/2 response ahead of its reader. With a disk slower than the
-	// network all of it is buffered: 32 MiB then peaked at 72 MB of RSS, 16 at 54.
+	// once, across every repository of a backend. With a disk slower than the
+	// network net/http buffers much of it: 32 MiB then peaked at 72 MB of RSS, 16
+	// at 54.
 	maxBlobsInFlight = 16 << 20
+	// streamBuffer is how far net/http reads ahead of one HTTP/2 response, 4 MiB
+	// by default. That alone broke the 64 MB on Windows with Defender on.
+	streamBuffer = 1 << 20
 
 	acceptJSON = "application/vnd.github+json"
 	acceptRaw  = "application/vnd.github.raw"
@@ -76,6 +79,7 @@ var sharedClient = &http.Client{Transport: ThroughProxy(pooledTransport()), Chec
 func pooledTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = DefaultConcurrency
+	t.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: streamBuffer}
 	return t
 }
 

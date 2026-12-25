@@ -49,9 +49,15 @@ func main() {
 	if runtime.GOOS == "windows" {
 		goBin += ".exe"
 	}
-	run(".", "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", goBin, "./cmd/aghub-cli")
+	// Built as ci/build.sh builds what ships.
+	overlay, err := exec.Command("go", "run", "./ci/overlay").Output()
+	check(err)
+	compile := func(out, pkg string) {
+		run(".", "go", "build", "-trimpath", "-overlay", strings.TrimSpace(string(overlay)), "-ldflags", "-s -w", "-o", out, pkg)
+	}
+	compile(goBin, "./cmd/aghub-cli")
 	restBin := strings.Replace(goBin, "aghub-go", "aghub-rest", 1)
-	run(".", "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", restBin, "./ci/memory/restcli")
+	compile(restBin, "./ci/memory/restcli")
 	type build struct{ label, path string }
 	bins, restBins := []build{{"go", goBin}}, []build{{"go", restBin}}
 	// The Windows oracle takes the home from the OS, so only a disposable runner
