@@ -13,7 +13,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/skill/profiletest"
 )
 
-// TestHolderChild is the other process: goroutines share the in-process state,
+// TestHolderChild is the other process: goroutines queue on the in-process mutex,
 // so only a second process tests the OS lock.
 func TestHolderChild(t *testing.T) {
 	root := os.Getenv("LOCK_TEST_ROOT")
@@ -109,6 +109,34 @@ func TestNestedAcquireAndPartialRelease(t *testing.T) {
 	if len(state.held) != 0 {
 		t.Error("the last release frees everything")
 	}
+}
+
+// Another goroutine is not a nested acquire: it waits for the whole flow, with no
+// bound, and its own timeout starts only then.
+func TestGoroutinesExcludeEachOther(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	outer, err := Acquire("first", Project(a))
+	must(t, err)
+	got := make(chan error, 2)
+	for _, root := range []string{a, b} {
+		go func() {
+			g, err := AcquireTimeout("second", 0, Project(root))
+			if err == nil {
+				g.Release()
+			}
+			got <- err
+		}()
+	}
+	time.Sleep(100 * time.Millisecond)
+	inner, err := Acquire("nested", Project(a))
+	must(t, err)
+	inner.Release()
+	if len(got) != 0 {
+		t.Error("ran inside another goroutine's guard")
+	}
+	outer.Release()
+	must(t, <-got)
+	must(t, <-got)
 }
 
 func TestWrongOrderRefused(t *testing.T) {

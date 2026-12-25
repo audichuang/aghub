@@ -48,10 +48,16 @@ func (m *Manager) lockSubAgents() (*lock.Guard, error) {
 	if err != nil {
 		return nil, err
 	}
+	ok := false
+	defer func() {
+		if !ok { // also on a panic, which a server survives
+			guard.Release()
+		}
+	}()
 	if err := m.reloadSubAgents(); err != nil {
-		guard.Release()
 		return nil, err
 	}
+	ok = true
 	return guard, nil
 }
 

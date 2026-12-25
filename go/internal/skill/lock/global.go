@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"maps"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
@@ -209,18 +208,12 @@ func ReadGlobalChecked() (*GlobalFile, error) {
 	return l, nil
 }
 
-// rmw serializes read-modify-write between goroutines; the Guard only excludes
-// other processes.
-var rmw sync.Mutex
-
 func guarded(op string, scope Scope, f func() error) error {
 	g, err := Acquire(op, scope)
 	if err != nil {
 		return err
 	}
 	defer g.Release()
-	rmw.Lock()
-	defer rmw.Unlock()
 	return f()
 }
 

@@ -1,14 +1,17 @@
 package lock
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -125,32 +128,50 @@ func (r rank) compare(other rank) int {
 	return cmp.Or(cmp.Compare(r.local, other.local), slices.Compare(split(r.path), split(other.path)))
 }
 
-// shortcut: reentrancy is per process, not per thread as in Rust, so two
-// goroutines do not exclude each other across a whole flow (single writes are
-// still serialized by rmw). Give flows their own mutex if the Go build ever runs
-// mutations concurrently.
-var state struct {
-	sync.Mutex
-	held    map[string]*os.File
-	depth   int
-	highest *rank
+// process queues the goroutines of this process behind each other, without a
+// bound: it waits on our own code, where a timeout would fail ordinary queued
+// work. Its holder is owner, and only the owner touches state.
+var (
+	process sync.Mutex
+	owner   atomic.Uint64
+	state   struct {
+		held    map[string]*os.File
+		depth   int
+		highest *rank
+	}
+)
+
+// goroutineID is what Rust's thread-locals are here: it tells a nested acquire
+// from another request's. The runtime offers it only as the first line of a
+// stack trace, "goroutine 7 [running]:".
+func goroutineID() uint64 {
+	var buf [64]byte
+	fields := bytes.Fields(buf[:runtime.Stack(buf[:], false)])
+	id, err := strconv.ParseUint(string(fields[1]), 10, 64)
+	if err != nil {
+		panic("lock: unknown stack trace header")
+	}
+	return id
 }
 
-// Guard holds the mutation lock until released.
+// Guard holds the mutation lock until released. It belongs to the goroutine that
+// acquired it: a nested acquire must happen there, not in a goroutine it waits for.
 type Guard struct{ released bool }
 
 // Acquire takes the interprocess mutation lock of every scope, waiting up to
-// DefaultTimeout for other processes. op names the operation in errors. Scopes
-// this process already holds are free, so lock writers compose with a flow that
-// holds the guard.
+// DefaultTimeout for other processes, after any other goroutine of this one. op
+// names the operation in errors. Scopes this goroutine already holds are free, so
+// lock writers compose with a flow that holds the guard.
 func Acquire(op string, scopes ...Scope) (*Guard, error) {
 	return AcquireTimeout(op, DefaultTimeout, scopes...)
 }
 
 // AcquireTimeout is Acquire with an explicit bound on the wait.
 func AcquireTimeout(op string, timeout time.Duration, scopes ...Scope) (*Guard, error) {
-	state.Lock()
-	defer state.Unlock()
+	if me := goroutineID(); owner.Load() != me {
+		process.Lock()
+		owner.Store(me)
+	}
 	state.depth++
 	if state.held == nil {
 		state.held = map[string]*os.File{}
@@ -191,8 +212,6 @@ func checkOrder(r rank, op string) error {
 
 // Release drops the guard; the last one releases everything. Safe to call twice.
 func (g *Guard) Release() {
-	state.Lock()
-	defer state.Unlock()
 	if !g.released {
 		g.released = true
 		release()
@@ -208,6 +227,8 @@ func release() {
 		delete(state.held, path)
 	}
 	state.highest = nil
+	owner.Store(0)
+	process.Unlock()
 }
 
 // lockFile opens path and takes its OS lock before deadline. Every failure is an
