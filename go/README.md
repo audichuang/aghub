@@ -23,6 +23,7 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
   being a port of libyaml's scanner and parser
 - `internal/format` parse and serialize every MCP config dialect (`toml_parse.go` reads TOML
   like the toml crate, error text included)
+  (see "Files the user wrote")
 - `internal/subagent` sub-agent files, markdown and Codex TOML
 - `internal/load` one or every agent's MCP servers, sub-agents and skills per scope
 - `internal/skills` discovery, link shapes and the health report
@@ -195,6 +196,30 @@ scenario installs, checks and updates with `aghub-cli` and through `aghub-api` a
 files git leaves; the plugin scenarios do so with the real claude program from npm, without a login. `bash ci/real-github.sh` runs install, check and diff against the real github.com
 with a git that always fails (macOS, Linux). `.github/workflows/go-windows-network.yml` runs them all
 on every push to go-cli and on pull requests that touch these packages.
+
+## Files the user wrote
+
+Adding, changing, enabling, disabling or deleting an MCP server changes that server's entry only
+(`internal/format/keep*.go`); Rust writes the whole file anew. What Rust loses:
+
+| Format                      | Lost by Rust, kept here                                                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TOML (codex, grok, mistral) | comments, blank lines, key and section order, spelling of numbers and strings, layout of arrays and inline tables, CRLF, byte order mark, no final line break |
+| YAML (hermes)               | comments, blank lines, spelling of numbers and strings, flow style, anchors, CRLF                                                                             |
+| JSONC (all others)          | blank lines at either end of the server map when one is added; the other servers' entries where it spells them differently                                    |
+
+- `Serialize` first runs the Rust writer (`rewrite`), for its errors and as the intended result. If that
+  writer loses nothing on this file (`Settled`), its bytes are written. Otherwise the original is
+  edited, and the result is used only if it reads back as the same configuration (`Same`).
+- A deleted server takes along the comments inside it and the comment lines touching it from above; a
+  comment set off by a blank line stays. A renamed server keeps the ones above it.
+- A changed value takes along the comments inside the old value (a list of args, say).
+- Still rewritten whole, comments lost: a file where the edit does not read back right. Known case:
+  Hermes entries that share a YAML anchor, when the one with the anchor changes. A non-empty
+  `mcp_servers: {…}` in flow style is rewritten, the rest of the file is not.
+- `internal/parity/kept_config_test.go` compares such files by content (`treeDiff`), and by bytes where
+  Rust loses nothing. `TestSerializeKeepsTheRestOfTheFile` generates files; `AGHUB_KEEP_SEEDS=60000`
+  runs more of them.
 
 ## Parity
 
