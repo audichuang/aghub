@@ -703,7 +703,7 @@ func windsurfOnClaude(t *testing.T, root string) string {
 	// claude's folder may not exist yet, and os.Symlink then makes a file link,
 	// which never leads anywhere. A junction does once the folder is there.
 	mkdir(t, filepath.Dir(windsurf))
-	if out, err := exec.Command("cmd", "/c", "mklink", "/J", windsurf, claude).CombinedOutput(); err != nil {
+	if out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), "/c", "mklink", "/J", windsurf, claude).CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v: %s", err, out)
 	}
 	return claude

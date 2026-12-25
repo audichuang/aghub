@@ -9,12 +9,15 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -270,8 +273,21 @@ func windsurfLoop(t *testing.T, root string) {
 	if err := os.MkdirAll(filepath.Join(root, ".windsurf"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("skills", filepath.Join(root, ".windsurf", "skills")); err != nil {
-		t.Fatal(err)
+	loopLink(t, "skills", filepath.Join(root, ".windsurf", "skills"))
+}
+
+// loopLink makes at a link to target, its own name. On Windows it has to be a
+// directory link: os.Symlink makes a file link to a missing target.
+func loopLink(t *testing.T, target, at string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/D", at, target).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, out)
 	}
 }
 
@@ -409,6 +425,10 @@ func globalEntry(t *testing.T, name, dir string) (Remover, string, string) {
 }
 
 func TestPlannedKeptSharedMaster(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Parity "holder link through a file" holds both builds to it there.
+		t.Skip("a path through a file is only \"not found\" on Windows")
+	}
 	r, master, lockPath := globalEntry(t, "kept-skill", ".aghub")
 	// claude holds another skill with an uninspectable entry, and none of this one.
 	home := os.Getenv("HOME")
@@ -444,11 +464,13 @@ func TestPlannedRefusedForADisabledHolder(t *testing.T) {
 	claude, cursor := filepath.Join(home, ".claude", "skills", "held"), filepath.Join(home, ".cursor", "skills", "held")
 	link(t, master, claude)
 	link(t, master, cursor)
+	// The reason prints the folder as the descriptor spells it.
+	printed := paths.Join(paths.Join(home, ".cursor/skills"), "held")
 	disable(t, model.Cursor)
 	row := remove(t, r, "held", dry(everyone(model.Claude))).Rows[0]
 	if row.verdict.kind != verdictRefused ||
 		!strings.Contains(row.verdict.reason, "Read only by disabled agent(s), which --all-agents never touches:") ||
-		!strings.Contains(row.verdict.reason, cursor) {
+		!strings.Contains(row.verdict.reason, printed) {
 		t.Errorf("%+v", row.verdict)
 	}
 	_, err := r.Remove(RemovalRequest{Name: "held", Agents: []model.AgentType{model.Claude}, AllAgents: true})
