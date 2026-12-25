@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -499,15 +499,36 @@ Host bare
 	}
 }
 
-// The real client takes the command line, up to the host.
-func refused(t *testing.T, m *Manager, target string) {
+// reaches has the real client take the command line and get to target's port.
+func reaches(t *testing.T, m *Manager, target string) {
 	t.Helper()
-	port, err := freePort()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := m.Test(t.Context(), Connection{SSHTarget: target, User: "nobody", Port: &port})
-	if r.Reachable || !strings.Contains(r.Message, "refused") || !strings.Contains(r.Message, strconv.Itoa(port)) {
+	defer l.Close()
+	said := make(chan string, 1)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		hello := make([]byte, 8)
+		_, _ = io.ReadFull(c, hello)
+		said <- string(hello)
+	}()
+	port := l.Addr().(*net.TCPAddr).Port
+	if r := m.Test(t.Context(), Connection{SSHTarget: target, User: "nobody", Port: &port}); r.Reachable {
 		t.Errorf("%+v", r)
+	} else {
+		select {
+		case hello := <-said:
+			if hello != "SSH-2.0-" {
+				t.Errorf("%q", hello)
+			}
+		default:
+			t.Errorf("ssh did not get there: %+v", r)
+		}
 	}
 }

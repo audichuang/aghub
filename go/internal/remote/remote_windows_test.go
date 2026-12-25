@@ -12,4 +12,4 @@ func consoleWindow() uintptr {
 
 func runAPI() {} // there is no machine to run it on
 
-func TestRealClient(t *testing.T) { refused(t, newManager(t, Options{}), "127.0.0.1") }
+func TestRealClient(t *testing.T) { reaches(t, newManager(t, Options{}), "127.0.0.1") }

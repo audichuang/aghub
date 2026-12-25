@@ -423,7 +423,7 @@ func TestCannotConnect(t *testing.T) {
 		port, _ := freePort()
 		v.configure(t, port, "user")
 		expect(t, v, Options{}, "unreachable", "Connection refused")
-		refused(t, newManager(t, Options{}), "vm")
+		reaches(t, newManager(t, Options{}), "vm")
 	})
 	t.Run("an option for a host", func(t *testing.T) {
 		v := newVM(t)
