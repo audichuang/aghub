@@ -537,6 +537,9 @@ func killDuringWrite(t *T) {
 	if granted != 0 && granted != bigFiles+1 {
 		t.failf("the agent is left with part of a skill")
 	}
+	if count(filepath.Join(master, "big-skill")) != 0 && count(filepath.Join(master, "big-skill")) != bigFiles+1 {
+		t.failf("part of a Master is left, which blocks importing the skill again")
+	}
 	if count(master) > bigFiles+1 {
 		t.failf("unexpected files in the Master store")
 	}
@@ -552,11 +555,6 @@ func killDuringWrite(t *T) {
 	}
 	if !eventually(30*time.Second, whole) {
 		t.shot("import-again")
-		// ../go copies straight into the Master, as crates/core does: the part a
-		// killed import leaves has no SKILL.md and refuses every later one.
-		if strings.Contains(t.dump(), "does not parse") {
-			panic(open("a killed import leaves a partial Master that blocks importing the skill again"))
-		}
 		t.failf("importing again does not give the whole skill:\n%s", t.dump())
 	}
 }

@@ -330,5 +330,6 @@ MyGo 的坑（改元件前看）：
 
 記憶體（`footprint`，兩次）：歡迎影片播放中 136–137 MB，關閉後 71–73 MB；換頁 1 輪 97–100 MB，5–20 輪 80–82 MB。
 
-**OPEN（`../go`，`crates/core` 照讀碼也是直接寫進 Master，沒實跑）**：匯入大技能時 `kill -9`，`~/.aghub/<名稱>` 留下半份、
-沒有 `SKILL.md`，代理看不到它，但之後每次匯入都回 `the master at '…' does not parse`，要手動刪掉那個資料夾。
+**`kill -9` 寫入中（已修 `../go`）**：原本直接複製進 `~/.aghub/<名稱>`，中斷後留下沒有 `SKILL.md` 的半份 Master，之後
+每次匯入都回 `does not parse`。現在先複製到 store 裡的 `.aghub-stage-*` 再 rename；中斷只留下不列出的暫存資料夾（不自動清）。
+修完只重跑 `kill-during-write`（通過）。`crates/core` 照讀碼仍直接寫進 Master，沒實跑也沒改。

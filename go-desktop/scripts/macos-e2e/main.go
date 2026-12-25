@@ -34,9 +34,6 @@ const (
 
 type failure string
 
-// open is a known defect outside this module: reported, not counted as failed.
-type open string
-
 // takeover ends the whole run: somebody else is using the Mac.
 type takeover string
 
@@ -405,8 +402,6 @@ func runOne(sc scenario) (result, detail string) {
 			if t.pid != 0 {
 				func() { defer func() { _ = recover() }(); t.shot("FAIL-" + sc.name) }()
 			}
-		} else if v, ok := r.(open); ok {
-			result, detail = "OPEN", string(v)+"; "+strings.Join(t.notes, "; ")
 		} else if v, ok := r.(takeover); ok {
 			result, detail = "STOP", string(v)
 		} else if r != nil {
