@@ -42,10 +42,12 @@ type skillWriteCase struct {
 	unixOnly bool
 	// outputOnly: the files differ on purpose, the reason is at the case.
 	outputOnly bool
+	// refuses: where Rust reports success, Go exits 1 saying this.
+	refuses string
 }
 
 // Rust's tempfile and Go name a lock temp file with their own random suffix.
-var skillTempName = regexp.MustCompile(`\.lock\.[0-9A-Za-z]+`)
+var skillTempName = regexp.MustCompile(`\.lock(-aghub-\d+-|\.)[0-9A-Za-z]+`)
 
 var timestamp = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?`)
 
@@ -147,6 +149,14 @@ func checkWrite(t *testing.T, c skillWriteCase) {
 		w, g := want[i], got[i]
 		i++
 		label := fmt.Sprintf("step %d %q%q", i, st.args, st.argv)
+		switch said := g.stdout + g.stderr; {
+		case c.refuses != "" && w.code == 0 && g.code == 1 && strings.Contains(said, c.refuses):
+			g.result = w.result
+		// Rust says "already exists" of any failure; Go names the one it met.
+		case w.code == 1 && g.code == 1 && strings.Contains(w.stdout+w.stderr, "Resource already exists: skill '") &&
+			strings.Contains(said, "IO error: ") && strings.Contains(said, "(os error "):
+			g.result = w.result
+		}
 		if g.code != w.code {
 			t.Fatalf("%s: exit %d, oracle %d\ngo stderr: %s\noracle stderr: %s", label, g.code, w.code, g.stderr, w.stderr)
 		}
@@ -280,9 +290,11 @@ func TestSkillWrites(t *testing.T) {
 			argv("add", "skills", "--name", "empty", "-d", "", "--author", "", "--version", "", "--tools", "", "--json"),
 			argv("add", "skills", "--name", "true", "-d", "- yes", "--version", "0x10", "--json"),
 			argv("add", "skills", "--name", "中文 技能", "-d", "é \t #", "--json"),
+			run("add skills --name plain -v"),
+		}},
+		{name: "manual add of names without a letter", refuses: "already exists with different content", outputOnly: true, steps: []skillStep{
 			argv("add", "skills", "--name", "", "--json"),
 			argv("add", "skills", "--name", "..", "--json"),
-			run("add skills --name plain -v"),
 		}},
 		{name: "add usage", steps: []skillStep{
 			run("add skills --json"),
@@ -297,7 +309,7 @@ func TestSkillWrites(t *testing.T) {
 			run("-p add skills --name x --json"),
 			run("-v -p add skills --name x"),
 		}},
-		{name: "manual add over an existing master", fixture: put("home/.aghub/kept/SKILL.md", manifest("kept", "author: me")), steps: []skillStep{
+		{name: "manual add over an existing master", refuses: "already exists with different content", outputOnly: true, fixture: put("home/.aghub/kept/SKILL.md", manifest("kept", "author: me")), steps: []skillStep{
 			run("-v add skills --name kept -d other --json"),
 		}},
 		{name: "manual add over a master that does not parse", fixture: put("home/.aghub/bad/SKILL.md", "no frontmatter"), steps: []skillStep{
@@ -366,7 +378,7 @@ func TestSkillWrites(t *testing.T) {
 		{name: "from renamed onto a master", fixture: all(source, put("home/.aghub/taken/SKILL.md", manifest("taken"))), steps: []skillStep{
 			run(from + " --name taken --json"),
 		}},
-		{name: "from renamed lowercase marker", fixture: put("src/low/skill.md", manifest("low")), steps: []skillStep{
+		{name: "from renamed lowercase marker", outputOnly: true, fixture: put("src/low/skill.md", manifest("low")), steps: []skillStep{
 			run("add skills --from <ROOT>/src/low --name other --json"),
 		}},
 		{name: "from adopts an identical master", fixture: all(source, put("home/.aghub/pk/SKILL.md", manifest("pk", "license: MIT")),

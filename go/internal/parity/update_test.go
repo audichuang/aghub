@@ -265,7 +265,7 @@ var warnedRoutes = regexp.MustCompile(`warning: https://fixture\.invalid/o/r\.gi
 var transportWhy = regexp.MustCompile(`Git clone failed: Fetch failed: [A-Za-z ]+`)
 
 var durations = regexp.MustCompile(`(took|total)=[0-9.]+[^0-9 \n]+`)
-var tempNames = regexp.MustCompile(`\.lock\.\w+`)
+var tempNames = regexp.MustCompile(`\.lock(-aghub-\d+-|\.)\w+`)
 var timestamps = regexp.MustCompile(`"(updatedAt|startedAt|finishedAt)": *"[^"]*"`)
 
 type netCase struct {

@@ -199,6 +199,26 @@ Where the Go build differs from Rust on purpose when a write is in the way:
 | `inference delete` while `config.toml` is in use                        | the Codex binding is gone, the config is not         | both stay, so it can be run again                                                       |
 | `check --online` when git cannot run                                    | (has git built in)                                   | a warning on stderr says to install git                                                 |
 
+After a run that was killed, met a full disk or could not delete, Rust needs repairs by hand where
+the Go build recovers. `internal/parity/recover_test.go` runs each of these on both builds, and the
+Rust one has to fail it:
+
+| Situation                                                  | Rust                                                   | Go                                                                                            |
+| ---------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `add skills` or `repair` killed while it makes the Master  | half a Master, which refuses every retry               | the Master is made beside its place and renamed; a retry works                                |
+| An update killed between content and lock                  | the lock keeps the old hash, a rerun has nothing to do | the rerun (`source sync --update`, `apply-update --outdated`) records the new hash            |
+| `delete skills` when the Master cannot go                  | the link goes, the next delete exits 0                 | nothing goes, it says what stays and exits 1; a later delete finishes                         |
+| `delete skills` when no agent reads the Master any more    | "nothing to remove", exit 0                            | names the folder and `--all-agents`, exit 1                                                   |
+| `add skills` fails on I/O, such as a full disk             | "Resource already exists"                              | the I/O error                                                                                 |
+| An update check on a full disk                             | "(network)", exit 0                                    | "the disk is full"; `apply-update --outdated` exits 1                                         |
+| Temporary entries of a killed run                          | stay for good                                          | the next command that takes the scope's mutation lock removes them, or puts back an only copy |
+| An empty folder where an agent's link belongs              | "Resource already exists"                              | replaced by the link                                                                          |
+| Creating a skill by hand whose name exists with other text | success, the new text is dropped                       | `RESOURCE_EXISTS` (API 409)                                                                   |
+
+The clean-up knows its own entries by a name that holds the process id (`.aghub-stage-PID-N`,
+`.aghub-backup-PID-N`, `.tmp-aghub-PID-*`, `.lock-aghub-PID-*`) and leaves those of a process that
+still runs. A new kind of temporary entry needs such a name, and a line in `internal/skills/sweep.go`.
+
 ## Adding a case
 
 Add a row to the table in `internal/parity/cases_test.go`:

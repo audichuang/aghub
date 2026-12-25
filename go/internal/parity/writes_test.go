@@ -27,7 +27,9 @@ type scenario struct {
 }
 
 // tempName is a temp file named in an I/O error; its suffix is random.
-var tempName = regexp.MustCompile(`\.tmp[A-Za-z0-9]{6}\b`)
+var tempName = regexp.MustCompile(`\.tmp(-aghub-\d+-\w+|[A-Za-z0-9]{6}\b)`)
+
+var tableFill = regexp.MustCompile(`(─| )(?:─| )+`)
 
 type step struct {
 	result
@@ -115,6 +117,9 @@ func runScenario(t *testing.T, sc scenario) {
 			}
 			r := s.exec(bin, words(command)...)
 			r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
+			if tempName.MatchString(r.stdout) { // the longer name widens a table's column
+				r.stdout = tableFill.ReplaceAllString(r.stdout, "$1")
+			}
 			r.stdout, r.stderr = tempName.ReplaceAllString(r.stdout, ".tmpXXXXXX"), tempName.ReplaceAllString(r.stderr, ".tmpXXXXXX")
 			out = append(out, step{r, s.writeTree()})
 		}
