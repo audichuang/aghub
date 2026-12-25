@@ -173,7 +173,7 @@ func card(c step, body func()) {
 					})
 				})
 			})
-			head.Label(c.title())
+			head.Label(c.title)
 			if c.actions != nil {
 				c.actions()
 			}

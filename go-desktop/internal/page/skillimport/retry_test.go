@@ -64,9 +64,9 @@ func TestGitImportSteps(t *testing.T) {
 
 	click(t, p, "安裝已選")
 	wait(t, p, "the results", func() bool { return p.HasText("再次匯入") })
-	press(t, p, ui.RoleButton, "安裝")
+	press(t, p, ui.RoleButton, "安裝完成")
 	hides(t, p, "再次匯入")
-	press(t, p, ui.RoleButton, "安裝")
+	press(t, p, ui.RoleButton, "安裝完成")
 	shows(t, p, "再次匯入")
 }
 

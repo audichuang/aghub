@@ -102,9 +102,15 @@ func Detail(e *page.Env, o DetailOptions) {
 			d.content = page.Use(e, query.SkillContent(e.API, at, d.scope, o.ProjectPath))
 			d.tree = page.Use(e, query.SkillTree(e.API, at, d.scope, o.ProjectPath))
 		}
-		ui.Dynamic(func() {
-			d.version.Get()
-			e.Version()
+		var shown [2]int
+		ui.DynamicOn(func() [2]int {
+			// Both are read either way, or their changes are missed.
+			now := [2]int{d.version.Get(), e.Version()}
+			if !o.Dialogs.Open() {
+				shown = now
+			}
+			return shown
+		}, func([2]int) {
 			g, ok := o.Skill(o.Name)
 			if !ok {
 				return
@@ -357,7 +363,9 @@ func (d *detail) location(skill string, l logic.LocationGroup) {
 				kit.Text(path.Dir(l.SourcePath), kit.TextXS, kit.LineXS, kit.Foreground).
 					Style(s.Font("monospace"), s.Shrink(1)).Tooltip(l.SourcePath)
 				if canonical != "" {
-					kit.IconButton("Link", 12, 24, kit.Muted, t.T("symlink"), nil).Tooltip(t.T("symlink") + "\n" + path.Dir(canonical))
+					// It only holds the tooltip, but like React's it can be pressed: a
+					// button assistive technology cannot invoke reads as broken.
+					kit.IconButton("Link", 12, 24, kit.Muted, t.T("symlink"), func() {}).Tooltip(t.T("symlink") + "\n" + path.Dir(canonical))
 				}
 			})
 			kit.Text(strings.Join(names, ", "), 11, 16.5, kit.Muted).Style(s.MarginTop(kit.Space0_5))

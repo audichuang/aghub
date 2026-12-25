@@ -16,11 +16,14 @@ import (
 type Dialogs struct {
 	e       *page.Env
 	current *ui.Signal[*dialog]
+	open    *ui.Signal[bool]
 }
 
 type dialog struct{ build func() }
 
-func New(e *page.Env) *Dialogs { return &Dialogs{e, ui.NewSignal[*dialog](nil)} }
+func New(e *page.Env) *Dialogs {
+	return &Dialogs{e, ui.NewSignal[*dialog](nil), ui.NewSignal(false)}
+}
 
 // View draws the open dialog; it goes once in the page.
 func (d *Dialogs) View() {
@@ -35,11 +38,27 @@ func (d *Dialogs) View() {
 // it may call page.Use, and closes it by setting open to false.
 func (d *Dialogs) show(build func(open *ui.Signal[bool])) {
 	open := ui.NewSignal(true)
-	d.current.Set(&dialog{func() { build(open) }})
+	d.open.Set(true)
+	d.current.Set(&dialog{func() {
+		// Posted: the focus is back on the opener before anything is made anew.
+		ui.Watch(open.Get, func(on, _ bool) {
+			if !on {
+				d.e.Post(func() { d.open.Set(false) })
+			}
+		})
+		build(open)
+	}})
 }
 
+// Open reports whether a dialog shows. What made its opener must not be made
+// anew meanwhile: MyGo gives the focus back to that very element.
+func (d *Dialogs) Open() bool { return d.open.Get() }
+
 // Close drops the open dialog, as the page's data root changes.
-func (d *Dialogs) Close() { d.current.Set(nil) }
+func (d *Dialogs) Close() {
+	d.current.Set(nil)
+	d.open.Set(false)
+}
 
 func (d *Dialogs) toast(status kit.Status, title string) {
 	d.e.Toast(kit.ToastOptions{Status: status, Title: title})
