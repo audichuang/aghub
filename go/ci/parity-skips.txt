@@ -22,6 +22,11 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 # writes and may lose the other change. Where $HOME is reached through a link,
 # Rust's MCP and sub-agent writes answer busy because of their own lock; Go's do not.
 #
+# Intentional difference, not skips: on Windows a path in text for people has only
+# backslashes and no \\?\ prefix. forPeople (people_test.go) is the one place that
+# rewrites the oracle's text for it; --json fields that are real paths and all
+# files are compared as they are.
+#
 # TestInference's "no keyring" cases are not skips: they are only generated on
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
 #

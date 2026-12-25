@@ -188,19 +188,6 @@ func codeEditors(*request) (any, error) {
 	return out, nil
 }
 
-func editorPath(path string) string {
-	home := paths.Home()
-	if home == "" {
-		return path
-	}
-	for _, prefix := range []string{"~/", "/~/"} {
-		if rest, ok := strings.CutPrefix(path, prefix); ok {
-			return paths.Join(home, rest)
-		}
-	}
-	return path
-}
-
 // openWithEditor starts the editor and does not wait for it. A failure to start
 // is a 200 with the reason as text, as the Rust route answers it.
 func openWithEditor(r *request) (any, error) {
@@ -209,7 +196,11 @@ func openWithEditor(r *request) (any, error) {
 		return nil, err
 	}
 	i := slices.IndexFunc(editors, func(e editor) bool { return e.id == str(body, "editor") })
-	return startEditor(editors[i].command, editorPath(str(body, "path"))), nil
+	path := str(body, "path")
+	if strings.HasPrefix(path, "/~/") { // how a file URL spells it
+		path = path[1:]
+	}
+	return startEditor(editors[i].command, paths.Expand(path)), nil
 }
 
 func editorIDs() *jsonc.Type {

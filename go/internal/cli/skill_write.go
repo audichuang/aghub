@@ -156,8 +156,8 @@ func addSkillFor(c *Context, cmd *cobra.Command, agent model.AgentType) (skills.
 			"use `aghub-cli update skills %s` to change its metadata\n", added.Skill.Name, added.Skill.Name)
 	}
 
-	view := skills.NewView(added.Skill, "")
-	view.SharedWith, view.AlreadyInstalled = shared, added.AlreadyInstalled
+	view := added.View()
+	view.SharedWith = shared
 	return view, nil
 }
 

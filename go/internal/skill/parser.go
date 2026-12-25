@@ -63,10 +63,10 @@ func readText(path string) (string, error) {
 // ParseSkillDir parses a skill directory, listing its resource files.
 func ParseSkillDir(path string) (Skill, error) {
 	if !paths.Exists(path) {
-		return Skill{}, failf(ErrNotFound, "Skill directory not found: %s", path)
+		return Skill{}, failf(ErrNotFound, "Skill directory not found: %s", paths.Native(path))
 	}
 	if !paths.IsDir(path) {
-		return Skill{}, failf(ErrInvalidFormat, "Not a directory: %s", path)
+		return Skill{}, failf(ErrInvalidFormat, "Not a directory: %s", paths.Native(path))
 	}
 	md := findSkillMD(path)
 	if md == "" {
@@ -99,7 +99,7 @@ func ParseSkillDir(path string) (Skill, error) {
 // a single markdown file.
 func Parse(path string) (Skill, error) {
 	if !paths.Exists(path) {
-		return Skill{}, failf(ErrNotFound, "Path not found: %s", path)
+		return Skill{}, failf(ErrNotFound, "Path not found: %s", paths.Native(path))
 	}
 	lower := unidata.Lower(lossy(path))
 	switch {
@@ -119,5 +119,5 @@ func Parse(path string) (Skill, error) {
 		s.Source = Source{SourceSkillMD, path}
 		return s, nil
 	}
-	return Skill{}, failf(ErrInvalidFormat, "Cannot determine skill format for: %s", path)
+	return Skill{}, failf(ErrInvalidFormat, "Cannot determine skill format for: %s", paths.Native(path))
 }

@@ -40,7 +40,7 @@ func (r Remover) resources() model.ResourceScope { return resourceScope(r.Scope)
 func (r Remover) disabled() []model.AgentType {
 	off, _, err := settings.ReadDisabled()
 	if err != nil {
-		r.Log.Warnf("ignoring unreadable agent settings in %q: %v", paths.AppDataDir(), err)
+		r.Log.Warnf("ignoring unreadable agent settings in %q: %v", paths.Native(paths.AppDataDir()), err)
 	}
 	return off
 }
@@ -87,15 +87,7 @@ func discoveredEntry(s model.Skill) (string, bool) {
 	if s.SourcePath == nil {
 		return "", false
 	}
-	path := *s.SourcePath
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		home := paths.Home()
-		if home == "" {
-			return "", false
-		}
-		path = paths.Join(home, rest)
-	}
-	return paths.Parent(path), true
+	return paths.Parent(*s.SourcePath), true
 }
 
 // entryPaths lists every entry under dir without parsing any, recursing into
@@ -285,12 +277,13 @@ func externalReferrer(targetDir string, dirs []string, name string, ignore func(
 // ── git ─────────────────────────────────────────────────────────────────────
 
 func untrackHint(path string) string {
+	path = paths.Native(path)
 	return path + " is tracked by git, so deleting it is refused; keep authoring it there, or untrack it deliberately with `git rm -r --cached " +
 		path + "` (and commit that), then delete again"
 }
 
 func gitUndecidedHint(path string) string {
-	return "could not tell whether git tracks " + path + " (git missing, unusable repository or timed out), so deleting it is refused; " +
+	return "could not tell whether git tracks " + paths.Native(path) + " (git missing, unusable repository or timed out), so deleting it is refused; " +
 		"fix git for that repository and delete again, or remove the directory yourself"
 }
 
@@ -645,7 +638,7 @@ func (r Remover) planCopy(s model.Skill, safe string, dirs, unmanaged, roots []s
 			plan.masterKept = true
 			plan.skipped = append(plan.skipped, target, link)
 		} else {
-			r.Log.Warnf("keeping %s: %s still references it", target, link)
+			r.Log.Warnf("keeping %s: %s still references it", paths.Native(target), paths.Native(link))
 			plan.skipped = append(plan.skipped, target)
 		}
 	default:
@@ -722,7 +715,7 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 	}
 
 	if blocks {
-		where := strings.Join(still, ", ")
+		where := paths.Native(strings.Join(still, ", "))
 		hint, hinted := "", ""
 		for _, path := range append(slices.Clone(effect.survivors), plan.skipped...) {
 			var kind keepKind
@@ -749,7 +742,7 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 				}
 			}
 			if len(held) > 0 {
-				reason += ". Read only by disabled agent(s), which --all-agents never touches: " + strings.Join(held, ", ") +
+				reason += ". Read only by disabled agent(s), which --all-agents never touches: " + paths.Native(strings.Join(held, ", ")) +
 					". Re-enable those agents or unlink these entries yourself, then retry"
 			}
 		} else {
@@ -885,7 +878,7 @@ func (r Remover) verifyRemovalShape(name string) error {
 		if len(agentsOf) > 0 {
 			list = " (the skills directory of " + strings.Join(agentsOf, ", ") + ")"
 		}
-		return model.Unsupported("Cannot remove skill '" + name + "': " + label + " at " + path + list + " — " + detail +
+		return model.Unsupported("Cannot remove skill '" + name + "': " + label + " at " + paths.Native(path) + list + " — " + detail +
 			". Run `aghub-cli repair " + name + "` first; deleting now could destroy content aghub cannot recover.")
 	}
 	return nil
@@ -1007,10 +1000,10 @@ func (r Remover) settle(plan removalPlan, v verdict, executed, allAgents bool, a
 	}
 	removed, skipped, failed := executeRemoval(plan.paths, roots)
 	for _, path := range skipped {
-		r.Log.Warnf("skipped removal of '%s' (outside skills roots, or its directory could not be removed)", path)
+		r.Log.Warnf("skipped removal of '%s' (outside skills roots, or its directory could not be removed)", paths.Native(path))
 	}
 	for _, f := range failed {
-		r.Log.Warnf("failed removal of '%s': %s", f.path, model.IOMessage(f.err))
+		r.Log.Warnf("failed removal of '%s': %s", paths.Native(f.path), model.IOMessage(f.err))
 	}
 	plan.paths = removed
 	plan.skipped = append(plan.skipped, skipped...)

@@ -133,7 +133,7 @@ func checkPlugin(t *testing.T, c pluginCase) {
 			t.Errorf("%s %q: fake claude calls %q", name, c.args, calls)
 		}
 		s.wipe()
-		r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+		r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 		if c.unordered {
 			r.stdout = sortRows(r.stdout)
 		}

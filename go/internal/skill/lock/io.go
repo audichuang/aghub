@@ -62,7 +62,7 @@ func loadForModify[T any](path, label string, decode func([]byte) (*T, error)) (
 		return nil, nil
 	}
 	if err != nil {
-		Warnf("skill lock %s is unreadable: %v", path, IOError(err))
+		Warnf("skill lock %s is unreadable: %v", paths.Native(path), IOError(err))
 		kind := IOError(err).Kind
 		return nil, &Error{Kind: kind, err: err, Msg: "the skill lock file " + label +
 			" exists but could not be read (" + string(kind) + "); refusing to overwrite it"}
@@ -72,7 +72,7 @@ func loadForModify[T any](path, label string, decode func([]byte) (*T, error)) (
 	}
 	file, err := decode([]byte(content))
 	if err != nil {
-		Warnf("skill lock %s is not valid JSON: %v", path, err)
+		Warnf("skill lock %s is not valid JSON: %v", paths.Native(path), err)
 		return nil, &Error{Kind: KindInvalidData, err: err, Msg: "the skill lock file " + label +
 			" is not valid JSON; refusing to overwrite it. Resolve it (unresolved merge conflict?) and retry."}
 	}
@@ -117,7 +117,7 @@ func atPath(err error) error {
 		}
 	}
 	own := IOError(err)
-	own.Msg += " at path " + jsonc.Quote(path)
+	own.Msg += " at path " + jsonc.Quote(paths.Native(path))
 	return own
 }
 

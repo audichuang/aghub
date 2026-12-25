@@ -186,7 +186,7 @@ func assertTargets(targets []string, scope model.WriteScope) error {
 				continue
 			}
 		}
-		return resyncError("SKILL_TARGET_OUT_OF_TREE", "target is not a skill directory under allowed skill roots: "+target)
+		return resyncError("SKILL_TARGET_OUT_OF_TREE", "target is not a skill directory under allowed skill roots: "+paths.Native(target))
 	}
 	return nil
 }
@@ -257,10 +257,10 @@ func refuseConflictingCopy(name string, scope model.WriteScope, holders []Holder
 			}
 			got, err := skill.ComparisonHash(root)
 			if err != nil {
-				return hashFailed("failed to hash installed copy " + root + ": " + err.Error())
+				return hashFailed("failed to hash installed copy " + paths.Native(root) + ": " + err.Error())
 			}
 			if got != want {
-				return resyncError("SKILL_UPDATE_CONFLICT", "skill has a different installed copy alongside its Master: "+root)
+				return resyncError("SKILL_UPDATE_CONFLICT", "skill has a different installed copy alongside its Master: "+paths.Native(root))
 			}
 		}
 	}
@@ -486,7 +486,7 @@ func (m Mutation) rollbackSwaps(swaps []*dirSwap) string {
 		if err != nil {
 			failure := s.target + ": " + model.IOMessage(err)
 			if kept == nil {
-				failure += "; original retained at " + s.backup
+				failure += "; original retained at " + paths.Native(s.backup)
 			}
 			failures = append(failures, failure)
 		}
@@ -500,7 +500,7 @@ func (m Mutation) rollbackSwaps(swaps []*dirSwap) string {
 
 func (m Mutation) cleanup(dir string) {
 	if err := paths.RemoveDirAll(dir); err != nil {
-		m.Log.Warnf("failed to remove skill-swap temp %s: %s", dir, model.IOMessage(err))
+		m.Log.Warnf("failed to remove skill-swap temp %s: %s", paths.Native(dir), model.IOMessage(err))
 	}
 }
 

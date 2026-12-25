@@ -38,10 +38,10 @@ func excluded(path, name string, atRoot bool) bool {
 // the folder name.
 func Pack(skillDir, output string) error {
 	if !paths.Exists(skillDir) {
-		return failf(ErrNotFound, "Skill directory not found: %s", skillDir)
+		return failf(ErrNotFound, "Skill directory not found: %s", paths.Native(skillDir))
 	}
 	if !paths.IsDir(skillDir) {
-		return failf(ErrInvalidFormat, "Not a directory: %s", skillDir)
+		return failf(ErrInvalidFormat, "Not a directory: %s", paths.Native(skillDir))
 	}
 	if !paths.Exists(join(skillDir, "SKILL.md")) {
 		return &Error{Kind: ErrMissingSkillMD, Detail: skillDir}
@@ -307,7 +307,7 @@ func reservedDeviceName(name string) bool {
 // Unpack extracts a .skill/.zip file into outputDir.
 func Unpack(skillFile, outputDir string) error {
 	if !paths.Exists(skillFile) {
-		return failf(ErrNotFound, "Skill file not found: %s", skillFile)
+		return failf(ErrNotFound, "Skill file not found: %s", paths.Native(skillFile))
 	}
 	if err := paths.MkdirAll(outputDir); err != nil {
 		return ioError(err)
@@ -395,7 +395,7 @@ func findArchiveSkillMD(path string, entries []archiveEntry) (content, name stri
 // ReadSkillMD reads SKILL.md from a .skill/.zip file without extracting it.
 func ReadSkillMD(skillFile string) (string, error) {
 	if !paths.Exists(skillFile) {
-		return "", failf(ErrNotFound, "Skill file not found: %s", skillFile)
+		return "", failf(ErrNotFound, "Skill file not found: %s", paths.Native(skillFile))
 	}
 	entries, err := openArchive(skillFile)
 	if err != nil {
@@ -485,7 +485,7 @@ func stdPrefix(name string) (length int, verbatim bool) {
 // ParseSkillFile parses a .skill or .zip package.
 func ParseSkillFile(path string) (Skill, error) {
 	if !paths.Exists(path) {
-		return Skill{}, failf(ErrNotFound, "Skill file not found: %s", path)
+		return Skill{}, failf(ErrNotFound, "Skill file not found: %s", paths.Native(path))
 	}
 	entries, err := openArchive(path)
 	if err != nil {

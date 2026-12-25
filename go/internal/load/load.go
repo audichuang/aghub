@@ -103,7 +103,7 @@ func Annotated(d *agents.Descriptor, root string, log output.Log) Resources {
 func Managed(scope model.ResourceScope, root string, log output.Log) []AgentResources {
 	disabled, _, err := settings.ReadDisabled()
 	if err != nil {
-		log.Warnf("ignoring unreadable agent settings in %q: %v", paths.AppDataDir(), err)
+		log.Warnf("ignoring unreadable agent settings in %q: %v", paths.Native(paths.AppDataDir()), err)
 	}
 	return slices.DeleteFunc(All(scope, root, log), func(a AgentResources) bool {
 		return slices.Contains(disabled, a.Agent)

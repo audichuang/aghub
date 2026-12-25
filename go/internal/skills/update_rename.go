@@ -31,7 +31,7 @@ func (m Mutation) renameFiles(path string, current model.Skill, renamed string) 
 	case leaf == old+".md":
 		moved := paths.Join(parent, fresh+".md")
 		if err := os.Rename(path, moved); err != nil {
-			return "", model.IOError(fmt.Errorf("Failed to rename skill file '%s' -> '%s': %s", path, moved, model.IOMessage(err)))
+			return "", model.IOError(fmt.Errorf("Failed to rename skill file '%s' -> '%s': %s", paths.Native(path), paths.Native(moved), model.IOMessage(err)))
 		}
 		return moved, nil
 	}
@@ -83,7 +83,7 @@ func (m Mutation) renameMaster(from, to, old, fresh string, linked bool) error {
 		for _, dir := range referrers {
 			if link := paths.Join(dir, old); isLink(link) {
 				if err := Unlink(link); err != nil {
-					return fmt.Errorf("Failed to unlink stale link '%s': %s", link, model.IOMessage(err))
+					return fmt.Errorf("Failed to unlink stale link '%s': %s", paths.Native(link), model.IOMessage(err))
 				}
 			}
 		}
@@ -95,11 +95,11 @@ func (m Mutation) renameMaster(from, to, old, fresh string, linked bool) error {
 	}
 	if err := os.Rename(to, from); err != nil {
 		return model.IOError(fmt.Errorf("skill relink failed (IO error: %s) and rollback also failed (%s); "+
-			"original contents retained at %s; move them back to %s to recover", failure, model.IOMessage(err), to, from))
+			"original contents retained at %s; move them back to %s to recover", failure, model.IOMessage(err), paths.Native(to), paths.Native(from)))
 	}
 	broken := func(err string, link string) error {
 		return model.IOError(fmt.Errorf("skill relink failed (IO error: %s) and rollback also failed (%s); "+
-			"remove the broken link %s and retry", failure, err, link))
+			"remove the broken link %s and retry", failure, err, paths.Native(link)))
 	}
 	for _, dir := range referrers {
 		if link := paths.Join(dir, fresh); isLink(link) {
@@ -121,9 +121,9 @@ func linkAll(master string, dirs []string, relative bool) error {
 	for _, dir := range dirs {
 		switch outcome, err := Link(master, dir, name, relative); {
 		case err != nil:
-			failed = append(failed, paths.Join(dir, name)+" ("+err.Error()+")")
+			failed = append(failed, paths.Native(paths.Join(dir, name))+" ("+err.Error()+")")
 		case outcome == Occupied:
-			occupied = append(occupied, paths.Join(dir, name)+" (occupied)")
+			occupied = append(occupied, paths.Native(paths.Join(dir, name))+" (occupied)")
 		}
 	}
 	blocked := append(occupied, failed...)

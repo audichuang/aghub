@@ -167,3 +167,43 @@ func TestReadTextRefusesOtherBytes(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestShownAndExpand(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("HOME", filepath.Join(base, "al")) // the Windows home is the profile
+	home, sep := Home(), string(os.PathSeparator)
+	marker := Join(Join(home, ".claude/skills"), "a")
+	shown := "~" + sep + filepath.FromSlash(".claude/skills/a")
+	if got := Shown(marker); got != shown {
+		t.Errorf("Shown(%q) = %q, want %q", marker, got, shown)
+	}
+	if other := home + "ice" + sep + "x"; Shown(other) != other {
+		t.Errorf("Shown(%q) = %q", other, Shown(other))
+	}
+	if got := Expand(Shown(marker)); filepath.Clean(got) != filepath.Clean(marker) {
+		t.Errorf("round trip: %q", got)
+	}
+	// "~/" is also what an older desktop client sends back on Windows.
+	if got := Expand("~/.claude/x"); got != Join(home, ".claude/x") {
+		t.Error(got)
+	}
+	for _, path := range []string{"~x", "a/~/x", "/x", ""} {
+		if got := Expand(path); got != path {
+			t.Errorf("Expand(%q) = %q", path, got)
+		}
+	}
+	rows := map[string]string{"/a//b/": "/a//b/"}
+	if runtime.GOOS == "windows" {
+		rows = map[string]string{
+			"\\\\?\\C:\\a/b": "C:\\a\\b", "\\\\?\\UNC\\h\\s\\a": "\\\\h\\s\\a", ".a/b": ".a\\b",
+		}
+		if got := Shown("\\\\?\\" + home + "\\a"); got != "~\\a" {
+			t.Error(got)
+		}
+	}
+	for path, want := range rows {
+		if got := Native(path); got != want {
+			t.Errorf("Native(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

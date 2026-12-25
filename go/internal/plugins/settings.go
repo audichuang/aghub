@@ -52,7 +52,7 @@ func LoadSettings(path string, log output.Log) (Settings, error) {
 	}
 	data, err := readText(path)
 	if err != nil {
-		return s, wrap(err, "Failed to read settings from %s", path)
+		return s, wrap(err, "Failed to read settings from %s", paths.Native(path))
 	}
 	full, err := parseJSON(data)
 	if err != nil {
@@ -104,7 +104,7 @@ func (s Settings) save(path string) error {
 	// It leads where nothing can be written: replace it, as Rust does.
 	info, _ := os.Stat(path)
 	if err := atomicfile.Replace(path, text, info, 0o666, nil); err != nil {
-		return wrap(osError(err), "Failed to replace settings at %s", path)
+		return wrap(osError(err), "Failed to replace settings at %s", paths.Native(path))
 	}
 	return nil
 }

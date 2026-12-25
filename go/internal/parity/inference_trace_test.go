@@ -44,7 +44,7 @@ func checkStderr(t *testing.T, c parityCase) {
 		}
 		r := s.exec(bin, c.args...)
 		s.wipe()
-		r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+		r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 		return r
 	}
 	got := one("g", goBin)

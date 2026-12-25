@@ -96,7 +96,7 @@ func disabledAgents(log output.Log) []model.AgentType {
 	disabled, _, err := settings.ReadDisabled()
 	if err != nil {
 		// Rust's {:?} writes a byte that is not UTF-8 as \xE9, %q as \xe9.
-		dir := hexEscape.ReplaceAllStringFunc(fmt.Sprintf("%q", paths.AppDataDir()),
+		dir := hexEscape.ReplaceAllStringFunc(fmt.Sprintf("%q", paths.Native(paths.AppDataDir())),
 			func(m string) string { return `\x` + strings.ToUpper(m[2:]) })
 		log.Warnf("ignoring unreadable agent settings in %s: %v", dir, err)
 	}

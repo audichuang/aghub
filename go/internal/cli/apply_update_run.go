@@ -8,6 +8,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skills"
 	"github.com/audichuang/aghub/go/internal/update"
 
@@ -44,7 +45,7 @@ func applyUpdate(c *Context, cmd *cobra.Command, args []string) error {
 	}
 	fmt.Fprintf(c.Stdout, "updated skill '%s' (%s scope)\n", name, c.Scope.Label())
 	for _, path := range row.Paths {
-		fmt.Fprintf(c.Stdout, "  %s\n", path)
+		fmt.Fprintf(c.Stdout, "  %s\n", paths.Native(path))
 	}
 	_, err = fmt.Fprintf(c.Stdout, "hash: %s\n", row.Hash)
 	return err

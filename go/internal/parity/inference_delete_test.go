@@ -385,7 +385,7 @@ func runDelete(t *testing.T, c deleteCase, bin, name string, modes bool) string 
 			out = strings.ReplaceAll(out, s.Home, home)
 			out = strings.ReplaceAll(out, strings.ReplaceAll(s.Home, `\`, `\\`), strings.ReplaceAll(home, `\`, `\\`))
 		}
-		return rootPaths.ReplaceAllStringFunc(s.normalize(out), func(path string) string {
+		return rootPaths.ReplaceAllStringFunc(s.printed(out), func(path string) string {
 			if runtime.GOOS != "windows" {
 				return path
 			}

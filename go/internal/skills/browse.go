@@ -56,9 +56,6 @@ func Contained(target string, roots []string) (string, bool) {
 // IsLink reports a symlink or a junction.
 func IsLink(path string) bool { return isLink(path) }
 
-// ExpandTilde expands a leading "~".
-func ExpandTilde(path string) string { return expandTilde(path) }
-
 // ParentFolder is the folder holding path, or path itself when nothing is above.
 func ParentFolder(path string) string {
 	parent := paths.Parent(path)

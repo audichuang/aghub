@@ -76,6 +76,7 @@ func apiSandbox(t *testing.T, base, name string) *sandbox {
 // test ends.
 func startAPI(t *testing.T, s *sandbox, bin, version string) (string, *exec.Cmd) {
 	t.Helper()
+	s.oracle = version == ""
 	cmd := exec.Command(bin, "--port", "0")
 	cmd.Dir = s.Dir
 	for _, key := range slices.Sorted(maps.Keys(s.Vars)) {
@@ -236,7 +237,7 @@ func ask(t *testing.T, s *sandbox, base string, c apiCall) apiAnswer {
 		}
 		headers = append(headers, name+": "+value)
 	}
-	return apiAnswer{res.StatusCode, strings.Join(headers, "\n"), uuidText.ReplaceAllString(waitStatus.ReplaceAllString(s.normalize(string(text)), "$1)"), "<UUID>")}
+	return apiAnswer{res.StatusCode, strings.Join(headers, "\n"), uuidText.ReplaceAllString(waitStatus.ReplaceAllString(s.printed(string(text)), "$1)"), "<UUID>")}
 }
 
 var uuidText = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`)

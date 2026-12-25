@@ -106,7 +106,7 @@ func ReadLocal(root string) *LocalFile {
 	}
 	l, err := decodeLocal([]byte(content))
 	if err != nil {
-		Warnf("project skill lock %s is not valid JSON (%v); reading it as empty", path, err)
+		Warnf("project skill lock %s is not valid JSON (%v); reading it as empty", paths.Native(path), err)
 		return NewLocalFile()
 	}
 	if l.Version < LocalVersion {

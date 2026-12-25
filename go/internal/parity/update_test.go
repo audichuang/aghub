@@ -312,8 +312,8 @@ func compare(t *testing.T, c netCase, rewrite map[string]string) {
 			t.Error(err)
 		}
 		s.wipe()
-		r.stdout = s.normalize(r.stdout)
-		r.stderr = tempNames.ReplaceAllString(durations.ReplaceAllString(s.normalize(r.stderr), "$1=X"), ".lock.X")
+		r.stdout = s.printed(r.stdout)
+		r.stderr = tempNames.ReplaceAllString(durations.ReplaceAllString(s.printed(r.stderr), "$1=X"), ".lock.X")
 		if c.unordered {
 			lines := strings.SplitAfter(r.stderr, "\n")
 			slices.Sort(lines)

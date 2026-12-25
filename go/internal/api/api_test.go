@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/keyring"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -454,20 +456,27 @@ func TestMarketSearch(t *testing.T) {
 	}
 }
 
-func TestEditorPaths(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	for _, path := range []string{"~/x", "/~/x"} {
-		if got := editorPath(path); !strings.HasPrefix(got, home) || !strings.HasSuffix(got, "x") {
-			t.Errorf("%q -> %q", path, got)
-		}
-	}
-	if got := editorPath("~x"); got != "~x" {
-		t.Error(got)
-	}
+func TestExpandEnv(t *testing.T) {
 	lookup := func(name string) (string, bool) { return "C:/base", name == "LOCALAPPDATA" }
 	if got := expandEnv(`%LOCALAPPDATA%\a %APPDATA%\b`, lookup); got != `C:/base\a %APPDATA%\b` {
 		t.Error(got)
+	}
+}
+
+func TestShortFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	sep := string(os.PathSeparator)
+	want := map[string]string{
+		filepath.Join(home+"ice", "a", "b"): "…" + sep + filepath.Join(filepath.Base(home)+"ice", "a", "b"),
+		sep:                                 "…", "": "…", "a" + sep + "b": "…" + sep + "a" + sep + "b",
+	}
+	if profile := paths.Home(); profile != "" { // on Windows not $HOME
+		want[paths.Join(profile, ".claude/plugins/x")] = filepath.FromSlash("~/.claude/plugins/x")
+	}
+	for path, short := range want {
+		if got := shortFolder(path); got != short {
+			t.Errorf("%q -> %q, want %q", path, got, short)
+		}
 	}
 }

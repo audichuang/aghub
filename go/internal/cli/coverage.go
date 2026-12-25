@@ -12,6 +12,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 func (a *app) coverageCmd() *cobra.Command {
@@ -73,7 +74,7 @@ func coverage(c *Context, _ []string) error {
 			}
 			shares = strings.Join(names, ", ")
 		}
-		table = append(table, []string{string(d.ID), yes, dir, shares})
+		table = append(table, []string{string(d.ID), yes, paths.Native(dir), shares})
 	}
 	if c.JSON {
 		return output.JSON(c.Stdout, rows)

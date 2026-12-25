@@ -26,9 +26,9 @@ type ScanError struct {
 
 func (e *ScanError) Error() string {
 	if e.Denied {
-		return "Permission denied: " + e.Path
+		return "Permission denied: " + paths.Native(e.Path)
 	}
-	return "Path not found: " + e.Path
+	return "Path not found: " + paths.Native(e.Path)
 }
 
 // Candidate is one directory offered to the discovery policy.

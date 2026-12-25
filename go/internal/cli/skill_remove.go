@@ -14,6 +14,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/manage"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
@@ -102,7 +103,7 @@ func removalReport(name string, a removalAnswer, preview, allAgents bool) string
 	list := func(heading string, items []string) {
 		out.WriteString(heading)
 		for _, p := range items {
-			out.WriteString("  " + p + "\n")
+			out.WriteString("  " + paths.Native(p) + "\n")
 		}
 	}
 	switch a.Outcome {

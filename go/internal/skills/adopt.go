@@ -175,7 +175,7 @@ func (a Adoption) check() (owner Owner, tracked, adopts bool, err error) {
 	}
 	if !a.Fetched {
 		if _, err := skill.Parse(master); err != nil {
-			return owner, tracked, false, model.InvalidConfig("the master at '" + master + "' does not parse")
+			return owner, tracked, false, model.InvalidConfig("the master at '" + paths.Native(master) + "' does not parse")
 		}
 	}
 	if !a.Fetched && tracked {

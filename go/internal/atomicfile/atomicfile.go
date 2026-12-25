@@ -139,7 +139,7 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 		return inPlace(target, content)
 	case runtime.GOOS == "windows" && errors.As(err, &refused):
 		// Writing in place under the program holding it could tear the file.
-		return fmt.Errorf("cannot replace %s, %w: %s", target, ErrHeld, model.IOMessage(err))
+		return fmt.Errorf("cannot replace %s, %w: %s", paths.Native(target), ErrHeld, model.IOMessage(err))
 	// EBUSY: a file that is itself a mount point, as in a container.
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EBUSY):
 		return inPlace(target, content)
@@ -209,7 +209,7 @@ func inPlace(target string, content []byte) error {
 	}
 	if err := overwrite(target, content); err != nil {
 		if overwrite(target, old) != nil && backup != "" {
-			return fmt.Errorf("%w; the previous content is kept in %s", err, backup)
+			return fmt.Errorf("%w; the previous content is kept in %s", err, paths.Native(backup))
 		}
 		os.Remove(backup)
 		return err

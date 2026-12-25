@@ -219,7 +219,7 @@ func release() {
 // error: there is no "proceed unlocked".
 func lockFile(path, op string, deadline time.Time, warnf func(string, ...any)) (*os.File, error) {
 	unavailable := func(detail string, err error) error {
-		warnf("skill mutation lock unavailable for '%s' at '%s': %s: %v", op, path, detail, IOError(err))
+		warnf("skill mutation lock unavailable for '%s' at '%s': %s: %v", op, paths.Native(path), detail, IOError(err))
 		return &Error{Kind: KindOther, err: err, Msg: fmt.Sprintf("the skill mutation lock could not be acquired, "+
 			"so '%s' was refused rather than run without protecting concurrent aghub processes; "+
 			"check that aghub's state directory is writable and supports file locking", op)}
@@ -243,7 +243,7 @@ func lockFile(path, op string, deadline time.Time, warnf func(string, ...any)) (
 		}
 		if !time.Now().Before(deadline) {
 			file.Close()
-			warnf("skill mutation lock held, '%s' gave up on '%s'", op, path)
+			warnf("skill mutation lock held, '%s' gave up on '%s'", op, paths.Native(path))
 			return nil, &Error{Kind: KindWouldBlock, Msg: fmt.Sprintf("another aghub mutation is still in progress, "+
 				"so '%s' timed out waiting for the skill mutation lock; retry once it finishes", op)}
 		}

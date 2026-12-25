@@ -114,7 +114,7 @@ func (r Remover) RemoveAt(source string, request RemovalRequest) (RemovalRespons
 	for _, agent := range request.Agents {
 		agentDirs = append(agentDirs, readPaths(agent, r.root(), r.resources())...)
 	}
-	source = expandTilde(source)
+	source = paths.Expand(source)
 
 	// A plugin's path answers MANAGED_RESOURCE whatever else is wrong with it.
 	owned := func() error {
@@ -164,7 +164,7 @@ func (r Remover) RemoveAt(source string, request RemovalRequest) (RemovalRespons
 	for _, agent := range request.Agents {
 		read := readPaths(agent, r.root(), r.resources())
 		if !slices.ContainsFunc(read, func(p string) bool { return paths.Within(dir, p) }) {
-			return none, model.InvalidConfig("Path '" + dir + "' is not in agent's skills directories: " + strings.Join(read, ", "))
+			return none, model.InvalidConfig("Path '" + paths.Native(dir) + "' is not in agent's skills directories: " + paths.Native(strings.Join(read, ", ")))
 		}
 	}
 
