@@ -153,6 +153,8 @@ windows-nosymlink internal/skills TestRenameRestoresTheReferrerAndKeepsWhatItFou
 windows-nosymlink internal/skills TestCommitRefusesWhenAHolderBecomesUnreadable # a junction cannot point at itself
 windows-nosymlink internal/skills TestKeepsMasterSkipsTheUnreadableHolderRefusal # a junction cannot point at itself
 windows-nosymlink internal/skills TestSkillDirAtRefusesALoop # a junction cannot point at itself
+windows-nosymlink internal/cli TestReconcileSkillUnlistableHolderKeepsTheMaster # a junction cannot point at itself
+windows-nosymlink internal/cli TestReconcileSkillMoveWithAnUnreadableAgent # a junction cannot point at itself
 windows-nosymlink internal/plugins TestUpdateSettingsKeepsLinkAndMode # needs a file symlink
 windows-nosymlink internal/plugins TestUpdateSettingsReplacesDeadLink # needs a file symlink
 #
