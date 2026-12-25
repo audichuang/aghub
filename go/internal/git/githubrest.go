@@ -26,8 +26,9 @@ const (
 	BulkHandoff = "bulk download handed to git"
 	// maxBlobsInFlight bounds the listed size of the blobs being downloaded at
 	// once, across every repository of a backend: net/http buffers up to 4 MiB of
-	// each HTTP/2 response ahead of its reader.
-	maxBlobsInFlight = 32 << 20
+	// each HTTP/2 response ahead of its reader. With a disk slower than the
+	// network all of it is buffered: 32 MiB then peaked at 72 MB of RSS, 16 at 54.
+	maxBlobsInFlight = 16 << 20
 
 	acceptJSON = "application/vnd.github+json"
 	acceptRaw  = "application/vnd.github.raw"
