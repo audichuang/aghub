@@ -223,6 +223,7 @@ foreach ($d in $dialogs) {
 
 # Every line of text on screen keeps its contrast (WCAG's 3:1 of large text).
 function CheckContrast($hwnd, [string]$where) {
+    if ($script:NoRects) { return }
     $frame = FrameRect $hwnd
     $picture = Grab $frame
     $low = [Collections.Generic.List[string]]::new()
@@ -257,6 +258,7 @@ function Shown($e) {
 
 # Lines of text must not lie on one another.
 function CheckOverlap($hwnd, [string]$where) {
+    if ($script:NoRects) { return }
     $texts = @(UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and -not $_.Current.IsOffscreen -and $_.Current.Name.Trim() } |
             ForEach-Object { @{ name = $_.Current.Name; box = (Shown $_) } })
     $bad = [Collections.Generic.List[string]]::new()
@@ -302,6 +304,7 @@ Scenario 'text size 200%' {
     function TitleHeight($hwnd) { $b = Box (Find $hwnd (T 'subAgents') 'Button'); $t = (UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and $_.Current.Name -ceq 'anthropics/skills' } | Select-Object -First 1); if ($t) { $x = Box $t; $x.Bottom - $x.Top } else { $b.Bottom - $b.Top } }
     ResetProfile
     $app = StartApp 'text-100'
+    if ($script:NoRects) { return }
     $small = TitleHeight $app.hwnd
     StopApp $app
     try {

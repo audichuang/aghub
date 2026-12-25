@@ -120,6 +120,7 @@ function ImeApp($ime, [string]$run, [string]$approach) {
 # not depend on how the input method draws it. $line is the text line holding
 # the caret, $skip what of the window may change anyway.
 function CheckCandidates($hwnd, $before, $line, $skip, [string]$what) {
+    if ($script:NoRects) { return }
     Start-Sleep -Milliseconds 500
     $frame = FrameRect $hwnd
     $after = Grab $frame
@@ -141,7 +142,7 @@ function SearchCases($ime, [string]$approach, [string]$id) {
     Scenario "$id search: composition inline, candidates, commit" {
         $app = ImeApp $ime "$id-search" $approach
         $field = SearchField $app.hwnd
-        $line = Box $field
+        $line = if (HasRect $field) { Box $field } else { Rect 0 0 0 0 }
         $empty = Grab (FrameRect $app.hwnd)
         TypeKeys $ime.keys
         $composing = Grab (FrameRect $app.hwnd)
@@ -151,7 +152,7 @@ function SearchCases($ime, [string]$approach, [string]$id) {
         $all = (PictureDiff $empty $composing).Count
         Say "     while composing, the field's value is '$(Value)'"
         $composing.Save((Join-Path $Out "$id-search-composing.png"))
-        Check ($all - $outside.Count -gt 100) "$id search - the composition is drawn inside the field ($($all - $outside.Count) pixels)"
+        if (-not $script:NoRects) { Check ($all - $outside.Count -gt 100) "$id search - the composition is drawn inside the field ($($all - $outside.Count) pixels)" }
         Check ($null -ne (TryFind $app.hwnd 'dataviz')) "$id search - the composing keys do not filter the list"
         if ($ime.open.Count) {
             foreach ($k in $ime.open) { KeyTap $k 500 }
@@ -222,7 +223,7 @@ function DialogCases($ime, [string]$approach, [string]$id) {
         Click (Find $app.hwnd (T 'manageTags') 'Button')
         $field = Find $app.hwnd (T 'addTag') 'Edit'
         Click $field
-        $line = Box (Find $app.hwnd (T 'addTag') 'Edit')
+        $line = Box $field
         $empty = Grab (FrameRect $app.hwnd)
         TypeKeys $ime.keys
         if ($ime.open.Count) {
@@ -262,7 +263,7 @@ function MultiLineCases($ime, [string]$approach, [string]$id) {
         Settle $app.hwnd
         $field = Find $app.hwnd (T 'subAgentInstruction') 'Edit'
         Click $field
-        $box = Box $field
+        $box = if (HasRect $field) { Box $field } else { Rect 0 0 0 0 }
         Paste '第一行'
         KeyTap 0x0D 500
         $s = [Env.Win]::GetDpiForWindow($app.hwnd) / 96

@@ -315,7 +315,26 @@ function Box($e) {
     $b = $e.Current.BoundingRectangle
     Rect ([int]$b.X) ([int]$b.Y) ([int]($b.X + $b.Width)) ([int]($b.Y + $b.Height))
 }
-function Click($e) { $b = Box $e; ClickAt ([int](($b.Left + $b.Right) / 2)) ([int](($b.Top + $b.Bottom) / 2)) }
+# On Windows 11 ARM64 the app's elements come back with an empty rectangle. That
+# fails once; the rest of the suite then acts through UI Automation patterns,
+# and leaves out what needs positions on screen.
+function HasRect($e) {
+    if ($e.Current.BoundingRectangle.Width -gt 0) { return $true }
+    if (-not $script:NoRects) {
+        $script:NoRects = $true
+        Check $false "UI Automation gives the app's elements a rectangle (all are 0,0,0,0 on this image)"
+        NotCovered 'what needs positions on screen' 'mouse clicks on controls, visible focus, contrast, text overlap, composition drawn inside the field and the place of the candidate window: the app gives UI Automation no rectangles here'
+    }
+    $false
+}
+function Click($e) {
+    if (HasRect $e) { $b = Box $e; ClickAt ([int](($b.Left + $b.Right) / 2)) ([int](($b.Top + $b.Bottom) / 2)); return }
+    $p = $null
+    if ($e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
+    elseif ($e.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() }
+    else { $e.SetFocus() }
+    Start-Sleep -Milliseconds 600
+}
 function ValueOf($e) {
     $p = $null
     if ($e.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { return [string]$p.Current.Value }
@@ -394,11 +413,6 @@ function StartApp([string]$run, [string[]]$arguments = @('-lang', 'zh-Hant'), [s
     Front $app.hwnd
     Settle $app.hwnd
     $skills = TryFind $app.hwnd (T 'skills') 'Button'
-    if ($skills -and (Box $skills).Right -eq 0) {
-        # Which rectangles come back empty tells the app's from the client's.
-        $tray = UiaRoot ([Env.Win]::FindWindow('Shell_TrayWnd', [NullString]::Value))
-        Say "     UI Automation rectangles: skills button $($skills.Current.BoundingRectangle), app window $((UiaRoot $app.hwnd).Current.BoundingRectangle), taskbar $($tray.Current.BoundingRectangle), offscreen $($skills.Current.IsOffscreen)"
-    }
     if ($skills) { Click $skills; Settle $app.hwnd }
     Say "     $run client $(ClientSize $app.hwnd), window $(Describe (FrameRect $app.hwnd))"
     $app
@@ -489,9 +503,6 @@ function CloseSetup([switch]$Look) {
         $mine = (Get-Process -Id $PID).SessionId
         Say "     processes of the session: $(@(Get-Process | Where-Object SessionId -EQ $mine | ForEach-Object Name | Sort-Object -Unique) -join ' ')"
         Shot "$script:Suite-before"
-        $start = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants,
-            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Start'))
-        if ($start) { Say "     the taskbar's Start is at $(Describe (Box $start))" }
     }
     foreach ($p in $hosts) {
         Say "     closing Windows Setup: $($p.Name)"

@@ -35,6 +35,7 @@ function Han([string]$run, [string[]]$arguments) {
     Click $field
     Paste '直骨，。'
     KeyTap 0x09 800 # the blinking caret leaves the picture
+    if (-not (HasRect $field)) { StopApp $app; return }
     $b = Grab (Box $field)
     $b.Save((Join-Path $Out "$run-han.png"))
     StopApp $app
@@ -55,8 +56,10 @@ if ($script:system) { Scenario 'interface language and font without -lang' {
     StopApp $app
     $a = Han 'han-default' @()
     $b = Han 'han-zh-Hant' @('-lang', 'zh-Hant')
-    $d = PictureDiff $a $b
-    Check ($d.Count -eq 0) "untagged Chinese is drawn as in a zh-Hant window: $($d.Count) pixels off"
+    if ($a -and $b) {
+        $d = PictureDiff $a $b
+        Check ($d.Count -eq 0) "untagged Chinese is drawn as in a zh-Hant window: $($d.Count) pixels off"
+    }
 } }
 
 if ($script:system) { Scenario 'tray menu' {
