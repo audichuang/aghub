@@ -142,10 +142,7 @@ func createSkill(r *request) (any, error) {
 	wanted := model.Skill{Name: str(body, "name"), Enabled: true, Description: strPtr(body, "description"),
 		Author: strPtr(body, "author"), Version: strPtr(body, "version"), Content: strPtr(body, "content"),
 		Tools: strList(body, "tools")}
-	m := r.skillEnv().Mutation(s.root)
-	// Success must mean the text sent is the text kept.
-	m.KeepText = true
-	if _, err := m.Add(r.agent, wanted); err != nil {
+	if _, err := r.skillEnv().Mutation(s.root).Add(r.agent, wanted); err != nil {
 		return nil, err
 	}
 	// The answer is the request, not what is on disk.

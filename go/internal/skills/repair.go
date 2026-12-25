@@ -254,9 +254,10 @@ func (m Mutation) executeRepair(plan repairPlan, dryRun bool) (RepairReport, err
 			if err := ensureStoreParent(plan.master); err != nil {
 				return report, repairError("create master store", err)
 			}
-			if err := copyPreservingLinks(adopt, plan.master); err != nil {
-				// A partial Master would read as a diverged fork forever.
-				_ = paths.RemoveDirAll(plan.master)
+			// A partial Master would read as a diverged fork forever.
+			if err := stageMaster(plan.master, func(stage string) error {
+				return copyPreservingLinks(adopt, stage, plan.master)
+			}); err != nil {
 				return report, repairError("copy master out of the shared slot", err)
 			}
 		}
@@ -404,19 +405,25 @@ func swapSlot(slot, master, dest string) error {
 
 // symlink makes link point at target, which is stored as given.
 func symlink(target, link string) error {
-	absolute := target
-	if !filepath.IsAbs(target) {
-		absolute = paths.Join(paths.Parent(link), target)
-	}
+	absolute := resolved(target, link)
 	if !paths.IsDir(absolute) {
 		return os.Symlink(target, link)
 	}
 	return createLink(target, absolute, link)
 }
 
-// copyPreservingLinks copies everything under src, links re-made as links.
+// resolved is where a link at link that stores target leads.
+func resolved(target, link string) string {
+	if filepath.IsAbs(target) {
+		return target
+	}
+	return paths.Join(paths.Parent(link), target)
+}
+
+// copyPreservingLinks copies everything under src, links re-made as links, into
+// dst, which is to be renamed to final: a junction stores an absolute target.
 // Unlike copyTree it applies no exclusions: this moves a skill, not installs one.
-func copyPreservingLinks(src, dst string) error {
+func copyPreservingLinks(src, dst, final string) error {
 	if err := paths.MkdirAll(dst); err != nil {
 		return err
 	}
@@ -429,11 +436,16 @@ func copyPreservingLinks(src, dst string) error {
 		switch {
 		case isLink(from):
 			var target string
-			if target, err = os.Readlink(from); err == nil {
-				err = symlink(target, to)
+			if target, err = os.Readlink(from); err != nil {
+				break
+			}
+			if paths.IsDir(from) {
+				err = createLink(target, resolved(target, paths.Join(final, entry.Name())), to)
+			} else {
+				err = os.Symlink(target, to)
 			}
 		case entry.IsDir():
-			err = copyPreservingLinks(from, to)
+			err = copyPreservingLinks(from, to, paths.Join(final, entry.Name()))
 		default:
 			err = atomicfile.Copy(from, to)
 		}

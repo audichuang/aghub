@@ -68,14 +68,19 @@ func Link(master, agentDir, name string, relative bool) (LinkOutcome, error) {
 	if err != nil {
 		real = master
 	}
-	switch _, err := os.Lstat(slot); {
+	switch info, err := os.Lstat(slot); {
 	case err == nil:
 		if isLink(slot) {
 			if target, err := paths.Canonicalize(slot); err == nil && paths.Same(target, real) {
 				return AlreadyThere, nil
 			}
+			return Occupied, nil
 		}
-		return Occupied, nil
+		// On Windows a junction starts as an empty folder: a run killed there left
+		// one. Remove refuses a folder that holds anything.
+		if !info.IsDir() || os.Remove(slot) != nil {
+			return Occupied, nil
+		}
 	case !errors.Is(err, fs.ErrNotExist):
 		return 0, errors.New(model.IOMessage(err))
 	}
@@ -122,9 +127,9 @@ type installReport struct {
 	createdMaster bool
 }
 
-// installUniversal copies source into the Master master unless it is there, then
-// links it into every dir.
-func installUniversal(source, master string, dirs []string, relative bool) (installReport, error) {
+// installUniversal has fill make the Master master unless it is there, then links
+// it into every dir.
+func installUniversal(fill func(stage string) error, master string, dirs []string, relative bool) (installReport, error) {
 	report := installReport{failed: map[string]error{}}
 	if !filepath.IsAbs(master) {
 		return report, fmt.Errorf("junction target must be absolute: %s", paths.Native(master))
@@ -136,7 +141,7 @@ func installUniversal(source, master string, dirs []string, relative bool) (inst
 	// remove someone else's.
 	switch _, err := os.Lstat(master); {
 	case errors.Is(err, fs.ErrNotExist):
-		if err := stageMaster(source, master); err != nil {
+		if err := stageMaster(master, fill); err != nil {
 			return report, errors.New(model.IOMessage(err))
 		}
 		report.createdMaster = true
@@ -160,20 +165,24 @@ func installUniversal(source, master string, dirs []string, relative bool) (inst
 	return report, nil
 }
 
-// Replaced by a test to stop a copy halfway.
-var copyMaster = copyTree
+// copyOf fills a Master with the skill folder source.
+func copyOf(source string) func(string) error {
+	return func(stage string) error { return copyTree(source, stage) }
+}
 
-// stageMaster copies source beside master and renames it into place, so a
-// process killed mid-copy never leaves a partial Master that blocks every retry.
-//
-// shortcut: a killed copy leaves its hidden .aghub-stage-* folder in the store,
-// sweep them under the mutation lock if that garbage ever matters.
-func stageMaster(source, master string) error {
+// beforeMaster is where a test stops a run whose Master is not in place yet.
+var beforeMaster = func(stage string) {}
+
+// stageMaster is the one way a Master is made: fill writes it into a folder
+// beside master, which is renamed into place whole. A process killed before that
+// leaves nothing that blocks a retry, and sweep removes the folder.
+func stageMaster(master string, fill func(stage string) error) error {
 	stage, err := uniqueTempDir(paths.Parent(master), ".aghub-stage")
 	if err != nil {
 		return err
 	}
-	if err = copyMaster(source, stage); err == nil {
+	if err = fill(stage); err == nil {
+		beforeMaster(stage)
 		// Fails, rather than replaces, when a folder took the name meanwhile.
 		err = os.Rename(stage, master)
 	}

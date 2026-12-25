@@ -81,9 +81,13 @@ func TestAdd(t *testing.T) {
 		t.Fatal("the slot is not a link to the master:", err)
 	}
 
-	again, err := m.Add(model.Claude, model.Skill{Name: "demo", Description: ptr("other")})
+	again, err := m.Add(model.Claude, wanted)
 	if err != nil || !again.AlreadyInstalled || read(t, md) != want {
 		t.Error("a re-add must write nothing:", again, err)
+	}
+	_, err = m.Add(model.Claude, model.Skill{Name: "demo", Description: ptr("other")})
+	if code(err) != string(model.CodeResourceExists) || read(t, md) != want {
+		t.Error("another text must be refused:", err)
 	}
 }
 
@@ -100,7 +104,7 @@ func TestAddNeverClobbers(t *testing.T) {
 
 	master := filepath.Join(root, ".aghub", "kept", "SKILL.md")
 	put(t, master, "---\nname: kept\ndescription: old\n---\nOld content.\n")
-	if _, err := m.Add(model.Claude, model.Skill{Name: "kept", Description: ptr("new")}); err != nil {
+	if _, err := m.Add(model.Claude, model.Skill{Name: "kept", Description: ptr("new")}); code(err) != string(model.CodeResourceExists) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(read(t, master), "Old content.") {

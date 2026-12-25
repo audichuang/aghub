@@ -3,6 +3,7 @@ package lock
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -133,7 +134,7 @@ func AtomicWrite(path string, content []byte) (err error) {
 	if err := paths.MkdirAll(dir); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".lock.*")
+	tmp, err := os.CreateTemp(dir, fmt.Sprintf(".lock-aghub-%d-*", os.Getpid())) // see skills.sweep
 	if err != nil {
 		return atPath(err)
 	}

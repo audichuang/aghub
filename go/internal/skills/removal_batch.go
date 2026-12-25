@@ -15,6 +15,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
@@ -428,6 +429,16 @@ func (r Remover) masterPath(name string) string {
 	return ""
 }
 
+// stored reports whether the store has a Master of that name.
+func (r Remover) stored(name string) bool {
+	master := r.masterPath(name)
+	if master == "" || isLink(master) || !paths.IsDir(master) {
+		return false
+	}
+	parsed, err := skill.Parse(master)
+	return err != nil || parsed.Name == name
+}
+
 func union(rows []RemovalRow) []string {
 	var out []string
 	for _, row := range rows {
@@ -540,6 +551,11 @@ func (r Remover) commit(request RemovalRequest) (RemovalResponse, error) {
 	master := r.masterPath(name)
 	hadMaster := master != "" && paths.Exists(master)
 	t := r.targets(request)
+	// The last link went, then the run was killed: this one finishes the job.
+	if len(t.holders) == 0 && slices.Contains(putBack, master) && !request.KeepsMaster {
+		request.AllAgents = true
+		t = r.targets(request)
+	}
 	order := r.sharedFirst(t.agents)
 	if len(request.Plugins) > 0 {
 		planned := r.planRows(request, t, order, false, false)
@@ -612,6 +628,15 @@ func (r Remover) commit(request RemovalRequest) (RemovalResponse, error) {
 			results = append(results, row)
 		case notFound(err) && credits.AlreadyTaken(agent):
 			results = append(results, RemovalRow{Agent: agent, verdict: verdict{kind: verdictRemoved}, outcome: removalRemoved})
+		case notFound(err) && !request.KeepsMaster && len(t.holders) == 0 && r.stored(name):
+			// Not "nothing to remove": an older build could take the links and then
+			// fail on the Master.
+			row := RemovalRow{Agent: agent, verdict: verdict{kind: verdictPartial}, outcome: removalPartial, skipped: []string{master}}
+			row.message = "no agent reads skill '" + name + "', but it is still stored at " + paths.Native(master) +
+				"; delete it for every agent (--all-agents) to remove it"
+			row.Err = model.InvalidConfig(row.message)
+			r.Log.Warnf("%s", row.message)
+			results = append(results, row)
 		case notFound(err):
 			row := rowFrom(agent, r.noop(name), request.DryRun)
 			row.Err, row.message = err, err.Error()

@@ -438,7 +438,8 @@ func (m Mutation) prepareSwap(source, target string) (*dirSwap, error) {
 		m.cleanup(stageRoot)
 		return nil, err
 	}
-	s.backup = paths.Join(s.backupRoot, "target")
+	// Named for the target, so that sweep knows what a killed run left there.
+	s.backup = paths.Join(s.backupRoot, paths.FileName(target))
 	_, err = os.Lstat(target)
 	s.had = err == nil
 	return s, nil
@@ -478,7 +479,12 @@ func (m Mutation) rollbackSwaps(swaps []*dirSwap) string {
 	for _, s := range slices.Backward(swaps) {
 		var err error
 		if s.moved || s.committed {
-			if err = paths.RemoveDirAll(s.target); err == nil && s.had {
+			// Aside in one step: a target removed halfway would hide from sweep
+			// that the backup is the only whole copy.
+			if s.committed {
+				err = os.Rename(s.target, s.staged)
+			}
+			if err == nil && s.had {
 				err = os.Rename(s.backup, s.target)
 			}
 		}

@@ -920,50 +920,141 @@ type removalFailure struct {
 	err  error
 }
 
+// undeletable is why some entry of the tree at path would stay, nil if none does.
+func undeletable(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	var entries []os.DirEntry
+	if info.IsDir() && !isLink(path) {
+		if entries, err = paths.ReadDir(path); err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if err := undeletable(paths.Join(path, entry.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return deletable(path, len(entries) > 0)
+}
+
+// parked is a folder to delete, moved aside where sweep finds it.
+type parked struct{ real, backup, kept string }
+
+func park(path string) (parked, error) {
+	p := parked{real: paths.ResolveExisting(path)}
+	err := undeletable(path)
+	if err == nil {
+		p.backup, err = uniqueTempDir(paths.Parent(path), backupPrefix)
+	}
+	if err != nil {
+		return p, err
+	}
+	p.kept = paths.Join(p.backup, paths.FileName(path))
+	if err = os.Rename(path, p.kept); err != nil {
+		_ = os.Remove(p.backup)
+	}
+	return p, err
+}
+
+// drop deletes the folder for good. Its new name says that it is nobody's copy.
+func (p parked) drop() error {
+	stage, err := uniqueTempDir(paths.Parent(p.backup), stagePrefix)
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(p.kept, paths.Join(stage, "skill")); err != nil {
+		_ = os.Remove(stage)
+		return err
+	}
+	_ = os.Remove(p.backup)
+	return removeTree(stage)
+}
+
+// executeRemoval deletes what was planned. Folders go aside before the first
+// link is taken: one that cannot be deleted keeps its links, so that the skill,
+// its lock entry and the next delete are as before.
 func executeRemoval(planned, roots []string) (removed, skipped []string, failed []removalFailure) {
-	var failedDirs, failedTargets []string
+	var stuck, held []string // folders and link targets that have to stay
+	aside, leads := map[string]parked{}, map[string]string{}
+	gone, stays := map[string]bool{}, map[string]bool{}
+	fail := func(path string, err error) { failed = append(failed, removalFailure{path, err}) }
+	for _, path := range planned {
+		if isLink(path) {
+			leads[path] = paths.ResolveExisting(path)
+		}
+	}
 	for _, path := range planned {
 		info, err := os.Lstat(path)
-		if err != nil {
+		switch {
+		case err != nil:
 			if !errors.Is(err, fs.ErrNotExist) {
-				failed = append(failed, removalFailure{path, err})
+				fail(path, err)
 			}
+		case leads[path] != "" || !info.IsDir():
+		case !containedIn(path, roots, true):
+			stays[path] = true
+		default:
+			p, err := park(path)
+			if err != nil {
+				stuck = append(stuck, p.real)
+				fail(path, err)
+				continue
+			}
+			aside[path] = p
+		}
+	}
+	for _, path := range planned {
+		target, link := leads[path]
+		info, err := os.Lstat(path)
+		if err != nil || !link && info.IsDir() {
 			continue
 		}
-		switch {
-		case isLink(path):
-			if len(failedDirs) > 0 {
-				target := paths.ResolveExisting(path)
-				if slices.ContainsFunc(failedDirs, func(d string) bool { return paths.Within(target, d) }) {
-					skipped = append(skipped, path)
-					continue
-				}
-			}
-			if err := Unlink(path); err != nil {
-				failedTargets = append(failedTargets, paths.ResolveExisting(path))
-				failed = append(failed, removalFailure{path, err})
-				continue
-			}
-		case info.IsDir():
-			// A link that stayed must keep what it points at.
-			real := paths.ResolveExisting(path)
-			if slices.ContainsFunc(failedTargets, func(t string) bool { return paths.Within(t, real) }) ||
-				!containedIn(path, roots, true) {
-				skipped = append(skipped, path)
-				continue
-			}
-			if err := removeTree(path); err != nil {
-				failedDirs = append(failedDirs, paths.ResolveExisting(path))
-				failed = append(failed, removalFailure{path, err})
-				continue
-			}
-		default:
-			if err := os.Remove(path); err != nil {
-				failed = append(failed, removalFailure{path, err})
-				continue
+		if link && slices.ContainsFunc(stuck, func(d string) bool { return paths.Within(target, d) }) {
+			stays[path] = true
+			continue
+		}
+		if link {
+			err = Unlink(path)
+		} else {
+			err = os.Remove(path)
+		}
+		if gone[path] = err == nil; err != nil {
+			fail(path, err)
+			if link {
+				held = append(held, target)
 			}
 		}
-		removed = append(removed, path)
+	}
+	for _, path := range planned {
+		p, ok := aside[path]
+		if !ok {
+			continue
+		}
+		var err error
+		// A link that stayed must keep what it points at.
+		if slices.ContainsFunc(held, func(t string) bool { return paths.Within(t, p.real) }) {
+			stays[path] = true
+			if err = os.Rename(p.kept, path); err == nil {
+				_ = os.Remove(p.backup)
+			}
+		} else {
+			err = p.drop()
+			gone[path] = err == nil
+		}
+		if err != nil {
+			fail(path, err)
+		}
+	}
+	for _, path := range planned {
+		if gone[path] {
+			removed = append(removed, path)
+		}
+		if stays[path] {
+			skipped = append(skipped, path)
+		}
 	}
 	return removed, skipped, failed
 }
