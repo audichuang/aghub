@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -55,6 +56,7 @@ func newServer(cfg Config) *server {
 	if cfg.MarketBaseURL == "" {
 		cfg.MarketBaseURL = "https://skills.sh/api/"
 	}
+	sweepUploads(os.TempDir())
 	return &server{
 		cfg:   cfg,
 		log:   output.Log{W: cfg.Log},

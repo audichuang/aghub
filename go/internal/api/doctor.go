@@ -9,7 +9,9 @@ func networkCheck(*request) (any, error) {
 	report := netcheck.Diagnose()
 	return struct {
 		netcheck.Report
+		// AdviceCodes are the advice by code, which the window translates.
+		AdviceCodes []netcheck.Note `json:"adviceCodes"`
 		// Share is what the copy button takes.
 		Share string `json:"share"`
-	}{report, report.Shareable().Text()}, nil
+	}{report, report.Notes, report.Shareable().Text()}, nil
 }

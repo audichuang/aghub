@@ -46,6 +46,26 @@ type Report struct {
 	Interceptor string   `json:"interceptor,omitempty"`
 	Routes      []Route  `json:"routes"`
 	Advice      []string `json:"advice"`
+	// Notes are Advice by code, line for line, for a window that words them
+	// itself. Not in the command's JSON.
+	Notes []Note `json:"-"`
+}
+
+// Note names one line of advice and what it speaks of.
+type Note struct {
+	Code   string            `json:"code"`
+	Values map[string]string `json:"values,omitempty"`
+}
+
+func (r *Report) advise(text, code string, values ...string) {
+	note := Note{Code: code}
+	for i := 0; i+1 < len(values); i += 2 {
+		if note.Values == nil {
+			note.Values = map[string]string{}
+		}
+		note.Values[values[i]] = values[i+1]
+	}
+	r.Advice, r.Notes = append(r.Advice, text), append(r.Notes, note)
 }
 
 func httpRoute(route, method, address, token string, detail func(git.Answer) string) Route {
@@ -121,67 +141,69 @@ func Diagnose() Report {
 	if address != nil {
 		proxy.AuthSchemes = git.ProxyAuthSchemes(address, "github.com:443")
 	}
-	report := Report{Proxy: proxy, Routes: routes, Advice: networkAdvice(proxy, routes, refused)}
+	report := Report{Proxy: proxy, Routes: routes}
+	report.networkAdvice(refused)
 	for _, r := range routes {
 		report.Interceptor = cmp.Or(report.Interceptor, r.interceptor)
 	}
 	if report.Interceptor != "" {
-		report.Advice = append(report.Advice, "Secure connections are opened on the way and signed again by '"+report.Interceptor+
-			"', which this computer trusts.")
+		report.advise("Secure connections are opened on the way and signed again by '"+report.Interceptor+
+			"', which this computer trusts.", "interceptor", "name", report.Interceptor)
 	}
 	return report
 }
 
 // networkAdvice ends the report: the route aghub will take, or what to run.
-func networkAdvice(proxy Proxy, routes []Route, refused bool) []string {
+func (r *Report) networkAdvice(refused bool) {
+	proxy, routes := r.Proxy, r.Routes
 	api, gitOK, zip := routes[0].OK, routes[1].OK, routes[2].OK
-	var out []string
 	switch {
 	case api && gitOK:
-		out = append(out, "aghub will use the GitHub API, then git.")
+		r.advise("aghub will use the GitHub API, then git.", "useApiThenGit")
 	case gitOK:
-		out = append(out, "aghub will use git.")
+		r.advise("aghub will use git.", "useGit")
 	case zip && api:
-		out = append(out, "aghub will use the GitHub API, and the ZIP download where it would have used git. Nothing to do.")
+		r.advise("aghub will use the GitHub API, and the ZIP download where it would have used git. Nothing to do.", "useApiAndZip")
 	case zip:
-		out = append(out, "aghub will use the ZIP download automatically. Nothing to do.")
+		r.advise("aghub will use the ZIP download automatically. Nothing to do.", "useZip")
 	default:
 		if api {
-			out = append(out, "Only the GitHub API answers, which serves small downloads within its hourly quota.")
+			r.advise("Only the GitHub API answers, which serves small downloads within its hourly quota.", "apiOnly")
 		}
-		out = append(out, "Download the repository ZIP in a browser (https://github.com/<owner>/<repo>/archive/HEAD.zip), then run:\n"+
-			"  aghub-cli <-g|-p> source sync <owner>/<repo> --archive <file.zip> --install-missing --yes")
+		r.advise("Download the repository ZIP in a browser (https://github.com/<owner>/<repo>/archive/HEAD.zip), then run:\n"+
+			"  aghub-cli <-g|-p> source sync <owner>/<repo> --archive <file.zip> --install-missing --yes", "importByHand")
 	}
 	asks := func(scheme string) bool {
 		return slices.ContainsFunc(proxy.AuthSchemes, func(s string) bool { return strings.EqualFold(s, scheme) })
 	}
 	signIn, windows := asks("NTLM") || asks("Negotiate"), runtime.GOOS == "windows"
+	schemes := strings.Join(proxy.AuthSchemes, ", ")
 	switch {
 	case signIn && !refused && windows:
-		out = append(out, "The proxy asks for a sign-in ("+strings.Join(proxy.AuthSchemes, ", ")+"): aghub signs in as the logged-in Windows user.")
+		r.advise("The proxy asks for a sign-in ("+schemes+"): aghub signs in as the logged-in Windows user.",
+			"proxySignedIn", "schemes", schemes)
 	case signIn && !asks("Basic") && windows:
-		out = append(out, "The proxy asks for NTLM or Kerberos sign-in and did not accept the logged-in Windows user"+
-			": point HTTPS_PROXY at a local helper that signs in (px, cntlm), or import ZIPs by hand.")
+		r.advise("The proxy asks for NTLM or Kerberos sign-in and did not accept the logged-in Windows user"+
+			": point HTTPS_PROXY at a local helper that signs in (px, cntlm), or import ZIPs by hand.", "proxySignInRefused")
 	case signIn && !asks("Basic"):
-		out = append(out, "The proxy asks for NTLM or Kerberos sign-in, which aghub does not support: "+
-			"point HTTPS_PROXY at a local helper that does (px, cntlm), or import ZIPs by hand.")
+		r.advise("The proxy asks for NTLM or Kerberos sign-in, which aghub does not support: "+
+			"point HTTPS_PROXY at a local helper that does (px, cntlm), or import ZIPs by hand.", "proxySignInUnsupported")
 	case refused:
-		out = append(out, "The proxy asks for a password: set HTTPS_PROXY=http://<user>:<password>@<host>:<port>.")
+		r.advise("The proxy asks for a password: set HTTPS_PROXY=http://<user>:<password>@<host>:<port>.", "proxyPassword")
 	}
 	if proxy.PACURL != "" && proxy.Source != "environment" {
 		target, _ := url.Parse(probeRepository)
 		switch err := git.PACFailure(target); {
 		case err == nil:
-			out = append(out, "The system uses an automatic configuration script (PAC), which aghub follows.")
+			r.advise("The system uses an automatic configuration script (PAC), which aghub follows.", "pacFollowed")
 		case errors.Is(err, git.ErrPACUnsupported):
-			out = append(out, "The system uses an automatic configuration script (PAC), which aghub does not read: "+
-				"set HTTPS_PROXY to the proxy it picks.")
+			r.advise("The system uses an automatic configuration script (PAC), which aghub does not read: "+
+				"set HTTPS_PROXY to the proxy it picks.", "pacUnread")
 		default:
-			out = append(out, "The system uses an automatic configuration script (PAC), which could not be used ("+err.Error()+"): "+
-				"set HTTPS_PROXY to the proxy it picks.")
+			r.advise("The system uses an automatic configuration script (PAC), which could not be used ("+err.Error()+"): "+
+				"set HTTPS_PROXY to the proxy it picks.", "pacFailed", "error", err.Error())
 		}
 	}
-	return out
 }
 
 // Text is the report as the command prints it.

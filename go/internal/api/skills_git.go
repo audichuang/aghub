@@ -96,6 +96,14 @@ func repoFailure(err error) error {
 	return fail(http.StatusBadRequest, "CLONE_FAILED", "Failed to access repository")
 }
 
+// goneOrPrivate asks the web server what git's words no longer say: a
+// repository that is missing or private refuses to list its refs to a request
+// without a token, one with only a wrong branch does not.
+func goneOrPrivate(url string) bool {
+	answer, err := git.Probe(http.MethodGet, strings.TrimSuffix(url, "/")+"/info/refs?service=git-upload-pack", "")
+	return err == nil && (answer.Status == http.StatusUnauthorized || answer.Status == http.StatusNotFound)
+}
+
 // scanToken is the credential of a scan, in order: forwarded, the named one, the
 // prior session's, the stored one. blocked is set, and the scan is anonymous,
 // when the keyring could not be asked for that last one.
@@ -168,8 +176,14 @@ func scanSource(r *request) (any, error) {
 	// The keyring is named only once the source asks for a credential.
 	failed := func(err error, otherwise error) error {
 		var fetch *update.FetchError
-		if blocked && errors.As(err, &fetch) && fetch.Auth {
+		if !errors.As(err, &fetch) {
+			return otherwise
+		}
+		if blocked && fetch.Auth {
 			return errKeychain
+		}
+		if token == "" && r.archive == "" && (fetch.Auth || fetch.Blocked == nil && goneOrPrivate(url)) {
+			r.note.refusedWithoutToken()
 		}
 		return otherwise
 	}
