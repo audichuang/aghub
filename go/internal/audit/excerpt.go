@@ -13,7 +13,14 @@ import (
 // parameter.
 const secretName = `(?:[\w-]*(?:passw(?:or)?d|pwd|pass|secret|token|key|credential|session|signature|_auth)[\w-]*|authorization)["']?\s*[:=]\s*`
 
-// The first group, when there is one, stays readable. A value that starts with
+// An option's value: after a space, an equals sign or, in a list of arguments,
+// a comma. In quotes it may hold spaces.
+const (
+	separator = `["']?[\s=,]+`
+	argument  = `(?:"[^"$<{…-][^"]*|'[^'<{…-][^']*|[^\s"'$<{…=-][^\s"'\x60;&|)]*)`
+)
+
+// The groups, when there are any, stay readable. A value that starts with
 // $, < or { is a variable or a placeholder.
 var secrets = sync.OnceValue(func() []*regexp.Regexp {
 	var out []*regexp.Regexp
@@ -23,9 +30,13 @@ var secrets = sync.OnceValue(func() []*regexp.Regexp {
 		`(` + secretName + `")[^"$<{…][^"]*`,
 		`(` + secretName + `')[^'$<{…][^']*`,
 		`(` + secretName + `(?:(?:bearer|basic|token|digest)\s+)?)[^\s"'\x60,;&)}$<{…][^\s"'\x60,;&)}]*`,
-		`(--?(?:password|passwd|pass|secret|token|api[_-]?key|access[_-]?key|key)[\s=]+["']?)[^\s"'$<{…=-][^\s"']*`,
-		`((?:\s-u|--user|--proxy-user)[\s=]*["']?[^\s:"']*:)[^\s"'$<{…][^\s"']*`,
-		`(sshpass\s+-p\s*["']?)[^\s"'$<{]+`,
+		`((?:^|[\s"'\x60(,])--?[\w-]*(?:passw(?:or)?d|passphrase|pass|pwd|secret|token|key)` + separator + `)` + argument,
+		`((?:\s-u|--user|--proxy-user)[\s=]*["']?[^\s:%"']*[:%])[^\s"'$<{…][^\s"']*`,
+		`(\bpass:)[^\s"'$<{…][^\s"']*`,
+		`(<<<\s*|/user:\S+\s+)` + argument,
+		`((?:\s-b|--cookie)[\s=]*["']?)[^\s"'$<{…=]+=[^\s"']*`,
+		// A password piped to the program that asks for it.
+		`(\b(?:echo|printf)\s+(?:-\w+\s+)*)[^|$]*[^|$\s](\s*\|[^|]*(?:-stdin\b|\bsudo\s+-\w*s|\bchpasswd\b))`,
 		`(://[^/\s:@"']+:)[^/\s@"']+@`,
 		`\b(?:sk|pk|rk)-[a-z0-9_-]{16,}|\bgh[pousr]_[a-z0-9]{16,}|\bgithub_pat_\w{20,}|\bAKIA[0-9A-Z]{16}|\bAIza[\w-]{30,}|\bxox[baprs]-[\w-]{10,}` +
 			`|\beyJ[\w-]+\.[\w-]+\.[\w-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----.*|[a-z0-9+_=]{32,}|[a-z0-9+/=]{80,}`,
@@ -35,9 +46,24 @@ var secrets = sync.OnceValue(func() []*regexp.Regexp {
 	return out
 })
 
+// -p is a password to some programs and a port or "make parents" to others. On
+// a line that names one of the former, or a user, every -p is masked: hiding a
+// port costs nothing. A line that begins with -p continues a command above it.
+var (
+	takesPassword = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?i)\blogin\b|\b(?:mysql|maria|mongo|ldap)|\b(?:sshpass|sqlcmd|bcp|osql|7z[az]?|7zz|unzip|zip|rar|unrar|redis-cli|cqlsh|smbclient|htpasswd)\b|["'\s]-u|--user|^\s*["']?-[paw]`)
+	})
+	shortPassword = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?i)((?:^|[\s"'])-(?:p["']?[\s=,]*|[aw]` + separator + `))` + argument)
+	})
+)
+
 func mask(s string) string {
+	if takesPassword().MatchString(s) {
+		s = shortPassword().ReplaceAllString(s, "${1}…")
+	}
 	for _, re := range secrets() {
-		s = re.ReplaceAllString(s, "${1}…")
+		s = re.ReplaceAllString(s, "${1}…${2}")
 	}
 	return s
 }
