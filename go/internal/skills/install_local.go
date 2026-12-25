@@ -2,10 +2,10 @@ package skills
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 
-	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
@@ -115,6 +115,34 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 			return !linkedTo(a, m.Scope, safe, master)
 		})
 	}
+	renamed := name != parsed.Name
+	fill := copyOf(sourceRoot)
+	if renamed {
+		fill = func(stage string) error {
+			if err := copyTree(sourceRoot, stage); err != nil {
+				return err
+			}
+			return rewriteMasterName(stage, name)
+		}
+	}
+	// What a run killed before its lock write left is taken over, not "taken".
+	resumed := false
+	untracked := func() bool { _, tracked := LockOwner(name, m.Scope); return !tracked }
+	if renamed && master != "" && paths.IsDir(master) && untracked() {
+		temp, err := os.MkdirTemp("", "aghub-rename-")
+		if err != nil {
+			return none, ioFailure(err)
+		}
+		defer paths.RemoveDirAll(temp)
+		if err := fill(temp); err != nil {
+			return none, ioFailure(err)
+		}
+		want, wantErr := skill.ComparisonHash(temp)
+		have, haveErr := skill.ComparisonHash(master)
+		if resumed = wantErr == nil && haveErr == nil && want == have; resumed {
+			sourceRoot = temp
+		}
+	}
 	// A name the agent already sees, in any folder, is taken. Only a slot that
 	// already links to this Master makes a re-add a no-op.
 	for _, agent := range targets {
@@ -123,7 +151,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 			return none, err
 		}
 		if slices.ContainsFunc(current, func(s model.Skill) bool { return s.Name == name }) &&
-			(installName != nil || !allLinked([]model.AgentType{agent})) {
+			(installName != nil && !resumed || !allLinked([]model.AgentType{agent})) {
 			return none, model.ResourceExists("skill", name)
 		}
 	}
@@ -137,7 +165,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 		return none, model.ValidationFailed("Master for skill '" + name + "' could not be resolved")
 	}
 	exists := paths.Exists(master)
-	if exists && installName != nil && name != parsed.Name {
+	if exists && installName != nil && renamed && !resumed {
 		return none, model.ResourceExists("skill", name)
 	}
 	if !record.NoWrite && (!exists || adopts) {
@@ -147,7 +175,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 		}
 	}
 
-	done, err := m.Materialize(sourceRoot, safe, targets)
+	done, err := m.materialize(fill, safe, targets)
 	if err != nil {
 		return none, err
 	}
@@ -156,13 +184,6 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 		if err := singleAgentInstalled([]AgentResult{result}, name); err != nil {
 			undo(done.CreatedMaster)
 			return none, err
-		}
-	}
-	renamed := name != parsed.Name
-	if done.CreatedMaster && renamed {
-		if err := rewriteMasterName(master, name); err != nil {
-			undo(true)
-			return none, ioFailure(err)
 		}
 	}
 	// Parsed before the lock write, so a bad Master leaves no ghost entry.
@@ -245,7 +266,7 @@ func masterOnDisk(master, name string) (model.Skill, bool) {
 	return found, true
 }
 
-// rewriteMasterName points a freshly copied Master's "name" at the name it was
+// rewriteMasterName points the "name" of a Master being made at the name it was
 // installed under, keeping every other key and the body.
 func rewriteMasterName(master, name string) error {
 	md := paths.Join(master, "SKILL.md")
@@ -255,12 +276,12 @@ func rewriteMasterName(master, name string) error {
 	}
 	front, body, err := skill.ParseFrontmatter(string(text))
 	if err != nil {
-		return errors.New("cannot rename '" + paths.Native(md) + "': unreadable frontmatter (" + err.Error() + ")")
+		return errors.New("cannot rename the skill: unreadable frontmatter (" + err.Error() + ")")
 	}
 	front.Values["name"] = serdeyaml.String(name)
 	yaml, err := marshalSorted(front.Values)
 	if err != nil {
 		return err
 	}
-	return atomicfile.WriteFile(md, []byte("---\n"+yaml+"---\n\n"+body+"\n"), 0o666)
+	return os.WriteFile(md, []byte("---\n"+yaml+"---\n\n"+body+"\n"), 0o666)
 }

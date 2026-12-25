@@ -480,7 +480,7 @@ func TestPlannedRefusedForADisabledHolder(t *testing.T) {
 	}
 }
 
-// The delete took SKILL.md before it failed, so the lock entry goes.
+// A folder that cannot go is left whole, and so is its lock entry.
 func TestPlannedPartial(t *testing.T) {
 	r, dir, lockPath := globalEntry(t, "partial", ".claude/skills")
 	testhome.Restrict(t, filepath.Dir(dir), 0o555)
@@ -490,8 +490,7 @@ func TestPlannedPartial(t *testing.T) {
 	if row.verdict.kind != verdictPartial || !row.executed || len(row.skipped) != 1 || filepath.FromSlash(row.skipped[0]) != dir || row.Err == nil {
 		t.Errorf("%+v", row)
 	}
-	if !there(dir) || there(filepath.Join(dir, "SKILL.md")) || !slices.Equal(resp.prune.Pruned, []string{"partial"}) ||
-		strings.Contains(content(t, lockPath), "partial") {
+	if !there(filepath.Join(dir, "SKILL.md")) || len(resp.prune.Pruned) != 0 || !strings.Contains(content(t, lockPath), "partial") {
 		t.Errorf("%+v", resp.prune)
 	}
 }

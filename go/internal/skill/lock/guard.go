@@ -40,6 +40,13 @@ var Global = Scope{}
 // Project is the scope of the project at root.
 func Project(root string) Scope { return Scope{project: root, local: true} }
 
+// Root is the project's folder, "" for the global scope.
+func (s Scope) Root() string { return s.project }
+
+// OnAcquire, if set, runs once a scope's lock is newly held: whatever another
+// process left unfinished there is then nobody's.
+var OnAcquire func(Scope)
+
 // LockPath is the file whose OS lock guards the scope, and the scope's one identity.
 func (s Scope) LockPath() string {
 	if !s.local {
@@ -159,18 +166,23 @@ func acquire(op string, timeout time.Duration, warnf func(string, ...any), scope
 		state.held = map[string]*os.File{}
 	}
 	deadline := time.Now().Add(timeout)
-	ranks := make([]rank, len(scopes))
-	for i, s := range scopes {
-		ranks[i] = s.rank()
+	type ranked struct {
+		rank
+		scope Scope
 	}
-	slices.SortFunc(ranks, rank.compare)
+	ranks := make([]ranked, len(scopes))
+	for i, s := range scopes {
+		ranks[i] = ranked{s.rank(), s}
+	}
+	slices.SortFunc(ranks, func(a, b ranked) int { return a.compare(b.rank) })
+	var fresh []Scope
 	for _, r := range ranks {
 		// One file can be two scopes: only a project's path is resolved, and it can be $HOME.
 		key := paths.ResolveExisting(r.path)
 		if state.held[key] != nil {
 			continue
 		}
-		err := checkOrder(r, op)
+		err := checkOrder(r.rank, op)
 		var file *os.File
 		if err == nil {
 			file, err = lockFile(r.path, op, deadline, warnf)
@@ -180,7 +192,13 @@ func acquire(op string, timeout time.Duration, warnf func(string, ...any), scope
 			return nil, err
 		}
 		state.held[key] = file
-		state.highest = &r
+		state.highest = &r.rank
+		fresh = append(fresh, r.scope)
+	}
+	if OnAcquire != nil {
+		for _, s := range fresh {
+			OnAcquire(s)
+		}
 	}
 	return &Guard{}, nil
 }
