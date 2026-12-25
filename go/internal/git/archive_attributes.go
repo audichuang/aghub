@@ -6,11 +6,13 @@ package git
 import (
 	"bytes"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type attrRule struct {
@@ -142,103 +144,134 @@ func (r attrRule) covers(path string) bool {
 }
 
 // mayDrop reports whether an export-ignore rule could have removed something in
-// folder, which the ZIP cannot show. metadata is set instead for an unrooted
-// ".git…" name, which a skill folder is unlikely to hold.
-func (r attrRule) mayDrop(folder string) (drop, metadata bool) {
-	name := r.pattern[len(r.pattern)-1]
+// folder, which the ZIP cannot show.
+func (r attrRule) mayDrop(folder string) bool {
 	if !r.rooted {
-		if _, inside := under(folder, r.dir); !inside && r.dir != folder {
-			if _, above := under(r.dir, folder); !above {
-				return false, false
-			}
-		}
-		if strings.HasPrefix(name, ".git") {
-			return false, true
-		}
-		return true, false
+		return pathIsInRoot(r.dir, folder) || pathIsInRoot(folder, r.dir)
 	}
-	if _, inside := under(folder, r.dir); inside || r.dir == folder {
-		return true, false
+	if pathIsInRoot(r.dir, folder) {
+		return true
 	}
 	rel, ok := under(r.dir, folder)
 	if !ok {
-		return false, false
+		return false
 	}
 	// Whether the pattern can still match below the folder.
 	segments := strings.Split(rel, "/")
 	for i, segment := range segments {
 		if i >= len(r.pattern) {
-			return false, false // matches an ancestor, so the folder would be gone
+			return false // matches an ancestor, so the folder would be gone
 		}
 		if r.pattern[i] == "**" {
-			return true, false
+			return true
 		}
 		if !globMatch(r.pattern[i], segment) {
-			return false, false
+			return false
 		}
 	}
-	return len(r.pattern) > len(segments), false
-}
-
-func (a *Archive) warn(message string) {
-	if a.Warn != nil {
-		a.Warn(message)
-	}
+	return len(r.pattern) > len(segments)
 }
 
 // hidden reads the .gitattributes files the ZIP may have left out: a repository
 // can export-ignore them. One that cannot be read refuses the ZIP; github.com
 // itself answers 404 for one that does not exist, so a blocked
-// raw.githubusercontent.com matters only when there is one. Only those above the
-// selected folders are asked for.
+// raw.githubusercontent.com matters only when there is one. Asked for are those
+// above the selected folders and in every folder the ZIP shows inside them.
 //
-// shortcut: one left out from inside a skill folder by its own rule is missed;
+// shortcut: a folder left out as a whole, .gitattributes included, is missed;
 // listing those needs the tree, which only the API or git have.
-func (a *Archive) hidden(r *zipRepo, folders []string) (map[string][]byte, error) {
+func (r *zipRepo) hidden(folders []string) (map[string][]byte, error) {
 	found := map[string][]byte{}
 	if r.raw == nil {
 		return found, nil
 	}
-	dirs := []string{""}
-	for _, f := range folders {
-		for i := range len(f) {
-			if f[i] == '/' {
-				dirs = append(dirs, f[:i])
+	seen := map[string]bool{}
+	var files []string
+	ask := func(dir string) {
+		file := strings.TrimPrefix(dir+"/.gitattributes", "/")
+		if !seen[dir] && r.entries[file] == nil {
+			files = append(files, file)
+		}
+		seen[dir] = true
+	}
+	parents := func(path string) {
+		ask("")
+		for i := range len(path) {
+			if path[i] == '/' {
+				ask(path[:i])
 			}
 		}
 	}
-	for _, dir := range slices.Compact(slices.Sorted(slices.Values(dirs))) {
-		file := strings.TrimPrefix(dir+"/.gitattributes", "/")
-		if r.entries[file] != nil {
-			continue
+	for _, f := range folders {
+		parents(f)
+		for _, e := range r.tree.Entries {
+			if pathIsInRoot(e.Path, f) {
+				parents(e.Path)
+			}
 		}
-		res, err := webDo(http.MethodGet, r.raw(file), r.auth, "", false)
-		if err == nil {
-			switch res.StatusCode {
-			case http.StatusNotFound:
-			case http.StatusOK:
-				var content []byte
-				if content, err = io.ReadAll(io.LimitReader(res.Body, 1<<20)); err == nil {
+	}
+	var (
+		mu     sync.Mutex
+		failed error
+		wg     sync.WaitGroup
+		next   = make(chan string)
+	)
+	for range min(8, len(files)) {
+		wg.Go(func() {
+			for file := range next {
+				mu.Lock()
+				stop := failed != nil
+				mu.Unlock()
+				if stop {
+					continue
+				}
+				content, exists, err := r.fetchRaw(file)
+				mu.Lock()
+				if err != nil && failed == nil {
+					failed = archiveErr("could not read '%s', which the ZIP may leave out (%s), so files missing from the "+
+						"download cannot be ruled out; nothing was written. "+
+						"`source sync <source> --archive <file.zip>` imports a ZIP without this check", file, err)
+				} else if exists {
 					found[file] = content
 				}
-			default:
-				err = statusError(res)
+				mu.Unlock()
 			}
-			res.Body.Close()
-		}
-		if err != nil {
-			return nil, archiveErr("could not read '%s', which the ZIP may leave out (%s), so files missing from the "+
-				"download cannot be ruled out; nothing was written. "+
-				"`source sync <source> --archive <file.zip>` imports a ZIP without this check", file, err)
-		}
+		})
 	}
-	return found, nil
+	for _, file := range files {
+		next <- file
+	}
+	close(next)
+	wg.Wait()
+	return found, failed
 }
 
-func (a *Archive) checkAttributes(r *zipRepo, folders []string) error {
-	contents, err := a.hidden(r, folders)
+func (r *zipRepo) fetchRaw(file string) (content []byte, exists bool, err error) {
+	res, err := webDo(http.MethodGet, r.raw(file), r.auth, "", false)
+	if err != nil {
+		return nil, false, err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusNotFound:
+		return nil, false, nil
+	case http.StatusOK:
+		content, err = io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		return content, err == nil, err
+	}
+	return nil, false, statusError(res)
+}
+
+func (r *zipRepo) checkAttributes(folders []string) error {
+	contents, err := r.hidden(folders)
 	if err != nil {
 		return err
+	}
+	for _, file := range slices.Sorted(maps.Keys(contents)) {
+		if slices.ContainsFunc(folders, func(f string) bool { return pathIsInRoot(file, f) }) {
+			return archiveErr("the ZIP leaves out '%s', which git would install, so nothing was written. "+
+				"Fetch this source with git or the GitHub API instead", file)
+		}
 	}
 	for path, e := range r.entries {
 		if path != ".gitattributes" && !strings.HasSuffix(path, "/.gitattributes") || e.Mode == Symlink {
@@ -273,12 +306,10 @@ func (a *Archive) checkAttributes(r *zipRepo, folders []string) error {
 	for _, folder := range folders {
 		for _, rule := range rules {
 			if rule.attr == "export-ignore" {
-				drop, metadata := rule.mayDrop(folder)
-				if drop {
+				// hidden has already asked for each of these.
+				asked := r.raw != nil && !rule.rooted && rule.pattern[0] == ".gitattributes"
+				if !asked && rule.mayDrop(folder) {
 					return refuse(folder, rule)
-				}
-				if metadata {
-					a.warn("the repository leaves '" + strings.Join(rule.pattern, "/") + "' out of ZIP downloads; '" + folder + "' may lack it")
 				}
 				continue
 			}

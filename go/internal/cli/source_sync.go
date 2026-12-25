@@ -271,7 +271,8 @@ func warnAboutArchive(c *Context, o syncOptions, plan *update.Plan, scope model.
 		warn("the ZIP looks like a download of '%s' (or of another repository), but the lock will record the default branch; "+
 			"pass --ref <branch or tag> if that is not what you downloaded", suffix)
 	}
-	warn("a ZIP does not show what the repository's .gitattributes left out of downloads")
+	warn("a ZIP does not show which files the repository's .gitattributes left out of downloads, and check cannot tell later; " +
+		"if a skill lacks a file, reinstall it where git or the GitHub API is reachable")
 }
 
 func applyInstall(m skills.Mutation, plan *update.Plan, d update.SkillDiff, targets []model.AgentType, row *syncActionView) {

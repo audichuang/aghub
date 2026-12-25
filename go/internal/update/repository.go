@@ -160,7 +160,6 @@ func NewRepository(cacheDir string, log output.Log) *Repository {
 	rest.Blobs = blobs
 	rest.ETags = git.NewETagStore(filepath.Join(cacheDir, "github-etags"))
 	archive := git.NewArchive(git.NewETagStore(filepath.Join(cacheDir, "archive-etags")))
-	archive.Warn = func(m string) { log.Warnf("%s", m) }
 	return &Repository{REST: rest, Git: git.NewGitShallow(FetchTimeout), Archive: archive, Blobs: blobs, Log: log}
 }
 

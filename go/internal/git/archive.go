@@ -50,7 +50,6 @@ func archiveErr(format string, args ...any) error {
 type Archive struct {
 	file  string     // a ZIP the user downloaded; no network at all
 	etags *ETagStore // URL -> commit, for conditional tip checks
-	Warn  func(string)
 
 	mu     sync.Mutex
 	zips   map[string]*zipRepo // by commit
@@ -852,7 +851,7 @@ func (a *Archive) Verify(snapshot RepoSnapshot, folders []string) error {
 	if tree, ok := a.expected(snapshot.CommitOID); ok {
 		return r.matches(tree, selected)
 	}
-	return a.checkAttributes(r, folders)
+	return r.checkAttributes(folders)
 }
 
 // checkNames refuses names that collide or change on a case-blind filesystem or

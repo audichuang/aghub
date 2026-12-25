@@ -173,18 +173,29 @@ func TestFileArchiveRef(t *testing.T) {
 
 // A ZIP cannot show a .gitattributes that was itself left out of it.
 func TestAttributesLeftOutOfZip(t *testing.T) {
+	answerFor := func(path, content string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != path {
+				http.NotFound(w, r)
+				return
+			}
+			w.Write([]byte(content))
+		}
+	}
 	for want, answer := range map[string]http.HandlerFunc{
 		"":                  http.NotFound,
 		"HTTP 503":          func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) },
-		"s/x export-ignore": func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("s/x export-ignore\n")) },
+		"s/x export-ignore": answerFor("/.gitattributes", "s/x export-ignore\n"),
+		// Left out by its own rule, which hides what else it left out.
+		"leaves out 's/sub/.gitattributes'": answerFor("/s/sub/.gitattributes", ".gitattributes export-ignore\nx export-ignore\n"),
 	} {
 		server := httptest.NewServer(answer)
-		repo, err := openZip(writeZip(t, zipSHA, zipFile{name: "r-main/s/SKILL.md"}), "r")
+		repo, err := openZip(writeZip(t, zipSHA, zipFile{name: "r-main/s/SKILL.md"}, zipFile{name: "r-main/s/sub/a"}), "r")
 		if err != nil {
 			t.Fatal(err)
 		}
 		repo.raw = func(file string) string { return server.URL + "/" + file }
-		err = (&Archive{}).checkAttributes(repo, []string{"s"})
+		err = repo.checkAttributes([]string{"s"})
 		if (err == nil) != (want == "") || err != nil && !(strings.Contains(err.Error(), want) && strings.Contains(err.Error(), "nothing was written")) {
 			t.Errorf("%q: %v", want, err)
 		}

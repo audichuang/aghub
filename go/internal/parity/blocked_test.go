@@ -255,7 +255,7 @@ func TestBlockedNetworks(t *testing.T) {
 		if asked := g.asked(); len(asked) != 0 {
 			t.Error("the import used the network:", asked)
 		}
-		expect(t, r, "import", "a ZIP does not show what the repository's .gitattributes left out")
+		expect(t, r, "import", "a ZIP does not show which files")
 		expect(t, succeed(s, sync+download(first, "r")+" --update"), "same ZIP", "which is already installed")
 		expect(t, succeed(s, check_), check_, `"reason": "network"`)
 		succeed(s, sync+download(second, "r")+" --update")
@@ -341,6 +341,46 @@ func TestBlockedNetworks(t *testing.T) {
 				t.Errorf("exit %d:\n%s", r.code, installedTree(s))
 			}
 			expect(t, r, args, n.want, "nothing was written")
+			s.wipe()
+		}
+	})
+
+	// The rule names a file git installs and the ZIP lacks: online and imported.
+	t.Run("dropped files the ZIP cannot show", func(t *testing.T) {
+		for repo, c := range map[string]struct {
+			files      map[string]string
+			want, file string // file: what an import says, "" when it cannot see the rule
+		}{
+			"dot": {map[string]string{".gitattributes": ".gitignore export-ignore\n"},
+				"sets '.gitignore export-ignore'", "sets '.gitignore export-ignore'"},
+			"below": {map[string]string{"skills/alpha/scripts/.gitattributes": ".gitattributes export-ignore\nrun.sh export-ignore\n",
+				"skills/alpha/scripts/kept.sh": "\n"}, "leaves out 'skills/alpha/scripts/.gitattributes'", ""},
+		} {
+			files := skillFiles("v1")
+			delete(files, ".gitattributes")
+			for name, content := range c.files {
+				files[name] = content
+			}
+			commit := g.commit(repo, files)
+			s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{block: apiBlocked}})
+			refused := func(args, want string) {
+				t.Helper()
+				r := s.exec(goBin, line(args)...)
+				if r.code != 1 || strings.Contains(installedTree(s), "alpha") {
+					t.Errorf("%s: exit %d:\n%s", args, r.code, installedTree(s))
+				}
+				expect(t, r, args, want, "nothing was written")
+			}
+			sync := "source sync o/" + repo + " -g --install-missing --yes"
+			refused(sync, c.want)
+			zip := filepath.Join(s.Root, repo+"-main.zip")
+			s.write(zip, string(g.zip(repo, commit, repo+"-main")))
+			if sync += " --archive " + zip; c.file != "" {
+				refused(sync, c.file)
+			} else {
+				// The one known hole: the ZIP holds no trace of the rule.
+				expect(t, succeed(s, sync), sync, "check cannot tell")
+			}
 			s.wipe()
 		}
 	})

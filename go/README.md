@@ -40,10 +40,14 @@ refused credential or a missing ref. The ZIP's comment is the commit that gets p
 
 A ZIP is not always what git fetches (`.gitattributes` `export-ignore`, `export-subst`, line
 endings, LFS). With a REST tree every blob is verified against it; without one, a rule that could
-reach a selected skill, or a `.gitattributes` that is not in the ZIP and cannot be read, refuses the
-fetch. `source sync <source> --archive <file.zip>` imports a
-ZIP downloaded in a browser with no network at all; it cannot see rules left out of the ZIP, and
-says so. The ZIP's top folder must be named after `<source>`, and after `--ref` when one is given.
+reach a selected skill (also `.gitignore export-ignore`), a `.gitattributes` missing from its
+folder, or one that is not in the ZIP and cannot be read, refuses the fetch. One case gets past
+it: a subfolder left out as a whole together with the `.gitattributes` that says so. `source sync
+<source> --archive <file.zip>` imports a ZIP downloaded in a browser with no network at all; it
+refuses on the rules it finds in the ZIP, but a `.gitattributes` that leaves itself out hides its
+rules, and refusing every ZIP without one would refuse nearly all. So it warns; `check` cannot
+tell later either, because the commit matches. The ZIP's top folder must be named after
+`<source>`, and after `--ref` when one is given.
 
 The default branch's name, which the lock records, is what the server states (GitHub's
 `commits.atom` feed, the GitLab and Gitea APIs); when it states none, the lock holds no ref and
