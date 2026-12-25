@@ -410,7 +410,7 @@ func TestInferenceDelete(t *testing.T) {
 			}
 			golden := filepath.Join("testdata", "inference_delete", strings.ReplaceAll(c.name, " ", "_")+".golden")
 			if live {
-				want, got := fixedTranscript(t, c.name, runDelete(t, c, oracleBin, "o", true)), runDelete(t, c, goBin, "g", true)
+				want, got := redacted(fixedTranscript(t, c.name, runDelete(t, c, oracleBin, "o", true))), runDelete(t, c, goBin, "g", true)
 				if got != want {
 					t.Errorf("differs from the oracle\n--- oracle\n%s\n--- go\n%s", want, got)
 				}
@@ -425,7 +425,7 @@ func TestInferenceDelete(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := fixedTranscript(t, c.name, string(recorded))
+			want := redacted(fixedTranscript(t, c.name, string(recorded)))
 			if runtime.GOOS == "windows" {
 				want = windowsErrors.Replace(want)
 			}

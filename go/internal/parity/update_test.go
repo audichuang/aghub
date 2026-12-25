@@ -328,6 +328,7 @@ func compare(t *testing.T, c netCase, rewrite map[string]string) {
 			*out = transportWhy.ReplaceAllString(*out, "<WHY>")
 		}
 	}
+	want.stdout, want.stderr = redacted(want.stdout), redacted(want.stderr)
 	if want.code != c.code {
 		t.Errorf("oracle exit %d, the case expects %d: %s", want.code, c.code, want.stderr)
 	}

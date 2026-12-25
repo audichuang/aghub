@@ -140,6 +140,7 @@ func checkPlugin(t *testing.T, c pluginCase) {
 		return r
 	}
 	want := one("o", oracleBin)
+	want.stdout, want.stderr = redacted(want.stdout), redacted(want.stderr)
 	got := one("g", goBin)
 	if got != want {
 		t.Errorf("%q differs\n--- oracle (exit %d)\n%s--- stderr\n%s--- go (exit %d)\n%s--- stderr\n%s",

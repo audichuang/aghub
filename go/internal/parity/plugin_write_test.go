@@ -149,6 +149,7 @@ func checkPluginWrite(t *testing.T, c writeCase) {
 	}
 	want, wantCalls, wantTree := one("o", oracleBin)
 	got, gotCalls, gotTree := one("g", goBin)
+	want.stdout, want.stderr = redacted(want.stdout), redacted(want.stderr)
 	if got != want {
 		t.Errorf("%q differs\n--- oracle (exit %d)\n%s--- stderr\n%s--- go (exit %d)\n%s--- stderr\n%s",
 			c.args, want.code, want.stdout, want.stderr, got.code, got.stdout, got.stderr)
