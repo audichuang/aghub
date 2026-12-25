@@ -34,6 +34,7 @@ const asCLI = "AGHUB_PARITY_AS_CLI"
 func TestMain(m *testing.M) {
 	if version := os.Getenv(asCLI); version != "" {
 		cli.Version, cli.Program = version, filepath.Base(os.Args[0])
+		fakeNetworkHooks()
 		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if oracleBin != "" {

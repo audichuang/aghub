@@ -1,0 +1,301 @@
+package parity
+
+// Networks that block git (#120): every one of them must leave the very files
+// and lock git would.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+type network struct {
+	name   string
+	policy policy
+	git    string // "works" (through the proxy) or "fails"
+	login  string // in HTTPS_PROXY
+	stall  string // seconds
+}
+
+// sandbox builds one machine on n.
+func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbox {
+	t.Helper()
+	g.set(n.policy)
+	s := newSandbox(t, base, fmt.Sprintf("%s%d", name, g.sandboxes.Add(1)))
+	at := g.proxy
+	if n.login != "" {
+		at = n.login + "@" + at
+	}
+	for key, value := range map[string]string{
+		"HTTPS_PROXY": "http://" + at, "NO_PROXY": "", "AGHUB_TEST_CA": g.ca, "GODEBUG": "x509usefallbackroots=1",
+		"GIT_SSL_CAINFO": g.ca, "GIT_CONFIG_NOSYSTEM": "1", "AGHUB_TEST_STALL": n.stall,
+	} {
+		s.Vars[key] = value
+	}
+	bin := filepath.Join(s.Root, "bin")
+	stub := func(sh, bat string) {
+		file, content := filepath.Join(bin, "git"), "#!/bin/sh\n"+sh+"\n"
+		if runtime.GOOS == "windows" {
+			file, content = file+".bat", "@echo off\r\n"+bat+"\r\n"
+		}
+		s.write(file, content)
+		if err := os.Chmod(file, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	switch n.git {
+	case "fails":
+		stub(`echo "git: blocked by policy" >&2; exit 1`, "echo git: blocked by policy 1>&2\r\nexit /b 1")
+	case "works":
+		path, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Vars["PATH"] += string(os.PathListSeparator) + filepath.Dir(path)
+		config := filepath.Join(s.Root, "gitconfig")
+		// Git for Windows would otherwise ask the Windows store, not the file.
+		s.write(config, "[http]\n\tsslBackend = openssl\n")
+		s.Vars["GIT_CONFIG_GLOBAL"] = config
+	}
+	if runtime.GOOS == "windows" {
+		s.Vars["PATH"] = bin + string(os.PathListSeparator) + s.Vars["PATH"]
+	}
+	return s
+}
+
+// succeed runs the Go build and expects success.
+func succeed(s *sandbox, args string) result {
+	s.t.Helper()
+	started := time.Now()
+	r := s.exec(goBin, line(args)...)
+	s.t.Logf("%s: %v", args, time.Since(started).Round(time.Millisecond))
+	if r.code != 0 {
+		s.t.Fatalf("%s: exit %d\nstdout: %s\nstderr: %s", args, r.code, r.stdout, r.stderr)
+	}
+	return r
+}
+
+func expect(t *testing.T, r result, args string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(r.stdout+r.stderr, want) {
+			t.Errorf("%s: no %q in\nstdout: %s\nstderr: %s", args, want, r.stdout, r.stderr)
+		}
+	}
+}
+
+func skillFiles(version string) map[string]string {
+	files := map[string]string{
+		"skills/alpha/SKILL.md":        skillMD("alpha", version),
+		"skills/alpha/scripts/run.sh*": "#!/bin/sh\necho " + version + "\n",
+		"skills/beta/SKILL.md":         skillMD("beta", "v1"),
+		"skills/beta/data.bin":         strings.Repeat("\x00\r\n data", 40_000),
+		"skills/beta/.gitignore":       "*.tmp\n",
+		// Left out of the ZIP, but from nowhere a skill is.
+		".gitattributes": ".gitattributes export-ignore\n/tests export-ignore\n*.sh text eol=lf\n",
+		"tests/only.txt": "not downloaded\n",
+	}
+	// Both routes refuse a link on Windows.
+	if runtime.GOOS != "windows" {
+		files["skills/alpha/manual@"] = "SKILL.md"
+	}
+	return files
+}
+
+const (
+	install = "source sync o/r -g --install-missing --yes --json"
+	check_  = "check skills --online --json -g"
+	diff    = "source diff o/r --json -g"
+	apply   = "apply-update skills --outdated --yes --json -g"
+)
+
+// lifecycle installs, checks, moves upstream and updates, returning what is on
+// disk after the install and after the update.
+func lifecycle(t *testing.T, g *fakeGithub, s *sandbox, first, second string) (string, string) {
+	t.Helper()
+	g.reset("r", first)
+	succeed(s, install)
+	before := installedTree(s)
+	r := succeed(s, check_)
+	if strings.Count(r.stdout, `"status": "upToDate"`) != 2 {
+		t.Errorf("check after install: %s%s", r.stdout, r.stderr)
+	}
+	g.reset("r", second)
+	expect(t, succeed(s, check_), check_, `"status": "updateAvailable"`, `"status": "upToDate"`)
+	expect(t, succeed(s, diff), diff, `"state": "installedOutdated"`, `"state": "installedCurrent"`)
+	expect(t, succeed(s, apply), apply, `"success": true`)
+	expect(t, succeed(s, check_), check_, `"status": "upToDate"`)
+	return before, installedTree(s)
+}
+
+func TestBlockedNetworks(t *testing.T) {
+	if oracleBin == "" {
+		unavailable(t, "AGHUB_ORACLE is not set")
+	}
+	g := newFakeGithub(t)
+	first := g.commit("r", skillFiles("v1"))
+	second := g.commit("r", map[string]string{
+		"skills/alpha/SKILL.md": skillMD("alpha", "v2"), "skills/alpha/added.txt": "new\n",
+	})
+	base := tempBase(t)
+	apiBlocked := map[string]bool{"api.github.com": true}
+
+	// What git produces is the reference for every other network.
+	s := g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "works"})
+	wantBefore, wantAfter := lifecycle(t, g, s, first, second)
+	s.wipe()
+	// And what `source sync --update` leaves, for the manual import.
+	s = g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "works"})
+	g.reset("r", first)
+	succeed(s, install)
+	g.reset("r", second)
+	succeed(s, "source sync o/r -g --update --yes --json")
+	wantSynced := installedTree(s)
+	s.wipe()
+	if !strings.Contains(wantBefore, "run.sh") || !strings.Contains(wantAfter, "added.txt") || wantBefore == wantAfter {
+		t.Fatalf("the reference install is not what was expected:\n%s\n%s", wantBefore, wantAfter)
+	}
+
+	for _, n := range []network{
+		// The reported case: REST resolves, then hands over to a git that fails.
+		{name: "git blocked, API quota short", git: "fails", policy: policy{apiQuota: 1}},
+		{name: "git and API blocked", git: "fails", policy: policy{block: apiBlocked}},
+		{name: "black hole", git: "works", stall: "3", policy: policy{blackhole: apiBlocked, deadGit: true}},
+		{name: "proxy required", git: "works"},
+		{name: "proxy with a password", git: "fails", login: "bob:s3cret", policy: policy{login: "bob:s3cret", block: apiBlocked}},
+	} {
+		t.Run(n.name, func(t *testing.T) {
+			s := g.sandbox(t, base, "g", n)
+			defer s.wipe()
+			before, after := lifecycle(t, g, s, first, second)
+			if before != wantBefore {
+				t.Errorf("install differs from git's\n--- git\n%s\n--- here\n%s", wantBefore, before)
+			}
+			if after != wantAfter {
+				t.Errorf("update differs from git's\n--- git\n%s\n--- here\n%s", wantAfter, after)
+			}
+		})
+	}
+
+	t.Run("proxy password missing", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{login: "bob:s3cret"}})
+		defer s.wipe()
+		r := s.exec(goBin, line(install)...)
+		if r.code != 1 {
+			t.Fatal(r)
+		}
+		expect(t, r, install, "Routes tried:", "GitHub API:", "git: git: blocked by policy", "ZIP download:",
+			"Proxy Authentication Required", "https://github.com/o/r/archive/HEAD.zip", "--archive <file.zip>")
+		doctor := succeed(s, "doctor --network --json")
+		expect(t, doctor, "doctor", "set HTTPS_PROXY=http://<user>:<password>@<host>:<port>", "--archive <file.zip>")
+		if strings.Contains(installedTree(s), "alpha") {
+			t.Error("something was installed")
+		}
+	})
+
+	t.Run("NTLM proxy", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{login: "x:y", challenge: "NTLM"}})
+		defer s.wipe()
+		expect(t, succeed(s, "doctor --network"), "doctor", "NTLM or Kerberos")
+	})
+
+	t.Run("doctor reports the routes", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "fails", login: "bob:s3cret", policy: policy{login: "bob:s3cret", block: apiBlocked}})
+		defer s.wipe()
+		r := succeed(s, "doctor --network --json")
+		var report struct {
+			Proxy  struct{ Source, URL string }
+			Routes []struct {
+				Route string
+				OK    bool
+			}
+		}
+		if err := json.Unmarshal([]byte(r.stdout), &report); err != nil {
+			t.Fatal(err, r.stdout)
+		}
+		var got []string
+		for _, route := range report.Routes {
+			got = append(got, route.Route+"="+map[bool]string{true: "ok", false: "failed"}[route.OK])
+		}
+		if want := "github-api=failed git-https=failed zip-download=ok release-download=ok"; strings.Join(got, " ") != want {
+			t.Errorf("routes %v, want %s\n%s", got, want, r.stdout)
+		}
+		if report.Proxy.Source != "environment" || report.Proxy.URL != "http://bob:***@"+g.proxy || strings.Contains(r.stdout, "s3cret") {
+			t.Errorf("proxy %+v\n%s", report.Proxy, r.stdout)
+		}
+		expect(t, r, "doctor", "aghub will use the ZIP download automatically")
+		if after := installedTree(s); strings.Contains(after, "alpha") {
+			t.Error("doctor changed something", after)
+		}
+	})
+
+	// Programs cannot connect at all: the user downloads the ZIP in a browser.
+	t.Run("only a manual ZIP", func(t *testing.T) {
+		everything := policy{block: map[string]bool{"github.com": true, "api.github.com": true,
+			"codeload.github.com": true, "raw.githubusercontent.com": true}}
+		s := g.sandbox(t, base, "g", network{git: "fails", policy: everything})
+		defer s.wipe()
+		download := func(commit, repo string) string {
+			file := filepath.Join(s.Root, repo+"-main.zip")
+			s.write(file, string(g.zip("r", commit, repo+"-main")))
+			return file
+		}
+		sync := "source sync o/r -g --yes --json --archive "
+		r := succeed(s, sync+download(first, "r")+" --install-missing")
+		if before := installedTree(s); before != wantBefore {
+			t.Errorf("import differs from git's\n--- git\n%s\n--- here\n%s", wantBefore, before)
+		}
+		if asked := g.asked(); len(asked) != 0 {
+			t.Error("the import used the network:", asked)
+		}
+		expect(t, r, "import", "a ZIP does not show what the repository's .gitattributes left out")
+		expect(t, succeed(s, sync+download(first, "r")+" --update"), "same ZIP", "which is already installed")
+		expect(t, succeed(s, check_), check_, `"reason": "network"`)
+		succeed(s, sync+download(second, "r")+" --update")
+		if after := installedTree(s); after != wantSynced {
+			t.Errorf("update from a ZIP differs from git's\n--- git\n%s\n--- here\n%s", wantSynced, after)
+		}
+		for args, want := range map[string]string{
+			sync + download(second, "other") + " --update":                     "this ZIP is of another repository",
+			sync + download(second, "r") + " --update --ref " + first:          "the ZIP holds commit " + second,
+			sync + filepath.Join(s.Root, "missing.zip") + " --update":          "does not exist",
+			"source sync o/r -g --archive " + download(second, "r") + " --yes": "--yes needs an action",
+		} {
+			r := s.exec(goBin, line(args)...)
+			if r.code != 1 {
+				t.Errorf("%s: exit %d", args, r.code)
+			}
+			expect(t, r, args, want)
+		}
+	})
+
+	// A ZIP that would differ from git's files is refused, not installed.
+	t.Run("export rules on a skill", func(t *testing.T) {
+		files := skillFiles("v1")
+		files[".gitattributes"] = ".gitattributes export-ignore\nskills/alpha/notes.txt export-ignore\n"
+		files["skills/alpha/notes.txt"] = "git has this\n"
+		g.commit("hidden", files)
+		for _, n := range []struct {
+			network
+			want string
+		}{
+			{network{git: "fails", policy: policy{block: apiBlocked}}, "skills/alpha/notes.txt export-ignore"},
+			{network{git: "fails", policy: policy{apiQuota: 1}}, "differs from the repository at 'skills/alpha/notes.txt'"},
+		} {
+			s := g.sandbox(t, base, "g", n.network)
+			args := "-v source sync o/hidden -g --install-missing --yes"
+			r := s.exec(goBin, line(args)...)
+			if r.code != 1 || strings.Contains(installedTree(s), "alpha") {
+				t.Errorf("exit %d:\n%s", r.code, installedTree(s))
+			}
+			expect(t, r, args, n.want, "nothing was written")
+			s.wipe()
+		}
+	})
+}
