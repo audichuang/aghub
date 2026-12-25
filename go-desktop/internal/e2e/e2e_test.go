@@ -569,7 +569,11 @@ func TestImportFromGitAndUpdate(t *testing.T) {
 	}
 	w.Advance(time.Minute) // past the toast of the check
 	w.button(tr.T("apply"))
-	w.until("the new version", func() bool { return strings.Contains(w.read(master), "second version") })
+	w.until("the new version", func() bool {
+		// The update swaps the folder, so the file is gone for a moment.
+		b, _ := os.ReadFile(master)
+		return strings.Contains(string(b), "second version")
+	})
 	if got := statuses()["from-git"]; got != "upToDate" {
 		t.Errorf("after the update the CLI says %q", got)
 	}
