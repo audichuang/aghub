@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -92,7 +91,7 @@ func projectReads(d *agents.Descriptor) []string {
 		dirs = append(dirs, d.ProjectSkills.AlsoReads("")...)
 	}
 	if d.SkillsUniversal {
-		dirs = append(dirs, ".agents"+string(os.PathSeparator)+"skills")
+		dirs = append(dirs, ".agents/skills") // as Rust joins it, on Windows too
 	}
 	return slices.Compact(slices.DeleteFunc(dirs, func(dir string) bool { return dir == "" }))
 }

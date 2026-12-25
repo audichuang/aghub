@@ -228,10 +228,13 @@ func ask(t *testing.T, s *sandbox, base string, c apiCall) apiAnswer {
 		}
 		headers = append(headers, name+": "+value)
 	}
-	return apiAnswer{res.StatusCode, strings.Join(headers, "\n"), uuidText.ReplaceAllString(s.normalize(string(text)), "<UUID>")}
+	return apiAnswer{res.StatusCode, strings.Join(headers, "\n"), uuidText.ReplaceAllString(waitStatus.ReplaceAllString(s.normalize(string(text)), "$1)"), "<UUID>")}
 }
 
 var uuidText = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`)
+
+// waitStatus drops what only some Rust toolchains add to a printed exit status.
+var waitStatus = regexp.MustCompile(`(unix_wait_status\(\d+), "[^"]*"\)`)
 
 func runAPICase(t *testing.T, c apiCase) {
 	t.Helper()

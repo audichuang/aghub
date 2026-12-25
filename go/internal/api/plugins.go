@@ -181,6 +181,26 @@ type pluginView struct {
 	Scopes       []scopeView    `json:"scopes"`
 }
 
+// afterParts is path without its first n parts, its separators as written.
+func afterParts(path string, n int) string {
+	separators := "/"
+	if runtime.GOOS == "windows" {
+		separators = `/\`
+	}
+	rest := strings.Trim(path, separators)
+	for n > 0 {
+		end := strings.IndexAny(rest, separators)
+		if end < 0 {
+			return ""
+		}
+		if rest[:end] != "." {
+			n--
+		}
+		rest = strings.TrimLeft(rest[end:], separators)
+	}
+	return rest
+}
+
 // shortFolder is a folder as the answers name it: under ~, else its last three
 // parts.
 func shortFolder(path string) string {
@@ -192,7 +212,7 @@ func shortFolder(path string) string {
 		under := slices.DeleteFunc(split(home), func(p string) bool { return p == "." })
 		if len(parts) >= len(under) && slices.Equal(parts[:len(under)], under) &&
 			strings.HasPrefix(path, "/") == strings.HasPrefix(home, "/") {
-			return "~" + string(os.PathSeparator) + strings.Join(parts[len(under):], string(os.PathSeparator))
+			return "~" + string(os.PathSeparator) + afterParts(path, len(under))
 		}
 	}
 	if runtime.GOOS == "windows" && len(parts) > 0 && strings.HasSuffix(parts[0], ":") {
