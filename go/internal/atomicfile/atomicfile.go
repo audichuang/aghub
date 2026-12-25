@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -88,7 +89,7 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 			return err
 		}
 	}
-	return rename(name, path)
+	return paths.Rename(name, path)
 }
 
 // randomSuffix is six alphanumerics, the tempfile crate's shape.
@@ -187,7 +188,7 @@ func swapIn(target string, info fs.FileInfo, content []byte) error {
 	if err := overwrite(temp, content); err != nil {
 		return err
 	}
-	return rename(temp, target)
+	return paths.Rename(temp, target)
 }
 
 // inPlace keeps the old content in a file beside target until the new one is on
