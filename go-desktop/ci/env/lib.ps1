@@ -323,7 +323,7 @@ function HasRect($e) {
     if (-not $script:NoRects) {
         $script:NoRects = $true
         Check $false "UI Automation gives the app's elements a rectangle (all are 0,0,0,0 on this image)"
-        NotCovered 'what needs positions on screen' 'mouse clicks on controls, visible focus, contrast, text overlap, composition drawn inside the field and the place of the candidate window: the app gives UI Automation no rectangles here'
+        NotCovered 'what needs positions on screen (this build)' 'mouse clicks on controls, visible focus, contrast, text overlap, composition drawn inside the field and the place of the candidate window: the app gives UI Automation no rectangles here; the x64 job of this suite runs them on this image under emulation'
     }
     $false
 }
@@ -344,6 +344,32 @@ function ValueOf($e) {
 function Focused { [Windows.Automation.AutomationElement]::FocusedElement }
 # The value of the focused element, which must be a field.
 function Value { ValueOf (Focused) }
+
+# ---- the engine of the app as it ships today ----
+# A page in Edge, whose engine WebView2 is: the baseline for behaviour the native
+# app should share with the current one. The page reports in its title, which
+# starts with 'baseline:'.
+function WithEdge([string]$name, [string]$body, [scriptblock]$then) {
+    $edge = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft\Edge\Application\msedge.exe'
+    $page = Join-Path $Out "$name.html"
+    Set-Content -Encoding utf8 $page "<!doctype html><meta charset=utf-8><title>baseline:</title><body style='margin:0;font:20px Segoe UI'>$body"
+    $data = Join-Path $env:TEMP "edge-$([guid]::NewGuid().ToString('N'))"
+    $null = Start-Process $edge -ArgumentList "--app=$(([Uri]$page).AbsoluteUri)", "--user-data-dir=$data", '--no-first-run', '--no-default-browser-check', '--window-position=100,50', '--window-size=900,650'
+    try {
+        $find = {
+            foreach ($p in Get-Process msedge -ErrorAction SilentlyContinue) {
+                [Env.Win]::Windows($p.Id) | Where-Object { [Env.Win]::IsWindowVisible($_) -and [Env.Win]::Title($_) -like 'baseline:*' }
+            }
+        }
+        if (-not (Until { & $find } 40)) { throw 'the Edge window did not open' }
+        $hwnd = @(& $find)[0]
+        Front $hwnd
+        Start-Sleep -Seconds 2
+        & $then $hwnd
+    }
+    finally { Stop-Process -Name msedge -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+}
+function Reported($hwnd) { [Env.Win]::Title($hwnd) -replace '^baseline:', '' }
 
 # ---- the app and the stub API ----
 function StartStub {

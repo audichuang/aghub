@@ -142,4 +142,30 @@ Scenario 'folder dialog (MyGo call of the import panel, by folderpick.exe)' {
     }
     finally { if (-not $p.HasExited) { $p.Kill() } }
 }
+
+Scenario 'open file dialog (MyGo call of the import panel, by folderpick.exe -file)' {
+    $file = Join-Path $folder '中文 技能.zip'
+    Set-Content $file 'not opened, only chosen'
+    $stdout = Join-Path $Out 'filepick.stdout.log'
+    $p = Start-Process (Join-Path $Bin 'folderpick.exe') -ArgumentList '-file' -PassThru -RedirectStandardOutput $stdout -RedirectStandardError (Join-Path $Out 'filepick.stderr.log')
+    $null = $p.Handle
+    try {
+        if (-not (Until { DialogOf $p.Id } 30)) { throw 'no open file dialog opened' }
+        $dialog = DialogOf $p.Id
+        Start-Sleep -Seconds 2
+        Shot 'zh-open-dialog'
+        $names = DialogNames $dialog
+        Say "     open dialog '$([Env.Win]::Title($dialog))': $($names -join ' | ')"
+        if ($script:system) { Check (($names -join ' ') -match '開啟') 'the open file dialog is in Traditional Chinese' }
+        [void][Env.Win]::SetForegroundWindow($dialog)
+        Chord @(0x12) 0x4E # Alt+N: the file name field
+        Chord @(0x11) 0x41
+        Paste $file
+        KeyTap 0x0D 1500
+        Check ($p.WaitForExit(15000)) 'the open file dialog closed'
+        $got = "$(Get-Content -Raw -Encoding utf8 $stdout)".Trim()
+        Check ($got -ceq $file) "the chosen file is '$got'"
+    }
+    finally { if (-not $p.HasExited) { $p.Kill() } }
+}
 FinishSuite

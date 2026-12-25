@@ -82,28 +82,25 @@ function ControlComposes($ime, [string]$approach) {
     finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 }
 
-# What a plain text box keeps when another takes the focus while composing.
-function ControlFocusLoss($ime, [string]$approach) {
-    $file = Join-Path $Out "control-$($ime.name)-focus.txt"
-    Remove-Item $file -ErrorAction SilentlyContinue
-    $p = Start-Process pwsh -ArgumentList '-STA', '-NoProfile', '-File', "$PSScriptRoot/imecontrol.ps1", '-Out', $file -PassThru
-    try {
-        $find = { [Env.Win]::FindWindow([NullString]::Value, 'ime-control') }
-        if (-not (Until { (& $find) -ne [IntPtr]::Zero } 30)) { throw 'the control window did not open' }
-        $hwnd = & $find
-        Front $hwnd
-        $edits = (UiaRoot $hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new(
-                [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))
-        Click $edits[0]
+# What the current app's engine keeps when another field takes the focus while
+# composing: what "the same as today" is here. $null when it did not compose.
+function TodayFocusLoss($ime, [string]$approach) {
+    $page = "<input id=a autofocus style='display:block;width:100vw;height:60px;font-size:20px'><textarea style='display:block;width:100vw;height:70vh'></textarea>" +
+    "<script>const show = () => document.title = 'baseline:' + a.value; a.oninput = show; a.onblur = () => setTimeout(show, 300)</script>"
+    WithEdge "today-$($ime.name)" $page {
+        param($hwnd)
         UseInputMethod $hwnd $ime $approach
+        $r = FrameRect $hwnd
+        ClickAt ([int](($r.Left + $r.Right) / 2)) ($r.Top + 70)
         TypeKeys $ime.keys
-        Click $edits[1]
+        $during = Reported $hwnd
+        ClickAt ([int](($r.Left + $r.Right) / 2)) ($r.Bottom - 100)
         Start-Sleep -Seconds 1
-        $kept = if (Test-Path $file) { [string](Get-Content -Raw -Encoding utf8 $file) } else { '' }
-        Say "     a plain text box keeps '$kept' when the focus leaves while composing"
-        $kept
+        $kept = Reported $hwnd
+        WindowShot "today-$($ime.name)-focus" $hwnd
+        Say "     Edge holds '$during' while composing and keeps '$kept' when the focus leaves"
+        if ($during) { $kept }
     }
-    finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 }
 
 # Starts the app on the skills page with the input method on and the search
@@ -138,157 +135,177 @@ function CheckCandidates($hwnd, $before, $line, $skip, [string]$what) {
     Check ($near -and ($below -or $above)) "$what - the candidate window is next to the caret"
 }
 
-# Last of all: Windows 11's Bopomofo learns the chosen candidate and offers it
-# first from then on.
-function ChooseCase($ime, [string]$approach, [string]$id) {
-    Scenario "$id search: choosing a candidate" {
-        $app = ImeApp $ime "$id-choose" $approach
-        TypeKeys $ime.one
-        KeyTap $ime.commit 800
-        $first = Value
-        ClearField
-        TypeKeys $ime.one
-        foreach ($k in $ime.open) { KeyTap $k 500 }
-        WindowShot "$id-choose-open" $app.hwnd
-        TypeKeys $ime.pick
-        foreach ($k in $ime.pickEnd) { KeyTap $k 800 }
-        $second = Value
-        Check ((HasHan $first) -and (HasHan $second) -and $second -cne $first -and $second.Length -eq 1) "$id choose - candidate $($ime.pick) gives '$second', the first is '$first'"
+# The fields the cases run in. open: brings the field up, from the skills page.
+# prefix: a line the editor holds before the composition. away: gives the focus
+# to something else of the same page or dialog.
+$fields = @(
+    @{ name = 'search'; prefix = ''
+        open = { param($app) }
+        find = { param($app) SearchField $app.hwnd }
+        away = { param($app) Click (Find $app.hwnd (T 'skills') 'Button') } # the sidebar item of this page
     }
+    @{ name = 'dialog'; prefix = ''
+        open = { param($app) Click (Find $app.hwnd (T 'manageTags') 'Button') }
+        find = { param($app) Find $app.hwnd (T 'addTag') 'Edit' }
+        away = {
+            param($app) # the dialog's own surface above its field
+            $b = Box (Find $app.hwnd (T 'addTag') 'Edit')
+            ClickAt ($b.Left + 4) ([int]($b.Top - 20 * [Env.Win]::GetDpiForWindow($app.hwnd) / 96))
+        }
+    }
+    @{ name = 'multiline'; prefix = '第一行'
+        open = { param($app) GoTo $app.hwnd 'subAgents'; Click (Find $app.hwnd (T 'createSubAgent') 'Button'); Settle $app.hwnd }
+        find = { param($app) Find $app.hwnd (T 'subAgentInstruction') 'Edit' }
+        away = {
+            param($app)
+            $other = UiaAll $app.hwnd | Where-Object { (TypeOf $_) -eq 'Edit' -and $_.Current.Name -cne (T 'subAgentInstruction') } | Select-Object -Last 1
+            Click $other
+        }
+    }
+)
+
+# What the field holds, newlines as \n.
+function Held($app, $field) { (ValueOf (& $field.find $app)) -replace [string][char]13, '' }
+function Want($field, [string]$text) { if ($field.prefix) { "$($field.prefix)$([char]10)$text" } else { $text } }
+function Flat([string]$s) { $s -replace [string][char]10, '\n' }
+# Empties the field and writes its first line again.
+function Reset($field) {
+    ClearField
+    if ($field.prefix) { Paste $field.prefix; KeyTap 0x0D 500 }
+}
+# The app on the field, focused, with the input method on.
+function FieldApp($ime, $field, [string]$run, [string]$approach) {
+    ResetProfile
+    $app = StartApp $run
+    & $field.open $app
+    Click (& $field.find $app)
+    UseInputMethod $app.hwnd $ime $approach
+    Reset $field
+    $app
+}
+# The tags dialog has not taken what is in its field.
+function CheckNotSubmitted($app, $field, $ime, [string]$what) {
+    if ($field.name -ne 'dialog') { return }
+    $chip = (T 'removeTag') -replace '\{\{tag\}\}', $ime.enter
+    Check (-not (TryFind $app.hwnd $chip)) "$what - nothing is added to the tags"
 }
 
-function SearchCases($ime, [string]$approach, [string]$id) {
-    Scenario "$id search: composition inline, candidates, commit" {
-        $app = ImeApp $ime "$id-search" $approach
-        $field = SearchField $app.hwnd
-        $line = if (HasRect $field) { Box $field } else { Rect 0 0 0 0 }
+function FieldCases($ime, $field, [string]$approach, [string]$id) {
+    $case = "$id $($field.name)"
+    Scenario "$case - composition inline, candidates, commit" {
+        $app = FieldApp $ime $field "$id-$($field.name)-commit" $approach
+        $element = & $field.find $app
+        $box = if (HasRect $element) { Box $element } else { Rect 0 0 0 0 }
+        $s = [Env.Win]::GetDpiForWindow($app.hwnd) / 96
+        # The line of the caret: in the editor the second, under the first.
+        $line = if ($field.prefix) { Rect $box.Left ($box.Top + 20 * $s) $box.Right ($box.Top + 56 * $s) } else { $box }
         $empty = Grab (FrameRect $app.hwnd)
         TypeKeys $ime.keys
         $composing = Grab (FrameRect $app.hwnd)
-        $f = FrameRect $app.hwnd
-        $inField = Rect ($line.Left - $f.Left) ($line.Top - $f.Top) ($line.Right - $f.Left) ($line.Bottom - $f.Top)
-        $outside = PictureDiff $empty $composing $inField
-        $all = (PictureDiff $empty $composing).Count
-        Say "     while composing, the field's value is '$(Value)'"
-        $composing.Save((Join-Path $Out "$id-search-composing.png"))
-        if (-not $script:NoRects) { Check ($all - $outside.Count -gt 100) "$id search - the composition is drawn inside the field ($($all - $outside.Count) pixels)" }
-        Check ($null -ne (TryFind $app.hwnd 'dataviz')) "$id search - the composing keys do not filter the list"
+        $composing.Save((Join-Path $Out "$id-$($field.name)-composing.png"))
+        if (-not $script:NoRects) {
+            $f = FrameRect $app.hwnd
+            $outside = PictureDiff $empty $composing (Rect ($box.Left - $f.Left) ($box.Top - $f.Top) ($box.Right - $f.Left) ($box.Bottom - $f.Top))
+            $inside = (PictureDiff $empty $composing).Count - $outside.Count
+            Check ($inside -gt 100) "$case - the composition is drawn inside the field ($inside pixels)"
+        }
+        if ($field.name -eq 'search') { Check ($null -ne (TryFind $app.hwnd 'dataviz')) "$case - the composing keys do not filter the list" }
+        $skip = Rect $box.Left $box.Top $box.Right $line.Bottom
         if ($ime.open.Count) {
             foreach ($k in $ime.open) { KeyTap $k 500 }
-            CheckCandidates $app.hwnd $composing $line $line "$id-search"
+            CheckCandidates $app.hwnd $composing $line $skip "$id-$($field.name)"
             KeyTap 0x1B 500 # closes the candidates
         }
-        else { CheckCandidates $app.hwnd $empty $line $line "$id-search" }
+        else { CheckCandidates $app.hwnd $empty $line $skip "$id-$($field.name)" }
         $empty.Dispose(); $composing.Dispose()
         KeyTap $ime.commit 1000
-        $got = Value
-        Check ($got -ceq $ime.word) "$id search - committed text is '$got', want '$($ime.word)'"
-        Check (Until { -not (TryFind $app.hwnd 'dataviz') } 5) "$id search - the committed text filters the list"
-        WindowShot "$id-search-committed" $app.hwnd
+        $got = Held $app $field
+        Check ($got -ceq (Want $field $ime.word)) "$case - committed text is '$(Flat $got)'"
+        if ($field.name -eq 'search') { Check (Until { -not (TryFind $app.hwnd 'dataviz') } 5) "$case - the committed text filters the list" }
+        CheckNotSubmitted $app $field $ime "$case commit"
+        WindowShot "$id-$($field.name)-committed" $app.hwnd
     }
-    Scenario "$id search: Backspace" {
-        $null = ImeApp $ime "$id-backspace" $approach
+    Scenario "$case - Backspace" {
+        $app = FieldApp $ime $field "$id-$($field.name)-backspace" $approach
         TypeKeys $ime.keys
         foreach ($i in 1..$ime.backs) { KeyTap 0x08 300 }
         KeyTap $ime.commit 800
-        $got = Value
-        Check ($got -ceq $ime.afterBack) "$id backspace - '$got' after $($ime.backs) Backspace in the composition, want '$($ime.afterBack)'"
+        $got = Held $app $field
+        Check ($got -ceq (Want $field $ime.afterBack)) "$case - '$(Flat $got)' after $($ime.backs) Backspace in the composition"
     }
-    Scenario "$id search: Esc" {
-        $app = ImeApp $ime "$id-esc" $approach
+    Scenario "$case - Esc while composing" {
+        $app = FieldApp $ime $field "$id-$($field.name)-esc" $approach
         TypeKeys $ime.keys
-        foreach ($i in 1..3) { KeyTap 0x1B 400; Say "     after Esc $i the value is '$(Value)'" }
-        $got = Value
-        Check ($got -ceq '') "$id esc - Esc leaves nothing of the composition: '$got'"
-        Check ([Env.Win]::IsWindowVisible($app.hwnd) -and (TypeOf (Focused)) -eq 'Edit') "$id esc - the field keeps the focus: $(Label (Focused))"
-        TypeKeys $ime.keys; KeyTap $ime.commit 800
-        Check ((Value) -ceq $ime.word) "$id esc - composing again gives '$(Value)'"
-    }
-    Scenario "$id search: focus change while composing" {
-        $app = ImeApp $ime "$id-focus" $approach
-        $field = SearchField $app.hwnd
-        TypeKeys $ime.keys
-        Click (Find $app.hwnd (T 'skills') 'Button') # the sidebar item of this page
-        WindowShot "$id-focus-left" $app.hwnd
-        $kept = ValueOf (SearchField $app.hwnd)
-        Say "     the field holds '$kept' after the focus left"
-        # Or what a plain Windows text box keeps of it.
-        Check ($kept -ceq '' -or $kept -ceq $ime.word -or $kept -ceq $ime.enter -or $kept -ceq $script:native) "$id focus - leaving keeps or drops the composition whole: '$kept'"
-        Click (SearchField $app.hwnd)
-        ClearField
-        TypeKeys $ime.keys; KeyTap $ime.commit 800
-        Check ((Value) -ceq $ime.word) "$id focus - nothing of the old composition is left: '$(Value)'"
-    }
-}
-
-# The tags dialog: Enter adds the tag, Esc closes it, neither while composing.
-function DialogCases($ime, [string]$approach, [string]$id) {
-    Scenario "$id dialog: Enter and Esc while composing" {
-        $app = ImeApp $ime "$id-dialog" $approach
-        Click (Find $app.hwnd (T 'manageTags') 'Button')
-        $field = Find $app.hwnd (T 'addTag') 'Edit'
-        Click $field
-        $line = Box $field
-        $empty = Grab (FrameRect $app.hwnd)
-        TypeKeys $ime.keys
-        if ($ime.open.Count) {
-            $composing = Grab (FrameRect $app.hwnd)
-            foreach ($k in $ime.open) { KeyTap $k 500 }
-            CheckCandidates $app.hwnd $composing $line $line "$id-dialog"
-            $composing.Dispose()
-            KeyTap 0x1B 500
-        }
-        else { CheckCandidates $app.hwnd $empty $line $line "$id-dialog" }
-        $empty.Dispose()
         KeyTap 0x1B 500
-        Check ($null -ne (TryFind $app.hwnd (T 'addTag') 'Edit')) "$id dialog - Esc while composing leaves the dialog open"
-        foreach ($i in 1..2) { if ((TryFind $app.hwnd (T 'addTag') 'Edit') -and (Value) -ne '') { KeyTap 0x1B 500 } }
-        if (-not (TryFind $app.hwnd (T 'addTag') 'Edit')) { throw 'Esc closed the dialog while there was text' }
-        ClearField
+        Check ($null -ne (TryFind $app.hwnd (& $field.find $app).Current.Name 'Edit')) "$case - the first Esc leaves the field's page or dialog open"
+        # Bopomofo takes a second Esc for what is left of the composition.
+        foreach ($i in 1..2) { if ((Held $app $field) -cne (Want $field '')) { KeyTap 0x1B 400 } }
+        $got = Held $app $field
+        Check ($got -ceq (Want $field '')) "$case - Esc leaves nothing of the composition: '$(Flat $got)'"
+        Check ((TypeOf (Focused)) -eq 'Edit') "$case - the field keeps the focus: $(Label (Focused))"
+        TypeKeys $ime.keys; KeyTap $ime.commit 800
+        Check ((Held $app $field) -ceq (Want $field $ime.word)) "$case - composing again after Esc gives '$(Flat (Held $app $field))'"
+        if ($field.name -eq 'dialog') {
+            Reset $field
+            KeyTap 0x1B 800
+            Check ($null -eq (TryFind $app.hwnd (T 'addTag') 'Edit')) "$case - Esc without a composition closes it"
+        }
+    }
+    Scenario "$case - Enter while composing" {
+        $app = FieldApp $ime $field "$id-$($field.name)-enter" $approach
         TypeKeys $ime.keys
         KeyTap 0x0D 1000
-        $chip = (T 'removeTag') -replace '\{\{tag\}\}', $ime.enter
-        $got = Value
-        Check ($got -ceq $ime.enter -and -not (TryFind $app.hwnd $chip)) "$id dialog - Enter while composing takes the text and submits nothing: '$got'"
-        WindowShot "$id-dialog-composed" $app.hwnd
-        # The same key submits once nothing is composing, so the check above can fail.
-        KeyTap 0x0D 1000
-        Check ($null -ne (TryFind $app.hwnd $chip)) "$id dialog - a second Enter adds the tag"
-        WindowShot "$id-dialog-added" $app.hwnd
-        KeyTap 0x1B 800
-        Check ($null -eq (TryFind $app.hwnd (T 'addTag') 'Edit')) "$id dialog - Esc without a composition closes it"
+        $got = Held $app $field
+        Check ($got -ceq (Want $field $ime.enter)) "$case - Enter while composing takes the text and does nothing else: '$(Flat $got)'"
+        CheckNotSubmitted $app $field $ime "$case Enter"
+        WindowShot "$id-$($field.name)-entered" $app.hwnd
+        # The same key acts once nothing is composing, so the check above can fail.
+        if ($field.name -eq 'dialog') {
+            KeyTap 0x0D 1000
+            $chip = (T 'removeTag') -replace '\{\{tag\}\}', $ime.enter
+            Check ($null -ne (TryFind $app.hwnd $chip)) "$case - a second Enter adds the tag"
+        }
+        if ($field.name -eq 'multiline') {
+            KeyTap 0x0D 800
+            Check ((Held $app $field) -ceq "$(Want $field $ime.enter)$([char]10)") "$case - a second Enter breaks the line"
+        }
+    }
+    Scenario "$case - focus change while composing" {
+        $app = FieldApp $ime $field "$id-$($field.name)-focus" $approach
+        # The away click of the dialog needs a position.
+        if ($field.name -eq 'dialog' -and $script:NoRects) { return }
+        TypeKeys $ime.keys
+        & $field.away $app
+        Start-Sleep -Seconds 1
+        WindowShot "$id-$($field.name)-focus-left" $app.hwnd
+        Check ((Id (Focused)) -ne (Id (& $field.find $app))) "$case - the focus left the field"
+        $kept = Held $app $field
+        if ($null -eq $script:today) { NotCovered "$case - what stays after the focus leaves" "Edge, the baseline, did not compose; the field holds '$(Flat $kept)'" }
+        else { Check ($kept -ceq (Want $field $script:today)) "$case - leaving keeps '$(Flat $kept)', the current app's engine keeps '$($script:today)'" }
+        Click (& $field.find $app)
+        Reset $field
+        TypeKeys $ime.keys; KeyTap $ime.commit 800
+        Check ((Held $app $field) -ceq (Want $field $ime.word)) "$case - nothing of the old composition is left: '$(Flat (Held $app $field))'"
     }
 }
 
-function MultiLineCases($ime, [string]$approach, [string]$id) {
-    Scenario "$id multi-line editor" {
-        $app = ImeApp $ime "$id-multiline" $approach
-        GoTo $app.hwnd 'subAgents'
-        Click (Find $app.hwnd (T 'createSubAgent') 'Button')
-        Settle $app.hwnd
-        $field = Find $app.hwnd (T 'subAgentInstruction') 'Edit'
-        Click $field
-        $box = if (HasRect $field) { Box $field } else { Rect 0 0 0 0 }
-        Paste '第一行'
-        KeyTap 0x0D 500
-        $s = [Env.Win]::GetDpiForWindow($app.hwnd) / 96
-        # The second line: below the first, within two lines of the top.
-        $line = Rect $box.Left ($box.Top + 20 * $s) $box.Right ($box.Top + 56 * $s)
-        $before = Grab (FrameRect $app.hwnd)
-        TypeKeys $ime.keys
-        if ($ime.open.Count) {
-            $before.Dispose()
-            $before = Grab (FrameRect $app.hwnd)
-            foreach ($k in $ime.open) { KeyTap $k 500 }
-        }
-        CheckCandidates $app.hwnd $before $line (Rect $box.Left $box.Top $box.Right $line.Bottom) "$id-multiline"
-        $before.Dispose()
-        if ($ime.open.Count) { KeyTap 0x1B 500 }
-        KeyTap $ime.commit 1000
-        $got = (Value) -replace [string][char]13, ''
-        $want = "第一行$([char]10)$($ime.word)"
-        Check ($got -ceq $want) "$id multi-line - the editor holds '$($got -replace [string][char]10, '\n')'"
-        WindowShot "$id-multiline" $app.hwnd
+# Last of all: Windows 11's Bopomofo learns the chosen candidate and offers it
+# first from then on.
+function ChooseCase($ime, $field, [string]$approach, [string]$id) {
+    Scenario "$id $($field.name) - choosing a candidate" {
+        $app = FieldApp $ime $field "$id-$($field.name)-choose" $approach
+        TypeKeys $ime.one
+        KeyTap $ime.commit 800
+        $first = Held $app $field
+        Reset $field
+        TypeKeys $ime.one
+        foreach ($k in $ime.open) { KeyTap $k 500 }
+        WindowShot "$id-$($field.name)-choose-open" $app.hwnd
+        TypeKeys $ime.pick
+        foreach ($k in $ime.pickEnd) { KeyTap $k 800 }
+        $second = Held $app $field
+        $one = (Want $field '').Length + 1
+        Check ((HasHan $first) -and (HasHan $second) -and $second -cne $first -and $second.Length -eq $one) "$id $($field.name) - candidate $($ime.pick) gives '$(Flat $second)', the first is '$(Flat $first)'"
     }
 }
 
@@ -341,18 +358,16 @@ foreach ($ime in $imes) {
     }
     $working = $script:found
     if (-not $working) { continue }
-    $script:native = $null
-    Scenario "$($ime.name): a plain text box losing the focus while composing" { $script:native = ControlFocusLoss $ime $working }
+    $script:today = $null
+    Scenario "$($ime.name): the current app's engine losing the focus while composing" { $script:today = TodayFocusLoss $ime $working }
     foreach ($scale in 100, 150) {
         $id = "$($ime.name)-$scale"
         if (-not (SetScale $scale)) { Check $false "$id - scaling $scale% did not apply"; continue }
-        SearchCases $ime $working $id
-        DialogCases $ime $working $id
-        MultiLineCases $ime $working $id
+        foreach ($field in $fields) { FieldCases $ime $field $working $id }
     }
     foreach ($scale in 100, 150) {
         $id = "$($ime.name)-$scale"
-        if (SetScale $scale) { ChooseCase $ime $working $id }
+        if (SetScale $scale) { foreach ($field in $fields) { ChooseCase $ime $field $working $id } }
     }
     [void](SetScale 100)
 }

@@ -113,6 +113,16 @@ function TabWalk($app, [string]$where, $inside) {
     Check ($problems.Count -eq 0) "$where - Tab walk ($($visited.Count) stops): $(if ($problems.Count) { @($problems | Select-Object -Unique) -join '; ' } else { 'clean' })"
 }
 
+# What a screen reader does to press a control, whichever way it offers.
+function Invoke($e) {
+    $p = $null
+    if ($e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
+    elseif ($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
+    elseif ($e.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $p.Expand() }
+    else { throw "$(Label $e) cannot be invoked" }
+    Start-Sleep -Milliseconds 800
+}
+
 # Sidebar item, then the tab of the settings page.
 function OpenPage($hwnd, $page) {
     GoTo $hwnd $page.nav
@@ -221,8 +231,54 @@ foreach ($d in $dialogs) {
         else { Check ($left.Count -eq 0) "$($d.id) - Esc closes it ($($left.Count) focusable elements left)" }
         $now = Focused
         Check ((Id $now) -eq $opened -or $now.Current.Name -ceq $name) "$($d.id) - focus returns to '$name': $(Label $now)"
+        if ($left.Count -eq 0) {
+            $shown = @{}
+            foreach ($e in (UiaAll $app.hwnd)) { $shown[(Id $e)] = $true }
+            Invoke (Find $app.hwnd $name 'Button')
+            Settle $app.hwnd
+            $count = @(UiaAll $app.hwnd | Where-Object { -not $shown[(Id $_)] }).Count
+            Check ($count -ge 2) "$($d.id) - invoking it through UI Automation opens it ($count elements)"
+        }
     }
 }
+
+# The forms behind the add menus and the edit buttons, which take the page's
+# place. open opens, item is then invoked in the menu that opened.
+$forms = @(
+    @{ id = 'skill-create'; nav = 'skills'; open = 'addSkill'; item = 'createCustomSkill' }
+    @{ id = 'skill-import-file'; nav = 'skills'; open = 'addSkill'; item = 'importFromFile' }
+    @{ id = 'skill-import-remote'; nav = 'skills'; open = 'addSkill'; item = 'importRemoteSource' }
+    @{ id = 'mcp-create'; nav = 'mcpServers'; open = 'addMcpServer'; item = 'manualCreation' }
+    @{ id = 'mcp-import-json'; nav = 'mcpServers'; open = 'addMcpServer'; item = 'importFromJson' }
+    @{ id = 'mcp-edit'; nav = 'mcpServers'; open = 'editTooltip' }
+    @{ id = 'subagent-create'; nav = 'subAgents'; open = 'createSubAgent' }
+    @{ id = 'subagent-edit'; nav = 'subAgents'; select = 'code-reviewer'; open = 'editSubAgent' }
+)
+
+foreach ($d in $forms) {
+    Scenario "form $($d.id)" {
+        ResetProfile
+        $app = StartApp "form-$($d.id)"
+        OpenPage $app.hwnd $d
+        if ($d.select) { Click (Find $app.hwnd $d.select 'ListItem'); Settle $app.hwnd }
+        $before = @{}
+        foreach ($e in (UiaAll $app.hwnd)) { $before[(Id $e)] = $true }
+        Invoke (Find $app.hwnd (T $d.open) 'Button')
+        Settle $app.hwnd
+        if ($d.item) {
+            Invoke (Find $app.hwnd (T $d.item) 'MenuItem')
+            Settle $app.hwnd
+        }
+        $new = @(UiaAll $app.hwnd | Where-Object { -not $before[(Id $_)] })
+        WindowShot "form-$($d.id)" $app.hwnd
+        if ($new | Where-Object { $_.Current.Name -match 'Not ported yet' }) { NotCovered "form $($d.id)" 'it says "Not ported yet" in this build'; return }
+        if ($new.Count -lt 2) { throw "invoking it opened nothing" }
+        Check $true "$($d.id) - invoking it opens the form ($($new.Count) elements)"
+        ScanTree $new "$($d.id) form"
+        TabWalk $app "$($d.id) form"
+    }
+}
+NotCovered 'inference provider forms' 'the page says "Not ported yet" in this build'
 
 # Every line of text on screen keeps its contrast (WCAG's 3:1 of large text).
 function CheckContrast($hwnd, [string]$where) {
@@ -301,25 +357,45 @@ Scenario 'high contrast theme' {
     finally { [void](ContrastTheme $false) }
 }
 
+# How high a line of 20 px text is on screen in the current app's engine.
+function EngineLine([string]$name) {
+    $body = "<span id=a>Text</span><script>document.title = 'baseline:' + Math.round(a.getBoundingClientRect().height * devicePixelRatio)</script>"
+    WithEdge $name $body { param($hwnd) [double](Reported $hwnd) }
+}
+
 Scenario 'text size 200%' {
     $key = 'HKCU:\Software\Microsoft\Accessibility'
     if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null }
-    function TitleHeight($hwnd) { $b = Box (Find $hwnd (T 'subAgents') 'Button'); $t = (UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and $_.Current.Name -ceq 'anthropics/skills' } | Select-Object -First 1); if ($t) { $x = Box $t; $x.Bottom - $x.Top } else { $b.Bottom - $b.Top } }
+    function TextHeight($hwnd) {
+        $t = UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and $_.Current.Name -ceq 'anthropics/skills' } | Select-Object -First 1
+        if (-not $t) { throw "no text 'anthropics/skills' to measure" }
+        $b = Box $t; $b.Bottom - $b.Top
+    }
+    $engine = EngineLine 'engine-text-100'
     ResetProfile
     $app = StartApp 'text-100'
     if ($script:NoRects) { return }
-    $small = TitleHeight $app.hwnd
+    $small = TextHeight $app.hwnd
     StopApp $app
     try {
         Set-ItemProperty $key TextScaleFactor 200 -Type DWord
-        foreach ($page in $pages | Where-Object { $shown -contains $_.id }) {
-            ResetProfile
-            $app = StartApp "text-200-$($page.id)"
-            OpenPage $app.hwnd $page
-            WindowShot "text-200-$($page.id)" $app.hwnd
-            CheckOverlap $app.hwnd "text 200% $($page.id)"
-            if ($page.id -eq 'skills') { Observe "a line of text is $small px high at 100% and $(TitleHeight $app.hwnd) px at the Windows text size 200%" }
-            StopApp $app
+        $engineRatio = (EngineLine 'engine-text-200') / $engine
+        ResetProfile
+        $app = StartApp 'text-200'
+        $large = TextHeight $app.hwnd
+        StopApp $app
+        $ratio = $large / $small
+        Check ([Math]::Abs($ratio - $engineRatio) -lt 0.25) "the text follows the Windows text size as the current app's engine does: a line is $small px at 100% and $large px at 200% (x$([Math]::Round($ratio, 2))), the engine's x$([Math]::Round($engineRatio, 2))"
+        if ($ratio -lt 1.5) { NotCovered 'overlap of texts at 200% text size' 'the app did not enlarge its text, so there is nothing to lie on anything' }
+        else {
+            foreach ($page in $pages | Where-Object { $shown -contains $_.id }) {
+                ResetProfile
+                $app = StartApp "text-200-$($page.id)"
+                OpenPage $app.hwnd $page
+                WindowShot "text-200-$($page.id)" $app.hwnd
+                CheckOverlap $app.hwnd "text 200% $($page.id)"
+                StopApp $app
+            }
         }
     }
     finally { Remove-ItemProperty $key TextScaleFactor -ErrorAction SilentlyContinue }
