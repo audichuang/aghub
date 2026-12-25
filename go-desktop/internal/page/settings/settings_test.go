@@ -636,6 +636,9 @@ func TestScheduleIsSwitched(t *testing.T) {
 	s.until("on", func() bool { return s.switched("定期檢查 skill 更新") })
 	s.named(ui.RoleSwitch, "定期檢查 skill 更新")
 	s.shows("已關閉定期 skill 檢查")
+	// The toast comes before the schedule is read again, and a press on the
+	// stale switch asks to turn it off once more.
+	s.until("off", func() bool { return !s.switched("定期檢查 skill 更新") })
 
 	host.set(func() { host.setErr = errors.New("systemctl failed") })
 	s.named(ui.RoleSwitch, "定期檢查 skill 更新")
