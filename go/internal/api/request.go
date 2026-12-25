@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/jsonc"
@@ -265,6 +266,10 @@ func field(name string, t *jsonc.Type) jsonc.Field { return jsonc.Field{Name: na
 
 var errData error = statusError(http.StatusUnprocessableEntity)
 
+// parsing lets one body be parsed at a time: many at the size limit would
+// otherwise multiply the peak memory. Parsing waits for nothing else.
+var parsing sync.Mutex
+
 // decode reads the JSON body as t: 413 over the limit, 400 when it is not
 // JSON, 422 when it is the wrong shape.
 func (r *request) decode(t *jsonc.Type) (*jsonc.Object, error) {
@@ -275,7 +280,11 @@ func (r *request) decode(t *jsonc.Type) (*jsonc.Object, error) {
 	case r.bodyErr != nil || validUTF8(r.body) != nil:
 		return nil, statusError(http.StatusBadRequest)
 	}
-	return decodeJSON(r.body, t)
+	body := r.body
+	r.body = nil // not kept while the mutation waits for its lock
+	parsing.Lock()
+	defer parsing.Unlock()
+	return decodeJSON(body, t)
 }
 
 func decodeJSON(data []byte, t *jsonc.Type) (*jsonc.Object, error) {

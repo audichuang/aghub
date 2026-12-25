@@ -193,7 +193,12 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if method != http.MethodGet {
-		req.body, req.bodyErr = io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
+		// In one piece when the length is known: growing leaves the body's size
+		// in garbage several times over.
+		size := min(max(r.ContentLength, 0), bodyLimit) + bytes.MinRead
+		text := bytes.NewBuffer(make([]byte, 0, size))
+		_, req.bodyErr = text.ReadFrom(http.MaxBytesReader(w, r.Body, bodyLimit))
+		req.body = text.Bytes()
 	}
 	reply, err := serve(req)
 	if err != nil {
