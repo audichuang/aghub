@@ -52,6 +52,11 @@ func main() {
 	run(".", "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", goBin, "./cmd/aghub-cli")
 	restBin := strings.Replace(goBin, "aghub-go", "aghub-rest", 1)
 	run(".", "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", restBin, "./ci/memory/restcli")
+	// Experiment: the first launch of a new binary is scanned by Defender.
+	if os.Getenv("AGHUB_MEMORY_WARMUP") != "" {
+		run(".", goBin, "--version")
+		run(".", restBin, "--version")
+	}
 	type build struct{ label, path string }
 	bins, restBins := []build{{"go", goBin}}, []build{{"go", restBin}}
 	// The Windows oracle takes the home from the OS, so only a disposable runner

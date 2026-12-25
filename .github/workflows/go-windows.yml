@@ -143,15 +143,18 @@ jobs:
                   if-no-files-found: error
                   retention-days: 7
 
-    # Temporary: what of the peak is Defender, and does a soft heap limit help?
+    # Temporary: what of the peak is Defender, and what lowers it?
     memprobe:
-        name: Memory probe ${{ matrix.defender }}
+        name: Memory probe ${{ matrix.setting }}
         runs-on: windows-2025
-        timeout-minutes: 25
+        timeout-minutes: 30
         strategy:
             fail-fast: false
             matrix:
-                defender: ["image", "on"]
+                setting:
+                    - "GOGC=100 AGHUB_MEMORY_WARMUP=1"
+                    - "GOMEMLIMIT=40MiB"
+                    - "GOMEMLIMIT=40MiB AGHUB_MEMORY_WARMUP=1"
         steps:
             - uses: actions/checkout@v6
             - uses: actions/setup-go@v7
@@ -159,7 +162,6 @@ jobs:
                   go-version: ${{ env.GO_VERSION }}
                   cache: false
             - name: Defender on
-              if: matrix.defender == 'on'
               shell: pwsh
               run: ./go/ci/windows-defender.ps1
             - name: Fetch the Rust oracle
@@ -167,14 +169,14 @@ jobs:
               run: |
                   bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
                   echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: Measure with the default collector, a soft limit and a lower GOGC
+            - name: Two measurements
               working-directory: go
               shell: bash
               run: |
-                  for setting in GOGC=100 GOGC=100 GOMEMLIMIT=40MiB GOMEMLIMIT=40MiB GOGC=20 GOGC=20; do
+                  for _ in 1 2; do
                       rm -rf "$USERPROFILE/.claude" "$USERPROFILE/.aghub" "$USERPROFILE/.agents"
-                      echo "== $setting"
-                      env "$setting" go run ./ci/memory || true
+                      echo "== ${{ matrix.setting }}"
+                      env ${{ matrix.setting }} go run ./ci/memory || true
                   done
 
     # Proves that the three machines of each environment ran everything once.
