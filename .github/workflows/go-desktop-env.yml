@@ -6,7 +6,7 @@ name: Go desktop environments
 
 on:
     push:
-        branches: ["main", "go-win-ui-env"]
+        branches: ["main"]
         paths: ["go-desktop/**", ".github/workflows/go-desktop-env.yml"]
     pull_request:
         branches: ["main"]
