@@ -623,11 +623,12 @@ try {
         $was = Get-Content -Raw $hosts
         try {
             Set-SystemProxy @{}
+            Stop-Service W3SVC, WAS -Force # the image's web server has port 80
             Add-Content $hosts "`n127.0.0.1 wpad"
             netsh interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=80 connectaddress=127.0.0.1 connectport=$(($proxy -split ':')[1]) | Out-Null
             Set-Connections HKCU 9 ''
-            Restart-Service WinHttpAutoProxySvc -Force -ErrorAction Continue
-            Write-Host (Invoke-WebRequest -NoProxy http://wpad/wpad.dat).StatusCode
+            $served = Invoke-WebRequest -NoProxy http://wpad/wpad.dat
+            Assert ($served.RawContent.Contains('FindProxyForURL')) 'something else answers for wpad'
             Set-Policy @{ Block = @('api.github.com'); Git = 'refuse' }
             Write-Host (Invoke-Aghub 'doctor --network').Out
             Test-Lifecycle
