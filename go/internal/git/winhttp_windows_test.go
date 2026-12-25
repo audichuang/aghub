@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -17,6 +18,8 @@ import (
 // Windows' stack through a plain proxy; that it signs in is up to
 // ci/windows-network.ps1, which has a proxy that asks for it.
 func TestWinHTTP(t *testing.T) {
+	var mu sync.Mutex
+	var offered []string
 	big := bytes.Repeat([]byte("0123456789abcdef"), 1<<16)
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -25,6 +28,12 @@ func TestWinHTTP(t *testing.T) {
 		case "/moved":
 			http.SetCookie(w, &http.Cookie{Name: "a", Value: "b"})
 			http.Redirect(w, r, "/big", http.StatusFound)
+		case "/sign-in":
+			mu.Lock()
+			offered = append(offered, r.Header.Get("Authorization"))
+			mu.Unlock()
+			w.Header()["Www-Authenticate"] = []string{"Negotiate", "NTLM"}
+			w.WriteHeader(http.StatusUnauthorized)
 		case "/hang":
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
@@ -56,6 +65,11 @@ func TestWinHTTP(t *testing.T) {
 	}
 	if res, err = send(t.Context(), "GET", "/moved"); err != nil || res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/big" {
 		t.Errorf("redirect: %+v %v", res, err)
+	}
+	// A name without a dot is the intranet to Windows, which signs in there by itself.
+	intranet, _ := http.NewRequest("GET", "http://intranet/sign-in", nil)
+	if res, err = systemSignIn(intranet, at); err != nil || res.StatusCode != http.StatusUnauthorized || len(offered) != 1 || offered[0] != "" {
+		t.Errorf("a web server was offered the user: %q %+v %v", offered, res, err)
 	}
 	if res, err = send(t.Context(), "HEAD", "/a%2Fb?c=d%20e"); err != nil || res.StatusCode != http.StatusTeapot ||
 		res.Header.Get("Seen") != "HEAD http://host.example/a%2Fb?c=d%20e Basic abc" {
@@ -104,13 +118,21 @@ func TestPACScript(t *testing.T) {
 	if served == 0 {
 		t.Error("the script was never read")
 	}
+	// With nothing to detect, the script that is named still counts.
+	settings.Detect = true
+	start := time.Now()
+	target, _ := url.Parse("https://github.com")
+	if got, err := systemProxyFor(settings, target); err != nil || got == nil || got.Host != "proxy.example:3128" {
+		t.Errorf("detecting: %v %v", got, err)
+	}
+	t.Logf("detecting took %s", time.Since(start))
+	settings.Detect = false
 	// Without a script the other settings hold, and the reason can be told.
 	settings.PAC = "http://127.0.0.1:1/none.pac"
-	target, _ := url.Parse("https://github.com")
 	if got, err := systemProxyFor(settings, target); err != nil || got == nil || got.Host != "static.example:1" {
 		t.Errorf("no script: %v %v", got, err)
 	}
-	if _, err := pacProxy(settings.PAC, target); err == nil {
+	if _, err := pacProxy(settings, target); err == nil {
 		t.Error("no error for a script that is not there")
 	}
 }
