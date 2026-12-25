@@ -78,7 +78,8 @@ func (m *Model) openInEditor(path string) {
 	m.changed()
 	shown, editor, client := m.detailPath, api.CodeEditorType(m.editor), m.api
 	go func() {
-		// React says nothing when this fails.
+		// React says nothing when this fails. On Windows it does for VS Code,
+		// installed as code.cmd, so the window says why.
 		if err := client.OpenWithEditor(context.Background(), path, editor); err != nil {
 			m.update(func() {
 				if m.detailPath == shown {

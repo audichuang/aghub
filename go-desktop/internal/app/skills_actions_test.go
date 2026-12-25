@@ -326,6 +326,17 @@ func TestOpenInEditor(t *testing.T) {
 	a.sees("editor is gone")
 }
 
+// The route answers 200 when no editor could be started.
+func TestOpenInEditorFailure(t *testing.T) {
+	a := openActions(t, nil,
+		ok("GET", "integrations/code-editors", "code-editors"),
+		answer("POST", "integrations/open-with-editor", "Failed to open editor: program not found"),
+	)
+	a.quiet()
+	a.press(zh.T("editInEditor"))
+	a.sees("program not found")
+}
+
 func TestMigrate(t *testing.T) {
 	preview := ok("POST", "skills/repair", "repair-preview")
 	a := openActions(t, nil, preview)
@@ -387,6 +398,11 @@ func TestLastCheckPath(t *testing.T) {
 	home := func() (string, error) { return "/h", nil }
 	none := func() (string, error) { return "", errors.New("no home") }
 	env := func(set map[string]string) func(string) string { return func(k string) string { return set[k] } }
+	// Absolute on the host: "/x" is not on Windows.
+	xdg, err := filepath.Abs("/x")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		goos string
 		env  map[string]string
@@ -395,7 +411,7 @@ func TestLastCheckPath(t *testing.T) {
 	}{
 		{"darwin", nil, home, "/h/Library/Application Support/aghub"},
 		{"linux", nil, home, "/h/.local/share/aghub"},
-		{"linux", map[string]string{"XDG_DATA_HOME": "/x"}, home, "/x/aghub"},
+		{"linux", map[string]string{"XDG_DATA_HOME": xdg}, home, xdg + "/aghub"},
 		{"windows", map[string]string{"APPDATA": "/roaming"}, home, "/roaming/aghub"},
 		{"linux", map[string]string{"AGHUB_DATA_DIR": "/d"}, home, "/d"},
 		{"linux", nil, none, ""},

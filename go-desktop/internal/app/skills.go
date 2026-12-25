@@ -4,9 +4,7 @@ package app
 // actions on a skill.
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
+	"context"
 	"net/url"
 	"slices"
 
@@ -273,39 +271,14 @@ func (m *Model) toggleStar(name string) {
 func (m *Model) openFolder(skillPath string) {
 	m.actionErr = nil
 	m.changed()
-	shown := m.detailPath
+	shown, client := m.detailPath, m.api
 	go func() {
-		if why := m.postOpen(skillPath); why != "" {
+		if err := client.OpenSkillFolder(context.Background(), skillPath); err != nil {
 			m.update(func() {
 				if m.detailPath == shown {
-					m.actionErr = &failure{m.t.T("openFolder"), why, func() { m.openFolder(skillPath) }}
+					m.actionErr = &failure{m.t.T("openFolder"), reason(err), func() { m.openFolder(skillPath) }}
 				}
 			})
 		}
 	}()
-}
-
-// postOpen returns why skills/open did not work, "" when it did. It reads the
-// body itself: the route answers 200 with the reason as text when it fails
-// (Rocket's Result<(), String>), so the status says nothing.
-func (m *Model) postOpen(skillPath string) string {
-	body, err := json.Marshal(map[string]string{"skill_path": skillPath})
-	if err != nil {
-		return err.Error()
-	}
-	res, err := m.api.HTTP.Post(m.api.Base+"/skills/open", "application/json", bytes.NewReader(body))
-	if err != nil {
-		return reason(err)
-	}
-	defer res.Body.Close()
-	text, err := io.ReadAll(io.LimitReader(res.Body, 4<<10))
-	switch {
-	case err != nil:
-		return err.Error()
-	case len(text) > 0:
-		return string(text)
-	case res.StatusCode >= 300:
-		return res.Status
-	}
-	return ""
 }
