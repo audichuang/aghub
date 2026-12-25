@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -70,12 +71,13 @@ func viewMCPs(servers []model.McpServer) []mcpView {
 // ── bodies ──────────────────────────────────────────────────────────────────
 
 var (
-	jsonMap      = &jsonc.Type{Kind: jsonc.Map}
-	optMap       = &jsonc.Type{Kind: jsonc.Map, Optional: true}
+	// A transport is judged as soon as it has been read, as serde does.
+	rawTransport = &jsonc.Type{Kind: jsonc.Raw, Check: checkShape}
+	optTransport = &jsonc.Type{Kind: jsonc.Raw, Optional: true, Check: checkShape}
 	optStringMap = &jsonc.Type{Kind: jsonc.Map, Optional: true, Elem: jsonString}
 
-	createType = object("CreateMcpRequest", field("name", jsonString), field("transport", jsonMap), field("timeout", optU64))
-	updateType = object("UpdateMcpRequest", field("name", optString), field("transport", optMap),
+	createType = object("CreateMcpRequest", field("name", jsonString), field("transport", rawTransport), field("timeout", optU64))
+	updateType = object("UpdateMcpRequest", field("name", optString), field("transport", optTransport),
 		field("enabled", optBool), field("timeout", optU64))
 	batchType = object("BatchCreateMcpRequest", field("agents", &jsonc.Type{Kind: jsonc.List, Elem: jsonString}),
 		field("mcp", createType))
@@ -86,14 +88,35 @@ var (
 		field("headers", optStringMap), field("timeout", optU64))
 )
 
-// transport reads the "type"-tagged transport object.
+// transportTag is the "type" of an object, or the first element of a list, ""
+// when there is no such string. Nothing else of the value is built.
+func transportTag(raw []byte) string {
+	if len(raw) > 0 && raw[0] == '[' {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.Token() // "["
+		first, _ := dec.Token()
+		tag, _ := first.(string)
+		return tag
+	}
+	v, err := jsonc.Decode(raw, defaulted("TransportDto", field("type", optString)))
+	o, ok := v.(*jsonc.Object)
+	if err != nil || !ok {
+		return ""
+	}
+	return str(o, "type")
+}
+
+func checkShape(raw []byte) error {
+	_, err := transport(raw)
+	return err
+}
+
+// transport reads the "type"-tagged transport, an object or, as serde also
+// takes it, a list that starts with the tag.
 func transport(v any) (model.McpTransport, error) {
 	var out model.McpTransport
-	raw, ok := v.(*jsonc.Object)
-	if !ok {
-		return out, errData
-	}
-	out.Type = model.TransportType(str(raw, "type"))
+	raw, _ := v.([]byte)
+	out.Type = model.TransportType(transportTag(raw))
 	t := remoteType
 	switch out.Type {
 	case model.Stdio:
@@ -102,15 +125,10 @@ func transport(v any) (model.McpTransport, error) {
 	default:
 		return out, errData
 	}
-	// shortcut: a key repeated inside the transport keeps its last value, where
-	// serde refuses it.
-	data, err := json.Marshal(raw)
+	// The text passed the scan, so whatever fails now is about its shape.
+	o, err := decodeJSON(raw, t)
 	if err != nil {
 		return out, errData
-	}
-	o, err := decodeJSON(data, t)
-	if err != nil {
-		return out, err
 	}
 	pairs := func(name string) map[string]string {
 		v, _ := o.Get(name)
@@ -183,7 +201,7 @@ func (r *request) mcpScope() (scope, error) {
 	if err == nil && !batch.SupportsMCP(r.manager(s).D, s.kind()) {
 		err = unsupported("Agent '" + string(r.agent) + "' does not support MCP servers in " + load.ScopeName(s.kind()) + " scope")
 	}
-	return s, err
+	return s.forMCP(), err
 }
 
 // writeMCPScope is mcpScope for the routes that write.
@@ -196,12 +214,12 @@ func (r *request) writeMCPScope() (scope, error) {
 }
 
 func allMCPs(r *request) (any, error) {
-	all, err := r.everyAgent()
+	s, err := r.scope()
 	if err != nil {
 		return nil, err
 	}
 	out := []mcpView{}
-	for _, a := range all {
+	for _, a := range r.everyAgent(s.forMCP()) {
 		for _, s := range a.Mcps {
 			v := viewMCP(s)
 			v.Agent = a.Agent

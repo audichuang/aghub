@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // The CORS policy of crates/api/src/lib.rs, as rocket_cors applies it: a
@@ -47,8 +48,12 @@ func parseOrigin(s string) (echo string, allowed, ok bool) {
 			return "", false, false
 		}
 		host, port = "["+inner+"]", strings.TrimPrefix(tail, ":")
-	} else if host == "" || strings.ContainsAny(host, " <>[]^|%") {
-		return "", false, false
+	} else {
+		// The url crate decodes the host before it judges it.
+		host = unescape(host)
+		if host == "" || !utf8.ValidString(host) || strings.ContainsFunc(host, forbiddenInHost) || badIPv4(host) {
+			return "", false, false
+		}
 	}
 	echo = scheme + "://" + strings.ToLower(host)
 	if port != "" {
@@ -61,6 +66,47 @@ func parseOrigin(s string) (echo string, allowed, ok bool) {
 		}
 	}
 	return echo, slices.Contains(allowedTupleOrigins, echo), true
+}
+
+func forbiddenInHost(c rune) bool {
+	return c <= ' ' || c == 0x7f || strings.ContainsRune(`#/:<>?@[\]^|%`, c)
+}
+
+// badIPv4: a host whose last label is a number is an IPv4 address to the url
+// crate, which refuses one that does not fit.
+func badIPv4(host string) bool {
+	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
+	number := func(s string) (uint64, bool) {
+		base := 10
+		if hex, ok := strings.CutPrefix(strings.ToLower(s), "0x"); ok {
+			if hex == "" {
+				return 0, true
+			}
+			s, base = hex, 16
+		} else if len(s) > 1 && s[0] == '0' {
+			s, base = s[1:], 8
+		}
+		n, err := strconv.ParseUint(s, base, 64)
+		return n, err == nil
+	}
+	last := labels[len(labels)-1]
+	if _, ok := number(last); !ok && (last == "" || strings.Trim(last, "0123456789") != "") {
+		return false
+	}
+	if len(labels) > 4 {
+		return true
+	}
+	for i, label := range labels {
+		n, ok := number(label)
+		limit := uint64(256)
+		if i == len(labels)-1 {
+			limit = 1 << (8 * (5 - len(labels)))
+		}
+		if !ok || n >= limit {
+			return true
+		}
+	}
+	return false
 }
 
 func isScheme(s string) bool {

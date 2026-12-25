@@ -65,12 +65,12 @@ func (r *request) subAgentManager() (*manage.Manager, error) {
 }
 
 func allSubAgents(r *request) (any, error) {
-	all, err := r.everyAgent()
+	s, err := r.scope()
 	if err != nil {
 		return nil, err
 	}
 	out := []subAgentView{}
-	for _, a := range all {
+	for _, a := range r.everyAgent(s) {
 		for _, sub := range a.SubAgents {
 			v := viewSubAgent(sub)
 			v.Agent = a.Agent

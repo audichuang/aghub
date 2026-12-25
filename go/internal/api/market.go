@@ -25,7 +25,7 @@ type marketSkill struct {
 }
 
 var (
-	searchResponseType = object("SearchResponse", field("skills", &jsonc.Type{Kind: jsonc.List,
+	searchResponseType = defaulted("SearchResponse", field("skills", &jsonc.Type{Kind: jsonc.List,
 		Elem: object("SkillSearchResult", field("id", jsonString), field("skillId", optString),
 			field("name", jsonString), field("installs", optU64), field("source", optString))}))
 

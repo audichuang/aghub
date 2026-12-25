@@ -46,9 +46,11 @@ func Start(ctx context.Context, o Options) (*Server, error) {
 	}
 	s := &Server{
 		http: &http.Server{
-			Handler:           api.Handler(api.Config{AppDataDir: o.AppDataDir, Log: o.Log}),
-			ReadHeaderTimeout: 30 * time.Second,
-			IdleTimeout:       2 * time.Minute,
+			Handler: api.Handler(api.Config{AppDataDir: o.AppDataDir, Log: o.Log}),
+			// "OPTIONS *" is a route that does not exist, as in Rust.
+			DisableGeneralOptionsHandler: true,
+			ReadHeaderTimeout:            30 * time.Second,
+			IdleTimeout:                  2 * time.Minute,
 		},
 		port: listener.Addr().(*net.TCPAddr).Port,
 		done: make(chan struct{}),

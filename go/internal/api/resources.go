@@ -65,13 +65,9 @@ func (r *request) loaded(s scope) (*manage.Manager, error) {
 	return m, err
 }
 
-// everyAgent reads all agents in the request's scope.
-func (r *request) everyAgent() ([]load.AgentResources, error) {
-	s, err := r.scope()
-	if err != nil {
-		return nil, err
-	}
-	return load.All(s.kind(), s.root, r.server.log), nil
+// everyAgent reads all agents in s.
+func (r *request) everyAgent(s scope) []load.AgentResources {
+	return load.All(s.kind(), s.root, r.server.log)
 }
 
 func unsupported(message string) error {
@@ -81,7 +77,8 @@ func unsupported(message string) error {
 // ── transfer and reconcile bodies ───────────────────────────────────────────
 
 var (
-	targetFields = []jsonc.Field{field("agent", jsonString), field("scope", jsonString), field("project_root", optString)}
+	installScope = &jsonc.Type{Kind: jsonc.Enum, Variants: []string{"global", "project"}}
+	targetFields = []jsonc.Field{field("agent", jsonString), field("scope", installScope), field("project_root", optString)}
 	targetType   = object("TargetDto", targetFields...)
 	locatorType  = object("ResourceLocatorDto", append(slices.Clip(targetFields), field("name", jsonString))...)
 
@@ -90,20 +87,6 @@ var (
 	reconcileType = object("ReconcileRequest", field("source", locatorType),
 		field("added", optStrings), field("removed", optStrings), field("confirm", optBool))
 )
-
-// installScope refuses a scope word serde would not read, before anything runs.
-func installScope(targets ...any) error {
-	for _, t := range targets {
-		o, ok := t.(*jsonc.Object)
-		if !ok {
-			return errData
-		}
-		if scope := str(o, "scope"); scope != "global" && scope != "project" {
-			return errData
-		}
-	}
-	return nil
-}
 
 func target(t any) (manage.Target, error) {
 	o := t.(*jsonc.Object)
@@ -136,9 +119,6 @@ func (r *request) transferBody() (out transferBody, err error) {
 	source, _ := body.Get("source")
 	list, _ := body.Get("destinations")
 	destinations, _ := list.([]any)
-	if err := installScope(append([]any{source}, destinations...)...); err != nil {
-		return out, err
-	}
 	if out.source, err = locator(source); err != nil {
 		return out, err
 	}
@@ -166,9 +146,6 @@ func (r *request) reconcileBody() (out reconcileBody, err error) {
 		return out, err
 	}
 	source, _ := body.Get("source")
-	if err := installScope(source); err != nil {
-		return out, err
-	}
 	confirm := boolPtr(body, "confirm")
 	out.confirm = confirm != nil && *confirm
 	if out.source, err = locator(source); err != nil {

@@ -118,6 +118,18 @@ func (r *request) flag(name string) bool {
 type scope struct {
 	all  bool
 	root string // "" = no project
+	// bare: ?scope=all&project_root= with an empty value. Rust joins "" onto
+	// it, so MCP files are read from the working directory, but its
+	// containment check fails for "" and project sub-agents are left out.
+	bare bool
+}
+
+// forMCP is s as the MCP reads see it.
+func (s scope) forMCP() scope {
+	if s.bare {
+		s.root = "."
+	}
+	return s
 }
 
 func (s scope) kind() model.ResourceScope {
@@ -150,7 +162,7 @@ func (r *request) scope() (scope, error) {
 	root := r.optional("project_root")
 	if name == "all" {
 		if root != nil {
-			return scope{all: true, root: *root}, nil
+			return scope{all: true, root: *root, bare: *root == ""}, nil
 		}
 		s := scope{all: true}
 		if cwd, err := paths.Getwd(); err == nil {
@@ -238,7 +250,14 @@ var (
 	optStrings = &jsonc.Type{Kind: jsonc.List, Optional: true, Elem: jsonString}
 )
 
+// object is a struct whose fields have no serde default, so a list must name
+// all of them.
 func object(name string, fields ...jsonc.Field) *jsonc.Type {
+	return &jsonc.Type{Kind: jsonc.Struct, Name: name, Fields: fields, Exact: true}
+}
+
+// defaulted is object for a struct whose trailing fields may be left out.
+func defaulted(name string, fields ...jsonc.Field) *jsonc.Type {
 	return &jsonc.Type{Kind: jsonc.Struct, Name: name, Fields: fields}
 }
 
@@ -262,7 +281,7 @@ func (r *request) decode(t *jsonc.Type) (*jsonc.Object, error) {
 func decodeJSON(data []byte, t *jsonc.Type) (*jsonc.Object, error) {
 	v, err := jsonc.Decode(data, t)
 	if err != nil {
-		for _, data := range []string{"invalid type", "invalid value", "missing field", "duplicate field"} {
+		for _, data := range []string{"invalid type", "invalid value", "missing field", "duplicate field", "unknown variant", "invalid length"} {
 			if strings.HasPrefix(err.Error(), data) {
 				return nil, errData
 			}
@@ -375,7 +394,7 @@ func parseGitTokens(header string) (map[string]forwardedToken, bool) {
 	if err != nil || validUTF8(raw) != nil {
 		return nil, false
 	}
-	token := object("ForwardedToken", field("token", jsonString), field("origin",
+	token := defaulted("ForwardedToken", field("token", jsonString), field("origin",
 		&jsonc.Type{Kind: jsonc.Struct, Name: "ResolvedOrigin", Optional: true, Fields: []jsonc.Field{
 			field("scheme", jsonString), field("host", jsonString),
 			field("port", &jsonc.Type{Kind: jsonc.U32, Optional: true}),

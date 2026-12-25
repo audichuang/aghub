@@ -50,7 +50,7 @@ var (
 	credentialType = object("StoredCredential", field("id", jsonString), field("name", jsonString), field("token", jsonString))
 	credentialList = &jsonc.Type{Kind: jsonc.List, Elem: credentialType}
 	bindingsType   = &jsonc.Type{Kind: jsonc.Map, Elem: jsonString}
-	bundleType     = object("CredentialBundle",
+	bundleType     = defaulted("CredentialBundle",
 		field("credentials", &jsonc.Type{Kind: jsonc.List, Optional: true, Elem: credentialType}),
 		field("bindings", &jsonc.Type{Kind: jsonc.Map, Optional: true, Elem: jsonString}))
 )

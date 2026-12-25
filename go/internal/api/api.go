@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +102,9 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		}
 		s.logf("%s %s -> %d", r.Method, r.URL.EscapedPath(), w.status)
 	}()
+	if !admit(w, r) {
+		return
+	}
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "SAMEORIGIN")
@@ -114,6 +119,34 @@ func (s *server) logf(format string, args ...any) {
 	if s.cfg.Log != nil {
 		fmt.Fprintf(s.cfg.Log, format+"\n", args...)
 	}
+}
+
+// admit answers what the Rust server's HTTP library and Rocket refuse before
+// any route, guard or header: URI characters hyper does not take and methods
+// Rocket does not know. It also drops a fragment, as hyper does.
+func admit(w http.ResponseWriter, r *http.Request) bool {
+	uri, _, fragment := strings.Cut(r.RequestURI, "#")
+	path, query, _ := strings.Cut(uri, "?")
+	bad := strings.ContainsAny(path, "<>`") || strings.ContainsAny(query, `"<>`)
+	if fragment && !bad {
+		u, err := url.ParseRequestURI(uri)
+		if bad = err != nil; !bad {
+			r.RequestURI, r.URL = uri, u
+		}
+	}
+	if !strings.HasPrefix(r.RequestURI, "/") && r.URL.IsAbs() {
+		r.RequestURI = r.URL.RequestURI() // Rocket never sees the authority
+	}
+	switch {
+	case bad:
+		w.Header().Set("Content-Length", "0")
+		w.WriteHeader(http.StatusBadRequest)
+	case !slices.Contains(knownMethods, r.Method), r.Method == http.MethodConnect:
+		writeStatus(w, http.StatusBadRequest)
+	default:
+		return true
+	}
+	return false
 }
 
 // segments splits the path as Rocket does: empty segments do not count.
@@ -214,9 +247,56 @@ func (r *request) lockGate() (release func(), err error) {
 	}
 }
 
+// isJSON reports whether Rocket reads contentType as application/json: its
+// media type grammar takes the whole value or nothing, so "application/json;"
+// is no content type at all.
 func isJSON(contentType string) bool {
-	media, _, _ := strings.Cut(contentType, ";")
-	return strings.EqualFold(strings.TrimSpace(media), "application/json")
+	top, rest, _ := strings.Cut(contentType, "/")
+	sub := token(rest)
+	if !strings.EqualFold(top, "application") || !strings.EqualFold(sub, "json") {
+		return false
+	}
+	for rest = rest[len(sub):]; rest != ""; rest = strings.TrimLeft(rest, " \t") {
+		param, ok := strings.CutPrefix(rest, ";")
+		if !ok {
+			return false
+		}
+		param = strings.TrimLeft(param, " \t")
+		key := token(param)
+		value, ok := strings.CutPrefix(param[len(key):], "=")
+		if key == "" || !ok {
+			return false
+		}
+		if quoted, ok := strings.CutPrefix(value, `"`); ok {
+			end := 0
+			for ; end < len(quoted) && quoted[end] != '"'; end++ {
+				if quoted[end] == '\\' {
+					end++
+				}
+			}
+			if end >= len(quoted) {
+				return false
+			}
+			rest = quoted[end+1:]
+		} else if word := token(value); word != "" {
+			rest = value[len(word):]
+		} else {
+			return false
+		}
+	}
+	return true
+}
+
+// token is the leading run of RFC 7230 token characters of s.
+func token(s string) string {
+	end := strings.IndexFunc(s, func(c rune) bool {
+		return !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= '^' && c <= '~' ||
+			c >= '#' && c <= '\'' || strings.ContainsRune("!*+-.", c))
+	})
+	if end < 0 {
+		return s
+	}
+	return s[:end]
 }
 
 // encode is serde_json::to_string.

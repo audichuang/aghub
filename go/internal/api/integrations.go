@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
@@ -203,14 +204,15 @@ func editorPath(path string) string {
 // openWithEditor starts the editor and does not wait for it. A failure to start
 // is a 200 with the reason as text, as the Rust route answers it.
 func openWithEditor(r *request) (any, error) {
-	body, err := r.decode(object("OpenWithEditorRequest", field("path", jsonString), field("editor", jsonString)))
+	ids := &jsonc.Type{Kind: jsonc.Enum}
+	for _, e := range editors {
+		ids.Variants = append(ids.Variants, e.id)
+	}
+	body, err := r.decode(object("OpenWithEditorRequest", field("path", jsonString), field("editor", ids)))
 	if err != nil {
 		return nil, err
 	}
 	i := slices.IndexFunc(editors, func(e editor) bool { return e.id == str(body, "editor") })
-	if i < 0 {
-		return nil, errData
-	}
 	command := editors[i].command
 	if runtime.GOOS == "windows" {
 		command += ".exe" // Rust appends only this, never the rest of PATHEXT

@@ -78,6 +78,12 @@ two requests apart): a GET that writes must take `lockGate` itself, and
 `handleUngated` is for a route with its own lock or no write. A route nobody
 bound answers 501.
 
+Known differences, all on requests no client of ours sends: net/http answers
+some itself with a plain-text 400 where Rust goes on or answers otherwise (a
+stray `%` or a control character in the target; a missing, repeated or
+malformed `Host`), and there is no IDNA mapping of an `Origin` host (non-ASCII
+or `xn--`), which is refused either way.
+
 Its parity cases go in the table of `internal/parity/api_cases_test.go`, or a new
 `api_<surface>_test.go` with a `Test` calling `runAPICase`:
 
