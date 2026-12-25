@@ -80,7 +80,7 @@ func symlink(t *testing.T, to, at string) {
 	if info, statErr := os.Stat(to); statErr != nil || !info.IsDir() || !filepath.IsAbs(to) {
 		t.Skip(err)
 	}
-	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.FromSlash(at), filepath.FromSlash(to)).CombinedOutput(); err != nil {
+	if out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), "/c", "mklink", "/J", filepath.FromSlash(at), filepath.FromSlash(to)).CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v: %s", err, out)
 	}
 }
