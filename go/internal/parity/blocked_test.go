@@ -166,7 +166,7 @@ func TestBlockedNetworks(t *testing.T) {
 		// The reported case: REST resolves, then hands over to a git that fails.
 		{name: "git blocked, API quota short", git: "fails", policy: policy{apiQuota: 1}},
 		{name: "git and API blocked", git: "fails", policy: policy{block: apiBlocked}},
-		{name: "black hole", git: "works", stall: "3", policy: policy{blackhole: apiBlocked, deadGit: true}},
+		{name: "black hole", git: "works", stall: "2", policy: policy{blackhole: apiBlocked, deadGit: true}},
 		{name: "proxy required", git: "works"},
 		{name: "proxy with a password", git: "fails", login: "bob:s3cret", policy: policy{login: "bob:s3cret", block: apiBlocked}},
 	} {
