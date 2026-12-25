@@ -4,7 +4,8 @@ name: Go
 
 on:
     push:
-        branches: ["main"]
+        # go-net is temporary, while #120 is written.
+        branches: ["main", "go-net"]
         paths: ["go/**", ".github/workflows/go.yml"]
     pull_request:
         branches: ["main"]
@@ -13,7 +14,7 @@ on:
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/go-net' }}
 
 permissions:
     contents: read
@@ -127,7 +128,7 @@ jobs:
     # proxy set only in the system's settings.
     blocked-git:
         name: Blocked git, real GitHub (${{ matrix.os }})
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/go-net'
         runs-on: ${{ matrix.os }}
         timeout-minutes: 20
         strategy:
