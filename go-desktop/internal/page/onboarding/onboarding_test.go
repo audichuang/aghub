@@ -2,9 +2,11 @@ package onboarding
 
 import (
 	"errors"
+	"image"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,6 +119,50 @@ func TestWelcomeOnceAndDismissed(t *testing.T) {
 	if open(t, true).HasText(welcomeTitle) {
 		t.Error("shown again")
 	}
+}
+
+// clip is a video of one long frame that counts how often it was closed.
+type clip struct{ closed *atomic.Int32 }
+
+func (c clip) Next() (ui.VideoFrame, error) {
+	return ui.VideoFrame{Image: image.NewRGBA(image.Rect(0, 0, 2, 2)), Duration: time.Hour}, nil
+}
+func (c clip) Rewind() error { return nil }
+func (c clip) Close() error  { c.closed.Add(1); return nil }
+
+// The player holds decoded pictures: it goes while the window shows nothing,
+// and with the dialog.
+func TestClipIsReleasedOutOfSight(t *testing.T) {
+	opened, closed := 0, new(atomic.Int32)
+	hidden := ui.NewSignal(false)
+	video, windowHidden := OpenVideo, WindowHidden
+	t.Cleanup(func() { OpenVideo, WindowHidden = video, windowHidden })
+	OpenVideo = func(string) (*ui.VideoPlayer, error) {
+		opened++
+		return ui.NewVideoPlayer(clip{closed})
+	}
+	WindowHidden = func(*ui.Context) ui.Reader[bool] { return hidden }
+	h := open(t, false)
+	expect := func(when string, wantOpened int, wantClosed int32) {
+		t.Helper()
+		// A player closes its decoder on a goroutine of its own.
+		for deadline := time.Now().Add(5 * time.Second); closed.Load() < wantClosed && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+		if opened != wantOpened || closed.Load() != wantClosed {
+			t.Fatalf("%s: opened %d closed %d, want %d and %d", when, opened, closed.Load(), wantOpened, wantClosed)
+		}
+	}
+	expect("shown", 1, 0)
+	hidden.Set(true)
+	h.settle()
+	expect("hidden", 1, 1)
+	hidden.Set(false)
+	h.settle()
+	expect("shown again", 2, 1)
+	h.Key(0, ui.KeyEscape)
+	h.settle()
+	expect("dialog closed", 2, 2)
 }
 
 func TestWizardIntoTheTours(t *testing.T) {

@@ -12,6 +12,9 @@ import (
 // the clips are on a CDN.
 var OpenVideo = video.OpenURL
 
+// WindowHidden tells that nothing of the window shows; tests replace it.
+var WindowHidden = (*ui.Context).WindowHidden
+
 const clips = "https://cdn.jsdelivr.net/gh/AkaraChen/aghub-docs@main/public/"
 
 var wizard = [...]struct{ icon, title, description, clip string }{
@@ -36,7 +39,18 @@ func (c *controller) welcomeDialog() {
 					})
 				})
 				ui.Column().Style(s.Grow(3), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-					ui.DynamicOn(c.step.Get, func(i int) { c.illustration(wizard[i].clip, full) })
+					// MyGo stops decoding out of sight but keeps the player's
+					// memory, so there is none while the window shows nothing.
+					hidden := WindowHidden(c.window)
+					type shown struct {
+						step   int
+						hidden bool
+					}
+					ui.DynamicOn(func() shown { return shown{c.step.Get(), hidden.Get()} }, func(now shown) {
+						if !now.hidden {
+							c.illustration(wizard[now.step].clip, full)
+						}
+					})
 				})
 			})
 		})
