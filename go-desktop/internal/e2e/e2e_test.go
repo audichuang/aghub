@@ -26,6 +26,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page/pagetest"
 	projectpage "github.com/audichuang/aghub/go-desktop/internal/page/project"
+	"github.com/audichuang/aghub/go-desktop/internal/page/settings"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go/server"
@@ -68,6 +69,7 @@ func TestMain(m *testing.M) {
 		servertest.RunCLI()
 	}
 	flag.Parse()
+	settings.Default = noLoginItems{settings.Default}
 	servertest.Main(m, machine)
 }
 
@@ -120,6 +122,13 @@ func machine(temp string) {
 		check(os.Setenv(name, value))
 	}
 }
+
+// noLoginItems is the settings' host without the start-at-login switch: reading
+// it on Windows asks the running app, and no app runs under a Tester, so the
+// page would wait for good.
+type noLoginItems struct{ settings.Host }
+
+func (noLoginItems) Autostart() (bool, bool) { return false, false }
 
 func linkOrCopy(from, to string) error {
 	if os.Link(from, to) == nil {
