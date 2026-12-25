@@ -326,7 +326,7 @@ function Shown($e) {
 }
 
 # Lines of text must not lie on one another.
-function CheckOverlap($hwnd, [string]$where) {
+function CheckOverlap($hwnd, [string]$where, [int]$least = 4) {
     if ($script:NoRects) { return }
     $texts = @(UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and -not $_.Current.IsOffscreen -and $_.Current.Name.Trim() } |
             ForEach-Object { @{ name = $_.Current.Name; box = (Shown $_) } })
@@ -339,8 +339,7 @@ function CheckOverlap($hwnd, [string]$where) {
             if ($w -gt 3 -and $h -gt 3 -and $texts[$i].name -cne $texts[$j].name) { $bad.Add("'$($texts[$i].name)' on '$($texts[$j].name)'") }
         }
     }
-    # Four is what a settings page shows at 200%.
-    Check ($texts.Count -gt 3 -and $bad.Count -eq 0) "$where - $($texts.Count) texts, none on another$(if ($bad.Count) { ': ' + ($bad -join ', ') })"
+    Check ($texts.Count -ge $least -and $bad.Count -eq 0) "$where - $($texts.Count) texts, none on another$(if ($bad.Count) { ': ' + ($bad -join ', ') })"
 }
 
 $shown = 'skills', 'mcp', 'settings-appearance', 'settings-logs'
@@ -404,7 +403,14 @@ Scenario 'text size 200%' {
                 $app = StartApp "text-200-$($page.id)"
                 OpenPage $app.hwnd $page
                 WindowShot "text-200-$($page.id)" $app.hwnd
-                CheckOverlap $app.hwnd "text 200% $($page.id)"
+                CheckOverlap $app.hwnd "text 200% $($page.id)" 1
+                # The page keeps a readable width and scrolls sideways; the detail is over there.
+                $r = FrameRect $app.hwnd
+                [Env.Win]::Move($r.Right - 60, [int](($r.Top + $r.Bottom) / 2))
+                [Env.Win]::ScrollRight(12)
+                Start-Sleep -Seconds 1
+                WindowShot "text-200-$($page.id)-right" $app.hwnd
+                CheckOverlap $app.hwnd "text 200% $($page.id), scrolled right"
                 StopApp $app
             }
         }

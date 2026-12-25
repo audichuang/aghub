@@ -115,6 +115,10 @@ namespace Env {
       i.u.mi.flags = 0x0001 | 0x8000 | 0x4000;
       Send(i);
     }
+    // The wheel tilted to the right, one notch at a time.
+    public static void ScrollRight(int notches) {
+      for (; notches > 0; notches--) { INPUT i = new INPUT(); i.type = 0; i.u.mi.data = 120; i.u.mi.flags = 0x1000; Send(i); }
+    }
     public static void Button(bool up) { INPUT i = new INPUT(); i.type = 0; i.u.mi.flags = up ? 4u : 2u; Send(i); }
 
     public static IntPtr[] Windows(uint process) {
