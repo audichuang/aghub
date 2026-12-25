@@ -121,7 +121,12 @@ Scenario 'folder dialog (MyGo call of the import panel, by folderpick.exe)' {
         Say "     folder dialog '$([Env.Win]::Title($dialog))': $($names -join ' | ')"
         if ($script:system) { Check (($names -join ' ') -match '選擇資料夾|選取資料夾') 'the folder dialog is in Traditional Chinese' }
         [void][Env.Win]::SetForegroundWindow($dialog)
+        # A click into its field: the folder the export opened may hold the focus.
+        $field = UiaAll $dialog | Where-Object { (TypeOf $_) -eq 'Edit' -and $_.Current.Name -match '^(資料夾|Folder)[:：]' } | Select-Object -First 1
+        if (-not $field) { throw 'the folder dialog has no field for a path' }
+        Click $field
         Paste $folder
+        Shot 'zh-folder-typed'
         KeyTap 0x0D 1500
         # Enter only goes into the folder; its button takes it.
         if (DialogOf $p.Id) {

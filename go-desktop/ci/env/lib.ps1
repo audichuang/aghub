@@ -164,7 +164,6 @@ namespace Env {
 # Per monitor v2, so that every coordinate below is a physical pixel.
 [void][Env.Win]::SetProcessDpiAwarenessContext([IntPtr](-4))
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
-Add-Type -AssemblyName WindowsBase
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -370,6 +369,7 @@ function WinPS([string]$code) {
 }
 # In Traditional Chinese unless the arguments say otherwise, on the skills page.
 function StartApp([string]$run, [string[]]$arguments = @('-lang', 'zh-Hant'), [string]$path = $Exe) {
+    CloseSetup
     $start = @{
         FilePath               = $path
         PassThru               = $true
@@ -464,6 +464,25 @@ function SetScale([int]$percent) {
 }
 
 # ---- the suite ----
+# The ARM image starts in the privacy page of Windows Setup, which covers the
+# desktop, does not minimize and keeps the keyboard, so its processes go.
+function CloseSetup([switch]$Look) {
+    $hosts = @(Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe, FirstLogonAnim -ErrorAction SilentlyContinue)
+    if ($Look) {
+        New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' | New-ItemProperty -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
+        $page = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Windows Setup'))
+        if ($page) { $hosts += Get-Process -Id $page.Current.ProcessId }
+        $mine = (Get-Process -Id $PID).SessionId
+        Say "     processes of the session: $(@(Get-Process | Where-Object SessionId -EQ $mine | ForEach-Object Name | Sort-Object -Unique) -join ' ')"
+        Shot "$script:Suite-before"
+    }
+    foreach ($p in $hosts) {
+        Say "     closing Windows Setup: $($p.Name)"
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+}
 function StartSuite([string]$name) {
     $script:Suite = $name
     $os = Get-CimInstance Win32_OperatingSystem
@@ -472,19 +491,7 @@ function StartSuite([string]$name) {
     # Lets SetForegroundWindow work from a script.
     [void][Env.Win]::SystemParametersInfo(0x2001, 0, [IntPtr]::Zero, 0)
     (New-Object -ComObject Shell.Application).MinimizeAll()
-    # The ARM image starts in the privacy page of Windows Setup, which covers the
-    # desktop, does not minimize and keeps the keyboard: what is left in the
-    # middle of the screen but the desktop goes.
-    New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' | New-ItemProperty -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
-    foreach ($try in 1..3) {
-        Start-Sleep -Seconds 2
-        $screen = ScreenRect
-        $there = [Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($screen.Right / 2, $screen.Bottom / 2))
-        $p = Get-Process -Id $there.Current.ProcessId
-        Say "     in the middle of the screen: $($p.Name) '$($there.Current.Name)'"
-        if ($p.Name -in 'explorer', 'WindowsTerminal', 'conhost', 'OpenConsole', 'cmd', 'pwsh') { break }
-        Stop-Process -Id $p.Id -Force
-    }
+    CloseSetup -Look
     if (-not (SetResolution 1920 1080)) { Say "     no 1920x1080 mode" }
     Say "     screen $(Describe (ScreenRect)), work area $(Describe (WorkArea)), UI culture $((Get-UICulture).Name)"
 }
