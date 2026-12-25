@@ -22,12 +22,13 @@ in `internal/app/routes.go`. A ticket edits its package and adds the files below
 
 with `internal/stub/fixtures/subagents/list.json`, and `list.empty.json` if the
 empty state differs. Write fixtures from the DTOs in `crates/api`.
-Every route has one owner (`serve`; registering it twice panics), and what a
-request naming a project gets instead is `serveProject`. The whole app runs on
-these alone, so they must fit together. A page whose tests need another machine
-(more agents, other credentials, a write that half fails) uses `override`, which
-applies only while `stub.Options.Page` is its directory. `Fail` and `Delay` reach the
-page's own routes, `Broken` any one route.
+Every route is recorded once (a second `serve` panics), and all pages get the
+same answers: they describe one machine, so they must fit together. What the
+request says can choose another fixture: `inProject("...")` when it names a
+project, `about{"text sent", "fixture"}` when its body holds the text. A test
+that needs another machine, or a write that half fails, puts `SubagentsNet` in
+front. `Fail` and `Delay` reach the routes whose fixture is in the directory of
+`Options.Page`, `Broken` any one route, `Undetected` leaves no agent detected.
 
 ## Screenshot scenes
 
