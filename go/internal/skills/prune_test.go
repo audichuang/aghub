@@ -3,7 +3,6 @@ package skills
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -36,9 +35,6 @@ func content(t *testing.T, path string) string {
 // globalWorld is a home holding one skill and a lock naming it and an orphan.
 func globalWorld(t *testing.T) (home, lockPath string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the Windows home ignores the environment")
-	}
 	home = isolate(t)
 	writeSkill(t, filepath.Join(home, ".claude", "skills", "kept"), "kept")
 	lockPath = filepath.Join(home, "state", "skills", ".skill-lock.json")

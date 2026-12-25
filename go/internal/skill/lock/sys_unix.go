@@ -21,5 +21,3 @@ func tryLock(f *os.File) (bool, error) {
 		}
 	}
 }
-
-func profileDir() string { return "" }

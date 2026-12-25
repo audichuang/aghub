@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -40,9 +39,6 @@ func TestSkillDirAt(t *testing.T) {
 }
 
 func TestSkillDirAtRefusesALoop(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a junction cannot loop on itself")
-	}
 	loop := filepath.Join(tempDir(t), "loop")
 	if err := os.Symlink("loop", loop); err != nil {
 		t.Fatal(err)
@@ -272,7 +268,6 @@ func TestRemoveAtRefusesDotDotAndTheSkillsRoot(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, root := project(t)
 			if c.global {
-				windowsHomeIgnoresEnv(t)
 				r, root = removerFor(""), os.Getenv("HOME")
 			}
 			dir := filepath.Join(root, "."+c.folder, "skills")

@@ -12,21 +12,13 @@ import (
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // TestMain points every global path at a temp dir before any test runs.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "lock-home")
-	if err != nil {
-		panic(err)
-	}
-	os.Setenv("HOME", dir)
-	os.Setenv("USERPROFILE", dir)
-	os.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	Warnf = func(string, ...any) {}
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	testhome.Main(m, func(home string) { os.Setenv("XDG_STATE_HOME", filepath.Join(home, "state")) })
 }
 
 // isolate gives one test its own state home.
