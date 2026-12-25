@@ -14,7 +14,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/keyring"
 	"github.com/audichuang/aghub/go/internal/model"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // CredentialStore keeps API keys outside the database.
@@ -158,7 +158,7 @@ func (c FileCredentials) store(keys map[string]string) error {
 	data := bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
 	// Temp file plus rename: a crash never truncates the existing keys.
 	temp := strings.TrimSuffix(c.Path, filepath.Ext(c.Path)) + ".tmp"
-	err := lock.MkdirAll(filepath.Dir(c.Path))
+	err := paths.MkdirAll(filepath.Dir(c.Path))
 	if err == nil {
 		err = os.WriteFile(temp, data, 0o600)
 	}

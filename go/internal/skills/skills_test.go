@@ -83,24 +83,6 @@ func TestReadDirsWalksGroupsAndMarksLinks(t *testing.T) {
 	}
 }
 
-func TestStripPrefixComparesComponents(t *testing.T) {
-	for _, c := range []struct {
-		path, base, rest string
-		ok               bool
-	}{
-		{"/h/u/x//y", "/h/u", "x//y", true},
-		{"/h/u/./x", "/h/u/", "x", true},
-		{"/h/user2/x", "/h/u", "", false},
-		{"/h/u", "/h/u", "", true},
-		{"rel/x", "/rel", "", false},
-	} {
-		rest, ok := stripPrefix(c.path, c.base)
-		if rest != c.rest || ok != c.ok {
-			t.Errorf("stripPrefix(%q, %q) = %q, %v", c.path, c.base, rest, ok)
-		}
-	}
-}
-
 func TestClassifyShape(t *testing.T) {
 	root := tempDir(t)
 	store := filepath.Join(root, ".aghub")

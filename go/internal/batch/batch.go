@@ -15,7 +15,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/format"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // Failure is one target refused before any write.
@@ -285,8 +285,7 @@ type Backing struct {
 
 // BackingOf resolves path.
 func BackingOf(path string) Backing {
-	// Rust prints this path in its refusals, \\?\ prefix and all.
-	b := Backing{Path: lock.Verbatim(lock.ResolveExisting(path))}
+	b := Backing{Path: paths.ResolveExisting(path)}
 	if info, err := os.Stat(b.Path); err == nil && runtime.GOOS != "windows" {
 		b.info = info
 	}

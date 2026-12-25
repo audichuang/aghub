@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -59,7 +57,7 @@ type walker struct {
 
 func (w *walker) fail(path, message string) {
 	if w.failure == nil {
-		w.failure = errors.New(path + ": " + message)
+		w.failure = errors.New(paths.Native(path) + ": " + message)
 	}
 }
 
@@ -154,7 +152,7 @@ func convert(parsed skill.Skill, path string) model.Skill {
 		Author:      parsed.Author,
 		Version:     parsed.Version,
 		Tools:       []string{},
-		SourcePath:  tilde(paths.Join(path, "SKILL.md")),
+		SourcePath:  located(path),
 	}
 	if parsed.Content != "" {
 		out.Content = &parsed.Content
@@ -165,27 +163,21 @@ func convert(parsed skill.Skill, path string) model.Skill {
 		}
 	}
 	if isLink(path) {
-		if resolved, err := canonical(path); err == nil {
-			out.CanonicalPath = tilde(paths.Join(resolved, "SKILL.md"))
+		if resolved, err := paths.Canonicalize(path); err == nil {
+			out.CanonicalPath = located(resolved)
 		}
 	}
 	return out
 }
 
-// tilde writes a path under the home as "~/…", comparing whole components as
-// Rust's Path::strip_prefix does and keeping the rest as written. nil without a
-// home.
-func tilde(path string) *string {
-	home := paths.Home()
-	if home == "" {
+// located is the marker of the skill in dir. nil without a home, as Rust, which
+// writes these paths relative to it.
+func located(dir string) *string {
+	if paths.Home() == "" {
 		return nil
 	}
-	out := path
-	if rest, ok := stripPrefix(path, home); ok {
-		out = "~/" + rest
-	}
-	out = strings.ToValidUTF8(out, "\uFFFD")
-	return &out
+	path := strings.ToValidUTF8(paths.Join(dir, "SKILL.md"), "\uFFFD")
+	return &path
 }
 
 // Root is the folder a discovered skill lives in, its link followed: the inverse
@@ -198,56 +190,5 @@ func Root(s model.Skill) string {
 	if marker == nil {
 		return ""
 	}
-	path := *marker
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		path = paths.Join(paths.Home(), rest)
-	}
-	return strings.TrimSuffix(path, string(os.PathSeparator)+"SKILL.md")
-}
-
-func stripPrefix(path, base string) (string, bool) {
-	p, b := components(path), components(base)
-	if len(b) > len(p) {
-		return "", false
-	}
-	for i, want := range b {
-		got := p[i].name
-		// The drive letter compares without case.
-		if got != want.name && !(i == 0 && runtime.GOOS == "windows" && strings.EqualFold(got, want.name)) {
-			return "", false
-		}
-	}
-	if len(b) == len(p) {
-		return "", true
-	}
-	return strings.TrimRight(path[p[len(b)].start:], string(os.PathSeparator)+"/"), true
-}
-
-type component struct {
-	name  string
-	start int
-}
-
-// components splits path as Path::components: separators collapse and "."
-// disappears.
-func components(path string) []component {
-	var out []component
-	volume := len(filepath.VolumeName(path))
-	if volume > 0 {
-		out = append(out, component{path[:volume], 0})
-	}
-	if volume < len(path) && os.IsPathSeparator(path[volume]) {
-		out = append(out, component{"/", volume})
-	}
-	start := volume
-	for i := volume; i <= len(path); i++ {
-		if i < len(path) && !os.IsPathSeparator(path[i]) {
-			continue
-		}
-		if part := path[start:i]; part != "" && part != "." {
-			out = append(out, component{part, start})
-		}
-		start = i + 1
-	}
-	return out
+	return strings.TrimSuffix(*marker, string(os.PathSeparator)+"SKILL.md")
 }

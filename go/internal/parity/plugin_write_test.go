@@ -144,7 +144,7 @@ func checkPluginWrite(t *testing.T, c writeCase) {
 		calls, _ := os.ReadFile(filepath.Join(dir, "log"))
 		tree := s.tree()
 		s.wipe()
-		r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+		r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 		return r, s.normalize(string(calls)), tree
 	}
 	want, wantCalls, wantTree := one("o", oracleBin)

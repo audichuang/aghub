@@ -254,7 +254,7 @@ func storeDirs(store string) []string {
 	var out []string
 	for _, entry := range entries {
 		name, path := entry.Name(), paths.Join(store, entry.Name())
-		if (isLink(path) || isDir(path)) && utf8.ValidString(name) && !strings.HasPrefix(name, ".") {
+		if (isLink(path) || paths.IsDir(path)) && utf8.ValidString(name) && !strings.HasPrefix(name, ".") {
 			out = append(out, name)
 		}
 	}

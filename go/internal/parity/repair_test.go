@@ -32,8 +32,8 @@ func checkRepair(t *testing.T, c skillWriteCase) {
 		result
 		tree string
 	}
-	stable := func(s *sandbox, text string) string {
-		text = panicThread.ReplaceAllString(s.normalize(text), "thread 'main'")
+	stable := func(text string) string {
+		text = panicThread.ReplaceAllString(text, "thread 'main'")
 		return quarantineStamp.ReplaceAllString(skillTempName.ReplaceAllString(text, ".lock.*"), "<STAMP>")
 	}
 	one := func(name, bin string) (out []observed) {
@@ -52,8 +52,8 @@ func checkRepair(t *testing.T, c skillWriteCase) {
 				args = line(st.args)
 			}
 			r := s.exec(bin, args...)
-			r.stdout, r.stderr = stable(s, r.stdout), stable(s, r.stderr)
-			out = append(out, observed{r, stable(s, tree(s))})
+			r.stdout, r.stderr = stable(s.printed(r.stdout)), stable(s.printed(r.stderr))
+			out = append(out, observed{r, stable(s.normalize(tree(s)))})
 		}
 		return out
 	}

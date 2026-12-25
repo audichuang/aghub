@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -185,7 +186,7 @@ func TestRustScan(t *testing.T) {
 	})
 	t.Run("test_scan_error_display", func(t *testing.T) {
 		for want, e := range map[string]*ScanError{"Path not found: /some/path": {Path: "/some/path"}, "Permission denied: /some/path": {Denied: true, Path: "/some/path"}} {
-			if e.Error() != want {
+			if e.Error() != filepath.FromSlash(want) {
 				t.Error(e)
 			}
 		}
@@ -209,7 +210,7 @@ func TestRustPackageAndValidator(t *testing.T) {
 	t.Run("unpack_refuses_entries_that_extract_to_the_same_path", func(t *testing.T) {
 		archive := writeZip(t, "s/SKILL.md", "---\nname: s\ndescription: d\n---\n", "s/assets/x.txt", "first", `s\assets\x.txt`, "second")
 		out := filepath.Join(t.TempDir(), "out")
-		if err := Unpack(archive, out); err == nil || exists(filepath.Join(out, "s", "assets", "x.txt")) {
+		if err := Unpack(archive, out); err == nil || paths.Exists(filepath.Join(out, "s", "assets", "x.txt")) {
 			t.Error(err)
 		}
 	})
@@ -222,7 +223,7 @@ func TestRustPackageAndValidator(t *testing.T) {
 		must(t, err)
 		content, err := ReadSkillMD(file)
 		must(t, err)
-		if string(script) != "#!/bin/bash\necho hello" || !exists(filepath.Join(out, "test-skill/SKILL.md")) ||
+		if string(script) != "#!/bin/bash\necho hello" || !paths.Exists(filepath.Join(out, "test-skill/SKILL.md")) ||
 			!strings.Contains(content, "name: test-skill") || !strings.Contains(content, "description: A test skill") {
 			t.Errorf("%q %q", script, content)
 		}

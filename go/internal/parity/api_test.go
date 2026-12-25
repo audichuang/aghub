@@ -76,6 +76,7 @@ func apiSandbox(t *testing.T, base, name string) *sandbox {
 // test ends.
 func startAPI(t *testing.T, s *sandbox, bin, version string) (string, *exec.Cmd) {
 	t.Helper()
+	s.oracle = version == ""
 	cmd := exec.Command(bin, "--port", "0")
 	cmd.Dir = s.Dir
 	for _, key := range slices.Sorted(maps.Keys(s.Vars)) {
@@ -221,6 +222,9 @@ func ask(t *testing.T, s *sandbox, base string, c apiCall) apiAnswer {
 			continue
 		}
 		value := strings.Join(values, " | ")
+		if name == "Content-Length" && value == strconv.Itoa(len(text)) {
+			value = strconv.Itoa(len(s.forPeople(string(text))))
+		}
 		if strings.HasPrefix(name, "Access-Control-Allow-") {
 			// Rust joins hash sets.
 			list := strings.Split(value, ", ")
@@ -229,14 +233,14 @@ func ask(t *testing.T, s *sandbox, base string, c apiCall) apiAnswer {
 		}
 		// The length of a body with sandbox paths differs only by them.
 		// Nor one with a parse error, whose excerpt the Go build leaves out.
-		if name == "Content-Length" && (strings.Contains(s.normalize(string(text)), "<ROOT>") ||
+		if name == "Content-Length" && (strings.Contains(s.printed(string(text)), "<ROOT>") ||
 			strings.Contains(string(text), "parse error") || strings.Contains(string(text), "invalid ") ||
 			strings.Contains(string(text), "unknown transport")) {
 			continue
 		}
 		headers = append(headers, name+": "+value)
 	}
-	return apiAnswer{res.StatusCode, strings.Join(headers, "\n"), uuidText.ReplaceAllString(waitStatus.ReplaceAllString(s.normalize(string(text)), "$1)"), "<UUID>")}
+	return apiAnswer{res.StatusCode, strings.Join(headers, "\n"), uuidText.ReplaceAllString(waitStatus.ReplaceAllString(s.printed(string(text)), "$1)"), "<UUID>")}
 }
 
 var uuidText = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`)
@@ -267,13 +271,18 @@ func runAPICase(t *testing.T, c apiCase) {
 	// whole case before the other is seeded.
 	type step struct {
 		answer apiAnswer
-		tree   string
+		tree   trees
 	}
 	run := func(name, bin, as string) []step {
 		x := start(name, bin, as)
 		var out []step
+		files := func() string { return timestamp.ReplaceAllString(x.s.writeTree(), "<TIME>") }
+		before := files()
 		for _, call := range c.calls {
-			out = append(out, step{ask(t, x.s, x.url, call), timestamp.ReplaceAllString(x.s.writeTree(), "<TIME>")})
+			answer := ask(t, x.s, x.url, call)
+			after := files()
+			out = append(out, step{answer, trees{before, after}})
+			before = after
 		}
 		x.s.wipe()
 		return out
@@ -287,8 +296,8 @@ func runAPICase(t *testing.T, c apiCase) {
 			t.Errorf("call %d %s %s %v:\n--- oracle %d\n%s\n%s\n--- go %d\n%s\n%s", i, call.request, clip(call.body), call.header,
 				w.status, w.header, clip(w.body), g.status, g.header, clip(g.body))
 		}
-		if got[i].tree != want[i].tree {
-			t.Fatalf("call %d %s: files differ\n%s", i, call.request, lineDiff(want[i].tree, got[i].tree))
+		if diff := treeDiff(call.request, want[i].tree, got[i].tree); diff != "" {
+			t.Fatalf("call %d %s: files differ\n%s", i, call.request, diff)
 		}
 	}
 	if os.Getenv("PDUMP") != "" {

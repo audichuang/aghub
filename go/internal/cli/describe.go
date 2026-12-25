@@ -10,6 +10,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 func (a *app) describeCmd() *cobra.Command {
@@ -69,8 +70,12 @@ func describe(c *Context, args []string) error {
 		}
 		return *s
 	}
+	sourcePath := text(v.SourcePath)
+	if v.SourcePath != nil {
+		sourcePath = paths.Native(*v.SourcePath)
+	}
 	return printValue(c, v, []field{{"name", v.Name}, {"description", text(v.Description)},
-		{"instruction", text(v.Instruction)}, {"source_path", text(v.SourcePath)}})
+		{"instruction", text(v.Instruction)}, {"source_path", sourcePath}})
 }
 
 // printValue prints whole under --json, else one aligned line per field with

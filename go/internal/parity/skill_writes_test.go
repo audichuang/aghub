@@ -131,8 +131,8 @@ func checkWrite(t *testing.T, c skillWriteCase) {
 				s.Vars[asCLI] = oracleVersion // the oracle does not read it
 				r = s.exec("/bin/sh", append([]string{"-c", `trap "" XFSZ; ulimit -f "$0"; exec "$@"`, st.full, bin}, expanded...)...)
 			}
-			r.stdout = skillTempName.ReplaceAllString(s.normalize(r.stdout), ".lock.*")
-			r.stderr = skillTempName.ReplaceAllString(s.normalize(r.stderr), ".lock.*")
+			r.stdout = skillTempName.ReplaceAllString(s.printed(r.stdout), ".lock.*")
+			r.stderr = skillTempName.ReplaceAllString(s.printed(r.stderr), ".lock.*")
 			out = append(out, observed{r, tree(s)})
 		}
 		return out

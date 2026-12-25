@@ -139,9 +139,9 @@ func (r Remover) skillFor(loaded []model.Skill, name string, allAgents bool) (mo
 				if s.SourcePath == nil {
 					return "<unknown>"
 				}
-				return *s.SourcePath
+				return paths.Shown(*s.SourcePath)
 			}
-			return model.Skill{}, model.InvalidConfig("skill '" + name + "' has two Masters in " + store + ": '" +
+			return model.Skill{}, model.InvalidConfig("skill '" + name + "' has two Masters in " + paths.Native(store) + ": '" +
 				source(masters[0]) + "' and '" + source(masters[1]) + "'. Remove or rename one of them, then re-run.")
 		}
 	}
@@ -229,8 +229,8 @@ func (r Remover) holders(name string, deleting []string) (holders, unreadable []
 			if len(deleting) == 0 || !ok {
 				return true
 			}
-			id, real := entryIdentity(entry), resolved(entry)
-			return !slices.ContainsFunc(doomed, func(d string) bool { return within(id, d) || within(real, d) })
+			id, real := entryIdentity(entry), paths.ResolveExisting(entry)
+			return !slices.ContainsFunc(doomed, func(d string) bool { return paths.Within(id, d) || paths.Within(real, d) })
 		}) {
 			holders = append(holders, d.ID)
 		}
@@ -411,7 +411,7 @@ func (r Remover) checkUnreadable(name string, t removalTargets) error {
 		}
 		entry := string(d.ID)
 		if joined := strings.Join(failing, ", "); joined != "" {
-			entry += " (" + joined + ")"
+			entry += " (" + paths.Native(joined) + ")"
 		}
 		list = append(list, entry)
 	}
@@ -603,7 +603,7 @@ func (r Remover) commit(request RemovalRequest) (RemovalResponse, error) {
 			}
 			if len(result.failed) > 0 {
 				failure := model.InvalidConfig("failed to remove skill '" + name + "' for agent '" + string(agent) + "': " +
-					strconv.Itoa(len(result.failed)) + " path(s) could not be deleted: " + strings.Join(result.failed, ", "))
+					strconv.Itoa(len(result.failed)) + " path(s) could not be deleted: " + paths.Native(strings.Join(result.failed, ", ")))
 				row.verdict.kind, row.outcome = verdictPartial, removalPartial
 				row.Err = failure
 				// The row words the failure without the error's own prefix.

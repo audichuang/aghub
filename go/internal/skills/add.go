@@ -8,7 +8,6 @@ import (
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
@@ -51,12 +50,12 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 	if i := slices.IndexFunc(current, func(s model.Skill) bool { return s.Name == wanted.Name }); i >= 0 {
 		if dir := referrerDir(agent, m.Scope); dir != "" {
 			slot := paths.Join(dir, safe)
-			real, err := canonical(master)
+			real, err := paths.Canonicalize(master)
 			if err != nil {
 				real = master
 			}
-			if target, err := canonical(slot); isLink(slot) && err == nil && samePath(target, real) {
-				return Installed{Skill: current[i], AlreadyInstalled: true}, nil
+			if target, err := paths.Canonicalize(slot); isLink(slot) && err == nil && paths.Same(target, real) {
+				return Installed{Skill: current[i], AlreadyInstalled: true, listed: true}, nil
 			}
 		}
 		return none, model.ResourceExists("skill", wanted.Name)
@@ -68,9 +67,9 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 	}
 	existed := paths.Exists(master)
 	if existed {
-		m.Log.Warnf("canonical '%s' already exists; reusing without overwriting SKILL.md (use `aghub update` to refresh content)", master)
+		m.Log.Warnf("canonical '%s' already exists; reusing without overwriting SKILL.md (use `aghub update` to refresh content)", paths.Native(master))
 	} else {
-		if err := lock.MkdirAll(master); err != nil {
+		if err := paths.MkdirAll(master); err != nil {
 			return none, ioFailure(err)
 		}
 		if err := atomicfile.WriteFile(paths.Join(master, "SKILL.md"), []byte(formatSkill(wanted, nil, nil)), 0o666); err != nil {
@@ -92,7 +91,7 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 		found, ok := masterOnDisk(master, wanted.Name)
 		if !ok {
 			Rollback(wanted.Name, m.Scope, done.CreatedDirs, false)
-			return none, model.InvalidConfig("the existing master at '" + master + "' does not parse, so nothing " +
+			return none, model.InvalidConfig("the existing master at '" + paths.Native(master) + "' does not parse, so nothing " +
 				"can read it and aghub cannot report what is installed. Fix or remove that master, then re-run.")
 		}
 		onDisk = found

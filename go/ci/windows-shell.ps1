@@ -15,6 +15,10 @@ New-Item -ItemType Directory $work | Out-Null
 $goExe = Get-Full $work 'go/aghub-cli.exe'
 go build -C (Split-Path $PSScriptRoot) -trimpath -o $goExe ./cmd/aghub-cli
 if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
+# Holds the one rewriting of what the oracle prints (internal/parity/people_test.go).
+$parity = Get-Full $work 'go/parity.exe'
+go test -C (Split-Path $PSScriptRoot) -c -o $parity ./internal/parity
+if ($LASTEXITCODE -ne 0) { throw 'go test -c failed' }
 
 function Write-Crlf([string]$path, [string]$text) {
     New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
@@ -103,6 +107,12 @@ function Invoke-Cli([string]$shell, [string]$exe, [string]$line) {
         & cmd.exe /d /c $batch
     }
     $code = $LASTEXITCODE
+    if ($exe -eq $oracle) {
+        $env:AGHUB_PARITY_FOR_PEOPLE = $out
+        & $parity $userHome $PWD.ProviderPath
+        if ($LASTEXITCODE -ne 0) { throw 'rewriting the oracle output failed' }
+        Remove-Item env:AGHUB_PARITY_FOR_PEOPLE
+    }
     $bytes = [IO.File]::ReadAllBytes($out)
     @{
         Code = $code

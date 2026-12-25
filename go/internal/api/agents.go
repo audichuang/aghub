@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os/exec"
 	"slices"
-	"strings"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/jsonc"
@@ -63,20 +62,10 @@ type agentInfo struct {
 	SkillsPaths  skillsPaths     `json:"skills_paths"`
 }
 
-// homeRelative writes the home prefix as "~".
-func homeRelative(path string) string {
-	if home := paths.Home(); home != "" {
-		if rest, ok := strings.CutPrefix(path, home); ok {
-			return "~" + rest
-		}
-	}
-	return path
-}
-
 func shown(dirs []string) []string {
 	out := make([]string, len(dirs))
 	for i, dir := range dirs {
-		out[i] = homeRelative(dir)
+		out[i] = paths.Shown(dir)
 	}
 	return out
 }
@@ -116,13 +105,13 @@ func listAgents(*request) (any, error) {
 		}
 		if d.GlobalSkills != nil {
 			if dir := d.GlobalSkills.Write(); dir != "" {
-				dir = homeRelative(dir)
+				dir = paths.Shown(dir)
 				info.SkillsPaths.GlobalWrite, c.Skills.MutableGlobal = &dir, true
 			}
 		}
 		if d.ProjectSkills != nil {
 			if dir := d.ProjectSkills.Write(""); dir != "" {
-				dir = homeRelative(dir)
+				dir = paths.Shown(dir)
 				info.SkillsPaths.ProjectWrite, c.Skills.MutableProject = &dir, true
 			}
 		}

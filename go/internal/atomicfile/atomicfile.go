@@ -15,7 +15,6 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // ErrHeld is in WriteFile's error when another program has the file open in a
@@ -107,7 +106,7 @@ func randomSuffix() string {
 // Where a rename cannot do that (the folder takes no new file, another owner,
 // hard links, not a regular file) it writes in place, as before.
 func WriteFile(path string, content []byte, perm fs.FileMode) error {
-	target, err := lock.Canonicalize(path)
+	target, err := paths.Canonicalize(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		// A dangling link is written through; there is no old content to lose.
 		if _, lstat := os.Lstat(path); errors.Is(lstat, fs.ErrNotExist) {
@@ -132,7 +131,7 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 	if HardLinked(target, info) {
 		return inPlace(target, content)
 	}
-	err = swapIn(lock.Verbatim(target), info, content)
+	err = swapIn(target, info, content)
 	var refused *os.LinkError
 	switch {
 	// The folder is held, not the file, so nobody reads a half-written one.
@@ -140,7 +139,7 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 		return inPlace(target, content)
 	case runtime.GOOS == "windows" && errors.As(err, &refused):
 		// Writing in place under the program holding it could tear the file.
-		return fmt.Errorf("cannot replace %s, %w: %s", target, ErrHeld, model.IOMessage(err))
+		return fmt.Errorf("cannot replace %s, %w: %s", paths.Native(target), ErrHeld, model.IOMessage(err))
 	// EBUSY: a file that is itself a mount point, as in a container.
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EBUSY):
 		return inPlace(target, content)
@@ -156,7 +155,7 @@ func WriteTarget(path string, content []byte, perm fs.FileMode) error {
 	if !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	target, gone := lock.Canonicalize(path)
+	target, gone := paths.Canonicalize(path)
 	if gone != nil {
 		return err
 	}
@@ -210,7 +209,7 @@ func inPlace(target string, content []byte) error {
 	}
 	if err := overwrite(target, content); err != nil {
 		if overwrite(target, old) != nil && backup != "" {
-			return fmt.Errorf("%w; the previous content is kept in %s", err, backup)
+			return fmt.Errorf("%w; the previous content is kept in %s", err, paths.Native(backup))
 		}
 		os.Remove(backup)
 		return err

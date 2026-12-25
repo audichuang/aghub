@@ -6,18 +6,19 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
 
 // Validate detects the format of path and returns the problems found; none
 // means valid.
 func Validate(path string) []string {
-	if !exists(path) {
+	if !paths.Exists(path) {
 		return []string{"Path not found: " + path}
 	}
 	lower := unidata.Lower(lossy(path))
 	switch {
-	case isDir(path):
+	case paths.IsDir(path):
 		return ValidateSkillDir(path)
 	case strings.HasSuffix(lower, ".skill") || strings.HasSuffix(lower, ".zip"):
 		return ValidateSkillFile(path)
@@ -34,7 +35,7 @@ func Validate(path string) []string {
 
 // ValidateSkillFile validates a .skill or .zip package.
 func ValidateSkillFile(path string) []string {
-	if !exists(path) {
+	if !paths.Exists(path) {
 		return []string{"File not found: " + path}
 	}
 	s, err := ParseSkillFile(path)
@@ -57,10 +58,10 @@ var allowedFields = []string{"name", "description", "license", "allowed-tools", 
 
 // validateSpec is the skills-ref validator.
 func validateSpec(dir string) []string {
-	if !exists(dir) {
+	if !paths.Exists(dir) {
 		return []string{"Path does not exist: " + dir}
 	}
-	if !isDir(dir) {
+	if !paths.IsDir(dir) {
 		return []string{"Not a directory: " + dir}
 	}
 	md := findSkillMD(dir)
@@ -129,7 +130,7 @@ func validateName(name, dir string) []string {
 	if strings.IndexFunc(name, invalid) >= 0 {
 		problems = append(problems, "Skill name '"+name+"' contains invalid characters. Only letters, digits, and hyphens are allowed.")
 	}
-	base := lossy(fileName(dir))
+	base := lossy(paths.FileName(dir))
 	if unidata.NFKC(base) != name {
 		problems = append(problems, "Directory name '"+base+"' must match skill name '"+name+"'")
 	}

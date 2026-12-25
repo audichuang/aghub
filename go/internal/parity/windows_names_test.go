@@ -67,7 +67,7 @@ func TestLongProjectLock(t *testing.T) {
 		s.Dir = dir
 		r := s.exec(bin, "-p", "add", "skills", "--from", filepath.Join(s.Root, "src", "pk"))
 		_, err := os.Stat(filepath.Join(dir, "skills-lock.json"))
-		r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+		r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 		return r, err == nil
 	}
 	want, wantLock := one("o", oracleBin)

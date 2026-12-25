@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/subagent"
@@ -132,7 +133,7 @@ func (m *Manager) PatchSubAgent(name, newName string, description, instruction *
 		}
 		if !samePath(a.SourcePath, current[j].SourcePath) {
 			if err := os.Remove(*a.SourcePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				m.Log.Warnf("failed to delete stale sub-agent file '%s': %s", *a.SourcePath, model.IOMessage(err))
+				m.Log.Warnf("failed to delete stale sub-agent file '%s': %s", paths.Native(*a.SourcePath), model.IOMessage(err))
 				return none, model.IOError(err)
 			}
 		}
@@ -217,7 +218,7 @@ func (m *Manager) removeSubAgent(name string, dryRun bool, want *unchanged, chec
 	m.Res.SubAgents = rest
 	for _, t := range tombs {
 		if err := os.Remove(t.tomb); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			m.Log.Warnf("failed to clean up tombstone '%s': %s", t.tomb, model.IOMessage(err))
+			m.Log.Warnf("failed to clean up tombstone '%s': %s", paths.Native(t.tomb), model.IOMessage(err))
 			return none, model.IOError(err)
 		}
 	}
@@ -241,7 +242,7 @@ func (m *Manager) entomb(files []string) ([]parked, error) {
 		tomb := tombPath(path)
 		switch _, err := os.Lstat(tomb); {
 		case err == nil:
-			return nil, model.InvalidConfig("Sub-agent recovery tombstone already exists: " + tomb)
+			return nil, model.InvalidConfig("Sub-agent recovery tombstone already exists: " + paths.Native(tomb))
 		case !errors.Is(err, fs.ErrNotExist):
 			return nil, model.IOError(err)
 		}
@@ -249,7 +250,7 @@ func (m *Manager) entomb(files []string) ([]parked, error) {
 		case err == nil:
 			out = append(out, parked{path, tomb})
 		case !errors.Is(err, fs.ErrNotExist):
-			m.Log.Warnf("failed removal of '%s': %s", path, model.IOMessage(err))
+			m.Log.Warnf("failed removal of '%s': %s", paths.Native(path), model.IOMessage(err))
 			m.restore(out)
 			return nil, model.IOError(err)
 		}
@@ -260,7 +261,7 @@ func (m *Manager) entomb(files []string) ([]parked, error) {
 func (m *Manager) restore(tombs []parked) {
 	for _, t := range tombs {
 		if err := os.Rename(t.tomb, t.original); err != nil {
-			m.Log.Warnf("failed to restore tombstone '%s' -> '%s': %s", t.tomb, t.original, model.IOMessage(err))
+			m.Log.Warnf("failed to restore tombstone '%s' -> '%s': %s", paths.Native(t.tomb), paths.Native(t.original), model.IOMessage(err))
 		}
 	}
 }
@@ -280,7 +281,7 @@ func samePath(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return lock.ResolveExisting(*a) == lock.ResolveExisting(*b)
+	return paths.ResolveExisting(*a) == paths.ResolveExisting(*b)
 }
 
 func equalText(a, b *string) bool {

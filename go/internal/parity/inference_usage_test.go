@@ -213,7 +213,7 @@ func bothUsage(t *testing.T, args []string) (want, got result) {
 		r := s.exec(bin, args...)
 		s.wipe()
 		// clap names the binary after the file it runs as.
-		r.stderr = strings.ReplaceAll(s.normalize(r.stderr), "aghub-cli.exe", "aghub-cli")
+		r.stderr = strings.ReplaceAll(s.printed(r.stderr), "aghub-cli.exe", "aghub-cli")
 		return r
 	}
 	return one("o", oracleBin), one("g", goBin)

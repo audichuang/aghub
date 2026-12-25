@@ -207,7 +207,7 @@ func knownMarketplaces(pluginsDir string, log output.Log) map[string]string {
 	data, err := readText(path)
 	if err != nil {
 		if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {
-			log.Warnf("Cannot read %s: %s", path, err)
+			log.Warnf("Cannot read %s: %s", paths.Native(path), err)
 		}
 		return out
 	}
@@ -221,7 +221,7 @@ func knownMarketplaces(pluginsDir string, log output.Log) map[string]string {
 		})(v)
 	}
 	if err != nil {
-		log.Warnf("Failed to parse %s: %s", path, err)
+		log.Warnf("Failed to parse %s: %s", paths.Native(path), err)
 		return out
 	}
 	for name, location := range entries {
@@ -237,18 +237,18 @@ func loadMarketplace(root string, log output.Log) *MarketplaceConfig {
 	path := paths.Join(root, ".claude-plugin/marketplace.json")
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			log.Warnf("Cannot check manifest at %s: %s", path, osError(err))
+			log.Warnf("Cannot check manifest at %s: %s", paths.Native(path), osError(err))
 		}
 		return nil
 	}
 	data, err := readText(path)
 	if err != nil {
-		log.Warnf("Failed to read %s: %s", path, err)
+		log.Warnf("Failed to read %s: %s", paths.Native(path), err)
 		return nil
 	}
 	config, err := parseMarketplace(data, log)
 	if err != nil {
-		log.Warnf("Failed to parse %s: %s", path, err)
+		log.Warnf("Failed to parse %s: %s", paths.Native(path), err)
 	}
 	return config
 }
@@ -471,9 +471,9 @@ func (r *Registry) marketplaceRoots() []string {
 	}
 	dir := paths.Join(r.config.PluginsDir, r.config.MarketplacesSubdir)
 	if !paths.Exists(dir) {
-		r.log.Warnf("Marketplaces directory not found: %s", dir)
+		r.log.Warnf("Marketplaces directory not found: %s", paths.Native(dir))
 	} else if entries, err := os.ReadDir(dir); err != nil {
-		r.log.Warnf("Cannot scan %s: %s", dir, osError(err))
+		r.log.Warnf("Cannot scan %s: %s", paths.Native(dir), osError(err))
 	} else {
 		for _, e := range entries {
 			if e.IsDir() {

@@ -8,6 +8,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/load"
 	"github.com/audichuang/aghub/go/internal/manage"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
@@ -164,9 +165,7 @@ func importSkill(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	view := skills.NewView(added.Skill, "")
-	view.AlreadyInstalled = added.AlreadyInstalled
-	return view, nil
+	return added.View(), nil
 }
 
 func updateSkill(r *request) (any, error) {
@@ -221,7 +220,7 @@ func allSkills(r *request) (any, error) {
 			path = s.SourcePath
 		}
 		return path != nil && slices.ContainsFunc(roots, func(root skills.PluginRoot) bool {
-			return skills.Within(skills.ExpandTilde(*path), root.Path)
+			return paths.Within(*path, root.Path)
 		})
 	}
 	out := []skills.View{}

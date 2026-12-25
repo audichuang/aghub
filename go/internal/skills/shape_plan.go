@@ -96,7 +96,7 @@ func disabledAgents(log output.Log) []model.AgentType {
 	disabled, _, err := settings.ReadDisabled()
 	if err != nil {
 		// Rust's {:?} writes a byte that is not UTF-8 as \xE9, %q as \xe9.
-		dir := hexEscape.ReplaceAllStringFunc(fmt.Sprintf("%q", paths.AppDataDir()),
+		dir := hexEscape.ReplaceAllStringFunc(fmt.Sprintf("%q", paths.Native(paths.AppDataDir())),
 			func(m string) string { return `\x` + strings.ToUpper(m[2:]) })
 		log.Warnf("ignoring unreadable agent settings in %s: %v", dir, err)
 	}
@@ -141,16 +141,6 @@ func (p repairPlan) adopts() string {
 	return ""
 }
 
-// pathKey folds the spellings Rust's PathBuf equality does.
-func pathKey(path string) string {
-	var b strings.Builder
-	for _, c := range components(path) {
-		b.WriteString(c.name)
-		b.WriteByte(0)
-	}
-	return b.String()
-}
-
 // planRepair plans one skill. inLock decides adoption (only content aghub
 // installed may move); grantTo is who reads it today and is owed a Referrer.
 func planRepair(scope model.WriteScope, name string, inLock bool, grantTo []model.AgentType, log output.Log) repairPlan {
@@ -171,11 +161,12 @@ func planRepair(scope model.WriteScope, name string, inLock bool, grantTo []mode
 			continue
 		}
 		path := paths.Join(agent.write, safe)
-		i, ok := index[pathKey(path)]
+		key := strings.Join(paths.Components(path), "\x00")
+		i, ok := index[key]
 		if !ok {
 			i = len(plan.rows)
-			index[pathKey(path)] = i
-			plan.rows = append(plan.rows, plannedReferrer{path: path, shared: samePath(path, sharedSlot)})
+			index[key] = i
+			plan.rows = append(plan.rows, plannedReferrer{path: path, shared: paths.Same(path, sharedSlot)})
 		}
 		plan.rows[i].agents = append(plan.rows[i].agents, agent.id)
 	}
@@ -220,7 +211,7 @@ func planRepair(scope model.WriteScope, name string, inLock bool, grantTo []mode
 			continue
 		}
 		slot := paths.Join(agent.write, safe)
-		if i, ok := index[pathKey(slot)]; ok {
+		if i, ok := index[strings.Join(paths.Components(slot), "\x00")]; ok {
 			switch row := plan.rows[i]; row.action {
 			case actCreate, actRelink, actAdopt:
 				covered[agent.id] = true
@@ -248,7 +239,7 @@ func planRepair(scope model.WriteScope, name string, inLock bool, grantTo []mode
 			}
 			// One compat dir, however spelled, is one row.
 			identity := entryIdentity(entry)
-			if !slices.ContainsFunc(unlinks, func(r plannedReferrer) bool { return samePath(entryIdentity(r.path), identity) }) {
+			if !slices.ContainsFunc(unlinks, func(r plannedReferrer) bool { return paths.Same(entryIdentity(r.path), identity) }) {
 				row.shape, row.via = ClassifyShape(entry, plan.master)
 				unlinks = append(unlinks, row)
 			}
@@ -342,24 +333,19 @@ var gitProbeTimeout = 10 * time.Second
 // gitTracked reads only git's exit code: 0 tracked, 1 not; anything else, a
 // missing git or a hang is undecided when a repository is right there.
 func gitTracked(path string) gitAnswer {
-	parent, _ := splitLeaf(path)
+	parent := paths.Parent(path)
 	// No .git above: decided without git, so that a machine without it can
 	// still repair.
 	inRepo := false
-	for dir := parent; dir != "" && !inRepo; {
+	for dir := parent; dir != "" && !inRepo; dir = paths.Parent(dir) {
 		inRepo = paths.Exists(paths.Join(dir, ".git"))
-		up, _ := splitLeaf(dir)
-		if up == dir {
-			break
-		}
-		dir = up
 	}
 	if !inRepo {
 		return gitNo
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitProbeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", trimSeparators(parent), "ls-files", "--error-unmatch", "--", path)
+	cmd := exec.CommandContext(ctx, "git", "-C", parent, "ls-files", "--error-unmatch", "--", path)
 	cmd.WaitDelay = time.Second // a grandchild may hold the pipes open
 	cmd.Env = git.Env()
 	err := cmd.Run()
@@ -391,7 +377,7 @@ func isLinkChecked(path string) (bool, error) {
 func unlinkPermitted(entry, master, adopt string, rows []plannedReferrer) (bool, error) {
 	identity := entryIdentity(entry)
 	if slices.ContainsFunc(rows, func(r plannedReferrer) bool {
-		return r.action != actUnlink && samePath(entryIdentity(r.path), identity)
+		return r.action != actUnlink && paths.Same(entryIdentity(r.path), identity)
 	}) {
 		return false, nil
 	}
@@ -409,7 +395,7 @@ func unlinkAuthorized(entry, leaf string, all []agentDirs, covered map[model.Age
 	observed := false
 	for _, agent := range all {
 		if !slices.ContainsFunc(agent.read, func(dir string) bool {
-			return samePath(entryIdentity(paths.Join(dir, leaf)), identity)
+			return paths.Same(entryIdentity(paths.Join(dir, leaf)), identity)
 		}) {
 			continue
 		}

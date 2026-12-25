@@ -21,7 +21,6 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // FileName is the database file under the app data directory.
@@ -66,7 +65,7 @@ CREATE TABLE IF NOT EXISTS _sqlx_migrations (
 // newer or modified schema is refused.
 func (s Store) open() (*conn, error) {
 	path := paths.Join(s.Dir, FileName)
-	if err := lock.MkdirAll(s.Dir); err != nil {
+	if err := paths.MkdirAll(s.Dir); err != nil {
 		return nil, fmt.Errorf("IO error: %s", model.IOMessage(err))
 	}
 	pool, err := sql.Open("sqlite", dsn(path))

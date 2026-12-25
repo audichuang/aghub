@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // ScanOptions tunes ScanSkills.
@@ -24,9 +26,9 @@ type ScanError struct {
 
 func (e *ScanError) Error() string {
 	if e.Denied {
-		return "Permission denied: " + e.Path
+		return "Permission denied: " + paths.Native(e.Path)
 	}
-	return "Path not found: " + e.Path
+	return "Path not found: " + paths.Native(e.Path)
 }
 
 // Candidate is one directory offered to the discovery policy.
@@ -59,7 +61,7 @@ func DiscoverFromEntries(entries []Candidate, maxDepth int, fullDepth bool) []st
 // ScanSkills finds skill directories under base: base itself, then the direct
 // children of priority, then (if nothing yet, or FullDepth) a recursive walk.
 func ScanSkills(base string, opts ScanOptions, priority []string) ([]string, error) {
-	if !exists(base) {
+	if !paths.Exists(base) {
 		return nil, &ScanError{Path: base}
 	}
 	var entries []Candidate
@@ -77,7 +79,7 @@ func ScanSkills(base string, opts ScanOptions, priority []string) ([]string, err
 	}
 
 	for _, dir := range priority {
-		if !isDir(dir) {
+		if !paths.IsDir(dir) {
 			continue
 		}
 		children, err := readDir(dir)
@@ -86,15 +88,15 @@ func ScanSkills(base string, opts ScanOptions, priority []string) ([]string, err
 		}
 		for _, child := range children {
 			path := join(dir, child.Name())
-			if !isDir(path) || findSkillMD(path) == "" {
+			if !paths.IsDir(path) || findSkillMD(path) == "" {
 				continue
 			}
 			if name := skillName(path); name != nil {
-				rel, ok := stripPrefix(path, base)
+				rel, ok := paths.StripPrefix(path, base)
 				if !ok {
-					rel = components(path)
+					rel = path
 				}
-				add(path, len(rel), name)
+				add(path, len(paths.Components(rel)), name)
 			}
 		}
 	}
@@ -105,7 +107,7 @@ func ScanSkills(base string, opts ScanOptions, priority []string) ([]string, err
 			rules = newIgnoreRules(base)
 		}
 		walk(base, 0, opts.MaxDepth, rules, func(path string, depth int) {
-			if isDir(path) && findSkillMD(path) != "" {
+			if paths.IsDir(path) && findSkillMD(path) != "" {
 				add(path, depth, skillName(path))
 			}
 		})

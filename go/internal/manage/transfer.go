@@ -294,7 +294,7 @@ func EnsureRemovalsSpare(protect []Protected, removing []Target, source model.Ag
 					gone + " from this reconcile."
 			}
 			return model.InvalidConfig(gone + " and " + other + role + " resolve to the same place on disk (" +
-				mine.Path + "), so removing it from the first would take it from the second as well — " +
+				paths.Native(mine.Path) + "), so removing it from the first would take it from the second as well — " +
 				"not a state that can exist. " + remedy)
 		}
 	}

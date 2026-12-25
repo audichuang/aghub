@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
@@ -39,7 +40,7 @@ type PruneError struct{ What, Cause string }
 func (e PruneError) Error() string { return e.What + ": " + e.Cause }
 
 func scanError(kind, dir string) error {
-	return PruneError{"disk scan failed, no pruning performed", kind + ": " + dir}
+	return PruneError{"disk scan failed, no pruning performed", kind + ": " + paths.Native(dir)}
 }
 
 // diskNames are the folder names holding a skill anywhere under dirs, leaving
@@ -62,7 +63,7 @@ func diskNames(dirs []string, excluded func(string) bool) (map[string]bool, erro
 			if rootMarker(entry) == markerAbsent || excluded != nil && excluded(entry) {
 				continue
 			}
-			if _, name := splitLeaf(entry); utf8.ValidString(name) {
+			if name := paths.FileName(entry); utf8.ValidString(name) {
 				names[name] = true
 			}
 		}

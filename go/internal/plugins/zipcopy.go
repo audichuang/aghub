@@ -745,7 +745,7 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	for p, o := range copyOf(name).Plugins {
 		from, to := paths.Join(copyPathOf(name), "_aghub/"+p), paths.Join(tree, "_aghub/"+p)
 		_, done := held[p]
-		if _, _, ok := external(fresh, p, src); done || !ok || !safeName(p) || !isDir(from) {
+		if _, _, ok := external(fresh, p, src); done || !ok || !safeName(p) || !paths.IsDir(from) {
 			continue
 		}
 		if !paths.Exists(to) {

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
@@ -248,7 +249,7 @@ func ExcludedFromMaster(name string, dir bool) bool {
 // CarriedIntoMaster reports whether the copier carries the file at the native
 // relative path rel.
 func CarriedIntoMaster(rel string) bool {
-	parts := components(filepath.FromSlash(rel))
+	parts := paths.Components(filepath.FromSlash(rel))
 	for i, name := range parts {
 		if ExcludedFromMaster(lossy(name), i+1 < len(parts)) {
 			return false

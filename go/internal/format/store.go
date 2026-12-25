@@ -9,32 +9,28 @@ import (
 	"runtime"
 	"slices"
 	"syscall"
-	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // ReadFile is Rust's fs::read_to_string: "" and fs.ErrNotExist for a missing
 // file, every other failure as an I/O error.
 func ReadFile(path string) (string, error) {
-	content, err := paths.ReadFile(path)
+	content, err := paths.ReadText(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "", fs.ErrNotExist
 	case heldByAnother(err):
 		// Rust names no file, but the user can only fix this one by knowing which.
-		return "", &model.Error{Code: model.CodeIO, Message: "IO error: " + path + ": " + model.IOMessage(err)}
+		return "", &model.Error{Code: model.CodeIO, Message: "IO error: " + paths.Native(path) + ": " + model.IOMessage(err)}
 	case err != nil:
 		return "", model.IOError(err)
-	case !utf8.Valid(content):
-		return "", model.IOError(errors.New("stream did not contain valid UTF-8"))
 	}
-	return string(content), nil
+	return content, nil
 }
 
 // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION; elsewhere 32 is EPIPE.
@@ -84,8 +80,7 @@ func Save(d *agents.Dialect, path string, servers []model.McpServer) error {
 	case info.Mode().Perm()&0o222 == 0:
 		return model.IOError(errors.New("MCP backing is read-only"))
 	}
-	// Rust works on the canonical path, so a failed temp file is named as one.
-	return Replace(lock.Verbatim(backing), content, info, nil, true)
+	return Replace(backing, content, info, nil, true)
 }
 
 // Replace renames a new file holding content over path (see atomicfile.Replace).
@@ -108,7 +103,7 @@ func Replace(path, content string, keep fs.FileInfo, check func() error, named b
 	}
 	failed := model.IOError(err)
 	if named && errors.As(err, &temp) {
-		failed.Message += " at path " + jsonc.Quote(temp.Name)
+		failed.Message += " at path " + jsonc.Quote(paths.Native(temp.Name))
 	}
 	return failed
 }
@@ -117,10 +112,10 @@ func Replace(path, content string, keep fs.FileInfo, check func() error, named b
 // a dangling one is an error. It creates the parent directory.
 func BackingPath(path string) (string, error) {
 	parent := filepath.Dir(path)
-	if err := lock.MkdirAll(parent); err != nil {
+	if err := paths.MkdirAll(parent); err != nil {
 		return "", model.IOError(err)
 	}
-	resolved, err := lock.Canonicalize(path)
+	resolved, err := paths.Canonicalize(path)
 	if err == nil {
 		return resolved, nil
 	}
@@ -133,7 +128,7 @@ func BackingPath(path string) (string, error) {
 	case !errors.Is(lstat, fs.ErrNotExist):
 		return "", model.IOError(lstat)
 	}
-	dir, err := lock.Canonicalize(parent)
+	dir, err := paths.Canonicalize(parent)
 	if err != nil {
 		return "", model.IOError(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -30,23 +31,23 @@ func excluded(path, name string, atRoot bool) bool {
 		slices.ContainsFunc(excludeSuffixes, func(s string) bool { return strings.HasSuffix(name, s) }) {
 		return true
 	}
-	return isDir(path) && (slices.Contains(excludeDirs, name) || atRoot && slices.Contains(rootExcludeDirs, name))
+	return paths.IsDir(path) && (slices.Contains(excludeDirs, name) || atRoot && slices.Contains(rootExcludeDirs, name))
 }
 
 // Pack writes skillDir into the .skill/.zip file output. Entry names start with
 // the folder name.
 func Pack(skillDir, output string) error {
-	if !exists(skillDir) {
-		return failf(ErrNotFound, "Skill directory not found: %s", skillDir)
+	if !paths.Exists(skillDir) {
+		return failf(ErrNotFound, "Skill directory not found: %s", paths.Native(skillDir))
 	}
-	if !isDir(skillDir) {
-		return failf(ErrInvalidFormat, "Not a directory: %s", skillDir)
+	if !paths.IsDir(skillDir) {
+		return failf(ErrInvalidFormat, "Not a directory: %s", paths.Native(skillDir))
 	}
-	if !exists(join(skillDir, "SKILL.md")) {
+	if !paths.Exists(join(skillDir, "SKILL.md")) {
 		return &Error{Kind: ErrMissingSkillMD, Detail: skillDir}
 	}
-	if dir := parentDir(output); dir != "" {
-		if err := lock.MkdirAll(dir); err != nil {
+	if dir := paths.Parent(output); dir != "" {
+		if err := paths.MkdirAll(dir); err != nil {
 			return ioError(err)
 		}
 	}
@@ -57,7 +58,7 @@ func Pack(skillDir, output string) error {
 	defer file.Close()
 	z := zip.NewWriter(file)
 
-	drop := len(components(skillDir))
+	drop := len(paths.Components(skillDir))
 	if drop > 0 {
 		drop--
 	}
@@ -72,7 +73,7 @@ func Pack(skillDir, output string) error {
 			// An excluded directory drops only its own entry: the Rust walk does
 			// not prune, so what is inside it is still packed.
 			if !excluded(path, e.Name(), atRoot) {
-				if err := addEntry(z, path, lossy(strings.Join(components(path)[drop:], "/"))); err != nil {
+				if err := addEntry(z, path, lossy(strings.Join(paths.Components(path)[drop:], "/"))); err != nil {
 					return err
 				}
 			}
@@ -115,7 +116,7 @@ func addEntry(z *zip.Writer, path, name string) error {
 		if _, err := io.Copy(w, f); err != nil {
 			return ioError(err)
 		}
-	case isDir(path):
+	case paths.IsDir(path):
 		header := &zip.FileHeader{Name: strings.TrimSuffix(name, "/") + "/"}
 		header.SetMode(os.ModeDir | 0o755)
 		if _, err := z.CreateHeader(header); err != nil {
@@ -123,22 +124,6 @@ func addEntry(z *zip.Writer, path, name string) error {
 		}
 	}
 	return nil
-}
-
-// parentDir is the parent of path as written (filepath.Dir would fold "..").
-func parentDir(path string) string {
-	i := len(path)
-	for i > 0 && os.IsPathSeparator(path[i-1]) {
-		i--
-	}
-	for i > 0 && !os.IsPathSeparator(path[i-1]) {
-		i--
-	}
-	// A trailing separator would make mkdir report ENOTDIR on a file.
-	for i > 1 && os.IsPathSeparator(path[i-1]) {
-		i--
-	}
-	return path[:i]
 }
 
 const cp437High = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0"
@@ -321,10 +306,10 @@ func reservedDeviceName(name string) bool {
 
 // Unpack extracts a .skill/.zip file into outputDir.
 func Unpack(skillFile, outputDir string) error {
-	if !exists(skillFile) {
-		return failf(ErrNotFound, "Skill file not found: %s", skillFile)
+	if !paths.Exists(skillFile) {
+		return failf(ErrNotFound, "Skill file not found: %s", paths.Native(skillFile))
 	}
-	if err := lock.MkdirAll(outputDir); err != nil {
+	if err := paths.MkdirAll(outputDir); err != nil {
 		return ioError(err)
 	}
 	entries, err := openArchive(skillFile)
@@ -348,13 +333,13 @@ func Unpack(skillFile, outputDir string) error {
 	for _, e := range entries {
 		out := join(outputDir, filepath.FromSlash(mangledName(e.name, runtime.GOOS == "windows")))
 		if strings.HasSuffix(e.name, "/") {
-			if err := lock.MkdirAll(out); err != nil {
+			if err := paths.MkdirAll(out); err != nil {
 				return ioError(err)
 			}
 			continue
 		}
-		if dir := parentDir(out); dir != "" && !exists(dir) {
-			if err := lock.MkdirAll(dir); err != nil {
+		if dir := paths.Parent(out); dir != "" && !paths.Exists(dir) {
+			if err := paths.MkdirAll(dir); err != nil {
 				return ioError(err)
 			}
 		}
@@ -409,8 +394,8 @@ func findArchiveSkillMD(path string, entries []archiveEntry) (content, name stri
 
 // ReadSkillMD reads SKILL.md from a .skill/.zip file without extracting it.
 func ReadSkillMD(skillFile string) (string, error) {
-	if !exists(skillFile) {
-		return "", failf(ErrNotFound, "Skill file not found: %s", skillFile)
+	if !paths.Exists(skillFile) {
+		return "", failf(ErrNotFound, "Skill file not found: %s", paths.Native(skillFile))
 	}
 	entries, err := openArchive(skillFile)
 	if err != nil {
@@ -499,8 +484,8 @@ func stdPrefix(name string) (length int, verbatim bool) {
 
 // ParseSkillFile parses a .skill or .zip package.
 func ParseSkillFile(path string) (Skill, error) {
-	if !exists(path) {
-		return Skill{}, failf(ErrNotFound, "Skill file not found: %s", path)
+	if !paths.Exists(path) {
+		return Skill{}, failf(ErrNotFound, "Skill file not found: %s", paths.Native(path))
 	}
 	entries, err := openArchive(path)
 	if err != nil {

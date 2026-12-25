@@ -31,7 +31,7 @@ var tempName = regexp.MustCompile(`\.tmp[A-Za-z0-9]{6}\b`)
 
 type step struct {
 	result
-	tree string
+	tree trees
 }
 
 // words is the arguments of a step; "" stands for an empty value.
@@ -82,7 +82,7 @@ func (s *sandbox) writeTree() string {
 				if strings.HasPrefix(entry.Name(), inference.FileName) && strings.HasPrefix(string(content), "SQLite format 3") {
 					content = []byte(databaseRows(s.t, path))
 				}
-				line += " " + strings.ReplaceAll(s.normalize(string(content)), "\n", "\\n")
+				line += " " + strings.ReplaceAll(s.normalize(string(content)), "\n", treeBreak)
 			}
 			lines = append(lines, strings.ReplaceAll(line, s.normalize(s.Home), "<HOME>"))
 			return nil
@@ -107,6 +107,7 @@ func runScenario(t *testing.T, sc scenario) {
 			sc.fixture(s)
 		}
 		var out []step
+		before := s.writeTree()
 		for _, command := range sc.steps {
 			// "@" runs the step inside the project.
 			s.Dir = s.Home
@@ -114,9 +115,11 @@ func runScenario(t *testing.T, sc scenario) {
 				command, s.Dir = rest, s.Project
 			}
 			r := s.exec(bin, words(command)...)
-			r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+			r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 			r.stdout, r.stderr = tempName.ReplaceAllString(r.stdout, ".tmpXXXXXX"), tempName.ReplaceAllString(r.stderr, ".tmpXXXXXX")
-			out = append(out, step{r, s.writeTree()})
+			after := s.writeTree()
+			out = append(out, step{r, trees{before, after}})
+			before = after
 		}
 		if sc.done != nil {
 			sc.done()
@@ -132,7 +135,7 @@ func runScenario(t *testing.T, sc scenario) {
 	}
 	if os.Getenv("PDUMP") != "" {
 		for i, command := range sc.steps {
-			t.Logf("DUMP %d %q exit %d\n%s%s\n%s", i, command, want[i].code, want[i].stdout, want[i].stderr, want[i].tree)
+			t.Logf("DUMP %d %q exit %d\n%s%s\n%s", i, command, want[i].code, want[i].stdout, want[i].stderr, want[i].tree.after)
 		}
 	}
 	for i, command := range sc.steps {
@@ -146,8 +149,8 @@ func runScenario(t *testing.T, sc scenario) {
 			t.Errorf("step %d %q:\n--- oracle exit %d\n%s%s\n--- go exit %d\n%s%s", i, command,
 				w.code, w.stdout, w.stderr, g.code, g.stdout, g.stderr)
 		}
-		if g.tree != w.tree {
-			t.Fatalf("step %d %q: files differ\n%s", i, command, lineDiff(w.tree, g.tree))
+		if diff := treeDiff(command, w.tree, g.tree); diff != "" {
+			t.Fatalf("step %d %q: files differ\n%s", i, command, diff)
 		}
 		if t.Failed() {
 			return // later steps only repeat the difference
@@ -252,6 +255,10 @@ const claudeSeed = `{
   "projects": {"/x": {"history": []}}
 }
 `
+
+// settledSeed has nothing Rust rewrites next to another server, so a file behind
+// a link, which treeDiff does not know for a config, ends up the same.
+var settledSeed = strings.Replace(claudeSeed, `"env": {}, `, "", 1)
 
 const codexSeed = `# top comment
 model = "gpt" # trailing
@@ -576,7 +583,7 @@ func writeScenarios() []scenario {
 	out = append(out,
 		scenario{name: "symlinked mcp config keeps its mode", fixture: func(s *sandbox) {
 			target := filepath.Join(s.Home, "dot", "claude.json")
-			s.write(target, claudeSeed)
+			s.write(target, settledSeed)
 			if err := os.Chmod(target, 0o600); err != nil {
 				s.t.Fatal(err)
 			}
@@ -586,7 +593,7 @@ func writeScenarios() []scenario {
 			s.symlink(filepath.Join(s.Home, "gone.json"), filepath.Join(s.Home, ".claude.json"))
 		}, steps: edit},
 		scenario{name: "hard-linked mcp config", fixture: func(s *sandbox) {
-			s.write(filepath.Join(s.Home, ".claude.json"), claudeSeed)
+			s.write(filepath.Join(s.Home, ".claude.json"), settledSeed)
 			if err := os.Link(filepath.Join(s.Home, ".claude.json"), filepath.Join(s.Home, "twin.json")); err != nil {
 				s.t.Fatal(err)
 			}

@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 func digest(parts ...string) string {
@@ -39,7 +38,7 @@ func TestFolderHashOfACanonicalDirWithASeparator(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a", "b", "SKILL.md"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	canonical := lock.Verbatim(lock.ResolveExisting(dir))
+	canonical := paths.ResolveExisting(dir)
 	want := folderHash(t, filepath.Join(dir, "a"))
 	for _, spelling := range []string{paths.Join(canonical, "a"), paths.Join(canonical, "a") + string(os.PathSeparator)} {
 		if got := folderHash(t, spelling); got != want {

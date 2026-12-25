@@ -77,7 +77,7 @@ func storeRoots(root string) []string {
 func allowedRoots(dirs []string, root string) []string {
 	var out []string
 	for _, dir := range append(storeRoots(root), dirs...) {
-		if real, err := canonical(dir); err == nil && !slices.Contains(out, real) {
+		if real, err := paths.Canonicalize(dir); err == nil && !slices.Contains(out, real) {
 			out = append(out, real)
 		}
 	}
@@ -86,6 +86,6 @@ func allowedRoots(dirs []string, root string) []string {
 
 // contained reports whether what target resolves to lies in one of roots.
 func contained(target string, roots []string) bool {
-	real, err := canonical(target)
-	return err == nil && slices.ContainsFunc(roots, func(root string) bool { return within(real, root) })
+	real, err := paths.Canonicalize(target)
+	return err == nil && slices.ContainsFunc(roots, func(root string) bool { return paths.Within(real, root) })
 }

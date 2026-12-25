@@ -7,8 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"syscall"
-
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // isLink reports whether path itself is a link. An unreadable one is not.
@@ -28,6 +26,3 @@ func Unlink(path string) error {
 	}
 	return nil
 }
-
-// canonical is std::fs::canonicalize.
-func canonical(path string) (string, error) { return lock.Canonicalize(path) }

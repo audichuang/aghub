@@ -22,7 +22,13 @@ type tomlEditKey struct {
 	name      string
 	repr      *string
 	leaf, dot tomlDecor
+	at        tomlSpan // the whole line, on the last key of a key = value line
 }
+
+// tomlSpan is where something stands in the source: [from, to), and lo is where
+// the blanks and comments before it begin. A line or header includes its line
+// break. to is 0 for what was not read from a source.
+type tomlSpan struct{ lo, from, to int }
 
 type tomlPair struct {
 	key  tomlEditKey
@@ -37,6 +43,7 @@ type TOMLTable struct {
 	inline   bool
 	position int // order of the header in the source, 0 for none
 	decor    tomlDecor
+	at       tomlSpan // the header line, or the inline table
 	// Only inline tables:
 	trailing      string
 	trailingComma bool
@@ -47,6 +54,7 @@ type tomlTableList struct{ tables []*TOMLTable }
 // tomlEditValue is a scalar, or an array if isArray.
 type tomlEditValue struct {
 	decor         tomlDecor
+	at            tomlSpan
 	repr          string
 	scalar        any // string or bool; nil for the other kinds
 	isArray       bool
@@ -59,6 +67,14 @@ type tomlEditValue struct {
 type TOMLDocument struct {
 	Root     *TOMLTable
 	trailing string
+	keys     []tomlKeyPlace
+}
+
+// tomlKeyPlace is one key as written, which may be a part of a dotted one: the
+// full path it names and its [from, to) in the source.
+type tomlKeyPlace struct {
+	path     []string
+	from, to int
 }
 
 // NewTOMLDocument is an empty document.
@@ -184,7 +200,12 @@ func (t *TOMLTable) Clone() *TOMLTable {
 }
 
 // ParseTOMLDocument reads content for editing.
-func ParseTOMLDocument(content string) (doc *TOMLDocument, err error) {
+func ParseTOMLDocument(content string) (*TOMLDocument, error) {
+	return parseTOMLDocument(content, false)
+}
+
+// parseTOMLDocument keeps carriage returns if keepCR is set; toml_edit drops them.
+func parseTOMLDocument(content string, keepCR bool) (doc *TOMLDocument, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(tomlError)
@@ -198,20 +219,26 @@ func ParseTOMLDocument(content string) (doc *TOMLDocument, err error) {
 	check.document()
 	check.build()
 	// The document is valid from here on.
-	w := &tomlWalker{src: content, toks: check.toks}
+	w := &tomlWalker{src: content, toks: check.toks, keepCR: keepCR}
 	return w.document(), nil
 }
 
 type tomlWalker struct {
-	src  string
-	toks []tomlToken
-	i    int
+	src    string
+	toks   []tomlToken
+	i      int
+	keepCR bool
+	path   []string // of the table being read
+	places []tomlKeyPlace
 }
 
 func noCR(s string) string { return strings.ReplaceAll(s, "\r", "") }
 
 func (w *tomlWalker) text(from, to int) *string {
-	s := noCR(w.src[from:to])
+	s := w.src[from:to]
+	if !w.keepCR {
+		s = noCR(s)
+	}
 	return &s
 }
 
@@ -244,7 +271,7 @@ func (w *tomlWalker) endLine(from int) (*string, int) {
 	return w.text(from, t.start), next
 }
 
-// keys reads a dotted key, with the blanks around its dots.
+// keys reads a dotted key, with the blanks around its dots, and adds it to path.
 func (w *tomlWalker) keys() (keys []tomlEditKey, end int) {
 	before := ""
 	for {
@@ -255,6 +282,8 @@ func (w *tomlWalker) keys() (keys []tomlEditKey, end int) {
 		prefix := before
 		key.dot = tomlDecor{&prefix, &empty}
 		keys = append(keys, key)
+		w.path = append(slices.Clip(w.path), key.name)
+		w.places = append(w.places, tomlKeyPlace{w.path, t.start, t.end})
 		mark := w.i
 		w.space(false)
 		if w.kind() != tkDot {
@@ -298,7 +327,7 @@ func (w *tomlWalker) document() *TOMLDocument {
 		switch t.kind {
 		case tkEOF:
 			finish()
-			return &TOMLDocument{Root: root, trailing: *w.text(next, len(w.src))}
+			return &TOMLDocument{Root: root, trailing: *w.text(next, len(w.src)), keys: w.places}
 		case tkLBracket:
 			finish()
 			prefix := w.text(next, t.start)
@@ -309,6 +338,7 @@ func (w *tomlWalker) document() *TOMLDocument {
 			open := w.toks[w.i].start
 			w.space(false)
 			inner := w.text(open, w.toks[w.i].start)
+			w.path = nil
 			keys, end := w.keys()
 			w.space(false)
 			closing := w.take()
@@ -327,20 +357,26 @@ func (w *tomlWalker) document() *TOMLDocument {
 			}
 			position++
 			var suffix *string
+			at := tomlSpan{lo: next, from: t.start}
 			suffix, next = w.endLine(closing.end)
-			table.decor = tomlDecor{prefix, suffix}
+			at.to = next
+			table.at, table.decor = at, tomlDecor{prefix, suffix}
 			table.implicit, table.dotted, table.position = false, false, position
 			current, header = table, keys
 		default:
-			prefix := w.text(next, t.start)
+			prefix, table := w.text(next, t.start), w.path
 			keys, end := w.keys()
 			w.space(false)
 			equals := w.take()
 			keys[len(keys)-1].leaf = tomlDecor{prefix, w.text(end, equals.start)}
 			w.space(false)
 			value, valueEnd := w.value(equals.end)
+			w.path = table
 			var suffix *string
+			at := tomlSpan{lo: next, from: t.start}
 			suffix, next = w.endLine(valueEnd)
+			at.to = next
+			keys[len(keys)-1].at = at
 			setSuffix(value, suffix)
 			parent := descendEdit(current, keys[:len(keys)-1], true)
 			parent.pairs = append(parent.pairs, &tomlPair{keys[len(keys)-1], value})
@@ -379,9 +415,13 @@ func (w *tomlWalker) value(before int) (value any, end int) {
 	prefix := w.text(before, t.start)
 	switch t.kind {
 	case tkLBracket:
-		value, end = w.array(t)
+		list, to := w.array(t)
+		list.at = tomlSpan{from: t.start, to: to}
+		value, end = list, to
 	case tkLCurly:
-		value, end = w.inlineTable(t)
+		table, to := w.inlineTable(t)
+		table.at = tomlSpan{from: t.start, to: to}
+		value, end = table, to
 	default:
 		end = t.end
 		if t.kind == tkAtom || t.kind == tkDot {
@@ -401,7 +441,7 @@ func (w *tomlWalker) value(before int) (value any, end int) {
 			t.kind = tkAtom
 		}
 		raw := w.src[t.start:end]
-		v := &tomlEditValue{repr: raw}
+		v := &tomlEditValue{repr: raw, at: tomlSpan{from: t.start, to: end}}
 		switch x := decodeTOMLScalar(t.kind, raw, t.start).(type) {
 		case string, bool:
 			v.scalar = x
@@ -449,7 +489,7 @@ func (w *tomlWalker) array(open tomlToken) (*tomlEditValue, int) {
 }
 
 func (w *tomlWalker) inlineTable(open tomlToken) (*TOMLTable, int) {
-	table := &TOMLTable{inline: true}
+	table, path := &TOMLTable{inline: true}, w.path
 	after, valueEnd := open.end, -1
 	var last any
 	for {
@@ -477,6 +517,7 @@ func (w *tomlWalker) inlineTable(open tomlToken) (*TOMLTable, int) {
 			keys[len(keys)-1].leaf = tomlDecor{prefix, w.text(end, equals.start)}
 			w.space(true)
 			last, valueEnd = w.value(equals.end)
+			w.path = path
 			parent := table
 			for _, key := range keys[:len(keys)-1] {
 				child, ok := parent.item(key.name).(*TOMLTable)

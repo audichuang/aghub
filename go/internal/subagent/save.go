@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -15,7 +14,6 @@ import (
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
 
@@ -55,23 +53,25 @@ func Save(d *agents.Descriptor, root string, scope model.ResourceScope, list []m
 	return nil
 }
 
+// ensureWithin refuses a dir that, or whose closest existing ancestor, resolves
+// to a place outside root.
 func ensureWithin(dir, root string) error {
-	real, err := lock.Canonicalize(root)
+	real, err := paths.Canonicalize(root)
 	if err != nil {
 		return model.InvalidConfig("project root unavailable: " + model.IOMessage(err))
 	}
 	for probe := dir; ; probe = filepath.Dir(probe) {
-		resolved, err := lock.Canonicalize(probe)
+		resolved, err := paths.Canonicalize(probe)
 		switch {
 		case err == nil:
 			if rel, err := filepath.Rel(real, resolved); err == nil && filepath.IsLocal(rel) {
 				return nil
 			}
-			return model.InvalidConfig("Refusing sub-agent dir outside the project root: " + dir)
+			return model.InvalidConfig("Refusing sub-agent dir outside the project root: " + paths.Native(dir))
 		case !errors.Is(err, fs.ErrNotExist):
 			return model.IOError(err)
 		case filepath.Dir(probe) == probe:
-			return model.InvalidConfig("Sub-agent dir has no existing ancestor: " + dir)
+			return model.InvalidConfig("Sub-agent dir has no existing ancestor: " + paths.Native(dir))
 		}
 	}
 }
@@ -88,7 +88,7 @@ func sanitizeFile(name string) string {
 }
 
 func safeDir(dir string) error {
-	if err := lock.MkdirAll(dir); err != nil {
+	if err := paths.MkdirAll(dir); err != nil {
 		return model.IOError(err)
 	}
 	info, err := os.Lstat(dir)
@@ -96,7 +96,7 @@ func safeDir(dir string) error {
 		return model.IOError(err)
 	}
 	if !info.IsDir() {
-		return model.InvalidConfig("Sub-agent path is not a regular directory: " + dir)
+		return model.InvalidConfig("Sub-agent path is not a regular directory: " + paths.Native(dir))
 	}
 	return nil
 }
@@ -110,21 +110,9 @@ func destination(file string) (fs.FileInfo, error) {
 	case err != nil:
 		return nil, model.IOError(err)
 	case !info.Mode().IsRegular():
-		return nil, model.InvalidConfig("Refusing to overwrite unsafe sub-agent file: " + file)
+		return nil, model.InvalidConfig("Refusing to overwrite unsafe sub-agent file: " + paths.Native(file))
 	}
 	return info, nil
-}
-
-// sameFile compares by identity, not spelling.
-func sameFile(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		x, errA := lock.Canonicalize(a)
-		y, errB := lock.Canonicalize(b)
-		return errA == nil && errB == nil && x == y
-	}
-	x, errA := os.Stat(a)
-	y, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(x, y)
 }
 
 func saveMarkdown(dir string, f agents.SubAgentFormat, a model.SubAgent) error {
@@ -150,7 +138,7 @@ func saveMarkdown(dir string, f agents.SubAgentFormat, a model.SubAgent) error {
 		return err
 	}
 	if info != nil {
-		same := a.SourcePath != nil && sameFile(*a.SourcePath, file)
+		same := a.SourcePath != nil && paths.SameFile(*a.SourcePath, file)
 		if !same && a.SourcePath == nil {
 			content, err := format.ReadFile(file)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -194,23 +182,23 @@ func readCodex(file, dir string) (string, bool, error) {
 	case err != nil:
 		return "", false, model.IOError(err)
 	case info.Mode()&fs.ModeSymlink != 0:
-		return "", false, model.InvalidConfig("Refusing to follow Codex sub-agent symlink: " + file)
+		return "", false, model.InvalidConfig("Refusing to follow Codex sub-agent symlink: " + paths.Native(file))
 	case !info.Mode().IsRegular():
-		return "", false, model.InvalidConfig("Codex sub-agent path is not a regular file: " + file)
+		return "", false, model.InvalidConfig("Codex sub-agent path is not a regular file: " + paths.Native(file))
 	}
-	real, err := lock.Canonicalize(file)
+	real, err := paths.Canonicalize(file)
 	if err != nil {
 		return "", false, model.IOError(err)
 	}
 	if rel, err := filepath.Rel(dir, real); err != nil || !filepath.IsLocal(rel) {
-		return "", false, model.InvalidConfig("Codex sub-agent path escapes agents directory: " + file)
+		return "", false, model.InvalidConfig("Codex sub-agent path escapes agents directory: " + paths.Native(file))
 	}
 	content, err := format.ReadFile(file)
 	return content, err == nil, err
 }
 
 func saveCodex(dir string, a model.SubAgent) error {
-	if err := lock.MkdirAll(dir); err != nil {
+	if err := paths.MkdirAll(dir); err != nil {
 		return model.IOError(err)
 	}
 	info, err := os.Lstat(dir)
@@ -218,9 +206,9 @@ func saveCodex(dir string, a model.SubAgent) error {
 		return model.IOError(err)
 	}
 	if !info.IsDir() {
-		return model.InvalidConfig("Codex sub-agent directory is not a real directory: " + dir)
+		return model.InvalidConfig("Codex sub-agent directory is not a real directory: " + paths.Native(dir))
 	}
-	real, err := lock.Canonicalize(dir)
+	real, err := paths.Canonicalize(dir)
 	if err != nil {
 		return model.IOError(err)
 	}
@@ -232,7 +220,7 @@ func saveCodex(dir string, a model.SubAgent) error {
 	// Only the entry itself is replaced, never a differently named one that
 	// sanitizes to the same path.
 	if exists {
-		same := a.SourcePath != nil && sameFile(*a.SourcePath, file)
+		same := a.SourcePath != nil && paths.SameFile(*a.SourcePath, file)
 		if !same && a.SourcePath == nil {
 			if table, err := format.DecodeTOML(original); err == nil {
 				name, _ := table["name"].(string)
@@ -252,9 +240,9 @@ func saveCodex(dir string, a model.SubAgent) error {
 // HasUnmanagedFields reports whether a Codex definition carries keys that
 // model.SubAgent cannot copy.
 func HasUnmanagedFields(path string) (bool, error) {
-	dir, err := lock.Canonicalize(filepath.Dir(path))
+	dir, err := paths.Canonicalize(filepath.Dir(path))
 	if err != nil {
-		return false, model.InvalidConfig("Codex sub-agent path has no parent: " + path)
+		return false, model.InvalidConfig("Codex sub-agent path has no parent: " + paths.Native(path))
 	}
 	content, exists, err := readCodex(path, dir)
 	if err != nil {

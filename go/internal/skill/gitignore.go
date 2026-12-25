@@ -88,7 +88,7 @@ func (r *ignoreRules) enter(dir string) *ignoreRules {
 	l := level{
 		ignore:     loadPatterns(abs, filepath.Join(abs, ".ignore")),
 		git:        loadPatterns(abs, filepath.Join(abs, ".gitignore")),
-		repository: exists(filepath.Join(abs, ".git")) || exists(filepath.Join(abs, ".jj")),
+		repository: paths.Exists(filepath.Join(abs, ".git")) || paths.Exists(filepath.Join(abs, ".jj")),
 	}
 	if git, ok := gitDir(abs); ok {
 		l.exclude = loadPatterns(abs, paths.Join(git, "info/exclude"))

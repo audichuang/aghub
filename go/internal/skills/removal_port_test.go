@@ -13,6 +13,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // removerFor is a Remover over the real discovery, "" for the global scope.
@@ -96,14 +97,14 @@ func TestAllowedRoots(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "does-not-exist")
 	roots := allowedRoots([]string{agent, missing}, "")
-	if !has(roots, resolved(agent)) || has(roots, missing) {
+	if !has(roots, paths.ResolveExisting(agent)) || has(roots, missing) {
 		t.Errorf("%v", roots)
 	}
 }
 
 func TestSkillRootIsTheParentOfTheCanonicalMarker(t *testing.T) {
 	master := writeSkill(t, filepath.Join(tempDir(t), ".agents", "skills", "foo"), "foo")
-	if got := Root(linked(master, filepath.Dir(master))); !samePath(got, master) {
+	if got := Root(linked(master, filepath.Dir(master))); !paths.Same(got, master) {
 		t.Errorf("%s", got)
 	}
 }
@@ -279,7 +280,7 @@ func TestKeepReason(t *testing.T) {
 	check := func(what, dir, name string, requested []model.AgentType, want keepKind, wantLink string) {
 		t.Helper()
 		kind, got := r.keepReason(dir, dirs, name, requested)
-		if kind != want || wantLink != "" && !samePath(got, wantLink) {
+		if kind != want || wantLink != "" && !paths.Same(got, wantLink) {
 			t.Errorf("%s: kind %d (%q), want %d", what, kind, got, want)
 		}
 	}
@@ -333,7 +334,7 @@ func TestLinkReferrers(t *testing.T) {
 	at := filepath.Join(claude, "foo")
 	link(t, master, at)
 	// On Windows these are junctions.
-	if got, ok := externalReferrer(master, []string{claude}, "foo", func(string) bool { return false }, nil); !ok || !samePath(got, at) {
+	if got, ok := externalReferrer(master, []string{claude}, "foo", func(string) bool { return false }, nil); !ok || !paths.Same(got, at) {
 		t.Errorf("%q %t", got, ok)
 	}
 	if plan := r.plan(linked(master, claude), claude, []string{claude}, false, nil); !plan.symlinks || !has(plan.paths, at) {
@@ -349,7 +350,7 @@ func TestUniversalMasters(t *testing.T) {
 	if err := os.MkdirAll(shared, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if !r.universalMaster(store) || !has(allowedRoots(nil, root), resolved(filepath.Join(root, ".aghub"))) {
+	if !r.universalMaster(store) || !has(allowedRoots(nil, root), paths.ResolveExisting(filepath.Join(root, ".aghub"))) {
 		t.Error("the .aghub store is shared and allow-listed")
 	}
 	for _, path := range []string{decoy, shared, filepath.Join(shared, "ghost")} {

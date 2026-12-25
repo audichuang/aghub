@@ -1,4 +1,4 @@
-package lock
+package paths
 
 import (
 	"encoding/binary"
@@ -8,20 +8,20 @@ import (
 	"unsafe"
 )
 
-// canonicalize is realpath(3), which Rust uses: unlike EvalSymlinks it returns
+// Canonicalize is std::fs::canonicalize, realpath(3): unlike EvalSymlinks it gives
 // each name as stored, so on a case-insensitive volume two spellings of one
 // directory agree.
-func canonicalize(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
+func Canonicalize(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(absolute(path))
 	if err != nil {
 		return "", err
 	}
 	stored := "/"
 	for _, name := range strings.FieldsFunc(resolved, func(r rune) bool { return r == '/' }) {
-		if real, ok := storedName(join(stored, name)); ok {
+		if real, ok := storedName(Join(stored, name)); ok {
 			name = real
 		}
-		stored = join(stored, name)
+		stored = Join(stored, name)
 	}
 	return stored, nil
 }

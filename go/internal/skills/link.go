@@ -13,7 +13,6 @@ import (
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // MasterStoreDir is where a scope keeps the one physical copy of each skill, a
@@ -34,32 +33,19 @@ var errLinkedStore = errors.New("project Master store (.aghub) is a link")
 // redirected project one: a cloned repo can point <root>/.aghub anywhere. The
 // global ~/.aghub is the user's own and may be a link.
 func ensureStoreParent(master string) error {
-	parent, _ := splitLeaf(master)
-	parent = trimSeparators(parent) // mkdir("file/") fails with another error than mkdir("file")
+	parent := paths.Parent(master)
 	global := MasterStoreDir(model.WriteScope{})
-	linked := func() bool { return (global == "" || !samePath(global, parent)) && isLink(parent) }
+	linked := func() bool { return (global == "" || !paths.Same(global, parent)) && isLink(parent) }
 	if linked() {
 		return errLinkedStore
 	}
-	if err := lock.MkdirAll(parent); err != nil {
+	if err := paths.MkdirAll(parent); err != nil {
 		return err
 	}
 	if linked() {
 		return errLinkedStore
 	}
 	return nil
-}
-
-func samePath(a, b string) bool {
-	rest, ok := stripPrefix(a, b)
-	return ok && rest == ""
-}
-
-func trimSeparators(path string) string {
-	if trimmed := strings.TrimRight(path, "/"+string(os.PathSeparator)); trimmed != "" {
-		return trimmed
-	}
-	return path
 }
 
 // LinkOutcome is what one link attempt found or did.
@@ -75,17 +61,17 @@ const (
 // a project (portable) and absolute for the global scope.
 func Link(master, agentDir, name string, relative bool) (LinkOutcome, error) {
 	if !filepath.IsAbs(master) {
-		return 0, fmt.Errorf("junction target must be absolute: %s", master)
+		return 0, fmt.Errorf("junction target must be absolute: %s", paths.Native(master))
 	}
 	slot := paths.Join(agentDir, name)
-	real, err := canonical(master)
+	real, err := paths.Canonicalize(master)
 	if err != nil {
 		real = master
 	}
 	switch _, err := os.Lstat(slot); {
 	case err == nil:
 		if isLink(slot) {
-			if target, err := canonical(slot); err == nil && samePath(target, real) {
+			if target, err := paths.Canonicalize(slot); err == nil && paths.Same(target, real) {
 				return AlreadyThere, nil
 			}
 		}
@@ -93,7 +79,7 @@ func Link(master, agentDir, name string, relative bool) (LinkOutcome, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return 0, errors.New(model.IOMessage(err))
 	}
-	if err := lock.MkdirAll(agentDir); err != nil {
+	if err := paths.MkdirAll(agentDir); err != nil {
 		return 0, errors.New(model.IOMessage(err))
 	}
 	requested := master
@@ -101,7 +87,7 @@ func Link(master, agentDir, name string, relative bool) (LinkOutcome, error) {
 		requested = relativePath(agentDir, master)
 	}
 	if err := createLink(requested, master, slot); err != nil {
-		return 0, fmt.Errorf("could not link %s -> %s: %s", slot, requested, model.IOMessage(err))
+		return 0, fmt.Errorf("could not link %s -> %s: %s", paths.Native(slot), paths.Native(requested), model.IOMessage(err))
 	}
 	return Created, nil
 }
@@ -109,9 +95,9 @@ func Link(master, agentDir, name string, relative bool) (LinkOutcome, error) {
 // relativePath is what a link inside fromDir stores to reach to, compared by
 // name only, as the Rust build does.
 func relativePath(fromDir, to string) string {
-	from, dest := components(fromDir), components(to)
+	from, dest := paths.Components(fromDir), paths.Components(to)
 	common := 0
-	for common < len(from) && common < len(dest) && from[common].name == dest[common].name {
+	for common < len(from) && common < len(dest) && from[common] == dest[common] {
 		common++
 	}
 	if common == 0 {
@@ -121,9 +107,7 @@ func relativePath(fromDir, to string) string {
 	for range from[common:] {
 		parts = append(parts, "..")
 	}
-	for _, c := range dest[common:] {
-		parts = append(parts, c.name)
-	}
+	parts = append(parts, dest[common:]...)
 	if len(parts) == 0 {
 		return "."
 	}
@@ -143,7 +127,7 @@ type installReport struct {
 func installUniversal(source, master string, dirs []string, relative bool) (installReport, error) {
 	report := installReport{failed: map[string]error{}}
 	if !filepath.IsAbs(master) {
-		return report, fmt.Errorf("junction target must be absolute: %s", master)
+		return report, fmt.Errorf("junction target must be absolute: %s", paths.Native(master))
 	}
 	if err := ensureStoreParent(master); err != nil {
 		return report, errors.New(model.IOMessage(err))
@@ -159,7 +143,7 @@ func installUniversal(source, master string, dirs []string, relative bool) (inst
 	case err != nil:
 		return report, errors.New(model.IOMessage(err))
 	}
-	_, name := splitLeaf(master)
+	name := paths.FileName(master)
 	for _, dir := range dirs {
 		outcome, err := Link(master, dir, name, relative)
 		switch {
@@ -185,8 +169,7 @@ var copyMaster = copyTree
 // shortcut: a killed copy leaves its hidden .aghub-stage-* folder in the store,
 // sweep them under the mutation lock if that garbage ever matters.
 func stageMaster(source, master string) error {
-	parent, _ := splitLeaf(master)
-	stage, err := uniqueTempDir(trimSeparators(parent), ".aghub-stage")
+	stage, err := uniqueTempDir(paths.Parent(master), ".aghub-stage")
 	if err != nil {
 		return err
 	}
@@ -203,7 +186,7 @@ func stageMaster(source, master string) error {
 // copyTree copies a skill source into a Master as npx does: links and the npx
 // exclusions are left out, permissions are kept.
 func copyTree(from, to string) error {
-	if err := lock.MkdirAll(to); err != nil {
+	if err := paths.MkdirAll(to); err != nil {
 		return err
 	}
 	entries, err := paths.ReadDir(from)

@@ -689,10 +689,10 @@ func (n *node) ensureMultiline() {
 }
 
 // appendProp adds a property after the last one of an object.
-func (n *node) appendProp(name string, v any) {
+func (n *node) appendProp(name string, v any, keepBlank bool) {
 	n.ensureMultiline()
 	props := n.elements()
-	if len(n.kids) >= 2 {
+	if len(n.kids) >= 2 && !keepBlank {
 		inner := slices.Clone(n.kids[1 : len(n.kids)-1])
 		rest := inner[dropBlankLines(inner):]
 		slices.Reverse(rest)
@@ -753,7 +753,7 @@ func (n *node) appendProp(name string, v any) {
 	}
 }
 
-func patchObject(n *node, desired *Object) {
+func patchObject(n *node, desired *Object, keepBlank bool) {
 	for _, p := range n.elements() {
 		if _, ok := desired.Get(p.name()); !ok {
 			removeProp(p)
@@ -763,12 +763,12 @@ func patchObject(n *node, desired *Object) {
 		v := desired.m[name]
 		p := n.property(name)
 		if p == nil {
-			n.appendProp(name, v)
+			n.appendProp(name, v, keepBlank)
 			continue
 		}
 		if o, ok := v.(*Object); ok {
 			if old := p.propValue(); old != nil && old.kind == kObject {
-				patchObject(old, o)
+				patchObject(old, o, keepBlank)
 				continue
 			}
 		}
@@ -778,9 +778,43 @@ func patchObject(n *node, desired *Object) {
 	}
 }
 
+// removeCommentsAbove drops the comment lines that touch the line of n from
+// above.
+func removeCommentsAbove(n *node) {
+	for {
+		kids := n.parent.kids
+		end := n.index()
+		for end > 0 && kids[end-1].kind == kSpace {
+			end--
+		}
+		// kids[end-1] is the line break before n; the line above it must hold
+		// nothing but comments.
+		start, comment := end-1, false
+		for start > 0 && (kids[start-1].kind == kSpace || kids[start-1].kind == kComment) {
+			start--
+			comment = comment || kids[start].kind == kComment
+		}
+		if !comment || kids[end-1].kind != kNewline || start == 0 || kids[start-1].kind != kNewline {
+			return
+		}
+		for _, k := range slices.Clone(kids[start:end]) {
+			k.removeRaw()
+		}
+	}
+}
+
 // Patch makes the root object of content equal to value, leaving untouched
 // members as they were written.
-func Patch(content string, value *Object) (string, error) {
+func Patch(content string, value *Object) (string, error) { return patch(content, value, false, nil) }
+
+// Edit is Patch that also keeps blank lines, which jsonc-parser drops around a
+// member it adds. A member removed from the object at path, if one is given,
+// takes the comment lines right above it along.
+func Edit(content string, value *Object, path ...string) (string, error) {
+	return patch(content, value, true, path)
+}
+
+func patch(content string, value *Object, keepBlank bool, path []string) (string, error) {
 	isNew := strings.TrimSpace(content) == ""
 	if _, err := Parse(content); err != nil {
 		return "", fmt.Errorf("JSONC parse error: %w", err)
@@ -797,7 +831,26 @@ func Patch(content string, value *Object) (string, error) {
 		root.setRootValue(NewObject())
 		object = root.value()
 	}
-	patchObject(object, value)
+	if at, want := object, value; len(path) > 0 {
+		for _, key := range path {
+			p := at.property(key)
+			o, _ := want.Get(key)
+			next, ok := o.(*Object)
+			if p == nil || !ok || p.propValue() == nil || p.propValue().kind != kObject {
+				at = nil
+				break
+			}
+			at, want = p.propValue(), next
+		}
+		if at != nil {
+			for _, p := range at.elements() {
+				if _, ok := want.Get(p.name()); !ok {
+					removeCommentsAbove(p)
+				}
+			}
+		}
+	}
+	patchObject(object, value, keepBlank)
 	var b strings.Builder
 	root.write(&b)
 	out := b.String()
@@ -805,4 +858,36 @@ func Patch(content string, value *Object) (string, error) {
 		out += "\n"
 	}
 	return out, nil
+}
+
+// RenameCommented renames a member of the object at path in place. It is false
+// for a file without comments too: nothing is lost there when Patch moves the
+// member to the end, as the Rust build does.
+func RenameCommented(content string, path []string, from, to string) (string, bool) {
+	root, err := parseTree(content)
+	if err != nil {
+		return "", false
+	}
+	at := root.value()
+	for _, key := range path {
+		if at == nil || at.kind != kObject {
+			return "", false
+		}
+		p := at.property(key)
+		if p == nil {
+			return "", false
+		}
+		at = p.propValue()
+	}
+	if at == nil || at.kind != kObject || !root.commented() || at.property(from) == nil || at.property(to) != nil {
+		return "", false
+	}
+	at.property(from).kids[0].text = escape(to)
+	var b strings.Builder
+	root.write(&b)
+	return b.String(), true
+}
+
+func (n *node) commented() bool {
+	return n.kind == kComment || slices.ContainsFunc(n.kids, (*node).commented)
 }

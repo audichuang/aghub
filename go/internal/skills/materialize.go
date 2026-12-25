@@ -50,7 +50,7 @@ func (m Mutation) Materialize(source, name string, targets []model.AgentType) (M
 		switch dir := referrerDir(agent, scope); {
 		case dir == "":
 			refused = append(refused, "agent '"+string(agent)+"' does not support persistent skill creation in this scope")
-		case !slices.ContainsFunc(dirs, func(d string) bool { return samePath(d, dir) }):
+		case !slices.ContainsFunc(dirs, func(d string) bool { return paths.Same(d, dir) }):
 			// Agents sharing a slot must not see the link this call made as old.
 			dirs = append(dirs, dir)
 		}
@@ -61,7 +61,7 @@ func (m Mutation) Materialize(source, name string, targets []model.AgentType) (M
 	report, err := installUniversal(source, paths.Join(store, name), dirs, scope.ProjectRoot != "")
 	done.CreatedMaster, done.CreatedDirs = report.createdMaster, report.linked
 	has := func(list []string, dir string) bool {
-		return slices.ContainsFunc(list, func(d string) bool { return samePath(d, dir) })
+		return slices.ContainsFunc(list, func(d string) bool { return paths.Same(d, dir) })
 	}
 	for _, agent := range targets {
 		dir := referrerDir(agent, scope)
@@ -126,10 +126,10 @@ func linkedTo(agent model.AgentType, scope model.WriteScope, name, master string
 		return false
 	}
 	slot := paths.Join(dir, name)
-	real, err := canonical(master)
+	real, err := paths.Canonicalize(master)
 	if err != nil || !isLink(slot) {
 		return false
 	}
-	target, err := canonical(slot)
-	return err == nil && samePath(target, real)
+	target, err := paths.Canonicalize(slot)
+	return err == nil && paths.Same(target, real)
 }

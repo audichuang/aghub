@@ -8,6 +8,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
@@ -172,13 +173,13 @@ func decodeGlobal(data []byte) (*GlobalFile, error) {
 // unparseable or pre-v3 file reads as empty.
 func ReadGlobal() *GlobalFile {
 	path := GlobalPath()
-	content, err := readText(path)
+	content, err := paths.ReadText(path)
 	if err != nil {
 		return NewGlobalFile()
 	}
 	l, err := decodeGlobal([]byte(content))
 	if err != nil {
-		Warnf("global skill lock %s is not valid JSON (%v); reading it as empty", path, err)
+		Warnf("global skill lock %s is not valid JSON (%v); reading it as empty", paths.Native(path), err)
 		return NewGlobalFile()
 	}
 	if l.Version < GlobalVersion {

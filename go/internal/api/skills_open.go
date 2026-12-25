@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
@@ -24,7 +25,7 @@ func openSkillFolder(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := openPath(skills.ParentFolder(skills.ExpandTilde(str(body, "skill_path")))); err != nil {
+	if err := openPath(skills.ParentFolder(paths.Expand(str(body, "skill_path")))); err != nil {
 		return plainText("Failed to open folder: " + err.Error()), nil
 	}
 	return plainText(""), nil
@@ -35,7 +36,7 @@ func editSkillFolder(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	folder := skills.ParentFolder(skills.ExpandTilde(str(body, "skill_path")))
+	folder := skills.ParentFolder(paths.Expand(str(body, "skill_path")))
 	var names []string
 	for _, e := range editors {
 		if _, ok := e.installed(); ok {

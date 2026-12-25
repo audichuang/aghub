@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 func testSkillDir(t *testing.T, name string) string {
@@ -105,7 +107,7 @@ func TestParseFormats(t *testing.T) {
 	other := filepath.Join(tree(t, map[string]string{"x.txt": ""}), "x.txt")
 	empty := t.TempDir()
 	for path, want := range map[string]string{
-		"/nonexistent-skill": "Skill not found: Path not found: /nonexistent-skill",
+		"/nonexistent-skill": "Skill not found: Path not found: " + paths.Native("/nonexistent-skill"),
 		other:                "Invalid format: Cannot determine skill format for: " + other,
 		empty:                "SKILL.md not found in " + empty,
 	} {

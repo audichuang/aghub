@@ -177,7 +177,7 @@ func (m Mutation) repairOne(name string, inLock, dryRun bool) (RepairReport, err
 		}
 		report.Outcome = Outcome{Refused,
 			fmt.Sprintf("no skill named '%s' at this scope: no Master at %s, no lock entry, and no agent reads it from "+
-				"any of its skill dirs", name, plan.master),
+				"any of its skill dirs", name, paths.Native(plan.master)),
 			"check the spelling: repair takes the SKILL.md frontmatter `name:`. List what exists with " +
 				"`aghub-cli doctor` (or `get skills -a all`); to install it, use " +
 				"`aghub-cli source sync <source> --skill <name> --install-missing`"}
@@ -230,16 +230,16 @@ func (m Mutation) executeRepair(plan repairPlan, dryRun bool) (RepairReport, err
 		switch err := cmp.Or(forkErr, masterErr); {
 		case err != nil:
 			report.Outcome = Outcome{Refused,
-				fmt.Sprintf("cannot hash %s to compare it with the master: %s", row.path, err),
+				fmt.Sprintf("cannot hash %s to compare it with the master: %s", paths.Native(row.path), err),
 				fmt.Sprintf("make it readable, or move it aside yourself (`mv %s %s.bak`) and re-run `aghub-cli repair %s`",
-					row.path, row.path, plan.name)}
+					paths.Native(row.path), paths.Native(row.path), plan.name)}
 			return report, nil
 		case fork != master:
 			report.Outcome = Outcome{Refused,
-				fmt.Sprintf("%s holds content that differs from the master at %s", row.path, plan.master),
+				fmt.Sprintf("%s holds content that differs from the master at %s", paths.Native(row.path), paths.Native(plan.master)),
 				fmt.Sprintf("both copies are preserved; aghub will not choose which one to discard. Compare them first: "+
 					"`diff -r %s %s`. If you choose to consolidate them, move the copy you do not want aside and re-run "+
-					"`aghub-cli repair %s`", row.path, plan.master, plan.name)}
+					"`aghub-cli repair %s`", paths.Native(row.path), paths.Native(plan.master), plan.name)}
 			return report, nil
 		}
 	}
@@ -280,8 +280,7 @@ func (m Mutation) executeRepair(plan repairPlan, dryRun bool) (RepairReport, err
 				return report, repairError("unlink stale referrer", err)
 			}
 		}
-		parent, _ := splitLeaf(row.path)
-		if err := lock.MkdirAll(trimSeparators(parent)); err != nil {
+		if err := paths.MkdirAll(paths.Parent(row.path)); err != nil {
 			return report, repairError("create referrer dir", err)
 		}
 		if err := symlink(plan.master, row.path); err != nil {
@@ -291,7 +290,7 @@ func (m Mutation) executeRepair(plan repairPlan, dryRun bool) (RepairReport, err
 
 	// The shared slot (or an identical fork elsewhere): the destructive step.
 	for _, row := range plan.rows {
-		if row.action != actQuarantine && (adopt == "" || !samePath(row.path, adopt)) {
+		if row.action != actQuarantine && (adopt == "" || !paths.Same(row.path, adopt)) {
 			continue
 		}
 		if row.action == actQuarantine && report.Outcome.Kind == Conformant {
@@ -366,9 +365,8 @@ func (m Mutation) detach(plan repairPlan, entry, adopt string) (bool, error) {
 // quarantineDir is <store>/.quarantine/<name>/<stamp>. Nested, since names hold
 // hyphens; the sanitized name is one plain component.
 func quarantineDir(plan repairPlan) string {
-	store, _ := splitLeaf(plan.master)
 	now := time.Now()
-	return paths.Join(paths.Join(paths.Join(trimSeparators(store), ".quarantine"), plan.safe),
+	return paths.Join(paths.Join(paths.Join(paths.Parent(plan.master), ".quarantine"), plan.safe),
 		fmt.Sprintf("%d-%09d", now.Unix(), now.Nanosecond()))
 }
 
@@ -376,8 +374,8 @@ func quarantineDir(plan repairPlan) string {
 // dest. The link is made first, under a dot name no scanner reads: it proves
 // linking works here before anything moves.
 func swapSlot(slot, master, dest string) error {
-	parent, name := splitLeaf(slot)
-	temp := paths.Join(trimSeparators(parent), "."+name+".aghub-migrating")
+	parent, name := paths.Parent(slot), paths.FileName(slot)
+	temp := paths.Join(parent, "."+name+".aghub-migrating")
 	if err := Unlink(temp); err != nil {
 		return repairError("clear stale temp link", err)
 	}
@@ -386,10 +384,9 @@ func swapSlot(slot, master, dest string) error {
 	}
 	// Reusing a stamp would merge two forks into one.
 	if paths.Exists(dest) {
-		return model.InvalidConfig("quarantine " + dest + " already exists; refusing to merge two forks")
+		return model.InvalidConfig("quarantine " + paths.Native(dest) + " already exists; refusing to merge two forks")
 	}
-	above, _ := splitLeaf(dest)
-	if err := lock.MkdirAll(trimSeparators(above)); err != nil {
+	if err := paths.MkdirAll(paths.Parent(dest)); err != nil {
 		return repairError("create quarantine dir", err)
 	}
 	if err := os.Rename(slot, dest); err != nil {
@@ -409,10 +406,9 @@ func swapSlot(slot, master, dest string) error {
 func symlink(target, link string) error {
 	absolute := target
 	if !filepath.IsAbs(target) {
-		parent, _ := splitLeaf(link)
-		absolute = paths.Join(trimSeparators(parent), target)
+		absolute = paths.Join(paths.Parent(link), target)
 	}
-	if !isDir(absolute) {
+	if !paths.IsDir(absolute) {
 		return os.Symlink(target, link)
 	}
 	return createLink(target, absolute, link)
@@ -421,7 +417,7 @@ func symlink(target, link string) error {
 // copyPreservingLinks copies everything under src, links re-made as links.
 // Unlike copyTree it applies no exclusions: this moves a skill, not installs one.
 func copyPreservingLinks(src, dst string) error {
-	if err := lock.MkdirAll(dst); err != nil {
+	if err := paths.MkdirAll(dst); err != nil {
 		return err
 	}
 	entries, err := paths.ReadDir(src)
@@ -449,7 +445,7 @@ func copyPreservingLinks(src, dst string) error {
 }
 
 func refusalText(row plannedReferrer, name string) (reason, fix string) {
-	at := row.path
+	at := paths.Native(row.path)
 	replace := fmt.Sprintf("replace the store entry with a real directory, then re-run `aghub-cli repair %s`", name)
 	switch row.refuse {
 	case refuseAliasedMaster:
@@ -474,9 +470,9 @@ func refusalText(row plannedReferrer, name string) (reason, fix string) {
 				"`aghub-cli repair %s`", at, name)
 	case refuseGitTracked:
 		return fmt.Sprintf("git tracks %s, so it is authored in place rather than installed — migrating would move it "+
-				"into the store and delete it from version control", strings.Join(row.tracked, ", ")),
+				"into the store and delete it from version control", paths.Native(strings.Join(row.tracked, ", "))),
 			fmt.Sprintf("keep authoring it there, or migrate it deliberately: `git rm -r --cached %s` (and commit that), "+
-				"then re-run `aghub-cli repair %s`", strings.Join(row.tracked, " "), name)
+				"then re-run `aghub-cli repair %s`", paths.Native(strings.Join(row.tracked, " ")), name)
 	}
 	return at + " is inside a git repository, but `git` could not say whether it tracks the directory",
 		fmt.Sprintf("make `git ls-files --error-unmatch %s` answer — install `git`, or repair the repository above it "+

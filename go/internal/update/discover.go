@@ -21,7 +21,7 @@ type installed struct{ name, root string }
 func (d Deps) managedSkills(scope model.ResourceScope, root string) []installed {
 	disabled, _, err := settings.ReadDisabled()
 	if err != nil {
-		d.Log.Warnf("ignoring unreadable agent settings in %s: %v", jsonc.Quote(paths.AppDataDir()), err)
+		d.Log.Warnf("ignoring unreadable agent settings in %s: %v", jsonc.Quote(paths.Native(paths.AppDataDir())), err)
 	}
 	d.Log.Debugf("loading resources for all agents in scope %s", load.ScopeName(scope))
 	var out []installed

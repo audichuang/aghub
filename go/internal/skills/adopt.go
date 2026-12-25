@@ -93,6 +93,14 @@ func sameOwner(existing Owner, requested skill.LockSource) bool {
 	return (kind == "github" || kind == "local") && existing.Source == requested.Source
 }
 
+// sourceText is a lock's source for a message: a local one is a path.
+func sourceText(sourceType, source string) string {
+	if sourceType == "local" {
+		return paths.Native(source)
+	}
+	return git.RedactSourceCredentials(source)
+}
+
 // ensureLinkFree refuses a Master holding a link or junction anywhere.
 func ensureLinkFree(name, master string) error {
 	fail := func(err error) error {
@@ -155,11 +163,11 @@ func (a Adoption) check() (owner Owner, tracked, adopts bool, err error) {
 		master = paths.Join(store, sanitize.Name(a.Name))
 	}
 	owner, tracked = LockOwner(a.Name, a.Scope)
-	regrant := !a.Fetched && master != "" && samePath(master, a.SourceRoot)
+	regrant := !a.Fetched && master != "" && paths.Same(master, a.SourceRoot)
 	if tracked && !a.KeepOwner && !regrant && !sameOwner(owner, a.Source) {
 		return owner, tracked, false, model.ValidationFailed("Skill '" + a.Name + "' is already owned by source '" + owner.SourceType + ":" +
-			git.RedactSourceCredentials(owner.Source) + "'; its canonical source owner differs from requested source '" +
-			a.Source.SourceType + ":" + git.RedactSourceCredentials(a.Source.Source) + "', so reassignment was refused")
+			sourceText(owner.SourceType, owner.Source) + "'; its canonical source owner differs from requested source '" +
+			a.Source.SourceType + ":" + sourceText(a.Source.SourceType, a.Source.Source) + "', so reassignment was refused")
 	}
 	if master == "" {
 		return owner, tracked, false, nil
@@ -175,7 +183,7 @@ func (a Adoption) check() (owner Owner, tracked, adopts bool, err error) {
 	}
 	if !a.Fetched {
 		if _, err := skill.Parse(master); err != nil {
-			return owner, tracked, false, model.InvalidConfig("the master at '" + master + "' does not parse")
+			return owner, tracked, false, model.InvalidConfig("the master at '" + paths.Native(master) + "' does not parse")
 		}
 	}
 	if !a.Fetched && tracked {
@@ -195,7 +203,7 @@ func (a Adoption) check() (owner Owner, tracked, adopts bool, err error) {
 			kind = "fetched "
 		}
 		return owner, tracked, false, model.ValidationFailed("Pre-existing Master for skill '" + a.Name + "' has different content; " +
-			"refusing to adopt it for " + kind + "source '" + git.RedactSourceCredentials(a.Source.Source) + "'")
+			"refusing to adopt it for " + kind + "source '" + sourceText(a.Source.SourceType, a.Source.Source) + "'")
 	}
 	return owner, tracked, !tracked && equal, nil
 }

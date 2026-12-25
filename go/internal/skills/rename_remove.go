@@ -143,7 +143,7 @@ func (m Mutation) removeOld(name string, dirs []string) error {
 			}
 			if hint := gitKeeps(entry, root); hint != "" {
 				m.Log.Warnf("%s", hint)
-			} else if real, err := canonical(entry); err == nil && underAny(real, roots) {
+			} else if real, err := paths.Canonicalize(entry); err == nil && underAny(real, roots) {
 				plan = append(plan, entry)
 			}
 		}
@@ -162,7 +162,7 @@ func (m Mutation) removeOld(name string, dirs []string) error {
 	if info, err := os.Lstat(master); err != nil || !info.IsDir() || isLink(master) {
 		return nil
 	}
-	real, err := canonical(master)
+	real, err := paths.Canonicalize(master)
 	if err != nil {
 		real = ""
 	}
@@ -183,7 +183,7 @@ func (m Mutation) removeOld(name string, dirs []string) error {
 				kept = true
 				continue
 			}
-			resolved, err := canonical(entry)
+			resolved, err := paths.Canonicalize(entry)
 			switch {
 			case err != nil:
 				// A dangling link has no identity, so only one this removal
@@ -216,7 +216,7 @@ func (m Mutation) removeOld(name string, dirs []string) error {
 func (m Mutation) removePaths(warning, name string, plan []string, roots []string) error {
 	var failures, failedDirs, stuckTargets []string
 	under := func(path string, dirs []string) bool {
-		return slices.ContainsFunc(dirs, func(d string) bool { return within(path, d) })
+		return slices.ContainsFunc(dirs, func(d string) bool { return paths.Within(path, d) })
 	}
 	fail := func(path string, err error) { failures = append(failures, path+": "+model.IOMessage(err)) }
 	for _, path := range plan {
@@ -237,7 +237,7 @@ func (m Mutation) removePaths(warning, name string, plan []string, roots []strin
 			}
 		case info.IsDir():
 			resolved := paths.ResolveExisting(path)
-			if slices.ContainsFunc(stuckTargets, func(t string) bool { return within(t, resolved) }) || !strictlyContained(path, roots) {
+			if slices.ContainsFunc(stuckTargets, func(t string) bool { return paths.Within(t, resolved) }) || !strictlyContained(path, roots) {
 				continue
 			}
 			if err := paths.RemoveDirAll(path); err != nil {

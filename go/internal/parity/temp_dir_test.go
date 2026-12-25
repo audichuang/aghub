@@ -27,7 +27,7 @@ func TestNoTempDir(t *testing.T) {
 			clean := func(out string) string {
 				// The message quotes the path, and JSON the message.
 				out = strings.ReplaceAll(out, strings.ReplaceAll(s.Root, `\`, `\\\\`), "<ROOT>")
-				return random.ReplaceAllString(s.normalize(out), ".tmp*")
+				return random.ReplaceAllString(s.printed(out), ".tmp*")
 			}
 			r.stdout, r.stderr = clean(r.stdout), clean(r.stderr)
 			seen[i] = r

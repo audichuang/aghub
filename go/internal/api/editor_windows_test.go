@@ -26,8 +26,10 @@ func TestEditorScriptGetsThePathAsItIs(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// code.cmd's shape: it hands its arguments on with %*.
-	script := "@echo off\r\nsetlocal\r\n\"" + self + "\" -test.run=TestEditorScriptHelper -- %*\r\n"
+	// code.cmd's shape: it hands its arguments on with %*. cmd.exe reads the file
+	// in the console's code page, so a path in it may not be the one written.
+	t.Setenv("AGHUB_EDITOR_SELF", self)
+	script := "@echo off\r\nsetlocal\r\n\"%AGHUB_EDITOR_SELF%\" -test.run=TestEditorScriptHelper -- %*\r\n"
 	if err := os.WriteFile(filepath.Join(dir, "aghub-fake-editor.cmd"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
