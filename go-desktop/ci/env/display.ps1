@@ -4,7 +4,6 @@
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
 . "$PSScriptRoot/lib.ps1"
 StartSuite 'display'
-StartStub
 Say "     modes: $((Modes | Select-Object -Unique) -join ' ')"
 
 # The window's size without the borders Windows keeps out of sight.

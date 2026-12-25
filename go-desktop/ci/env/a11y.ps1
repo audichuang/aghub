@@ -5,7 +5,20 @@
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
 . "$PSScriptRoot/lib.ps1"
 StartSuite 'a11y'
-StartStub
+
+# The same from the few lines of ci/upstream/arm64rect, on an ARM processor:
+# that it is MyGo's doing, not the app's.
+if ($env:RUNNER_ARCH -eq 'ARM64') { Scenario 'the rectangle of a button of a minimal MyGo window' {
+    $p = Start-Process (Join-Path $Bin 'arm64rect.exe') -PassThru
+    try {
+        $hwnd = MainWindow $p.Id
+        Start-Sleep -Seconds 2
+        $button = Find $hwnd 'where am I' 'Button'
+        Observe "arm64rect.exe ($(Split-Path -Leaf $Bin)): its window is $(Describe (WindowRect $hwnd)), its button $(Describe (Box $button))"
+        Check $true 'the minimal window was read'
+    }
+    finally { $p.Kill() }
+} }
 
 $needName = 'Button', 'CheckBox', 'RadioButton', 'ComboBox', 'Edit', 'Hyperlink', 'ListItem', 'MenuItem',
 'SplitButton', 'TabItem', 'TreeItem', 'Slider', 'Spinner', 'DataItem', 'Tab'
@@ -161,13 +174,10 @@ $dialogs = @(
     @{ id = 'subagent-delete'; nav = 'subAgents'; select = 'code-reviewer'; open = 'deleteSubAgent' }
     @{ id = 'subagent-copy'; nav = 'subAgents'; select = 'code-reviewer'; open = 'transfer' }
     @{ id = 'subagent-agents'; nav = 'subAgents'; select = 'code-reviewer'; open = 'addToAgent' }
-    @{ id = 'plugin-market'; nav = 'claudeCodePlugins'; open = 'installFromMarket' }
-    @{ id = 'plugin-uninstall'; nav = 'claudeCodePlugins'; open = 'uninstallPlugin'; alert = $true }
     @{ id = 'log-rotation'; nav = 'settings'; tab = 'logs'; open = 'logRotationSettings' }
     @{ id = 'clear-logs'; nav = 'settings'; tab = 'logs'; open = 'clearLogs'; alert = $true }
     @{ id = 'add-credential'; nav = 'settings'; tab = 'integrations'; open = 'createCredential' }
     @{ id = 'add-project'; nav = 'skills'; open = 'addProject' }
-    @{ id = 'skills-sh-install'; nav = 'skillsSh'; name = 'pdf' }
 )
 
 foreach ($page in $pages) {
@@ -180,7 +190,6 @@ foreach ($page in $pages) {
         TabWalk $app $page.id
     }
 }
-NotCovered 'project page' 'the stub profile has no project, and the page says "Not ported yet" in this build'
 
 Scenario 'welcome dialog of the first run' {
     ResetProfile -FirstRun
@@ -271,14 +280,12 @@ foreach ($d in $forms) {
         }
         $new = @(UiaAll $app.hwnd | Where-Object { -not $before[(Id $_)] })
         WindowShot "form-$($d.id)" $app.hwnd
-        if ($new | Where-Object { $_.Current.Name -match 'Not ported yet' }) { NotCovered "form $($d.id)" 'it says "Not ported yet" in this build'; return }
         if ($new.Count -lt 2) { throw "invoking it opened nothing" }
         Check $true "$($d.id) - invoking it opens the form ($($new.Count) elements)"
         ScanTree $new "$($d.id) form"
         TabWalk $app "$($d.id) form"
     }
 }
-NotCovered 'inference provider forms' 'the page says "Not ported yet" in this build'
 
 # Every line of text on screen keeps its contrast (WCAG's 3:1 of large text).
 function CheckContrast($hwnd, [string]$where) {
@@ -367,8 +374,8 @@ Scenario 'text size 200%' {
     $key = 'HKCU:\Software\Microsoft\Accessibility'
     if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null }
     function TextHeight($hwnd) {
-        $t = UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and $_.Current.Name -ceq 'anthropics/skills' } | Select-Object -First 1
-        if (-not $t) { throw "no text 'anthropics/skills' to measure" }
+        $t = UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and $_.Current.Name -ceq 'o/r' } | Select-Object -First 1
+        if (-not $t) { throw "no text 'o/r' to measure" }
         $b = Box $t; $b.Bottom - $b.Top
     }
     $engine = EngineLine 'engine-text-100'

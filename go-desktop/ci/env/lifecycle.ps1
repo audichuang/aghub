@@ -4,7 +4,6 @@
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
 . "$PSScriptRoot/lib.ps1"
 StartSuite 'lifecycle'
-StartStub
 
 $data = Join-Path $env:APPDATA 'aghub-go-dev'
 function Send($hwnd, [int]$message, [int]$wp, [int]$lp = 0) {

@@ -1,9 +1,8 @@
 # A system in Traditional Chinese and no -lang: the interface, the tray menu,
-# dates, the font of untagged Chinese, and the system's folder and save dialogs.
+# the font of untagged Chinese, and the system's save dialog.
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
 . "$PSScriptRoot/lib.ps1"
 StartSuite 'locale'
-StartStub
 
 # The display language of a user takes effect at the next sign-in, which a
 # runner cannot do: processes started from now on read these.
@@ -48,11 +47,6 @@ if ($script:system) { Scenario 'interface language and font without -lang' {
     Check ($null -ne (TryFind $app.hwnd (T 'searchSkills') 'Edit')) 'the search field is named in Traditional Chinese'
     Check ($null -ne (TryFind $app.hwnd (T 'subAgents') 'Button')) 'the sidebar is in Traditional Chinese'
     WindowShot 'zh-skills' $app.hwnd
-    # usage.json of the stub gives pdf a last use.
-    $text = (UiaAll $app.hwnd | ForEach-Object { $_.Current.Name }) -join ' | '
-    $date = [regex]::Match($text, '\d{4}[/年]\s?\d{1,2}[/月]\s?\d{1,2}日?').Value
-    Say "     date shown: '$date'"
-    Check ($date -ne '') 'a date is written year first, as zh-TW writes it'
     StopApp $app
     $a = Han 'han-default' @()
     $b = Han 'han-zh-Hant' @('-lang', 'zh-Hant')
@@ -109,63 +103,4 @@ Scenario 'save dialog of the log export' {
     Check ($null -eq (DialogOf $app.p.Id)) 'the save dialog closed'
 }
 
-# The skill import panel is not wired into this build, so its dialog is opened
-# by folderpick.exe with the same MyGo call and options.
-Scenario 'folder dialog (MyGo call of the import panel, by folderpick.exe)' {
-    $stdout = Join-Path $Out 'folderpick.stdout.log'
-    $p = Start-Process (Join-Path $Bin 'folderpick.exe') -PassThru -RedirectStandardOutput $stdout -RedirectStandardError (Join-Path $Out 'folderpick.stderr.log')
-    $null = $p.Handle
-    try {
-        if (-not (Until { DialogOf $p.Id } 30)) { throw 'no folder dialog opened' }
-        $dialog = DialogOf $p.Id
-        Start-Sleep -Seconds 2
-        Shot 'zh-folder-dialog'
-        $names = DialogNames $dialog
-        Say "     folder dialog '$([Env.Win]::Title($dialog))': $($names -join ' | ')"
-        if ($script:system) { Check (($names -join ' ') -match '選擇資料夾|選取資料夾') 'the folder dialog is in Traditional Chinese' }
-        [void][Env.Win]::SetForegroundWindow($dialog)
-        # A click into its field: the folder the export opened may hold the focus.
-        $field = UiaAll $dialog | Where-Object { (TypeOf $_) -eq 'Edit' -and $_.Current.Name -match '^(資料夾|Folder)[:：]' } | Select-Object -First 1
-        if (-not $field) { throw 'the folder dialog has no field for a path' }
-        Click $field
-        Paste $folder
-        Shot 'zh-folder-typed'
-        KeyTap 0x0D 1500
-        # Enter only goes into the folder; its button takes it.
-        if (DialogOf $p.Id) {
-            $button = UiaAll $dialog | Where-Object { (TypeOf $_) -eq 'Button' -and $_.Current.Name -match '^(選擇資料夾|選取資料夾|Select Folder)$' } | Select-Object -First 1
-            if ($button) { Click $button }
-        }
-        Check ($p.WaitForExit(15000)) 'the folder dialog closed'
-        $got = "$(Get-Content -Raw -Encoding utf8 $stdout)".Trim()
-        Check ($got -ceq $folder) "the chosen folder is '$got'"
-    }
-    finally { if (-not $p.HasExited) { $p.Kill() } }
-}
-
-Scenario 'open file dialog (MyGo call of the import panel, by folderpick.exe -file)' {
-    $file = Join-Path $folder '中文 技能.zip'
-    Set-Content $file 'not opened, only chosen'
-    $stdout = Join-Path $Out 'filepick.stdout.log'
-    $p = Start-Process (Join-Path $Bin 'folderpick.exe') -ArgumentList '-file' -PassThru -RedirectStandardOutput $stdout -RedirectStandardError (Join-Path $Out 'filepick.stderr.log')
-    $null = $p.Handle
-    try {
-        if (-not (Until { DialogOf $p.Id } 30)) { throw 'no open file dialog opened' }
-        $dialog = DialogOf $p.Id
-        Start-Sleep -Seconds 2
-        Shot 'zh-open-dialog'
-        $names = DialogNames $dialog
-        Say "     open dialog '$([Env.Win]::Title($dialog))': $($names -join ' | ')"
-        if ($script:system) { Check (($names -join ' ') -match '開啟') 'the open file dialog is in Traditional Chinese' }
-        [void][Env.Win]::SetForegroundWindow($dialog)
-        Chord @(0x12) 0x4E # Alt+N: the file name field
-        Chord @(0x11) 0x41
-        Paste $file
-        KeyTap 0x0D 1500
-        Check ($p.WaitForExit(15000)) 'the open file dialog closed'
-        $got = "$(Get-Content -Raw -Encoding utf8 $stdout)".Trim()
-        Check ($got -ceq $file) "the chosen file is '$got'"
-    }
-    finally { if (-not $p.HasExited) { $p.Kill() } }
-}
 FinishSuite

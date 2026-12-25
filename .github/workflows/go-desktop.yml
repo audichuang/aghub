@@ -6,7 +6,7 @@ name: Go desktop
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "go-app-win"]
         paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop.yml"]
     pull_request:
         branches: ["main"]

@@ -175,7 +175,6 @@ $script:Passed = 0
 $script:Failed = [Collections.Generic.List[string]]::new()
 $script:Gaps = [Collections.Generic.List[string]]::new()
 $script:Apps = [Collections.Generic.List[object]]::new()
-$script:Stub = $null
 
 # Strings of the interface by their key, so that no suite spells them out.
 $script:Locales = @{}
@@ -315,14 +314,14 @@ function Box($e) {
     $b = $e.Current.BoundingRectangle
     Rect ([int]$b.X) ([int]$b.Y) ([int]($b.X + $b.Width)) ([int]($b.Y + $b.Height))
 }
-# On Windows 11 ARM64 the app's elements come back with an empty rectangle. That
-# fails once; the rest of the suite then acts through UI Automation patterns,
-# and leaves out what needs positions on screen.
+# On Windows 11 ARM64 the arm64 build's elements come back with an empty
+# rectangle, a MyGo defect (ci/upstream/arm64rect). The rest of the suite then
+# acts through UI Automation patterns, and leaves out what needs positions.
 function HasRect($e) {
     if ($e.Current.BoundingRectangle.Width -gt 0) { return $true }
     if (-not $script:NoRects) {
         $script:NoRects = $true
-        Check $false "UI Automation gives the app's elements a rectangle (all are 0,0,0,0 on this image)"
+        Observe "UI Automation gives the app's elements no rectangle (all are 0,0,0,0 on this image)"
         NotCovered 'what needs positions on screen (this build)' 'mouse clicks on controls, visible focus, contrast, text overlap, composition drawn inside the field and the place of the candidate window: the app gives UI Automation no rectangles here; the x64 job of this suite runs them on this image under emulation'
     }
     $false
@@ -371,12 +370,48 @@ function WithEdge([string]$name, [string]$body, [scriptblock]$then) {
 }
 function Reported($hwnd) { [Env.Win]::Title($hwnd) -replace '^baseline:', '' }
 
-# ---- the app and the stub API ----
-function StartStub {
-    $script:Stub = Start-Process (Join-Path $Bin 'stubapi.exe') -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $Out 'stub.stdout.log') -RedirectStandardError (Join-Path $Out 'stub.log')
-    $ok = Until { try { Invoke-RestMethod http://127.0.0.1:8899/api/v1/agents | Out-Null; $true } catch { $false } }
-    if (-not $ok) { throw 'the stub API did not start' }
+# ---- what the app shows ----
+# The app runs on the server inside it, over the runner's own home, which is
+# seeded anew for every run: two skills of a git source with an update waiting,
+# an MCP server and a sub-agent. git reads the source from a folder.
+$Temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
+$Source = 'https://fixture.invalid/o/r'
+$env:GIT_CONFIG_NOSYSTEM = '1'
+$env:GIT_CONFIG_GLOBAL = Join-Path $Temp 'fixture-gitconfig'
+function Git { git @args; if ($LASTEXITCODE) { throw "git $args failed" } }
+function SetSkill([string]$repo, [string]$name, [string]$text) {
+    $dir = Join-Path $repo "skills\$name"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Set-Content (Join-Path $dir 'SKILL.md') "---`nname: $name`ndescription: $text`n---`n`n# $name`n"
 }
+function NewSource {
+    $repo = Join-Path $Temp 'fixture\o\r'
+    if (Test-Path (Join-Path $repo '.git')) { return $repo }
+    $url = 'file:///' + (Join-Path $Temp 'fixture').Replace('\', '/') + '/'
+    Set-Content $env:GIT_CONFIG_GLOBAL "[user]`n`tname = ci`n`temail = ci@example.invalid`n[url `"$url`"]`n`tinsteadOf = https://fixture.invalid/"
+    New-Item -ItemType Directory -Force $repo | Out-Null
+    Git -C $repo init -q -b main
+    SetSkill $repo 'dataviz' 'First.'; SetSkill $repo 'pdf' 'First.'
+    Git -C $repo add -A; Git -C $repo commit -qm one; Git -C $repo tag one
+    SetSkill $repo 'dataviz' 'Second.'
+    Git -C $repo commit -qam two; Git -C $repo tag two
+    $repo
+}
+function SeedHome {
+    if (-not $env:GITHUB_ACTIONS) { throw 'this rewrites the home folder: for a throwaway runner only' }
+    $repo = NewSource
+    $mine = '.aghub', '.claude', '.agents', '.codex', '.claude.json' | ForEach-Object { Join-Path $env:USERPROFILE $_ }
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue ($mine + (Join-Path $env:APPDATA 'aghub'))
+    'claude\agents', 'codex' | ForEach-Object { New-Item -ItemType Directory -Force (Join-Path $env:USERPROFILE ".$_") | Out-Null }
+    Git -C $repo reset -q --hard one
+    & (Join-Path $Bin 'aghub-cli.exe') source sync $Source --install-missing --yes -g -a claude | Out-Null
+    if ($LASTEXITCODE) { throw 'the skills of the fixture were not installed' }
+    Git -C $repo reset -q --hard two
+    Set-Content (Join-Path $env:USERPROFILE '.claude.json') '{"mcpServers":{"github":{"type":"stdio","command":"cmd"}}}'
+    Set-Content (Join-Path $env:USERPROFILE '.claude\agents\code-reviewer.md') "---`nname: code-reviewer`ndescription: Reviews.`n---`n`nReview.`n"
+}
+
+# ---- the app ----
 # The window exists whether or not it shows.
 function MainWindow([int]$process, [int]$seconds = 30) {
     $find = { [Env.Win]::Windows($process) | Where-Object { [Env.Win]::ClassName($_) -eq 'MyGoWindow' } | Select-Object -First 1 }
@@ -450,9 +485,10 @@ function StopApp($app) {
     if (Test-Path $log) { Get-Content $log | Where-Object { $_ -match 'WARN|ERROR|panic|fatal' } | ForEach-Object { Say "     $($app.run) stderr: $_" } }
     [void]$script:Apps.Remove($app)
 }
-# The preferences the app keeps: a run starts without those of the last one, as
-# a user who has closed the welcome, which -FirstRun leaves in.
+# A run starts without what the last one changed: the data, and the preferences
+# the app keeps, as a user who has closed the welcome, which -FirstRun leaves in.
 function ResetProfile([switch]$FirstRun) {
+    SeedHome
     $prefs = Join-Path $env:APPDATA 'com.akrc.aghub'
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $prefs, (Join-Path $env:APPDATA 'aghub-go-dev\window-state.json')
     if ($FirstRun) { return }
@@ -571,7 +607,6 @@ function Scenario([string]$name, [scriptblock]$body) {
     finally { @($script:Apps) | ForEach-Object { StopApp $_ } }
 }
 function FinishSuite {
-    if ($script:Stub -and -not $script:Stub.HasExited) { Stop-Process -Id $script:Stub.Id -Force }
     $lines = @("## $script:Suite on $script:Image", '', "$script:Passed passed, $($script:Failed.Count) failed, $($script:Gaps.Count) not covered", '')
     $lines += $script:Failed | ForEach-Object { "- FAIL: $_" }
     $lines += $script:Gaps | ForEach-Object { "- not covered: $_" }

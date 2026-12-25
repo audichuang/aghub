@@ -60,9 +60,10 @@ function Probe($ime, [scriptblock]$read) {
     $false
 }
 
-# Whether the image's input method composes at all, in a plain text box.
-function ControlComposes($ime, [string]$approach) {
-    $file = Join-Path $Out "control-$($ime.name).txt"
+# A plain Windows text box (imecontrol.ps1) with the input method on: then gets
+# its window, its two fields and what reads the first.
+function WithControl($ime, [string]$approach, [string]$run, [scriptblock]$then) {
+    $file = Join-Path $Out "$run.txt"
     Remove-Item $file -ErrorAction SilentlyContinue
     $p = Start-Process pwsh -ArgumentList '-STA', '-NoProfile', '-File', "$PSScriptRoot/imecontrol.ps1", '-Out', $file -PassThru
     try {
@@ -71,15 +72,35 @@ function ControlComposes($ime, [string]$approach) {
         $hwnd = & $find
         Front $hwnd
         $r = FrameRect $hwnd
-        $edit = (UiaRoot $hwnd).FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new(
+        $edits = (UiaRoot $hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new(
                 [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))
-        if ($edit) { Click $edit } else { ClickAt ($r.Left + 60) ($r.Top + 60) }
+        if ($edits.Count) { Click $edits[0] } else { ClickAt ($r.Left + 60) ($r.Top + 60) }
         UseInputMethod $hwnd $ime $approach
-        $ok = Probe $ime { if (Test-Path $file) { [string](Get-Content -Raw -Encoding utf8 $file) } else { '' } }
-        WindowShot "control-$($ime.name)" $hwnd
-        $ok
+        & $then $hwnd $edits { if (Test-Path $file) { [string](Get-Content -Raw -Encoding utf8 $file) } else { '' } }
+        WindowShot $run $hwnd
     }
     finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+}
+
+# Whether the image's input method composes at all.
+function ControlComposes($ime, [string]$approach) {
+    WithControl $ime $approach "control-$($ime.name)" { param($hwnd, $edits, $read) Probe $ime $read }
+}
+
+# What the text box keeps when another one takes the focus while composing: what
+# the app's fields should do too. $null when it did not compose.
+function NativeFocusLoss($ime, [string]$approach) {
+    WithControl $ime $approach "native-$($ime.name)" {
+        param($hwnd, $edits, $read)
+        ClearField
+        TypeKeys $ime.keys
+        $during = ValueOf $edits[0]
+        Click $edits[1]
+        Start-Sleep -Seconds 1
+        $kept = ValueOf $edits[0]
+        Say "     a Windows text box holds '$during' while composing and keeps '$kept' when the focus leaves"
+        if ($during) { $kept }
+    }
 }
 
 # What the current app's engine keeps when another field takes the focus while
@@ -280,8 +301,8 @@ function FieldCases($ime, $field, [string]$approach, [string]$id) {
         WindowShot "$id-$($field.name)-focus-left" $app.hwnd
         Check ((Id (Focused)) -ne (Id (& $field.find $app))) "$case - the focus left the field"
         $kept = Held $app $field
-        if ($null -eq $script:today) { NotCovered "$case - what stays after the focus leaves" "Edge, the baseline, did not compose; the field holds '$(Flat $kept)'" }
-        else { Check ($kept -ceq (Want $field $script:today)) "$case - leaving keeps '$(Flat $kept)', the current app's engine keeps '$($script:today)'" }
+        if ($null -eq $script:native) { NotCovered "$case - what stays after the focus leaves" "the text box, the baseline, did not compose; the field holds '$(Flat $kept)'" }
+        else { Check ($kept -ceq (Want $field $script:native)) "$case - leaving keeps '$(Flat $kept)', a Windows text box keeps '$($script:native)' (the Tauri build's engine '$($script:today)')" }
         Click (& $field.find $app)
         Reset $field
         TypeKeys $ime.keys; KeyTap $ime.commit 800
@@ -309,7 +330,6 @@ function ChooseCase($ime, $field, [string]$approach, [string]$id) {
     }
 }
 
-StartStub
 Scenario 'install the Chinese input methods' {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     # The input methods only: the display language takes most of an hour and is
@@ -358,8 +378,9 @@ foreach ($ime in $imes) {
     }
     $working = $script:found
     if (-not $working) { continue }
-    $script:today = $null
+    $script:today = $null; $script:native = $null
     Scenario "$($ime.name): the current app's engine losing the focus while composing" { $script:today = TodayFocusLoss $ime $working }
+    Scenario "$($ime.name): a Windows text box losing the focus while composing" { $script:native = NativeFocusLoss $ime $working }
     foreach ($scale in 100, 150) {
         $id = "$($ime.name)-$scale"
         if (-not (SetScale $scale)) { Check $false "$id - scaling $scale% did not apply"; continue }
