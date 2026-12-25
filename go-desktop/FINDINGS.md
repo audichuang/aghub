@@ -230,18 +230,19 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 `POST skills/open`（`skills/edit` 同樣寫法）回傳 `Result<(), String>`，Rocket 對 `Err` 也回 200、原因放內文，React 版因此當成功。
 2.44.3 實測：不存在的路徑回 200 與 `Failed to open folder: …`。原生版以「內文非空」判定失敗。
 
-Go 版伺服器在 Windows 實機上的缺陷（**這個分支還有**）：沒設 `XDG_STATE_HOME` 時，全域的 MCP 與子代理寫入全部失敗
-（畫面顯示 Request timed out，log 是 `skill mutation lock held, 'sub-agent write' gave up`）：全域鎖與
-`Project(home)` 是同一個檔案的兩種寫法（後者有 `\\?\` 前綴），被鎖了兩次。`crates/skill/src/lock/guard.rs` 是同樣的寫法
-（沒在 Windows 實跑 Rust 版）。`go-cli` 分支的 `f2d3373f` 用解析後的路徑當 key，併進來就修掉；併之前 `ci/env/flows.ps1`
-靠 `XDG_STATE_HOME` 繞過。
+Go 版伺服器在 Windows 實機上測出、這個分支已修的兩個（Rust 版同樣寫法，沒在 Windows 實跑）：
 
-Windows 實機另外看到兩個照 Rust 行為、要在伺服器修的：
+- 沒設 `XDG_STATE_HOME`（一般使用者都沒設）時，全域的 MCP 與子代理寫入全部失敗（畫面顯示 Request timed out，log 是
+  `skill mutation lock held, 'sub-agent write' gave up`）：全域鎖與 `Project(home)` 是同一個檔案的兩種寫法（後者有
+  `\\?\` 前綴），被鎖了兩次。用解析後的路徑當 key（`go/internal/skill/lock/guard.go`，同 `go-cli` 的 `f2d3373f`）。
+  `crates/skill/src/lock/guard.rs` 是同樣的寫法。
+- 設定檔被別的程式開著時，訊息沒說是哪個檔。Go 版只在 sharing／lock violation 時帶上路徑
+  （`go/internal/format/store.go`），其他 I/O 錯誤照 Rust 原文。
+
+Windows 實機另外看到一個照 Rust 行為、要在伺服器修的：
 
 - `open-with-editor` 在 Windows 只啟動 `<指令>.exe`，PATH 上的 VS Code 是 `code.cmd`，按「用編輯器開啟」得到
   `Failed to open editor: program not found`（編輯器清單卻顯示已安裝）。原生版現在會顯示這句（Tauri 版當成功）。
-- 設定檔被別的程式開著時，訊息是 `claude: IO error: The process cannot access the file … (os error 32)`，
-  **沒說是哪個檔**。檔案內容不變，放開後重試成功。
 
 Go 版伺服器照 Rust 行為、app 裡看得到的兩個：
 

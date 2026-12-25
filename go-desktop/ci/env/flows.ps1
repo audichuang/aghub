@@ -98,10 +98,6 @@ Scenario 'a git source: update, then import' {
     Expect { Test-Path (P '.aghub\from-git\SKILL.md') } 'the skill of the repository is installed'
 }
 
-# shortcut: the Go server takes its mutation lock twice on Windows when
-# XDG_STATE_HOME is unset, so every global MCP and sub-agent write gives up
-# (fixed by f2d3373f on go-cli); remove this once that is merged.
-$env:XDG_STATE_HOME = Join-Path $Temp 'state'
 Scenario 'an MCP server: add, edit, delete, and a file another program holds' {
     ResetProfile
     $config = P '.claude.json'
@@ -122,8 +118,7 @@ Scenario 'an MCP server: add, edit, delete, and a file another program holds' {
         WindowShot 'mcp-file-held' $app.hwnd
         $message = @($said -split [char]10 | Where-Object { $_ -match 'process|denied|失敗|錯誤' })[0]
         Check ($message -match 'used by another process') "while another program holds it, the window says so: $message"
-        # The server's error carries no path (Rust's does not either).
-        if ($message -notmatch '\.claude\.json') { Observe 'the message does not name the file that is held' }
+        Check ($message -match '\.claude\.json') 'the message names the file that is held'
     }
     finally { $held.Dispose() }
     Check ((Get-Content -Raw $config) -ceq $before) 'the held file is unchanged'
@@ -161,8 +156,6 @@ Scenario 'a sub-agent: add, edit, delete' {
     Press $app (T 'deleteSubAgent')
     Expect { -not (Test-Path (P '.claude\agents\reviewer.md')) } 'deleted'
 }
-
-$env:XDG_STATE_HOME = $null
 
 Scenario 'settings: theme and start at login, kept over a restart' {
     ResetProfile
