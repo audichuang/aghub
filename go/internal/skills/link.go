@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
@@ -196,7 +197,7 @@ func copyTree(from, to string) error {
 		case entry.IsDir():
 			err = copyTree(source, target)
 		case entry.Type().IsRegular():
-			err = copyFile(source, target)
+			err = atomicfile.Copy(source, target)
 		}
 		if err != nil {
 			return err

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -438,7 +439,7 @@ func copyPreservingLinks(src, dst string) error {
 		case entry.IsDir():
 			err = copyPreservingLinks(from, to)
 		default:
-			err = copyFile(from, to)
+			err = atomicfile.Copy(from, to)
 		}
 		if err != nil {
 			return err

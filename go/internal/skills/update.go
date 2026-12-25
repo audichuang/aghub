@@ -2,13 +2,12 @@ package skills
 
 import (
 	"errors"
-	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"slices"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
@@ -121,110 +120,11 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 			return none, ioFailure(err)
 		}
 	}
-	if err := replaceFile(path, []byte(content)); err != nil {
+	if err := atomicfile.WriteFile(path, []byte(content), 0o666); err != nil {
 		failed()
 		return none, ioFailure(err)
 	}
 	return next, nil
-}
-
-// replaceFile is std::fs::write without its window of a truncated file: the new
-// text is renamed over the old, keeping its metadata, and a link stays a link.
-func replaceFile(path string, content []byte) error {
-	target, err := canonical(path)
-	if err != nil {
-		return os.WriteFile(path, content, 0o666)
-	}
-	// Refuse what an in-place write would refuse, a read-only file for one.
-	file, err := os.OpenFile(target, os.O_WRONLY, 0)
-	if err != nil {
-		return err
-	}
-	file.Close()
-	// A rename would leave the other names of a hard-linked file on the old text.
-	if !hardLinked(target) {
-		// A folder that takes no new file, or an owner this user cannot give,
-		// still lets Rust write the file.
-		if err = swapIn(target, content); !errors.Is(err, fs.ErrPermission) {
-			return err
-		}
-	}
-	return writeInPlace(target, content)
-}
-
-// swapIn renames a copy of target holding content over it.
-func swapIn(target string, content []byte) error {
-	dir, _ := splitLeaf(target)
-	reserved, err := os.CreateTemp(dir, ".lock.*")
-	if err != nil {
-		return err
-	}
-	tmp := reserved.Name()
-	defer os.Remove(tmp) // gone already after the rename
-	reserved.Close()
-	// Only a missing target can be cloned with everything it carries.
-	if err := os.Remove(tmp); err != nil {
-		return err
-	}
-	if err := copyFile(target, tmp); err != nil {
-		return err
-	}
-	// A refusal sends the caller to the in-place write: the owner must not change.
-	if err := copyOwner(target, tmp); err != nil {
-		return err
-	}
-	copyXattrs(target, tmp)
-	if err := overwrite(tmp, content); err != nil {
-		return err
-	}
-	return os.Rename(tmp, target)
-}
-
-// writeInPlace keeps the old text in a file beside target until the new one is
-// on disk, and puts it back when the write fails.
-func writeInPlace(target string, content []byte) error {
-	old, err := os.ReadFile(target)
-	if err != nil {
-		return err
-	}
-	dir, _ := splitLeaf(target)
-	var backup string
-	switch saved, err := os.CreateTemp(dir, ".lock.*"); {
-	case err == nil:
-		backup = saved.Name()
-		saved.Close()
-		if err := overwrite(backup, old); err != nil {
-			os.Remove(backup)
-			return err
-		}
-	case !errors.Is(err, fs.ErrPermission):
-		return err
-	}
-	if err := overwrite(target, content); err != nil {
-		if overwrite(target, old) != nil && backup != "" {
-			return fmt.Errorf("%w; the previous content is kept in %s", err, backup)
-		}
-		os.Remove(backup)
-		return err
-	}
-	os.Remove(backup)
-	return nil
-}
-
-// overwrite replaces the content of an existing file and waits for the disk.
-func overwrite(path string, content []byte) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	if _, err := file.Write(content); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	return file.Close()
 }
 
 // The frontmatter keys model.Skill owns; every other key is the author's and is

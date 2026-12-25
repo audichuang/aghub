@@ -66,7 +66,7 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 		return &TempError{name, err}
 	}
 	if keep != nil {
-		copyAttributes(path, name)
+		copyAttributes(path, keep, name)
 	}
 	if err := tmp.Sync(); err != nil {
 		return err
@@ -121,10 +121,10 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 	}
 	file.Close()
 	// A rename would leave the other names of a hard-linked file on the old text.
-	if hardLinked(target, info) {
+	if HardLinked(target, info) {
 		return inPlace(target, content)
 	}
-	err = Replace(target, content, info, perm, func(temp string) error { return giveOwner(info, temp) })
+	err = swapIn(lock.Verbatim(target), info, content)
 	var rename *os.LinkError
 	switch {
 	case runtime.GOOS == "windows" && errors.As(err, &rename):
@@ -156,14 +156,81 @@ func WriteTarget(path string, content []byte, perm fs.FileMode) error {
 	return Replace(target, content, info, perm, func(temp string) error { return giveOwner(info, temp) })
 }
 
-// inPlace overwrites target and, when that fails, writes the old content back.
-func inPlace(target string, content []byte) error {
-	old, readErr := os.ReadFile(target)
-	err := os.WriteFile(target, content, 0o666)
-	if err != nil && readErr == nil {
-		if restore := os.WriteFile(target, old, 0o666); restore != nil {
-			return fmt.Errorf("%w (restoring the previous content also failed)", err)
-		}
+// swapIn renames a copy of target holding content over it. Only a copy carries
+// everything the file has, on Windows its alternate streams for one.
+func swapIn(target string, info fs.FileInfo, content []byte) error {
+	temp, err := beside(target)
+	if err != nil {
+		return err
 	}
-	return err
+	defer os.Remove(temp) // gone already after the rename
+	// Only a missing target can be cloned.
+	if err := os.Remove(temp); err != nil {
+		return err
+	}
+	if err := Copy(target, temp); err != nil {
+		return err
+	}
+	// A refusal sends the caller to the in-place write: the owner must not change.
+	if err := giveOwner(info, temp); err != nil {
+		return err
+	}
+	copyAttributes(target, info, temp)
+	if err := overwrite(temp, content); err != nil {
+		return err
+	}
+	return os.Rename(temp, target)
+}
+
+// inPlace keeps the old content in a file beside target until the new one is on
+// disk, and puts it back when the write fails.
+func inPlace(target string, content []byte) error {
+	old, err := os.ReadFile(target)
+	if err != nil {
+		return err
+	}
+	backup, err := beside(target)
+	switch {
+	case err == nil:
+		if err := overwrite(backup, old); err != nil {
+			os.Remove(backup)
+			return err
+		}
+	case !errors.Is(err, fs.ErrPermission): // a folder that takes no new file
+		return err
+	}
+	if err := overwrite(target, content); err != nil {
+		if overwrite(target, old) != nil && backup != "" {
+			return fmt.Errorf("%w; the previous content is kept in %s", err, backup)
+		}
+		os.Remove(backup)
+		return err
+	}
+	os.Remove(backup)
+	return nil
+}
+
+// beside creates an empty private file in target's folder.
+func beside(target string) (string, error) {
+	file, err := os.CreateTemp(filepath.Dir(target), ".tmp*")
+	if err != nil {
+		return "", err
+	}
+	return file.Name(), file.Close()
+}
+
+// overwrite replaces the content of an existing file and waits for the disk.
+func overwrite(path string, content []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if _, err := file.Write(content); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	return file.Close()
 }

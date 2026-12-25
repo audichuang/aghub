@@ -196,6 +196,9 @@ func TestInPlace(t *testing.T) {
 			if inode(t, path) != before {
 				t.Error("replaced")
 			}
+			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".tmp*")); left != nil {
+				t.Error("the backup stayed behind:", left)
+			}
 		})
 	}
 }

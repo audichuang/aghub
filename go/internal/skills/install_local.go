@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
@@ -274,5 +275,5 @@ func rewriteMasterName(master, name string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(md, []byte("---\n"+yaml+"---\n\n"+body+"\n"), 0o666)
+	return atomicfile.WriteFile(md, []byte("---\n"+yaml+"---\n\n"+body+"\n"), 0o666)
 }
