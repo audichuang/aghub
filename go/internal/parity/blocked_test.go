@@ -18,8 +18,9 @@ import (
 type network struct {
 	name   string
 	policy policy
-	git    string // "works" (through the proxy) or "fails"
+	git    string // "works" (through the proxy), "fails" or "403"
 	login  string // in HTTPS_PROXY
+	token  string // GITHUB_TOKEN
 	stall  string // seconds
 }
 
@@ -38,9 +39,14 @@ func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbo
 	} {
 		s.Vars[key] = value
 	}
+	if n.token != "" {
+		s.Vars["GITHUB_TOKEN"] = n.token
+	}
 	switch n.git {
 	case "fails":
 		stubGit(s, "git: blocked by policy")
+	case "403": // as when the proxy lets nothing of git's through
+		stubGit(s, "fatal: unable to access https://github.com/: The requested URL returned error: 403")
 	case "works":
 		path, err := exec.LookPath("git")
 		if err != nil {
@@ -169,6 +175,9 @@ func TestBlockedNetworks(t *testing.T) {
 		{name: "git and API blocked", git: "fails", policy: policy{block: apiBlocked}},
 		{name: "black hole", git: "works", stall: "2", policy: policy{blackhole: apiBlocked, deadGit: true}},
 		{name: "proxy required", git: "works"},
+		// With a token the same words could mean that it was refused.
+		{name: "git refused, with a token", git: "403", token: "ghp_x", policy: policy{block: apiBlocked}},
+		{name: "407 now and then", git: "fails", policy: policy{block: apiBlocked, flaky: true}},
 		{name: "proxy with a password", git: "fails", login: "bob:s3cret", policy: policy{login: "bob:s3cret", block: apiBlocked}},
 	} {
 		t.Run(n.name, func(t *testing.T) {
@@ -198,6 +207,18 @@ func TestBlockedNetworks(t *testing.T) {
 		if strings.Contains(installedTree(s), "alpha") {
 			t.Error("something was installed")
 		}
+	})
+
+	// The git that works asks for a password for the proxy, which is no answer of
+	// the source's.
+	t.Run("proxy password missing, real git", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "works", policy: policy{login: "bob:s3cret"}})
+		defer s.wipe()
+		r := s.exec(goBin, line(install)...)
+		if r.code != 1 {
+			t.Fatal(r)
+		}
+		expect(t, r, install, "Routes tried:", "ZIP download: Proxy Authentication Required: the proxy asks for a password")
 	})
 
 	t.Run("NTLM proxy", func(t *testing.T) {

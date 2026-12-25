@@ -65,10 +65,15 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 		return slices.ContainsFunc(markers, func(m string) bool { return strings.Contains(text, m) })
 	}
 	switch {
-	case has("connect tunnel failed", "from proxy", "after connect"):
+	case has("connect tunnel failed", "from proxy", "after connect"), git.AsksForProxyPassword(source.URL, err):
 		return true
+	case auth != nil && has("error: 403"):
+		// A proxy that refuses git says what a server that refuses the token does.
+		// Only the server refuses the download as well.
+		_, err := r.Archive.AdvertiseTip(source, auth)
+		return err == nil
 	case has("authentication failed", "could not obtain credentials", "could not read username",
-		"could not read password", "error: 401"), auth != nil && has("error: 403"):
+		"could not read password", "error: 401"):
 		return false
 	case has("any ref that matched", "couldn't find remote ref", "not found in upstream", "invalid ref name",
 		"repository not found", "not exported", "does not appear to be a git repository"),
