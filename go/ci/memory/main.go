@@ -158,7 +158,15 @@ func main() {
 		{"source sync refresh", "rest", "source sync o/r0" + refresh, restBins, restLock, applied, skills, skills * 3},
 		{"apply-update --outdated", "rest", apply, restBins, restLock, updated, sources * skills, sources * skills * 3},
 	} {
-		for _, bin := range c.bins {
+		probing := os.Getenv("AGHUB_MEMORY_PROBE") != ""
+		repeat := 1
+		if probing {
+			if c.label != "check skills" && c.label != "apply-update --outdated" {
+				continue
+			}
+			repeat = 2
+		}
+		for _, bin := range slices.Repeat(c.bins, repeat) {
 			// Every build starts from the same world: a run heals or rewrites the
 			// lock and the installed copies, and a warm cache skips downloads.
 			for _, dir := range written {
@@ -181,7 +189,19 @@ func main() {
 			}
 			var out, errs strings.Builder
 			cmd.Stdout, cmd.Stderr = &out, &errs
+			if probing {
+				cmd.Env = append(slices.Clone(cmd.Environ()), "GODEBUG=gctrace=1")
+			}
 			process, tree, err := measure(cmd)
+			if probing {
+				var heaps []string
+				for line := range strings.Lines(errs.String()) {
+					if strings.HasPrefix(line, "gc ") {
+						heaps = append(heaps, strings.TrimSpace(line))
+					}
+				}
+				fmt.Printf("  %d collections, last: %v\n", len(heaps), heaps[max(0, len(heaps)-3):])
+			}
 			if err != nil && !(bin.label == "rust" && c.from == "rest") {
 				log.Fatalf("%s %s: %v\n%s%s", bin.label, c.args, err, out.String(), errs.String())
 			}

@@ -6,7 +6,7 @@ name: Go on Windows
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "go-win-env"]
         paths: ["go/**", ".github/workflows/go-windows.yml"]
     pull_request:
         branches: ["main"]
@@ -30,53 +30,10 @@ env:
     AGHUB_PARITY_REAL_HOME: "1"
 
 jobs:
-    # Parity and every package's tests, three machines per environment. On x64
-    # Defender is on and nothing is excluded.
-    suite:
-        name: Suite ${{ matrix.env }} ${{ matrix.shard }}/3
-        runs-on: ${{ matrix.os }}
-        timeout-minutes: 45
-        strategy:
-            fail-fast: false
-            matrix:
-                env:
-                    - windows-2022
-                    - windows-2025
-                    - windows-11-arm
-                    - standard-user
-                    - standard-user-devmode
-                shard: [1, 2, 3]
-                include:
-                    - {
-                          env: windows-2022,
-                          os: windows-2022,
-                          user: admin,
-                          devmode: 0,
-                      }
-                    - {
-                          env: windows-2025,
-                          os: windows-2025,
-                          user: admin,
-                          devmode: 0,
-                      }
-                    - {
-                          env: windows-11-arm,
-                          os: windows-11-arm,
-                          user: admin,
-                          devmode: 0,
-                      }
-                    - {
-                          env: standard-user,
-                          os: windows-2025,
-                          user: standard,
-                          devmode: 0,
-                      }
-                    - {
-                          env: standard-user-devmode,
-                          os: windows-2025,
-                          user: standard,
-                          devmode: 1,
-                      }
+    memprobe:
+        name: Memory probe
+        runs-on: windows-2025
+        timeout-minutes: 30
         steps:
             - name: Check out with LF
               run: git config --global core.autocrlf false
@@ -85,61 +42,23 @@ jobs:
               with:
                   go-version: ${{ env.GO_VERSION }}
                   cache: false
-            - name: Machine
-              shell: pwsh
-              run: |
-                  go version
-                  git --version
-                  "arch: $(go env GOARCH), processor: $env:PROCESSOR_ARCHITECTURE, drives: $((Get-PSDrive -PSProvider FileSystem).Root -join ' ')"
-                  if ('${{ matrix.env }}' -eq 'windows-11-arm' -and (go env GOARCH) -ne 'arm64') { throw 'not a native arm64 Go' }
             - name: Defender on
-              if: matrix.env != 'windows-11-arm'
               shell: pwsh
               run: ./go/ci/windows-defender.ps1
-            # Removing the image's exclusions wedges the arm64 runner: with them
-            # gone 3 of 4 probe machines stopped answering until the job timed
-            # out, with them 4 of 4 finished, and earlier rounds lost the same
-            # way. So arm64 keeps the image's settings.
-            - name: Defender as the arm64 image has it
-              if: matrix.env == 'windows-11-arm'
-              shell: pwsh
-              run: |
-                  $status = Get-MpComputerStatus
-                  "Defender: the image's settings, real-time protection $($status.RealTimeProtectionEnabled), exclusions: $((Get-MpPreference).ExclusionPath -join ', ')." |
-                      Tee-Object -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-            - name: Fetch the Rust oracle
+            - name: Probe
+              working-directory: go
               shell: bash
-              run: |
-                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
-                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: Tests, including parity
-              shell: pwsh
-              timeout-minutes: 35
-              env:
-                  AGHUB_CI_ENV: ${{ matrix.env }}
-              run: >
-                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
-                  -Command 'go run ./ci/paritygate -shard ${{ matrix.shard }}/3 -out "$env:AGHUB_CI_OUT\results-${{ matrix.env }}-${{ matrix.shard }}.json"'
-            - uses: actions/upload-artifact@v7
-              if: ${{ !cancelled() }}
-              with:
-                  name: results-${{ matrix.env }}-${{ matrix.shard }}
-                  path: ${{ runner.temp }}/out/results-*.json
-                  if-no-files-found: error
-                  retention-days: 7
+              run: AGHUB_MEMORY_PROBE=1 go run ./ci/memory || true
 
-    # The 64 MB limit holds under the image's Defender settings. With Defender
-    # fully on the same build goes over it (about 64.5 MB for check over git,
-    # 73 to 104 MB for check over REST), with or without GOMEMLIMIT, so that
-    # measurement is reported and does not fail the run.
-    memory:
-        name: Memory, limit 64 MB, ${{ matrix.user }} user
-        runs-on: windows-2025
+    # Can the arm64 image run with Defender scanning everything but the toolchain?
+    armprobe:
+        name: arm64 narrow exclusions ${{ matrix.n }}
+        runs-on: windows-11-arm
         timeout-minutes: 30
         strategy:
             fail-fast: false
             matrix:
-                user: [admin, standard]
+                n: [1, 2]
         steps:
             - name: Check out with LF
               run: git config --global core.autocrlf false
@@ -148,161 +67,23 @@ jobs:
               with:
                   go-version: ${{ env.GO_VERSION }}
                   cache: false
+            - name: Exclude the toolchain only
+              shell: pwsh
+              timeout-minutes: 5
+              run: |
+                  $keep = (go env GOROOT), (go env GOCACHE), (go env GOMODCACHE)
+                  Add-MpPreference -ExclusionPath $keep
+                  Remove-MpPreference -ExclusionPath 'C:\', 'D:\'
+                  Set-MpPreference -DisableRealtimeMonitoring $false
+                  "exclusions: $((Get-MpPreference).ExclusionPath -join ', ')"
+                  (Get-MpComputerStatus).RealTimeProtectionEnabled
             - name: Fetch the Rust oracle
               shell: bash
               run: |
                   bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
                   echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: With the image's Defender settings
-              shell: pwsh
-              timeout-minutes: 10
-              run: >
-                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }}
-                  -Command 'go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory.txt"'
-            - name: Defender on
-              if: ${{ !cancelled() }}
-              shell: pwsh
-              run: ./go/ci/windows-defender.ps1
-            - name: With Defender fully on
-              id: defender
-              if: ${{ !cancelled() }}
-              continue-on-error: true
-              shell: pwsh
-              timeout-minutes: 15
-              # A failed first run leaves its files in the profile.
-              run: >
-                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }}
-                  -Command 'Remove-Item -Recurse -Force -ErrorAction Ignore "$env:USERPROFILE\.claude", "$env:USERPROFILE\.aghub", "$env:USERPROFILE\.agents";
-                  go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory-defender.txt"'
-            - name: Both in the summary
-              if: ${{ !cancelled() }}
-              shell: pwsh
-              run: |
-                  if ('${{ steps.defender.outcome }}' -eq 'failure') {
-                      '::warning title=Over 64 MB with Defender fully on::See the job summary.'
-                  }
-                  foreach ($part in @{ 'memory.txt' = 'Defender as the image has it'; 'memory-defender.txt' = 'Defender fully on' }.GetEnumerator()) {
-                      "### Peak memory, ${{ matrix.user }} user, $($part.Value)", '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-                      Get-Content "$env:RUNNER_TEMP\out\$($part.Key)" -ErrorAction Ignore | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-                      '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-                  }
-
-    # Proves that the three machines of each environment ran everything once.
-    shards:
-        name: Shards add up
-        needs: suite
-        if: ${{ !cancelled() }}
-        runs-on: ubuntu-latest
-        timeout-minutes: 10
-        steps:
-            - uses: actions/checkout@v6
-            - uses: actions/setup-go@v7
-              with:
-                  go-version: ${{ env.GO_VERSION }}
-                  cache: false
-            - uses: actions/download-artifact@v8
-              with:
-                  pattern: results-*
-                  merge-multiple: true
-                  path: results
-            - name: Every test ran exactly once
+            - name: One shard
               working-directory: go
-              run: >
-                  go run ./ci/paritygate -merge ../results
-                  -envs windows-2022,windows-2025,windows-11-arm,standard-user,standard-user-devmode
-
-    paths:
-        name: Paths ${{ matrix.name }}
-        runs-on: windows-2025
-        timeout-minutes: 60
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - {
-                          name: "long, LongPathsEnabled 0",
-                          cases: "long0:standard,long0:admin",
-                      }
-                    - {
-                          name: "long, LongPathsEnabled 1",
-                          cases: "long1:standard,long1:admin",
-                      }
-                    - {
-                          name: "junction and subst",
-                          cases: "junction:standard,subst:standard",
-                      }
-                    - {
-                          name: "UNC and other drive",
-                          cases: "unc:standard,drive:standard",
-                      }
-        steps:
-            - name: Check out with LF
-              run: git config --global core.autocrlf false
-            - uses: actions/checkout@v6
-            - uses: actions/setup-go@v7
-              with:
-                  go-version: ${{ env.GO_VERSION }}
-                  cache: false
-            - name: Defender on
               shell: pwsh
-              run: ./go/ci/windows-defender.ps1
-            - name: Fetch the Rust oracle
-              shell: bash
-              run: |
-                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
-                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: Parity with the project elsewhere
-              shell: pwsh
-              run: ./go/ci/windows-paths.ps1 -Cases '${{ matrix.cases }}'
-
-    git:
-        name: Git settings and versions
-        runs-on: windows-2025
-        timeout-minutes: 45
-        steps:
-            - name: Check out with LF
-              run: git config --global core.autocrlf false
-            - uses: actions/checkout@v6
-            - uses: actions/setup-go@v7
-              with:
-                  go-version: ${{ env.GO_VERSION }}
-                  cache: false
-            - name: Defender on
-              shell: pwsh
-              run: ./go/ci/windows-defender.ps1
-            - name: Fetch the Rust oracle
-              shell: bash
-              run: |
-                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
-                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: autocrlf true, false, input, and an old git
-              shell: pwsh
-              run: ./go/ci/windows-git.ps1
-
-    console:
-        name: Code pages, shells, sinks
-        runs-on: windows-2025
-        timeout-minutes: 40
-        steps:
-            - name: Check out with LF
-              run: git config --global core.autocrlf false
-            - uses: actions/checkout@v6
-            - uses: actions/setup-go@v7
-              with:
-                  go-version: ${{ env.GO_VERSION }}
-                  cache: false
-            - name: Defender on
-              shell: pwsh
-              run: ./go/ci/windows-defender.ps1
-            - name: Fetch the Rust oracle
-              shell: bash
-              run: |
-                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
-                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: As the administrator
-              shell: pwsh
-              run: ./go/ci/windows-console.ps1
-            - name: As the standard user, Traditional Chinese user locale
-              if: ${{ !cancelled() }}
-              shell: pwsh
-              run: ./go/ci/windows-run.ps1 -User standard -Command './ci/windows-console.ps1'
+              timeout-minutes: 20
+              run: go run ./ci/paritygate -shard ${{ matrix.n }}/4
