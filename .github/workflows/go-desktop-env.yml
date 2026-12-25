@@ -59,7 +59,8 @@ jobs:
         name: ${{ matrix.suite }} (${{ matrix.os }})
         needs: build
         runs-on: ${{ matrix.os }}
-        timeout-minutes: 60
+        # Installing a display language alone takes twenty minutes and more.
+        timeout-minutes: 80
         strategy:
             fail-fast: false
             matrix:
@@ -81,7 +82,7 @@ jobs:
                   "BIN=bin/$arch" >> $env:GITHUB_ENV
             - name: Chinese input
               if: matrix.suite == 'chinese'
-              timeout-minutes: 45
+              timeout-minutes: 60
               run: ./ci/env/ime.ps1 -Bin $env:BIN -Out out/ime
             - name: A system in Traditional Chinese
               if: matrix.suite == 'chinese' && !cancelled()
