@@ -1,0 +1,6 @@
+# Tests of crates/cli/tests that fail against the Go build, for rust-cli-tests.sh.
+# One per line: the test's name, then the reason: the row of the table in issue
+# #116 it contradicts, or why it is about Rust's internals.
+#   some_test_name # what differs on purpose
+#
+# None: all of them pass.
