@@ -411,7 +411,7 @@ func (r Remover) checkUnreadable(name string, t removalTargets) error {
 		}
 		entry := string(d.ID)
 		if joined := strings.Join(failing, ", "); joined != "" {
-			entry += " (" + joined + ")"
+			entry += " (" + paths.Native(joined) + ")"
 		}
 		list = append(list, entry)
 	}

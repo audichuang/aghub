@@ -45,7 +45,10 @@ func rewriteForPeople(file string, args []string) int {
 var (
 	stringLiteral = regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*\"(\\s*:)?")
 	shownSkill    = regexp.MustCompile("~/[^'\"\x60\\n]*?SKILL\\.md")
-	canonical     = regexp.MustCompile("(?m)^(canonical_path:?\\s+)(\\S.*)$")
+	// A local source as typed, and a table cell that goes on with a path of more
+	// than one line.
+	loosePath = regexp.MustCompile("'local:[^']*'|│ /[^│]*")
+	canonical = regexp.MustCompile("(?m)^(canonical_path:?\\s+)(\\S.*)$")
 )
 
 // people rewrites text for one home and the pattern of its paths.
@@ -91,6 +94,7 @@ func (p people) prose(text string) string {
 		return m[1] + p.shown(m[2])
 	})
 	text = shownSkill.ReplaceAllStringFunc(text, backslashes)
+	text = loosePath.ReplaceAllStringFunc(text, backslashes)
 	return p.path.ReplaceAllStringFunc(text, func(path string) string {
 		if path[0] == '?' || path[0] == '&' { // in a URL
 			return path
@@ -167,6 +171,7 @@ func TestForPeople(t *testing.T) {
 		"at C:\\Users\\al\\.claude/skills\\x, see ~/x": "at C:\\Users\\al\\.claude\\skills\\x, see ~/x",
 		"in \"\\\\\\\\?\\\\D:\\\\p\\\\.a/b\"":          "in \"D:\\\\p\\\\.a\\\\b\"",
 		"see D:\\a b\\.x/y or {D:\\\\a b\\\\.x/y}":     "see D:\\a b\\.x\\y or {D:\\\\a b\\\\.x\\\\y}",
+		"'local:./a' │ /z\\s │ a/b":                    "'local:.\\a' │ \\z\\s │ a/b",
 		"no /a?root=D:/x/y&b=1":                        "no /a?root=D:/x/y&b=1",
 		"https://h/a/b and -a/-b":                      "https://h/a/b and -a/-b",
 		"source_path     ~/.claude/skills/a\\SKILL.md\ncanonical_path  \\\\?\\C:\\Users\\al\\.aghub\\a\\SKILL.md": "source_path     ~\\.claude\\skills\\a\\SKILL.md\ncanonical_path  ~\\.aghub\\a\\SKILL.md",

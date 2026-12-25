@@ -465,8 +465,7 @@ func TestPlannedRefusedForADisabledHolder(t *testing.T) {
 	claude, cursor := filepath.Join(home, ".claude", "skills", "held"), filepath.Join(home, ".cursor", "skills", "held")
 	link(t, master, claude)
 	link(t, master, cursor)
-	// The reason prints the folder as the descriptor spells it.
-	printed := paths.Join(paths.Join(home, ".cursor/skills"), "held")
+	printed := paths.Native(paths.Join(paths.Join(home, ".cursor/skills"), "held"))
 	disable(t, model.Cursor)
 	row := remove(t, r, "held", dry(everyone(model.Claude))).Rows[0]
 	if row.verdict.kind != verdictRefused ||

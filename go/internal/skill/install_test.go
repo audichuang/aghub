@@ -4,8 +4,11 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -33,12 +36,12 @@ func TestDiscoverIgnoresIgnoreFiles(t *testing.T) {
 		t.Error(rootSkill)
 	}
 	_, err = DiscoverRepoSkills("/nonexistent-x", nil, false)
-	if err == nil || err.Error() != `Failed to scan repository for skills: PathNotFound("/nonexistent-x")` {
+	if err == nil || err.Error() != "Failed to scan repository for skills: PathNotFound("+jsonc.Quote(paths.Native("/nonexistent-x"))+")" {
 		t.Error(err)
 	}
 	// The path is quoted as Rust's Debug does, not as Go's %q.
 	_, err = DiscoverRepoSkills("/no\x1b\u200b", nil, false)
-	if err == nil || err.Error() != `Failed to scan repository for skills: PathNotFound("/no\u{1b}\u{200b}")` {
+	if err == nil || err.Error() != `Failed to scan repository for skills: PathNotFound("`+strings.ReplaceAll(paths.Native("/"), "\\", "\\\\")+`no\u{1b}\u{200b}")` {
 		t.Error(err)
 	}
 }
