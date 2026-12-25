@@ -170,11 +170,9 @@ func (s *credentialStore) load(user string, t *jsonc.Type) (any, error) {
 		return nil, err
 	}
 	v, err := jsonc.Decode([]byte(text), t)
-	if err == nil && !complete(v, t) {
-		err = errors.New("invalid type: a stored credential lacks a field")
-	}
-	if err != nil {
-		return nil, &storeError{message: err.Error()}
+	if err != nil || !complete(v, t) {
+		// Not the decoder's words: they can quote a stored token.
+		return nil, &storeError{message: "the stored credentials are unreadable"}
 	}
 	return v, nil
 }

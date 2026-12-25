@@ -23,7 +23,9 @@ import (
 
 // Config is what a server serves with. The zero value is the real thing.
 type Config struct {
-	AppDataDir string    // "" = paths.AppDataDir()
+	// AppDataDir is where the inference providers live, "" = paths.AppDataDir().
+	// The agent selection is always read from the shared root, as in Rust.
+	AppDataDir string
 	Log        io.Writer // request lines and warnings, nil = none
 	// Keyring opens the credential store, nil = the OS one.
 	Keyring func() (keyring.Keyring, error)
@@ -37,10 +39,13 @@ type server struct {
 	creds *credentialStore
 	// gate serializes the mutations; reads never take it.
 	gate chan struct{}
+	wait time.Duration // for the gate
 }
 
 // Handler serves the API.
-func Handler(cfg Config) http.Handler {
+func Handler(cfg Config) http.Handler { return newServer(cfg) }
+
+func newServer(cfg Config) *server {
 	if cfg.AppDataDir == "" {
 		cfg.AppDataDir = paths.AppDataDir()
 	}
@@ -55,6 +60,7 @@ func Handler(cfg Config) http.Handler {
 		log:   output.Log{W: cfg.Log},
 		creds: &credentialStore{open: cfg.Keyring, log: output.Log{W: cfg.Log}},
 		gate:  make(chan struct{}, 1),
+		wait:  lock.DefaultTimeout,
 	}
 }
 
@@ -196,7 +202,7 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 // lockGate waits for the other mutations as long as a mutation waits for
 // another process, then reports the same busy conflict.
 func (r *request) lockGate() (release func(), err error) {
-	timer := time.NewTimer(lock.DefaultTimeout)
+	timer := time.NewTimer(r.server.wait)
 	defer timer.Stop()
 	select {
 	case r.server.gate <- struct{}{}:

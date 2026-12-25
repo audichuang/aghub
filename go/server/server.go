@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ import (
 // shared app data directory.
 type Options struct {
 	Port       uint16    // 0 = a free one, see Server.Port
-	AppDataDir string    // "" = the one every aghub surface uses
+	AppDataDir string    // inference providers only; "" = the shared one
 	Log        io.Writer // request lines and warnings, nil = none
 }
 
@@ -156,6 +157,9 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer, version 
 		fmt.Fprintln(stdout, capabilitiesLine)
 		return 0
 	}
+	// Collect harder near 40 MB: a few 1 MB bodies at once would otherwise
+	// double the heap. Not in Start, whose host process is not ours to tune.
+	debug.SetMemoryLimit(40 << 20)
 	s, err := Start(ctx, Options{Port: f.port, Log: stderr})
 	if err == nil {
 		// Only now is the port known, and known to be free.
