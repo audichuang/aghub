@@ -121,20 +121,6 @@ jobs:
               run: >
                   ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
                   -Command 'go run ./ci/paritygate -shard ${{ matrix.shard }}/3 -out "$env:AGHUB_CI_OUT\results-${{ matrix.env }}-${{ matrix.shard }}.json"'
-            - name: Peak memory, limit 64 MB
-              if: ${{ !cancelled() && matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user') }}
-              shell: pwsh
-              timeout-minutes: 10
-              run: >
-                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
-                  -Command 'go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory.txt"'
-            - name: Memory in the summary
-              if: ${{ !cancelled() && matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user') }}
-              shell: pwsh
-              run: |
-                  '### Peak memory', '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-                  Get-Content "$env:RUNNER_TEMP\out\memory.txt" | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-                  '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
             - uses: actions/upload-artifact@v7
               if: ${{ !cancelled() }}
               with:
@@ -143,41 +129,64 @@ jobs:
                   if-no-files-found: error
                   retention-days: 7
 
-    # Temporary: what of the peak is Defender, and what lowers it?
-    memprobe:
-        name: Memory probe ${{ matrix.setting }}
+    # The 64 MB limit holds under the image's Defender settings. With Defender
+    # fully on the same build goes over it (about 64.5 MB for check over git,
+    # 73 to 104 MB for check over REST), with or without GOMEMLIMIT, so that
+    # measurement is reported and does not fail the run.
+    memory:
+        name: Memory, limit 64 MB, ${{ matrix.user }} user
         runs-on: windows-2025
         timeout-minutes: 30
         strategy:
             fail-fast: false
             matrix:
-                setting:
-                    - "GOGC=100 AGHUB_MEMORY_WARMUP=1"
-                    - "GOMEMLIMIT=40MiB"
-                    - "GOMEMLIMIT=40MiB AGHUB_MEMORY_WARMUP=1"
+                user: [admin, standard]
         steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
             - uses: actions/checkout@v6
             - uses: actions/setup-go@v7
               with:
                   go-version: ${{ env.GO_VERSION }}
                   cache: false
-            - name: Defender on
-              shell: pwsh
-              run: ./go/ci/windows-defender.ps1
             - name: Fetch the Rust oracle
               shell: bash
               run: |
                   bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
                   echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: Two measurements
-              working-directory: go
-              shell: bash
+            - name: With the image's Defender settings
+              shell: pwsh
+              timeout-minutes: 10
+              run: >
+                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }}
+                  -Command 'go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory.txt"'
+            - name: Defender on
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: With Defender fully on
+              id: defender
+              if: ${{ !cancelled() }}
+              continue-on-error: true
+              shell: pwsh
+              timeout-minutes: 15
+              # A failed first run leaves its files in the profile.
+              run: >
+                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }}
+                  -Command 'Remove-Item -Recurse -Force -ErrorAction Ignore "$env:USERPROFILE\.claude", "$env:USERPROFILE\.aghub", "$env:USERPROFILE\.agents";
+                  go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory-defender.txt"'
+            - name: Both in the summary
+              if: ${{ !cancelled() }}
+              shell: pwsh
               run: |
-                  for _ in 1 2; do
-                      rm -rf "$USERPROFILE/.claude" "$USERPROFILE/.aghub" "$USERPROFILE/.agents"
-                      echo "== ${{ matrix.setting }}"
-                      env ${{ matrix.setting }} go run ./ci/memory || true
-                  done
+                  if ('${{ steps.defender.outcome }}' -eq 'failure') {
+                      '::warning title=Over 64 MB with Defender fully on::See the job summary.'
+                  }
+                  foreach ($part in @{ 'memory.txt' = 'Defender as the image has it'; 'memory-defender.txt' = 'Defender fully on' }.GetEnumerator()) {
+                      "### Peak memory, ${{ matrix.user }} user, $($part.Value)", '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+                      Get-Content "$env:RUNNER_TEMP\out\$($part.Key)" -ErrorAction Ignore | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+                      '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+                  }
 
     # Proves that the three machines of each environment ran everything once.
     shards:
