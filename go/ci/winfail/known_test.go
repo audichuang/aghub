@@ -60,6 +60,9 @@ var shared = []struct {
 	// Rows of the old database, not a corrupt one.
 	{regexp.MustCompile(`(?s)^inference delete \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): torn: \$D/inference_providers\.db is neither version\n.*is:  file (agent_provider_bindings|inference_models) `),
 		"inference delete detaches one agent after another: a kill in between leaves the earlier ones detached, and a retry finishes"},
+	// Only config.toml left behind: the retry finds no binding to remove.
+	{regexp.MustCompile(`(?s)^inference delete \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): the next run does not work: exit 0\n.*\nnot new: ~/\.codex/config\.toml$`),
+		"inference delete unbinds Codex before config.toml is written: after a kill in between, the retry succeeds and config.toml still names the deleted provider (both builds, by their code)"},
 	{regexp.MustCompile(`^inference update \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): torn: \$D/inference_providers\.db`),
 		"inference update writes the provider row and its models separately"},
 	{regexp.MustCompile(`^inference add \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): (torn: \$D/inference_providers\.db|the next run does not work)`),

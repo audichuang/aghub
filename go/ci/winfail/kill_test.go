@@ -209,6 +209,17 @@ type killStats struct {
 	odd                   map[string]int
 }
 
+// stale lists the files that are not what a clean run leaves.
+func stale(clean, after tree) []string {
+	var out []string
+	for _, path := range slices.Sorted(maps.Keys(union(clean, after))) {
+		if is, will := resolved(path, after[path]), resolved(path, clean[path]); is != will && is != "dir" && will != "dir" {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
 // killOne starts c, signals it at one point of its work and checks what is left.
 func killOne(t *testing.T, r *report, bin string, c command, ref reference, m killMethod, i int, took time.Duration, stats *killStats) []string {
 	w := newWorld(t)
@@ -285,9 +296,11 @@ func killOne(t *testing.T, r *report, bin string, c command, ref reference, m ki
 	}
 	// The next normal run works.
 	rerun := w.run(bin, c.args)
-	again := judge(before, ref.after, w.snapshot())
+	final := w.snapshot()
+	again := judge(before, ref.after, final)
 	if !again.new || !v.new && rerun.code != 0 && !partial(rerun) {
-		bad = append(bad, fmt.Sprintf("the next run does not work: %s %s", rerun, strings.Join(again.torn, "; ")))
+		bad = append(bad, fmt.Sprintf("the next run does not work: %s %s\nnot new: %s", rerun, strings.Join(again.torn, "; "),
+			strings.Join(stale(ref.after, final), " ")))
 	}
 	for _, line := range c.follow {
 		if res := w.run(bin, line); res.code != 0 {

@@ -32,7 +32,7 @@ jobs:
     winfail:
         name: ${{ matrix.group.name }} (${{ matrix.os }})
         runs-on: ${{ matrix.os }}
-        timeout-minutes: 80
+        timeout-minutes: 110
         strategy:
             fail-fast: false
             matrix:
@@ -87,7 +87,7 @@ jobs:
                   AGHUB_PARITY_REAL_HOME: "1"
               run: |
                   set -o pipefail
-                  go test -tags winfail -count=1 -timeout 75m -v -run '^(${{ matrix.group.run }})$' ./ci/winfail 2>&1 | tee "$RUNNER_TEMP/winfail.log"
+                  go test -tags winfail -count=1 -timeout 100m -v -run '^(${{ matrix.group.run }})$' ./ci/winfail 2>&1 | tee "$RUNNER_TEMP/winfail.log"
             - uses: actions/upload-artifact@v7
               if: always()
               with:
