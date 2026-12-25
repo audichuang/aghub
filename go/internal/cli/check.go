@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -297,20 +295,4 @@ func writeSidecar(path string, scope Scope, started string, online bool, views [
 		return &model.ContextError{Context: "write sidecar " + path, Cause: err}
 	}
 	return nil
-}
-
-// tempFileAt is what Rust's tempfile appends when the temp file cannot be
-// created: the absolute path it tried.
-func tempFileAt(err error) string {
-	var failed *fs.PathError
-	if !errors.As(err, &failed) || !strings.HasPrefix(filepath.Base(failed.Path), ".lock.") || failed.Op != "open" {
-		return ""
-	}
-	path := failed.Path
-	if !filepath.IsAbs(path) {
-		if cwd, err := paths.Getwd(); err == nil {
-			path = paths.Join(cwd, path)
-		}
-	}
-	return " at path " + jsonc.Quote(path)
 }
