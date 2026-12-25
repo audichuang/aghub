@@ -5,4 +5,4 @@ package paths
 import "path/filepath"
 
 // Canonicalize is std::fs::canonicalize.
-func Canonicalize(path string) (string, error) { return filepath.EvalSymlinks(path) }
+func Canonicalize(path string) (string, error) { return filepath.EvalSymlinks(absolute(path)) }
