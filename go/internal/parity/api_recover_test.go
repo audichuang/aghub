@@ -2,8 +2,11 @@ package parity
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // The API side of recover_test.go, over the same owning packages.
@@ -14,6 +17,7 @@ func fixedAPIDefect(t *testing.T, seed func(*sandbox), check func(s *sandbox, ca
 	one := func(name, bin, as string) string {
 		s := apiSandbox(t, base, name)
 		defer s.wipe()
+		defer testhome.Unrestrict(filepath.Join(s.Home, ".aghub"))
 		seed(s)
 		url, cmd := startAPI(t, s, bin, as)
 		defer cmd.Process.Kill()

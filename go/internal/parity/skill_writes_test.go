@@ -154,7 +154,7 @@ func checkWrite(t *testing.T, c skillWriteCase) {
 			g.result = w.result
 		// Rust says "already exists" of any failure; Go names the one it met.
 		case w.code == 1 && g.code == 1 && strings.Contains(w.stdout+w.stderr, "Resource already exists: skill '") &&
-			strings.Contains(said, "IO error: ") && strings.Contains(said, "(os error "):
+			strings.Contains(said, "IO error: ") && (strings.Contains(said, "(os error ") || strings.Contains(said, "IO error: could not link ")):
 			g.result = w.result
 		}
 		if g.code != w.code {

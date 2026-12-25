@@ -3,7 +3,6 @@ package parity
 import (
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/testhome"
@@ -89,6 +88,7 @@ func TestSourceSyncBrokenState(t *testing.T) {
 
 // A swap temp carries the process id and a counter.
 var swapTemp = regexp.MustCompile(`(\.aghub-(?:stage|backup))-\d+-(\d+)`)
+var backupName = regexp.MustCompile(`(-PID-1[/\\])target\b`)
 
 // TestSourceSyncLeftovers leaves a replaced copy that cannot be deleted, and
 // compares the warning and what stays behind.
@@ -120,7 +120,7 @@ func TestSourceSyncLeftovers(t *testing.T) {
 				clean := func(out string) string { return swapTemp.ReplaceAllString(out, "$1-PID-$2") }
 				r.stdout, r.stderr = clean(s.printed(r.stdout)), clean(s.printed(r.stderr))
 				// Go names the backup for the skill, so that a later run can restore it.
-				files := strings.ReplaceAll(clean(s.normalize(tree(s))), "-PID-1/target/", "-PID-1/alpha/")
+				files := backupName.ReplaceAllString(clean(s.normalize(tree(s))), "${1}alpha")
 				s.wipe() // the next run shares the profile
 				return r, files
 			}

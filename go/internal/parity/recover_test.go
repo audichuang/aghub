@@ -22,7 +22,8 @@ func fixedDefect(t *testing.T, seed func(*sandbox), check func(s *sandbox, bin s
 	one := func(name, bin string) string {
 		s := newSandbox(t, base, name)
 		defer s.wipe()
-		defer testhome.Unrestrict(s.Home)
+		// Not the whole home: on Windows that is the real profile.
+		defer testhome.Unrestrict(filepath.Join(s.Home, ".aghub"))
 		if runtime.GOOS != "windows" && !strings.HasPrefix(s.Home, base) {
 			t.Fatal("HOME is not temporary: ", s.Home)
 		}
@@ -94,21 +95,29 @@ func TestRecoverUpdateKilledBeforeTheLock(t *testing.T) {
 
 func TestDeleteAMasterThatStays(t *testing.T) {
 	const lockFile = "state/skills/.skill-lock.json"
-	stuck := map[string]func(*sandbox){
-		"store": skillReadOnly("home/.aghub", 0o555),
-		"inside": func(s *sandbox) {
-			put("home/.aghub/a/sub/f", "x")(s)
-			skillReadOnly("home/.aghub/a/sub", 0o555)(s)
-		},
+	inside := put("home/.aghub/a/sub/f", "x")
+	stuck := map[string]func(*sandbox){"inside": all(inside, skillReadOnly("home/.aghub/a/sub", 0o555))}
+	free := map[string]string{"inside": "home/.aghub/a/sub"}
+	if runtime.GOOS == "windows" { // which deletes no file that another program has open
+		stuck["open"], free["open"] = inside, "home/.aghub/a/SKILL.md"
+		stuck["half open"], free["half open"] = inside, "home/.aghub/a/sub/f"
+	} else { // Windows deletes a folder by its own right, not its parent's
+		stuck["store"], free["store"] = skillReadOnly("home/.aghub", 0o555), "home/.aghub"
 	}
-	free := map[string]string{"store": "home/.aghub", "inside": "home/.aghub/a/sub"}
 	for where, restrict := range stuck {
 		for _, args := range []string{"delete skills a --yes --json", "delete skills a --yes", "delete skills a --all-agents --yes --json"} {
 			t.Run(where+" "+args, func(t *testing.T) {
-				if where == "store" && runtime.GOOS == "windows" {
-					t.Skip("unix only") // a folder is deleted by its own right there
-				}
+				held := strings.Contains(where, "open")
 				fixedDefect(t, all(onlyClaude, restrict), func(s *sandbox, bin string) string {
+					release := func() { testhome.Unrestrict(s.at(free[where])) }
+					if held {
+						handle, err := holdFile(s.at(free[where]), false)
+						if err != nil {
+							t.Fatal(err)
+						}
+						release = func() { handle.Close() }
+						defer release()
+					}
 					for try := 1; try <= 2; try++ {
 						r := s.exec(bin, line(args)...)
 						if out := s.printed(r.stdout + r.stderr); r.code != 1 || !strings.Contains(out, ".aghub") {
@@ -118,7 +127,7 @@ func TestDeleteAMasterThatStays(t *testing.T) {
 							return fmt.Sprintf("delete %d took a part away", try)
 						}
 					}
-					testhome.Unrestrict(s.at(free[where]))
+					release()
 					if r := s.exec(bin, line(args)...); r.code != 0 || s.has("home/.aghub/a") || s.has("home/.claude/skills/a") || strings.Contains(s.text(lockFile), `"a"`) {
 						return fmt.Sprintf("the last delete does not finish: %+v", r)
 					}
@@ -144,28 +153,33 @@ func TestDeleteAMasterNobodyReads(t *testing.T) {
 	})
 }
 
+func fullDiskAdd(t *testing.T) {
+	t.Helper()
+	fixedDefect(t, source, func(s *sandbox, bin string) string {
+		s.Vars[asCLI] = oracleVersion
+		for _, more := range []string{"", " --json", " --name other", " --name other --json"} {
+			args := s.line("add skills --from <ROOT>/src/pk" + more)
+			r := s.exec("/bin/sh", append([]string{"-c", `trap "" XFSZ; ulimit -f 0; exec "$0" "$@"`, bin}, args...)...)
+			out := r.stdout + r.stderr
+			if r.code != 1 || strings.Contains(out, "already exists") || !strings.Contains(out, "File too large") {
+				return fmt.Sprintf("%q: %+v", more, r)
+			}
+			if left, _ := os.ReadDir(s.at("home/.aghub")); len(left) != 0 {
+				return fmt.Sprintf("%q left %v", more, left)
+			}
+		}
+		return ""
+	})
+}
+
 func TestFullDiskIsNamed(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("unix only")
 	}
-	t.Run("add", func(t *testing.T) {
-		fixedDefect(t, source, func(s *sandbox, bin string) string {
-			s.Vars[asCLI] = oracleVersion
-			for _, more := range []string{"", " --json", " --name other", " --name other --json"} {
-				args := s.line("add skills --from <ROOT>/src/pk" + more)
-				r := s.exec("/bin/sh", append([]string{"-c", `trap "" XFSZ; ulimit -f 0; exec "$0" "$@"`, bin}, args...)...)
-				out := r.stdout + r.stderr
-				if r.code != 1 || strings.Contains(out, "already exists") || !strings.Contains(out, "File too large") {
-					return fmt.Sprintf("%q: %+v", more, r)
-				}
-				if left, _ := os.ReadDir(s.at("home/.aghub")); len(left) != 0 {
-					return fmt.Sprintf("%q left %v", more, left)
-				}
-			}
-			return ""
-		})
-	})
-	// The volume of the clone is full; TestStrictFullDisk fills a real one.
+	if runtime.GOOS != "darwin" { // where Rust clones the files, which needs no room
+		t.Run("add", fullDiskAdd)
+	}
+	// The volume of the clone is full; TestStrictDiskFull fills a real one.
 	for _, command := range []string{"apply-update skills --outdated -g --yes", "apply-update skills --outdated -g --yes --json"} {
 		t.Run(command, func(t *testing.T) {
 			s := newSandbox(t, tempBase(t), "g")
