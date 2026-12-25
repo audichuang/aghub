@@ -80,7 +80,11 @@ func TestUpdateSettingsReadOnlyTarget(t *testing.T) {
 			if kept := dirMode == 0o700 && runtime.GOOS != "windows"; err != nil || kept != (info.Mode()&os.ModeSymlink != 0) {
 				t.Errorf("settings.json: %v %v", info.Mode(), err)
 			}
-			if info, err := os.Stat(link); err != nil || info.Mode().Perm()&0o222 != 0 {
+			readOnly := os.FileMode(0o400)
+			if runtime.GOOS == "windows" {
+				readOnly = 0o444 // all it reports of a read-only file
+			}
+			if info, err := os.Stat(link); err != nil || info.Mode().Perm() != readOnly {
 				t.Errorf("settings.json: %v %v", info.Mode(), err)
 			}
 		})

@@ -262,6 +262,10 @@ func TestSkillRemovals(t *testing.T) {
 			run("prune-lock --json"), run("prune-lock --yes --json"), run("delete skills b --yes --json"),
 			change(skillReadOnly("home/.cursor/skills", 0o755)),
 		}},
+		// Unix stops the prune at a folder below a file; Windows calls it not found.
+		{name: "prune lock with a file for an agent folder", fixture: all(onlyClaude, put("home/.cursor", "not a directory")), steps: []skillStep{
+			run("prune-lock --json"), run("prune-lock --yes"), run("prune-lock --yes --json"),
+		}},
 		// The lock read after the files are already gone must still word the refusal.
 		{name: "prune lock unreadable lock", fixture: all(onlyClaude, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
 			run("prune-lock --json"), run("prune-lock --yes --json"), run("-v prune-lock --yes"),

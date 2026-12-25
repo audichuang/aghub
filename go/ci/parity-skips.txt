@@ -60,6 +60,6 @@ windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit
 windows internal/parity TestSkillWritesDiskFull/prune # no file size limit to fake a full disk with
 #
 # Unit tests of the skill removal, transfer and reconcile.
-windows internal/skills TestPruneAbortsOnAnInaccessibleDir # a path through a file is only "not found" there, see parity "a holder's link through a file"
+windows internal/skills TestPruneAbortsOnAnInaccessibleDir # a path through a file is only "not found" there, see parity "prune lock with a file for an agent folder"
 windows internal/skills TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected # a path through a file is only "not found" there, see parity "a holder's link through a file"
 windows internal/skills TestPlannedKeptSharedMaster # a path through a file is only "not found" there, see parity "a holder's link through a file"
