@@ -561,7 +561,8 @@ func openZip(file, name string) (*zipRepo, error) {
 			return fail("unsafe ZIP: %q is nested too deeply", f.Name)
 		}
 		for _, part := range parts {
-			if !IsSafeTreeEntryName([]byte(part)) {
+			// No git tree holds ".git", so only a made-up ZIP does.
+			if !IsSafeTreeEntryName([]byte(part)) || strings.EqualFold(part, ".git") {
 				return fail("unsafe ZIP: entry name %q", f.Name)
 			}
 		}

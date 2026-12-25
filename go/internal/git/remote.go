@@ -42,13 +42,13 @@ func discoverRemoteRefs(url string, creds *Credentials) ([]Ref, error) {
 	return advertisedRefs(remoteFor(full))
 }
 
-// lsRemoteTimeout: nothing else bounds a remote that never answers.
-var lsRemoteTimeout = 30 * time.Second
+// LsRemoteTimeout: nothing else bounds a remote that never answers.
+var LsRemoteTimeout = 30 * time.Second
 
 func lsRemote(ctx context.Context, r remote, env ...string) ([]Ref, error) {
 	if _, bounded := ctx.Deadline(); !bounded {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, lsRemoteTimeout)
+		ctx, cancel = context.WithTimeout(ctx, LsRemoteTimeout)
 		defer cancel()
 	}
 	cmd := plumbing(ctx, r, "ls-remote", "--symref", "--", r.url)

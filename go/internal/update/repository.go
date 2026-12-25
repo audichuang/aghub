@@ -425,6 +425,8 @@ func (r *Repository) fetchArchive(pinned *Pinned, installed []Folder, catalog bo
 	commit := pinned.Snapshot.CommitOID
 	if tree, err := r.REST.ReadTree(pinned.Snapshot); err == nil {
 		r.Archive.Expect(commit, tree)
+	} else {
+		r.Log.Debugf("skill repo fetch: no REST listing to verify the ZIP against: %s", restReason(err))
 	}
 	snapshot, err := r.Archive.Resolve(git.SourceRef{URL: pinned.source.URL, Ref: &commit}, pinned.auth)
 	if err != nil {
