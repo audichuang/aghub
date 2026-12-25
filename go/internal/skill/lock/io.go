@@ -211,5 +211,5 @@ func AtomicWrite(path string, content []byte) (err error) {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return paths.Rename(tmp.Name(), path)
 }

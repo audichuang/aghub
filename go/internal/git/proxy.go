@@ -2,11 +2,13 @@ package git
 
 // Go reads proxies from the environment only. Company machines usually set them
 // in the system settings, so those apply when the environment names none. PAC
-// files and NTLM are not supported; `doctor --network` says so.
+// scripts and signing in to a proxy as the logged-in user are left to Windows'
+// own HTTP stack; elsewhere they are not supported and `doctor --network` says so.
 
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,7 +24,7 @@ import (
 type SystemProxy struct {
 	HTTP, HTTPS string   // "host:port", "" when unset
 	Bypass      []string // patterns of hosts reached directly
-	PAC         string   // an automatic configuration script, which is not read
+	PAC         string   // an automatic configuration script, followed on Windows only
 }
 
 var readSystemProxy = sync.OnceValue(systemProxy)
@@ -56,13 +58,137 @@ func systemProxyFor(p SystemProxy, target *url.URL) (*url.URL, error) {
 	}
 	host := strings.ToLower(target.Hostname())
 	ip := net.ParseIP(host)
-	if address == "" || host == "localhost" || ip != nil && ip.IsLoopback() || bypassed(p.Bypass, host) {
+	if host == "localhost" || ip != nil && ip.IsLoopback() {
 		return nil, nil
 	}
+	// As Windows does, the other settings only count when the script is unusable.
+	if p.PAC != "" {
+		if picked, err := pacProxy(p.PAC, target); err == nil {
+			return picked, nil
+		}
+	}
+	if address == "" || bypassed(p.Bypass, host) {
+		return nil, nil
+	}
+	return proxyURL(address)
+}
+
+func proxyURL(address string) (*url.URL, error) {
 	if !strings.Contains(address, "://") {
 		address = "http://" + address
 	}
 	return url.Parse(address)
+}
+
+// ErrPACUnsupported is PACFailure off Windows.
+var ErrPACUnsupported = errors.New("PAC scripts are only read on Windows")
+
+// PACFailure is why the system's PAC script picks no proxy for target, nil when
+// it does or when none is set.
+func PACFailure(target *url.URL) error {
+	p := ReadSystemProxy()
+	if p.PAC == "" {
+		return nil
+	}
+	_, err := pacProxy(p.PAC, target)
+	return err
+}
+
+// AsksForProxyPassword reports that git, on its way to address, stopped to ask
+// for a password for the proxy, not for the repository.
+func AsksForProxyPassword(address string, err error) bool {
+	target, bad := url.Parse(address)
+	if bad != nil {
+		return false
+	}
+	proxy, bad := Proxy(&http.Request{URL: target})
+	if bad != nil || proxy == nil || !strings.Contains(err.Error(), "could not read ") {
+		return false
+	}
+	return strings.Contains(err.Error(), "//"+proxy.Host+"'") || strings.Contains(err.Error(), "@"+proxy.Host+"'")
+}
+
+// proxyRefusal is a proxy's 407.
+type proxyRefusal struct {
+	proxy   *url.URL
+	schemes []string
+}
+
+func (e *proxyRefusal) Error() string {
+	text := "Proxy Authentication Required: "
+	switch {
+	case !wantsSignIn(e.schemes) || offers(e.schemes, "Basic"):
+		return text + "the proxy asks for a password; put user and password into HTTPS_PROXY (`aghub-cli doctor --network` shows how)"
+	case systemSignIn == nil:
+		return text + "the proxy asks for NTLM or Kerberos sign-in, which aghub only supports on Windows"
+	case e.proxy.User != nil:
+		return text + "the proxy asks for NTLM or Kerberos sign-in; leave user and password out of HTTPS_PROXY to sign in as the logged-in user"
+	}
+	return text + "the proxy did not accept the logged-in user (NTLM or Kerberos)"
+}
+
+func offers(schemes []string, scheme string) bool {
+	return slices.ContainsFunc(schemes, func(s string) bool { return strings.EqualFold(s, scheme) })
+}
+
+func wantsSignIn(schemes []string) bool {
+	return offers(schemes, "NTLM") || offers(schemes, "Negotiate")
+}
+
+func challengeSchemes(h http.Header) []string {
+	var out []string
+	for _, value := range h.Values("Proxy-Authenticate") {
+		scheme, _, _ := strings.Cut(value, " ")
+		out = append(out, scheme)
+	}
+	return out
+}
+
+// proxied is a transport that gets through the proxies of company networks.
+type proxied struct{ *http.Transport }
+
+// signInAt holds the proxies known to want a sign-in, by host: asking them
+// without one first would cost every request a round trip.
+var signInAt sync.Map
+
+// ThroughProxy makes t use Proxy, repeat a GET or HEAD once after a 407, which
+// some proxies answer now and then, and sign in to a proxy that wants the
+// logged-in user. t must not be used on its own any more.
+func ThroughProxy(t *http.Transport) http.RoundTripper {
+	t.Proxy = Proxy
+	// net/http would reduce the answer to its reason phrase.
+	t.OnProxyConnectResponse = func(_ context.Context, proxy *url.URL, _ *http.Request, res *http.Response) error {
+		if res.StatusCode == http.StatusProxyAuthRequired {
+			return &proxyRefusal{proxy, challengeSchemes(res.Header)}
+		}
+		return nil
+	}
+	return proxied{t}
+}
+
+func (t proxied) RoundTrip(req *http.Request) (*http.Response, error) {
+	proxy, err := t.Proxy(req)
+	if err != nil || proxy == nil || req.Body != nil || req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return t.Transport.RoundTrip(req)
+	}
+	if _, known := signInAt.Load(proxy.Host); known {
+		return systemSignIn(req, proxy)
+	}
+	res, err := t.Transport.RoundTrip(req)
+	var refusal *proxyRefusal
+	switch {
+	case errors.As(err, &refusal):
+	case err == nil && res.StatusCode == http.StatusProxyAuthRequired: // http: no tunnel
+		refusal = &proxyRefusal{proxy, challengeSchemes(res.Header)}
+		res.Body.Close()
+	default:
+		return res, err
+	}
+	if systemSignIn != nil && proxy.User == nil && wantsSignIn(refusal.schemes) {
+		signInAt.Store(proxy.Host, true)
+		return systemSignIn(req, proxy)
+	}
+	return t.Transport.RoundTrip(req)
 }
 
 // bypassed matches the exception lists of both systems: "*" wildcards, Windows'

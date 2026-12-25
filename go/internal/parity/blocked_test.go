@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +19,9 @@ import (
 type network struct {
 	name   string
 	policy policy
-	git    string // "works" (through the proxy) or "fails"
+	git    string // "works" (through the proxy), "fails" or "403"
 	login  string // in HTTPS_PROXY
+	token  string // GITHUB_TOKEN
 	stall  string // seconds
 }
 
@@ -38,9 +40,17 @@ func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbo
 	} {
 		s.Vars[key] = value
 	}
+	if n.token != "" {
+		s.Vars["GITHUB_TOKEN"] = n.token
+	}
+	if n.stall != "" { // for the git-remote-https a killed git leaves behind
+		s.Vars["GIT_HTTP_LOW_SPEED_LIMIT"], s.Vars["GIT_HTTP_LOW_SPEED_TIME"] = "1", "5"
+	}
 	switch n.git {
 	case "fails":
 		stubGit(s, "git: blocked by policy")
+	case "403": // as when the proxy lets nothing of git's through
+		stubGit(s, "fatal: unable to access https://github.com/: The requested URL returned error: 403")
 	case "works":
 		path, err := exec.LookPath("git")
 		if err != nil {
@@ -49,7 +59,11 @@ func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbo
 		s.Vars["PATH"] += string(os.PathListSeparator) + filepath.Dir(path)
 		config := filepath.Join(s.Root, "gitconfig")
 		// Git for Windows would otherwise ask the Windows store, not the file.
-		s.write(config, "[http]\n\tsslBackend = openssl\n")
+		if runtime.GOOS == "windows" {
+			s.write(config, "[http]\n\tsslBackend = openssl\n")
+		} else {
+			s.write(config, "")
+		}
 		s.Vars["GIT_CONFIG_GLOBAL"] = config
 	}
 	return s
@@ -69,11 +83,20 @@ func stubGit(s *sandbox, message string) {
 	}
 }
 
+// line splits args at spaces, but not at those in the sandbox's own path.
+func (s *sandbox) line(args string) []string {
+	out := line(strings.ReplaceAll(args, s.Root, "<ROOT>"))
+	for i := range out {
+		out[i] = strings.ReplaceAll(out[i], "<ROOT>", s.Root)
+	}
+	return out
+}
+
 // succeed runs the Go build and expects success.
 func succeed(s *sandbox, args string) result {
 	s.t.Helper()
 	started := time.Now()
-	r := s.exec(goBin, line(args)...)
+	r := s.exec(goBin, s.line(args)...)
 	s.t.Logf("%s: %v", args, time.Since(started).Round(time.Millisecond))
 	if r.code != 0 {
 		s.t.Fatalf("%s: exit %d\nstdout: %s\nstderr: %s", args, r.code, r.stdout, r.stderr)
@@ -150,6 +173,9 @@ func TestBlockedNetworks(t *testing.T) {
 	// What git produces is the reference for every other network.
 	s := g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "works"})
 	wantBefore, wantAfter := lifecycle(t, g, s, first, second)
+	if slices.Contains(g.asked(), "codeload.github.com") {
+		t.Fatal("the reference was not fetched by git")
+	}
 	s.wipe()
 	// And what `source sync --update` leaves, for the manual import.
 	s = g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "works"})
@@ -169,6 +195,9 @@ func TestBlockedNetworks(t *testing.T) {
 		{name: "git and API blocked", git: "fails", policy: policy{block: apiBlocked}},
 		{name: "black hole", git: "works", stall: "2", policy: policy{blackhole: apiBlocked, deadGit: true}},
 		{name: "proxy required", git: "works"},
+		// With a token the same words could mean that it was refused.
+		{name: "git refused, with a token", git: "403", token: "ghp_x", policy: policy{block: apiBlocked}},
+		{name: "407 now and then", git: "fails", policy: policy{block: apiBlocked, flaky: true}},
 		{name: "proxy with a password", git: "fails", login: "bob:s3cret", policy: policy{login: "bob:s3cret", block: apiBlocked}},
 	} {
 		t.Run(n.name, func(t *testing.T) {
@@ -187,7 +216,7 @@ func TestBlockedNetworks(t *testing.T) {
 	t.Run("proxy password missing", func(t *testing.T) {
 		s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{login: "bob:s3cret"}})
 		defer s.wipe()
-		r := s.exec(goBin, line(install)...)
+		r := s.exec(goBin, s.line(install)...)
 		if r.code != 1 {
 			t.Fatal(r)
 		}
@@ -198,6 +227,18 @@ func TestBlockedNetworks(t *testing.T) {
 		if strings.Contains(installedTree(s), "alpha") {
 			t.Error("something was installed")
 		}
+	})
+
+	// The git that works asks for a password for the proxy, which is no answer of
+	// the source's.
+	t.Run("proxy password missing, real git", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "works", policy: policy{login: "bob:s3cret"}})
+		defer s.wipe()
+		r := s.exec(goBin, line(install)...)
+		if r.code != 1 {
+			t.Fatal(r)
+		}
+		expect(t, r, install, "Routes tried:", "ZIP download: Proxy Authentication Required: the proxy asks for a password")
 	})
 
 	t.Run("NTLM proxy", func(t *testing.T) {
@@ -269,7 +310,7 @@ func TestBlockedNetworks(t *testing.T) {
 			sync + filepath.Join(s.Root, "missing.zip") + " --update":          "does not exist",
 			"source sync o/r -g --archive " + download(second, "r") + " --yes": "--yes needs an action",
 		} {
-			r := s.exec(goBin, line(args)...)
+			r := s.exec(goBin, s.line(args)...)
 			if r.code != 1 {
 				t.Errorf("%s: exit %d", args, r.code)
 			}
@@ -336,7 +377,7 @@ func TestBlockedNetworks(t *testing.T) {
 		} {
 			s := g.sandbox(t, base, "g", n.network)
 			args := "-v source sync o/hidden -g --install-missing --yes"
-			r := s.exec(goBin, line(args)...)
+			r := s.exec(goBin, s.line(args)...)
 			if r.code != 1 || strings.Contains(installedTree(s), "alpha") {
 				t.Errorf("exit %d:\n%s", r.code, installedTree(s))
 			}
@@ -365,7 +406,7 @@ func TestBlockedNetworks(t *testing.T) {
 			s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{block: apiBlocked}})
 			refused := func(args, want string) {
 				t.Helper()
-				r := s.exec(goBin, line(args)...)
+				r := s.exec(goBin, s.line(args)...)
 				if r.code != 1 || strings.Contains(installedTree(s), "alpha") {
 					t.Errorf("%s: exit %d:\n%s", args, r.code, installedTree(s))
 				}

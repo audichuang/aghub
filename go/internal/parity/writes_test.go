@@ -73,6 +73,9 @@ func (s *sandbox) writeTree() string {
 			case info.Mode()&fs.ModeSymlink != 0:
 				target, _ := os.Readlink(path)
 				line += " -> " + s.normalize(target)
+			case info.Mode()&fs.ModeIrregular != 0: // a junction
+				target, _ := os.Readlink(path)
+				line += " => " + s.normalize(target)
 			case info.Mode().IsRegular():
 				content, _ := os.ReadFile(path)
 				// Anything that is not a database is compared by its bytes.
@@ -123,6 +126,10 @@ func runScenario(t *testing.T, sc scenario) {
 	}
 	want := one("o", oracleBin)
 	got := one("g", goBin)
+	if os.Getenv(baseVar) != "" && slices.ContainsFunc(want, func(s step) bool { return strings.Contains(s.stderr, "Access is denied. (os error 5)") }) {
+		// Rust does not wait out a scanner that holds a file; ask it once more.
+		want = one("o", oracleBin)
+	}
 	if os.Getenv("PDUMP") != "" {
 		for i, command := range sc.steps {
 			t.Logf("DUMP %d %q exit %d\n%s%s\n%s", i, command, want[i].code, want[i].stdout, want[i].stderr, want[i].tree)
@@ -130,6 +137,11 @@ func runScenario(t *testing.T, sc scenario) {
 	}
 	for i, command := range sc.steps {
 		w, g := want[i], got[i]
+		// Rust cannot rename a file onto a path past MAX_PATH; Go can. Only the
+		// cases ci/parity-skips.txt names under windows-long may end here.
+		if strings.Contains(os.Getenv("AGHUB_CI_SKIPS"), "windows-long") && w.code != 0 && g.code == 0 && strings.Contains(w.stderr, "(os error 3)") {
+			t.Skip("known Rust defect: cannot replace a file past MAX_PATH")
+		}
 		if g.code != w.code || g.stdout != w.stdout || g.stderr != w.stderr {
 			t.Errorf("step %d %q:\n--- oracle exit %d\n%s%s\n--- go exit %d\n%s%s", i, command,
 				w.code, w.stdout, w.stderr, g.code, g.stdout, g.stderr)

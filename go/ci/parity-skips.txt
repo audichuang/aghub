@@ -98,3 +98,53 @@ windows internal/parity TestAPISkills/skill_folder_that_is_not_there # elsewhere
 windows internal/parity TestAPISkills/skill_folder_in_an_editor # the fake editor is a shell script
 windows internal/api TestSkillTreeSkipsLinkLoops # making a link needs a privilege there
 windows internal/api TestMarketRefreshTimesOut # the fake claude is a shell script
+#
+# windows-nosymlink: the standard user without Developer Mode. These need a file
+# link, or a link the test cannot replace with a junction.
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_exists # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_missing # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_read_only # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileKeepsLinkAndMode/symlinked # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_disable_all_--json # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_disable_codex # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_enable_cursor # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyTarget/file # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyTarget/file_and_folder # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_disable_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_enable_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_install_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestWriteScenarios/dangling_mcp_config_link # needs a file symlink
+windows-nosymlink internal/plugins TestUpdateSettingsReadOnlyTarget/file # needs a file symlink
+windows-nosymlink internal/plugins TestUpdateSettingsReadOnlyTarget/file_and_folder # needs a file symlink
+windows-nosymlink internal/skills TestRenameInAProjectReachedThroughALink # needs a symlink
+windows-nosymlink internal/parity TestInferenceDelete/symlinked_configs # needs a file symlink
+windows-nosymlink internal/parity TestSkillUpdates/linked_manifest_stays_a_link # needs a file symlink
+windows-nosymlink internal/parity TestWriteScenarios/sub-agent_behind_a_link # needs a file symlink
+windows-nosymlink internal/parity TestWriteScenarios/symlinked_mcp_config_keeps_its_mode # needs a file symlink
+windows-nosymlink internal/paths TestResolveExistingFollowsSymlinkBeforeDotDot # Windows reads ".." after a junction differently
+windows-nosymlink internal/plugins TestExtractTarballIntoSymlinkedTargetDir # needs a symlink
+windows-nosymlink internal/plugins TestExtractTarballStaysInsideTheTarget # needs a symlink
+windows-nosymlink internal/skill TestCoveringAll # needs a file symlink
+windows-nosymlink internal/skill TestRustHash/symlinks_are_skipped_not_followed # needs a file symlink
+windows-nosymlink internal/skill/lock TestLockPaths # needs a symlink
+windows-nosymlink internal/skill/lock TestRustGuard/scopes_order_global_first_then_by_lock_path # needs a symlink
+windows-nosymlink internal/subagent TestSymlinks # needs a file symlink
+windows-nosymlink internal/update TestSkillFileStaysInTheTree # needs a symlink
+windows-nosymlink internal/parity TestRepairModes/links_inside_a_legacy_skill # needs a file symlink
+windows-nosymlink internal/skills TestRenameRestoresTheReferrerAndKeepsWhatItFound # needs a symlink
+windows-nosymlink internal/skills TestCommitRefusesWhenAHolderBecomesUnreadable # a junction cannot point at itself
+windows-nosymlink internal/skills TestKeepsMasterSkipsTheUnreadableHolderRefusal # a junction cannot point at itself
+windows-nosymlink internal/skills TestSkillDirAtRefusesALoop # a junction cannot point at itself
+windows-nosymlink internal/cli TestReconcileSkillUnlistableHolderKeepsTheMaster # a junction cannot point at itself
+windows-nosymlink internal/cli TestReconcileSkillMoveWithAnUnreadableAgent # a junction cannot point at itself
+windows-nosymlink internal/plugins TestUpdateSettingsKeepsLinkAndMode # needs a file symlink
+windows-nosymlink internal/plugins TestUpdateSettingsReplacesDeadLink # needs a file symlink
+#
+# windows-long: the project is near MAX_PATH. The released Rust build cannot
+# replace a file at 260 characters or more (os error 3); Go can, so there is
+# nothing to compare. Reported as a Rust defect, not mimicked.
+windows-long internal/parity TestWriteScenarios/sub-agent_project_claude # Rust cannot write past MAX_PATH
+windows-long internal/parity TestWriteScenarios/sub-agent_project_opencode # Rust cannot write past MAX_PATH
+windows-long internal/parity TestWriteScenarios/sub-agent_project_copilot # Rust cannot write past MAX_PATH
+windows-long internal/parity TestWriteScenarios/sub-agent_project_antigravity # Rust cannot write past MAX_PATH
+windows-long internal/parity TestWriteScenarios/sub-agent_project_grok # Rust cannot write past MAX_PATH

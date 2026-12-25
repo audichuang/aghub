@@ -22,7 +22,7 @@ func TestNarrowByName(t *testing.T) {
 	}
 }
 
-// apply-update --outdated only reports "network" per row, so it says why.
+// The rows of these only say "network", so they say why.
 func TestOutdatedWithoutGit(t *testing.T) {
 	home, state := t.TempDir(), t.TempDir()
 	for name, value := range map[string]string{"HOME": home, "USERPROFILE": home, "XDG_STATE_HOME": state,
@@ -36,10 +36,12 @@ func TestOutdatedWithoutGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var stdout, stderr bytes.Buffer
-	code := Run([]string{"-g", "apply-update", "skills", "--outdated"}, &stdout, &stderr)
-	if code != 0 || !strings.Contains(stderr.String(), "git has to be installed") {
-		t.Fatalf("exit %d\n%s%s", code, &stdout, &stderr)
+	for _, args := range [][]string{{"-g", "apply-update", "skills", "--outdated"}, {"-g", "check", "skills", "--online"}} {
+		var stdout, stderr bytes.Buffer
+		code := Run(args, &stdout, &stderr)
+		if code != 0 || strings.Count(stderr.String(), "git has to be installed") != 1 {
+			t.Errorf("%q: exit %d\n%s%s", args, code, &stdout, &stderr)
+		}
 	}
 }
 

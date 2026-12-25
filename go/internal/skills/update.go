@@ -3,7 +3,6 @@ package skills
 import (
 	"errors"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -132,7 +131,7 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 var modeled = []string{"name", "description", "author", "version", "allowed-tools"}
 
 func preservedFrontmatter(path string) map[string]*serdeyaml.Node {
-	text, err := os.ReadFile(path)
+	text, err := paths.ReadFile(path)
 	if err != nil {
 		return nil
 	}

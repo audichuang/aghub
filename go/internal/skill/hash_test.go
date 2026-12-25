@@ -184,7 +184,9 @@ func TestCoveringAll(t *testing.T) {
 			// point as a regular file where Go says socket.
 			continue
 		case skipped == "link":
-			must(t, os.Symlink(filepath.Join(dir, "a.txt"), p))
+			if err := os.Symlink(filepath.Join(dir, "a.txt"), p); err != nil {
+				t.Skip("symlinks unavailable: ", err)
+			}
 		case skipped == "socket":
 			l, err := net.Listen("unix", p)
 			must(t, err)

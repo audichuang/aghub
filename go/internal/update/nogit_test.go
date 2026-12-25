@@ -28,3 +28,10 @@ func TestMissingGitSaysToInstallIt(t *testing.T) {
 		t.Fatalf("got %#v (%v)", refused, err)
 	}
 }
+
+func TestOldGitNamesTheOptionItLacks(t *testing.T) {
+	err := errors.New("Cloning into bare repository...\nerror: unknown option `no-tags'\nusage: git clone [<options>] [--] <repo> [<dir>]\n\n    -v, --verbose")
+	if got := gitReason(err); got != "error: unknown option `no-tags'" {
+		t.Errorf("%q", got)
+	}
+}

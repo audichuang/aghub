@@ -29,7 +29,7 @@ var (
 		Elem: object("SkillSearchResult", field("id", jsonString), field("skillId", optString),
 			field("name", jsonString), field("installs", optU64), field("source", optString))}))
 
-	marketClient = &http.Client{Timeout: 30 * time.Second}
+	marketClient = webClient(30 * time.Second)
 )
 
 // marketLimit bounds an answer the server holds in memory.

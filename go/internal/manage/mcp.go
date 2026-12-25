@@ -3,12 +3,12 @@ package manage
 import (
 	"errors"
 	"maps"
-	"os"
 	"slices"
 
 	"github.com/audichuang/aghub/go/internal/batch"
 	"github.com/audichuang/aghub/go/internal/format"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -157,7 +157,7 @@ func (m *Manager) UpdateMCP(name string, change func(*model.McpServer) error) (m
 		if renamed {
 			// A serializer merges native fields by entry name, so a new name
 			// would drop what McpServer does not hold.
-			content, err := os.ReadFile(m.MCPPath())
+			content, err := paths.ReadFile(m.MCPPath())
 			if err != nil {
 				return nil, model.IOError(err)
 			}

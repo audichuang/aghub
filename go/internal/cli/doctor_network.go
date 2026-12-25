@@ -3,10 +3,13 @@ package cli
 // `doctor --network`: which of the ways to fetch skills this network allows.
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -30,17 +33,22 @@ type networkRoute struct {
 	OK     bool   `json:"ok"`
 	URL    string `json:"url"`
 	Detail string `json:"detail"`
+
+	interceptor string
 }
 
 type networkReport struct {
-	Proxy  networkProxy   `json:"proxy"`
-	Routes []networkRoute `json:"routes"`
-	Advice []string       `json:"advice"`
+	Proxy networkProxy `json:"proxy"`
+	// Interceptor is the company authority that signs what comes from the web.
+	Interceptor string         `json:"interceptor,omitempty"`
+	Routes      []networkRoute `json:"routes"`
+	Advice      []string       `json:"advice"`
 }
 
 func httpRoute(route, method, address, token string, detail func(git.Answer) string) networkRoute {
 	row := networkRoute{Route: route, URL: address}
 	answer, err := git.Probe(method, address, token)
+	row.interceptor = answer.Interceptor
 	switch {
 	case err != nil:
 		row.Detail = err.Error()
@@ -105,13 +113,22 @@ func diagnoseNetwork() networkReport {
 	}
 	wg.Wait()
 
+	// Git's own refusal does not count: it cannot sign in where aghub can.
 	refused := slices.ContainsFunc(routes, func(r networkRoute) bool {
-		return !r.OK && (strings.Contains(r.Detail, "407") || strings.Contains(r.Detail, "Proxy Authentication"))
+		return !r.OK && r.Route != "git-https" && (strings.Contains(r.Detail, "407") || strings.Contains(r.Detail, "Proxy Authentication"))
 	})
-	if refused && address != nil {
+	if address != nil {
 		proxy.AuthSchemes = git.ProxyAuthSchemes(address, "github.com:443")
 	}
-	return networkReport{proxy, routes, networkAdvice(proxy, routes, refused)}
+	report := networkReport{Proxy: proxy, Routes: routes, Advice: networkAdvice(proxy, routes, refused)}
+	for _, r := range routes {
+		report.Interceptor = cmp.Or(report.Interceptor, r.interceptor)
+	}
+	if report.Interceptor != "" {
+		report.Advice = append(report.Advice, "Secure connections are opened on the way and signed again by '"+report.Interceptor+
+			"', which this computer trusts.")
+	}
+	return report
 }
 
 // networkAdvice ends the report: the route aghub will take, or what to run.
@@ -134,19 +151,34 @@ func networkAdvice(proxy networkProxy, routes []networkRoute, refused bool) []st
 		out = append(out, "Download the repository ZIP in a browser (https://github.com/<owner>/<repo>/archive/HEAD.zip), then run:\n"+
 			"  aghub-cli <-g|-p> source sync <owner>/<repo> --archive <file.zip> --install-missing --yes")
 	}
-	unsupported := slices.ContainsFunc(proxy.AuthSchemes, func(s string) bool {
-		return strings.EqualFold(s, "NTLM") || strings.EqualFold(s, "Negotiate")
-	}) && !slices.ContainsFunc(proxy.AuthSchemes, func(s string) bool { return strings.EqualFold(s, "Basic") })
+	asks := func(scheme string) bool {
+		return slices.ContainsFunc(proxy.AuthSchemes, func(s string) bool { return strings.EqualFold(s, scheme) })
+	}
+	signIn, windows := asks("NTLM") || asks("Negotiate"), runtime.GOOS == "windows"
 	switch {
-	case unsupported:
+	case signIn && !refused && windows:
+		out = append(out, "The proxy asks for a sign-in ("+strings.Join(proxy.AuthSchemes, ", ")+"): aghub signs in as the logged-in Windows user.")
+	case signIn && !asks("Basic") && windows:
+		out = append(out, "The proxy asks for NTLM or Kerberos sign-in and did not accept the logged-in Windows user"+
+			": point HTTPS_PROXY at a local helper that signs in (px, cntlm), or import ZIPs by hand.")
+	case signIn && !asks("Basic"):
 		out = append(out, "The proxy asks for NTLM or Kerberos sign-in, which aghub does not support: "+
 			"point HTTPS_PROXY at a local helper that does (px, cntlm), or import ZIPs by hand.")
 	case refused:
 		out = append(out, "The proxy asks for a password: set HTTPS_PROXY=http://<user>:<password>@<host>:<port>.")
 	}
 	if proxy.PACURL != "" && proxy.Source != "environment" {
-		out = append(out, "The system uses an automatic configuration script (PAC), which aghub does not read: "+
-			"set HTTPS_PROXY to the proxy it picks.")
+		target, _ := url.Parse(probeRepository)
+		switch err := git.PACFailure(target); {
+		case err == nil:
+			out = append(out, "The system uses an automatic configuration script (PAC), which aghub follows.")
+		case errors.Is(err, git.ErrPACUnsupported):
+			out = append(out, "The system uses an automatic configuration script (PAC), which aghub does not read: "+
+				"set HTTPS_PROXY to the proxy it picks.")
+		default:
+			out = append(out, "The system uses an automatic configuration script (PAC), which could not be used ("+err.Error()+"): "+
+				"set HTTPS_PROXY to the proxy it picks.")
+		}
 	}
 	return out
 }

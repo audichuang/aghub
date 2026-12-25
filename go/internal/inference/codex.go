@@ -1,11 +1,13 @@
 package inference
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/format"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
@@ -730,6 +732,11 @@ func (a Codex) RemoveProvider(store Store, providerID string) (AgentBinding, err
 	providers.Remove(id)
 	clearSelection(doc, id, "model_provider", "model")
 	if err := a.write(doc); err != nil {
+		// Rust writes in place and would have succeeded here, so keep the row:
+		// a retry without it leaves the config naming a deleted provider.
+		if errors.Is(err, atomicfile.ErrHeld) {
+			store.UpsertBinding(*row)
+		}
 		return none, err
 	}
 	return b, nil

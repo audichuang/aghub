@@ -14,8 +14,13 @@ import (
 	"syscall"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
+
+// ErrHeld is in WriteFile's error when another program has the file open in a
+// way that refuses a replacement.
+var ErrHeld = errors.New("close the program that has it open and retry")
 
 // TempError is a failure to create or write the temporary file.
 type TempError struct {
@@ -58,15 +63,20 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 		}
 	}()
 	if keep != nil {
+		if tmp, err = carryStreams(path, tmp); err != nil {
+			return err
+		}
 		if err := tmp.Chmod(keep.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)); err != nil {
+			return err
+		}
+		// Before the content, which may hold a key that only an access list
+		// keeps from others.
+		if err := copyAttributes(path, keep, name); err != nil {
 			return err
 		}
 	}
 	if _, err := tmp.Write(content); err != nil {
 		return &TempError{name, err}
-	}
-	if keep != nil {
-		copyAttributes(path, keep, name)
 	}
 	if err := tmp.Sync(); err != nil {
 		return err
@@ -79,7 +89,7 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 			return err
 		}
 	}
-	return os.Rename(name, path)
+	return paths.Rename(name, path)
 }
 
 // randomSuffix is six alphanumerics, the tempfile crate's shape.
@@ -115,21 +125,22 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 		return os.WriteFile(path, content, perm)
 	}
 	// Refuse what an in-place write refuses, a read-only file for one.
-	file, err := os.OpenFile(target, os.O_WRONLY, 0)
-	if err != nil {
+	if err := writable(target); err != nil {
 		return err
 	}
-	file.Close()
 	// A rename would leave the other names of a hard-linked file on the old text.
 	if HardLinked(target, info) {
 		return inPlace(target, content)
 	}
 	err = swapIn(lock.Verbatim(target), info, content)
-	var rename *os.LinkError
+	var refused *os.LinkError
 	switch {
-	case runtime.GOOS == "windows" && errors.As(err, &rename):
+	// The folder is held, not the file, so nobody reads a half-written one.
+	case folderHeld(err):
+		return inPlace(target, content)
+	case runtime.GOOS == "windows" && errors.As(err, &refused):
 		// Writing in place under the program holding it could tear the file.
-		return fmt.Errorf("cannot replace %s, close the program that has it open and retry: %s", target, model.IOMessage(err))
+		return fmt.Errorf("cannot replace %s, %w: %s", target, ErrHeld, model.IOMessage(err))
 	// EBUSY: a file that is itself a mount point, as in a container.
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EBUSY):
 		return inPlace(target, content)
@@ -164,22 +175,20 @@ func swapIn(target string, info fs.FileInfo, content []byte) error {
 		return err
 	}
 	defer os.Remove(temp) // gone already after the rename
-	// Only a missing target can be cloned.
-	if err := os.Remove(temp); err != nil {
-		return err
-	}
-	if err := Copy(target, temp); err != nil {
+	if err := clone(target, temp); err != nil {
 		return err
 	}
 	// A refusal sends the caller to the in-place write: the owner must not change.
 	if err := giveOwner(info, temp); err != nil {
 		return err
 	}
-	copyAttributes(target, info, temp)
+	if err := copyAttributes(target, info, temp); err != nil {
+		return err
+	}
 	if err := overwrite(temp, content); err != nil {
 		return err
 	}
-	return os.Rename(temp, target)
+	return paths.Rename(temp, target)
 }
 
 // inPlace keeps the old content in a file beside target until the new one is on

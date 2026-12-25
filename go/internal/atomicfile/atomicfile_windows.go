@@ -1,13 +1,19 @@
 package atomicfile
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
+
+const shareAll = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
 
 // HardLinked reports whether the file at path has another name.
 func HardLinked(path string, _ fs.FileInfo) bool {
@@ -20,22 +26,149 @@ func HardLinked(path string, _ fs.FileInfo) bool {
 	return windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info) == nil && info.NumberOfLinks > 1
 }
 
-func giveOwner(fs.FileInfo, string) error { return nil }
-
-// copyAttributes keeps a hidden, system or read-only file one. info is of the
-// file itself where from is a link to it.
-// shortcut: alternate data streams and an explicit ACL are not carried over.
-func copyAttributes(_ string, info fs.FileInfo, to string) {
-	target, err := windows.UTF16PtrFromString(to)
+func open(path string, access, flags uint32) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return
+		return 0, err
 	}
-	if data, ok := info.Sys().(*syscall.Win32FileAttributeData); ok {
-		_ = windows.SetFileAttributes(target, data.FileAttributes)
+	return windows.CreateFile(name, access, shareAll, nil, windows.OPEN_EXISTING, flags, 0)
+}
+
+// writable is the error an in-place write of path would start with.
+func writable(path string) error {
+	for deadline := time.Now().Add(paths.Patience); ; time.Sleep(50 * time.Millisecond) {
+		h, err := open(path, windows.GENERIC_WRITE, windows.FILE_ATTRIBUTE_NORMAL)
+		if err == nil {
+			return windows.CloseHandle(h)
+		}
+		if err != windows.ERROR_SHARING_VIOLATION || time.Now().After(deadline) {
+			return &fs.PathError{Op: "open", Path: path, Err: err}
+		}
 	}
 }
 
-var copyFileEx = windows.NewLazySystemDLL("kernel32.dll").NewProc("CopyFileExW")
+// folderHeld reports a rename refused because another program has the folder
+// open without sharing writes. A held target is "access denied" instead.
+func folderHeld(err error) bool {
+	var refused *os.LinkError
+	return errors.As(err, &refused) && errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+}
+
+func giveOwner(fs.FileInfo, string) error { return nil }
+
+var (
+	kernel32        = windows.NewLazySystemDLL("kernel32.dll")
+	copyFileEx      = kernel32.NewProc("CopyFileExW")
+	findFirstStream = kernel32.NewProc("FindFirstStreamW")
+	findNextStream  = kernel32.NewProc("FindNextStreamW")
+)
+
+// carries reports whether path has something only a copy of the file keeps:
+// alternate data streams, or encryption.
+func carries(path string) bool {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return false
+	}
+	if attributes, err := windows.GetFileAttributes(name); err == nil && attributes&windows.FILE_ATTRIBUTE_ENCRYPTED != 0 {
+		return true
+	}
+	// WIN32_FIND_STREAM_DATA: the size, then the name.
+	var data struct {
+		size int64
+		name [windows.MAX_PATH + 36]uint16
+	}
+	h, _, _ := findFirstStream.Call(uintptr(unsafe.Pointer(name)), 0, uintptr(unsafe.Pointer(&data)), 0)
+	if windows.Handle(h) == windows.InvalidHandle {
+		return false // no streams on this file system
+	}
+	defer windows.FindClose(windows.Handle(h))
+	more, _, _ := findNextStream.Call(h, uintptr(unsafe.Pointer(&data)))
+	return more != 0
+}
+
+// carryStreams reopens temp as a copy of target, emptied, if target has streams.
+func carryStreams(target string, temp *os.File) (*os.File, error) {
+	if !carries(target) {
+		return temp, nil
+	}
+	temp.Close() // or the copy finds it in use
+	if err := clone(target, temp.Name()); err != nil {
+		return temp, err
+	}
+	reopened, err := os.OpenFile(temp.Name(), os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return temp, err
+	}
+	return reopened, nil
+}
+
+// clone gives temp, an empty file, what target holds. A plain file has nothing
+// to give besides its content, which is about to be replaced, and copying it
+// would refuse other writers meanwhile.
+func clone(target, temp string) error {
+	if !carries(target) {
+		return nil
+	}
+	if err := Copy(target, temp); err != nil {
+		return err
+	}
+	name, err := windows.UTF16PtrFromString(temp)
+	if err != nil {
+		return err
+	}
+	// Read-only would refuse the write to come; copyAttributes puts it back.
+	return windows.SetFileAttributes(name, windows.FILE_ATTRIBUTE_NORMAL)
+}
+
+// copyAttributes gives the replacement what a write in place would have left:
+// the access list, the creation time, and hidden, system or read-only. info is
+// of the file itself where from is a link to it.
+func copyAttributes(from string, info fs.FileInfo, to string) error {
+	if err := copyAccess(from, to); err != nil {
+		return err
+	}
+	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	if !ok {
+		return nil
+	}
+	if h, err := open(to, windows.FILE_WRITE_ATTRIBUTES, windows.FILE_ATTRIBUTE_NORMAL); err == nil {
+		created := windows.Filetime(data.CreationTime)
+		_ = windows.SetFileTime(h, &created, nil, nil)
+		windows.CloseHandle(h)
+	}
+	if name, err := windows.UTF16PtrFromString(to); err == nil {
+		_ = windows.SetFileAttributes(name, data.FileAttributes)
+	}
+	return nil
+}
+
+// copyAccess gives to the access list of from. A file system without access
+// lists has none to give.
+func copyAccess(from, to string) error {
+	descriptor, err := windows.GetNamedSecurityInfo(from, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return nil
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil || dacl == nil {
+		return nil
+	}
+	control, _, err := descriptor.Control()
+	if err != nil {
+		return err
+	}
+	info := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.UNPROTECTED_DACL_SECURITY_INFORMATION)
+	if control&windows.SE_DACL_PROTECTED != 0 {
+		info = windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+	}
+	// Failing here fails the write: the file may hold a key that only this list
+	// keeps from others.
+	if err := windows.SetNamedSecurityInfo(to, windows.SE_FILE_OBJECT, info, nil, nil, dacl, nil); err != nil {
+		return &fs.PathError{Op: "set access list", Path: to, Err: err}
+	}
+	return nil
+}
 
 // Copy is std::fs::copy: CopyFileExW keeps the attributes, the write time and
 // the alternate streams.

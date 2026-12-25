@@ -78,6 +78,10 @@ func mapGitError(err error) error {
 			scheme, _, _ = strings.Cut(scheme, "'")
 			return networkError(head + "Fetch failed: The '" + scheme + "' protocol is currently unsupported")
 		}
+		// The pack arrived and could not be stored, as on a full disk.
+		if strings.Contains(detail, "index-pack") || strings.Contains(detail, "unpack-objects") {
+			return networkError(head + "Fetch failed: Failed to consume the pack sent by the remote")
+		}
 		for _, marker := range []string{"Cloning into ", "unable to access", "remote error:", "Could not read from remote repository"} {
 			if strings.Contains(detail, marker) {
 				return networkError(head + "Fetch failed: Transport handshake failed")
@@ -151,22 +155,25 @@ func (r *Repository) DefaultBranch(sr SourceRef, token string) string {
 	if err != nil {
 		return ""
 	}
+	return r.defaultBranch(source, auth)
+}
+
+func (r *Repository) defaultBranch(source git.SourceRef, auth *git.Credentials) string {
 	lister, ok := r.Git.(branchNamer)
 	if !ok {
 		return ""
 	}
-	var branch string
 	gitErr := r.blockedBy("git", source)
 	if gitErr == nil {
-		if branch, err = lister.DefaultBranch(source, auth); err == nil {
+		branch, err := lister.DefaultBranch(source, auth)
+		if err == nil {
 			return branch
 		}
 		gitErr = err
 	}
 	if r.archiveCanHelp(source, auth, gitErr) {
 		r.block("git", source, gitErr)
-		branch, err = r.Archive.DefaultBranch(source, auth)
-		if err == nil {
+		if branch, err := r.Archive.DefaultBranch(source, auth); err == nil {
 			return branch
 		}
 	}
@@ -538,7 +545,7 @@ func (r *Repository) fetchOn(snapshot git.RepoSnapshot, backend git.RepoFetchBac
 			return nil, &FetchError{Detail: "skill folder exceeds the source-hash size limits", TooLarge: true}
 		}
 	}
-	dest, err := os.MkdirTemp("", ".tmp")
+	dest, err := git.TempDir()
 	if err != nil {
 		return nil, networkError("temp dir: " + err.Error())
 	}
@@ -648,16 +655,12 @@ func (r *Repository) Catalog(pinned *Pinned) ([]CatalogSkill, error) {
 	if root := fixtureRoot(); root != "" {
 		return nil, networkError("the fetch hook serves no catalog")
 	}
-	backend := r.Git
-	if pinned.rest {
-		backend = r.REST
-	}
-	_, skills, err := r.catalog(backend, pinned.Snapshot)
+	_, skills, err := r.catalog(pinned.backend, pinned.Snapshot)
 	return skills, asFetchError(err)
 }
 
 // Branches are the remote's branch names: REST on github when it serves them,
-// else git.
+// else git. Where git is blocked only the default one can be known.
 func (r *Repository) Branches(sr SourceRef, token string) ([]string, error) {
 	source, auth, rest, err := r.coordinates(sr, token)
 	if err != nil {
@@ -669,8 +672,21 @@ func (r *Repository) Branches(sr SourceRef, token string) ([]string, error) {
 			return branches, asFetchError(err)
 		}
 	}
-	branches, err := r.Git.ListBranches(source, auth)
-	return branches, asFetchError(err)
+	gitErr := r.blockedBy("git", source)
+	if gitErr == nil {
+		var branches []string
+		if branches, gitErr = r.Git.ListBranches(source, auth); gitErr == nil {
+			return branches, nil
+		}
+	}
+	if r.archiveCanHelp(source, auth, gitErr) {
+		r.block("git", source, gitErr)
+		if name, err := r.Archive.DefaultBranch(source, auth); err == nil && name != "" {
+			r.Log.Warnf("git cannot list the branches here (%s): only the default one is offered", gitReason(gitErr))
+			return []string{name}, nil
+		}
+	}
+	return nil, asFetchError(gitErr)
 }
 
 // ImportRef is the branch pinned was asked for, else the remote's default
@@ -679,15 +695,7 @@ func (r *Repository) ImportRef(pinned *Pinned) string {
 	if pinned.source.Ref != nil {
 		return *pinned.source.Ref
 	}
-	lister, ok := r.Git.(branchNamer)
-	if !ok {
-		return ""
-	}
-	branch, err := lister.DefaultBranch(pinned.source, pinned.auth)
-	if err != nil {
-		return ""
-	}
-	return branch
+	return r.defaultBranch(pinned.source, pinned.auth)
 }
 
 // catalogFolders lists the skill folders of a tree, downloading only SKILL.md

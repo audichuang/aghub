@@ -58,6 +58,10 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 	if r.Archive == nil || !strings.HasPrefix(source.URL, "https://") {
 		return false
 	}
+	var local *git.Error
+	if errors.As(err, &local) && local.Kind == git.KindTempDirFailed {
+		return false
+	}
 	// Not with quoted parts cut out, as mapGitError does: git's "didn't" would
 	// open a quote and swallow the words looked for.
 	text := strings.ToLower(err.Error())
@@ -65,10 +69,15 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 		return slices.ContainsFunc(markers, func(m string) bool { return strings.Contains(text, m) })
 	}
 	switch {
-	case has("connect tunnel failed", "from proxy", "after connect"):
+	case has("connect tunnel failed", "from proxy", "after connect"), git.AsksForProxyPassword(source.URL, err):
 		return true
+	case auth != nil && has("error: 403"):
+		// A proxy that refuses git says what a server that refuses the token does.
+		// Only the server refuses the download as well.
+		_, err := r.Archive.AdvertiseTip(source, auth)
+		return err == nil
 	case has("authentication failed", "could not obtain credentials", "could not read username",
-		"could not read password", "error: 401"), auth != nil && has("error: 403"):
+		"could not read password", "error: 401"):
 		return false
 	case has("any ref that matched", "couldn't find remote ref", "not found in upstream", "invalid ref name",
 		"repository not found", "not exported", "does not appear to be a git repository"),
@@ -122,9 +131,10 @@ func gitReason(err error) string {
 	// git's own output leads with progress lines and temp paths.
 	lines := strings.Split(strings.TrimSpace(message), "\n")
 	reason := lines[len(lines)-1]
-	for _, line := range lines {
-		if strings.HasPrefix(line, "fatal: ") {
-			reason = line
+	// "error: " is how an older git refuses an option, above its usage text.
+	for _, prefix := range []string{"fatal: ", "error: unknown option"} {
+		if i := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, prefix) }); i >= 0 {
+			reason = lines[i]
 			break
 		}
 	}

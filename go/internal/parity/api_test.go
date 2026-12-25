@@ -34,6 +34,7 @@ func init() {
 	// The fake claude a server runs inherits the variable.
 	if version := os.Getenv(asAPI); version != "" && !strings.HasPrefix(filepath.Base(os.Args[0]), "claude") {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		fakeNetworkHooks()
 		code := server.Main(ctx, os.Args[1:], os.Stdout, os.Stderr, version)
 		stop()
 		os.Exit(code)

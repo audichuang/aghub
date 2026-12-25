@@ -2,10 +2,15 @@ package git
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/model"
 )
 
 // RefKind classifies a requested ref.
@@ -26,11 +31,26 @@ func isSHA(s string) bool {
 }
 
 func tempDir() (string, error) {
-	dir, err := os.MkdirTemp("", ".tmp*")
+	dir, err := TempDir()
 	if err != nil {
 		return "", &Error{Kind: KindTempDirFailed, Msg: err.Error()}
 	}
 	return dir, nil
+}
+
+// TempDir makes a scratch directory. Its error reads as the Rust tempfile
+// crate's does, which names the directory it tried to create.
+func TempDir() (string, error) {
+	for {
+		dir := filepath.Join(os.TempDir(), ".tmp"+rand.Text()[:6])
+		err := os.Mkdir(dir, 0o700)
+		if err == nil {
+			return dir, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return "", fmt.Errorf("%s at path %q", model.IOMessage(err), dir)
+		}
+	}
 }
 
 // FetchRefToTemp makes a bare depth-1 clone of ref (nil = default branch) and

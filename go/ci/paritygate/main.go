@@ -2,6 +2,8 @@
 // when the tests fail, when internal/parity executed no case, when any test of
 // any package skipped that ci/parity-skips.txt does not allow on this OS, or
 // when the file allows one here that ran: a merge can bring a stale entry back.
+// Its arguments go to go test, as in -run or -skip; $AGHUB_CI_SKIPS names
+// further kinds of skips ("windows-nosymlink") that apply besides the GOOS.
 package main
 
 import (
@@ -21,8 +23,8 @@ const parityPackage = "/internal/parity"
 type event struct{ Action, Package, Test, Output string }
 
 // parseAllow reads "os package TestName # reason" lines and returns the
-// "package TestName" entries of goos; an entry without a reason is an error.
-func parseAllow(text, goos string) (map[string]bool, error) {
+// "package TestName" entries of kinds; an entry without a reason is an error.
+func parseAllow(text string, kinds ...string) (map[string]bool, error) {
 	allowed := map[string]bool{}
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
@@ -34,7 +36,7 @@ func parseAllow(text, goos string) (map[string]bool, error) {
 		if len(fields) != 3 || strings.TrimSpace(reason) == "" {
 			return nil, fmt.Errorf("allow list entry %q is not `os package test # reason`", line)
 		}
-		if fields[0] == goos {
+		if slices.Contains(kinds, fields[0]) {
 			allowed[fields[1]+" "+fields[2]] = true
 		}
 	}
@@ -123,7 +125,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	allowed, err := parseAllow(string(text), runtime.GOOS)
+	allowed, err := parseAllow(string(text), append(strings.Split(os.Getenv("AGHUB_CI_SKIPS"), ","), runtime.GOOS)...)
 	if err != nil {
 		return err
 	}
@@ -135,7 +137,7 @@ func run() error {
 	if runtime.GOOS == "windows" && os.Getenv("AGHUB_PARITY_REAL_HOME") == "1" {
 		args = append(args, "-p=1")
 	}
-	cmd := exec.Command("go", append(args, "./...")...)
+	cmd := exec.Command("go", append(append(args, os.Args[1:]...), "./...")...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

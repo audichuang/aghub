@@ -9,6 +9,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/atomicfile"
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
@@ -247,9 +248,9 @@ func (m Mutation) snapshot(name string, dirs []string) (snapshot, error) {
 	if store := MasterStoreDir(m.Scope); store != "" {
 		targets = append(targets, paths.Join(store, safe))
 	}
-	tmp, err := os.MkdirTemp("", ".tmp")
+	tmp, err := git.TempDir()
 	if err != nil {
-		return snapshot{}, errors.New("Failed to create snapshot backup dir: " + model.IOMessage(err))
+		return snapshot{}, errors.New("Failed to create snapshot backup dir: " + err.Error())
 	}
 	out := snapshot{dir: tmp}
 	seen := map[string]bool{}

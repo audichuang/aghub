@@ -2,7 +2,6 @@ package skills
 
 import (
 	"cmp"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,7 +41,7 @@ func ClaudeUsage(installed []model.Skill) []Usage {
 // readUsage is best-effort: an unreadable file is no counts, and a malformed
 // entry is skipped so it cannot zero the others.
 func readUsage(path string) map[string]Usage {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadFile(path)
 	if err != nil {
 		return nil
 	}
