@@ -1265,5 +1265,6 @@
 	"networkAuthority": "证书颁发机构",
 	"routeReleaseDownload": "版本下载",
 	"networkRouteOk": "可连接",
-	"networkRouteFailed": "失败"
+	"networkRouteFailed": "失败",
+	"skillUncheckableZip": "无法检查：所选的 ZIP 无法使用。重新检查即可另选文件。"
 }

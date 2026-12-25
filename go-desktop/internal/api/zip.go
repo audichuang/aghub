@@ -5,6 +5,7 @@ package api
 // the ZIP, uploads it and runs again with it, so that what was started finishes.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
@@ -206,7 +207,8 @@ func (c *Client) orFromZIP(ctx context.Context, r request, target string, payloa
 	}
 	r.archive = id
 	data, header, err = c.retrying(ctx, r, target, payload)
-	if err != nil {
+	// A write of installed skills fails inside a 200, see go/internal/api.
+	if err != nil || bytes.Contains(data, []byte(`"ARCHIVE_UNUSABLE"`)) {
 		c.forgetZIP(blocked[0].Source)
 	}
 	return data, header, err
@@ -232,11 +234,21 @@ func (c *Client) checkFromZIP(ctx context.Context, r request, header http.Header
 			c.forgetZIP(b.Source)
 			return rows, err
 		}
+		// A ZIP that judged nothing is the wrong or a broken file. One row among
+		// several may just be gone from the source.
+		useless := true
 		for _, row := range judged {
+			useless = useless && row.Status == "uncheckable"
+			if row.Status == "uncheckable" && row.Reason == "network" {
+				row.Reason = "zip" // nothing went over the network
+			}
 			i := slices.IndexFunc(rows, func(x SkillUpdateResponse) bool { return x.Name == row.Name && x.Scope == row.Scope })
 			if i >= 0 {
 				rows[i] = row
 			}
+		}
+		if useless {
+			c.forgetZIP(b.Source)
 		}
 	}
 	return rows, nil

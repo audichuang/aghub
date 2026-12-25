@@ -1265,5 +1265,6 @@
 	"networkAuthority": "Certificate authority",
 	"routeReleaseDownload": "Release download",
 	"networkRouteOk": "Reachable",
-	"networkRouteFailed": "Failed"
+	"networkRouteFailed": "Failed",
+	"skillUncheckableZip": "Can't check: the chosen ZIP cannot be used. Check again to choose another file."
 }

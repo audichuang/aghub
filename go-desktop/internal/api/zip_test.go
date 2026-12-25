@@ -87,3 +87,47 @@ func TestBlockedRequestsRunAgainFromTheChosenZIP(t *testing.T) {
 		t.Errorf("declined: %v", err)
 	}
 }
+
+// A ZIP that will not do is forgotten, so the next step asks for another. Both
+// failures arrive as a 200.
+func TestAnUnusableZIPIsAskedForAgain(t *testing.T) {
+	const source = "https://github.com/o/r"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		archive := r.Header.Get(archiveHeader)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/archives" && archive == "" {
+			w.Header().Set(blockedHeader, base64.StdEncoding.EncodeToString([]byte(`[{"source":"`+source+`","routes":[]}]`)))
+		}
+		switch r.URL.Path {
+		case "/archives":
+			w.WriteHeader(201)
+			io.WriteString(w, `{"id":"z1"}`)
+		case "/skills/check-updates":
+			io.WriteString(w, `{"results":[{"name":"a","scope":"global","status":"uncheckable","reason":"network"}]}`)
+		default:
+			io.WriteString(w, `{"success":false,"name":"a","scope":"global","paths":[],"code":"ARCHIVE_UNUSABLE"}`)
+		}
+	}))
+	defer server.Close()
+	file := filepath.Join(t.TempDir(), "r.zip")
+	if err := os.WriteFile(file, []byte("junk"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	c, asked := New(server.URL), 0
+	c.AskZIP = func(context.Context, Blocked) string { asked++; return file }
+	for range 2 {
+		if _, err := c.ApplySkillUpdate(ctx, ApplySkillUpdateRequest{Name: "a", Scope: "global"}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		rows, err := c.CheckSkillUpdates(ctx, "global", "", false, "")
+		if err != nil || len(rows) != 1 || rows[0].Reason != "zip" {
+			t.Fatalf("check: %+v %v", rows, err)
+		}
+	}
+	if asked != 4 {
+		t.Errorf("asked %d times, want 4", asked)
+	}
+}

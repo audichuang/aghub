@@ -169,7 +169,7 @@ func (m *Model) checkToast(rows []api.SkillUpdateResponse, err error) kit.ToastO
 	details := logic.UncheckableDetails(rows, 3)
 	var lines []string
 	for _, item := range details.Items {
-		why := m.t.T(item.ReasonKey) //keys: skillUncheckableUnsupported skillUncheckableAuth skillUncheckableNetwork skillUncheckableLocal skillUncheckableNoPath skillUncheckableNotUpstream skillUncheckableTimeout skillUncheckableAmbiguousHost skillUncheckableGeneric
+		why := m.t.T(item.ReasonKey) //keys: skillUncheckableUnsupported skillUncheckableAuth skillUncheckableNetwork skillUncheckableZip skillUncheckableLocal skillUncheckableNoPath skillUncheckableNotUpstream skillUncheckableTimeout skillUncheckableAmbiguousHost skillUncheckableGeneric
 		lines = append(lines, item.Name+" — "+why)
 	}
 	if details.More > 0 {

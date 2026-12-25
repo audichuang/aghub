@@ -191,6 +191,10 @@ func (r *request) appliedOutcome(v update.Applied, scope, label string) appliedR
 	var resync *skills.ResyncError
 	message, code := "Failed to sync skill", model.CodeIO
 	switch {
+	case r.archive != "" && errors.As(v.Err, &fetch):
+		message, code = r.zipUnusable(fetch.Detail), codeArchiveUnusable
+	case r.archive != "" && errors.Is(v.Err, update.ErrSkillNotFound):
+		message, code = r.zipUnusable("it does not have the locked skill's folder"), codeArchiveUnusable
 	case errors.Is(v.Err, update.ErrCredentialsUnavailable):
 		message, code = "Credential backend unavailable", model.CodeKeychainUnavailable
 	case errors.Is(v.Err, update.ErrEntryNotFound):
@@ -332,6 +336,8 @@ func acceptRename(r *request) (any, error) {
 	switch {
 	case errors.Is(err, update.ErrCredentialsUnavailable):
 		return nil, errKeychain
+	case errors.As(err, &fetch) && r.archive != "":
+		return refuse(r.zipUnusable(fetch.Detail), codeArchiveUnusable)
 	case errors.As(err, &fetch):
 		return refuse(fetchText(fetch), codeFetchFailed)
 	case errors.Is(err, update.ErrCatalogScan):

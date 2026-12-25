@@ -17,5 +17,6 @@
 	"networkAuthority": "憑證授權單位",
 	"routeReleaseDownload": "版本下載",
 	"networkRouteOk": "可連線",
-	"networkRouteFailed": "失敗"
+	"networkRouteFailed": "失敗",
+	"skillUncheckableZip": "無法檢查：選擇的 ZIP 無法使用。重新檢查即可改選其他檔案。"
 }

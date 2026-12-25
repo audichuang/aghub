@@ -114,6 +114,18 @@ func TestSkillRoutesWithGitBlockedTakeAZip(t *testing.T) {
 		t.Errorf("install from the ZIP: %s", body)
 	}
 
+	// A file that is no ZIP fails the update inside a 200, and says it is the ZIP.
+	w = httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1/api/v1/archives", strings.NewReader("<html>blocked</html>")))
+	var junk struct{ ID string }
+	if err := json.Unmarshal(w.Body.Bytes(), &junk); err != nil || w.Code != 201 {
+		t.Fatalf("upload: %d %s", w.Code, w.Body)
+	}
+	w, body = send("POST", "/skills/apply-update", `{"name":"hello","scope":"global","confirm":true}`, junk.ID)
+	if w.Code != 200 || !strings.Contains(body, `"code":"ARCHIVE_UNUSABLE"`) || !strings.Contains(body, "Cannot use this ZIP") {
+		t.Errorf("apply from a bad file: %d %s", w.Code, body)
+	}
+
 	if w, body = send("POST", "/skills/git/scan", url, "gone"); w.Code != 404 || !strings.Contains(body, "ARCHIVE_NOT_FOUND") {
 		t.Errorf("unknown upload: %d %s", w.Code, body)
 	}

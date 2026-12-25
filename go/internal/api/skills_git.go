@@ -65,13 +65,20 @@ func credentialStatus(r *request) (any, error) {
 	}{status, name, host}, nil
 }
 
-// repoFailure also says why the uploaded ZIP would not do, which names no path
-// but its own.
+// codeArchiveUnusable tells the client to forget the ZIP and ask for another.
+const codeArchiveUnusable = "ARCHIVE_UNUSABLE"
+
+// zipUnusable words why the uploaded ZIP would not do, which names no path but
+// its own.
+func (r *request) zipUnusable(why string) string {
+	return "Cannot use this ZIP: " + strings.ReplaceAll(why, r.archive, "<file.zip>")
+}
+
+// repoFailure also says why the uploaded ZIP would not do.
 func (r *request) repoFailure(err error) error {
 	var fetch *update.FetchError
 	if r.archive != "" && errors.As(err, &fetch) && !fetch.TooLarge {
-		return fail(http.StatusBadRequest, "ARCHIVE_UNUSABLE",
-			"Cannot use this ZIP: "+strings.ReplaceAll(fetch.Detail, r.archive, "<file.zip>"))
+		return fail(http.StatusBadRequest, codeArchiveUnusable, r.zipUnusable(fetch.Detail))
 	}
 	return repoFailure(err)
 }
@@ -328,7 +335,7 @@ func installScanned(r *request) (any, error) {
 		defer s.repo.Until(time.Time{})
 		tree, err := s.repo.FetchSkills(s.pinned, plan.Folders())
 		if err != nil {
-			return nil, late(deadline, "Skills installation", repoFailure(err))
+			return nil, late(deadline, "Skills installation", r.repoFailure(err))
 		}
 		defer tree.Remove()
 		plan.Tree = tree
@@ -368,7 +375,7 @@ func syncScanned(r *request) (any, error) {
 		defer s.repo.Until(time.Time{})
 		tree, err := s.repo.FetchSkills(s.pinned, []update.Folder{{Path: folder}})
 		if err != nil {
-			return nil, late(deadline, "Skills sync", repoFailure(err))
+			return nil, late(deadline, "Skills sync", r.repoFailure(err))
 		}
 		defer tree.Remove()
 		missing := fail(http.StatusNotFound, codePathNotFound,
