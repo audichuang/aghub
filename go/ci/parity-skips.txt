@@ -85,3 +85,5 @@ windows internal/parity TestAPISkills/skill_folder_launchers_that_fail # only th
 darwin internal/parity TestAPISkills/skill_folder_that_is_not_there # elsewhere the launcher would open a real window
 windows internal/parity TestAPISkills/skill_folder_that_is_not_there # elsewhere the launcher would open a real window
 windows internal/parity TestAPISkills/skill_folder_in_an_editor # the fake editor is a shell script
+windows internal/api TestSkillTreeSkipsLinkLoops # making a link needs a privilege there
+windows internal/api TestMarketRefreshTimesOut # the fake claude is a shell script

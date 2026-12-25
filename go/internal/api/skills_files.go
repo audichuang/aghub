@@ -82,9 +82,12 @@ type treeNode struct {
 	Children []treeNode `json:"children"`
 }
 
-// skillNode builds the tree under path. A link is followed only while it stays
-// inside roots, and left out otherwise.
-func skillNode(path string, roots []string) (treeNode, error) {
+// skillNode builds the tree under path, which is real on disk; above are the
+// folders on the way to it, as they are on disk. A link is followed only while
+// it stays inside roots and does not lead back to one of them, and is left out
+// otherwise. Rust follows a loop until the system refuses the path, which takes
+// seconds and ends in a 404 with two links.
+func skillNode(path, real string, above, roots []string) (treeNode, error) {
 	node := treeNode{Name: path, Path: path, Kind: "file", Children: []treeNode{}}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -103,13 +106,16 @@ func skillNode(path string, roots []string) (treeNode, error) {
 		return node, fail(http.StatusNotFound, "SKILL_DIRECTORY_NOT_FOUND",
 			"Failed to read skill directory: "+model.IOMessage(err))
 	}
+	above = append(above, real)
+	targets := map[string]string{}
 	entries = slices.DeleteFunc(entries, func(e os.DirEntry) bool {
 		child := paths.Join(path, e.Name())
 		if !skills.IsLink(child) {
 			return false
 		}
-		_, ok := skills.Contained(child, roots)
-		return !ok
+		target, ok := skills.Contained(child, roots)
+		targets[e.Name()] = target
+		return !ok || slices.ContainsFunc(above, func(dir string) bool { return skills.Within(dir, target) })
 	})
 	// Folders first, by the entry itself (a link is a file here), then by name.
 	rank := func(e os.DirEntry) int {
@@ -122,7 +128,11 @@ func skillNode(path string, roots []string) (treeNode, error) {
 		return cmp.Or(rank(a)-rank(b), cmp.Compare(unidata.Lower(a.Name()), unidata.Lower(b.Name())))
 	})
 	for _, e := range entries {
-		child, err := skillNode(paths.Join(path, e.Name()), roots)
+		next, linked := targets[e.Name()]
+		if !linked {
+			next = paths.Join(real, e.Name())
+		}
+		child, err := skillNode(paths.Join(path, e.Name()), next, above, roots)
 		if err != nil {
 			return node, err
 		}
@@ -136,7 +146,7 @@ func skillTree(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return skillNode(path, roots)
+	return skillNode(path, path, nil, roots)
 }
 
 func globalSkillLock(*request) (any, error) {

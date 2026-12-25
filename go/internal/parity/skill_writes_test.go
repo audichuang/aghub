@@ -616,7 +616,8 @@ func TestSkillWritesDiskFull(t *testing.T) {
 		{name: "prune", fixture: held, steps: []skillStep{
 			limited("0", "prune-lock --yes --json"), limited("0", "prune-lock --yes"), limited("0", "delete skills a --all-agents --yes --json"),
 		}},
-		{name: "agents", steps: []skillStep{limited("0", "agents disable zed --json"), limited("0", "agents enable zed")}},
+		// The lock file of the Go build's agents.json writes is there on both sides.
+		{name: "agents", fixture: put("state/skills/.aghub-mutation.lock", ""), steps: []skillStep{limited("0", "agents disable zed --json"), limited("0", "agents enable zed")}},
 		// Rust truncates the manifest here; TestReplaceFileOnAFullDisk pins that Go does not.
 		{name: "update", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []skillStep{limited("2", long)}},
 		{name: "update json", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []skillStep{limited("2", long+" --json")}},
@@ -727,6 +728,14 @@ func TestAgentToggles(t *testing.T) {
 		{name: "temp name taken", fixture: all(stored(`{}`), put("app/agents.json.tmp/x", "")), steps: []skillStep{run("agents disable zed --json")}},
 	}
 	for _, c := range cases {
+		// The Go build writes agents.json under the mutation lock, so its file is
+		// there on both sides.
+		lockFile := put("state/skills/.aghub-mutation.lock", "")
+		if seed := c.fixture; seed != nil {
+			c.fixture = all(lockFile, seed)
+		} else {
+			c.fixture = lockFile
+		}
 		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })
 	}
 }

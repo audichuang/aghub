@@ -37,6 +37,10 @@ func tempDir() (string, error) {
 // returns its directory, which the caller removes, and the tip commit. A zero
 // timeout means none.
 func FetchRefToTemp(url string, ref *string, creds *Credentials, timeout time.Duration) (dir, oid string, err error) {
+	return fetchRefToTemp(context.Background(), url, ref, creds, timeout)
+}
+
+func fetchRefToTemp(ctx context.Context, url string, ref *string, creds *Credentials, timeout time.Duration) (dir, oid string, err error) {
 	if dir, err = tempDir(); err != nil {
 		return "", "", err
 	}
@@ -57,7 +61,6 @@ func FetchRefToTemp(url string, ref *string, creds *Credentials, timeout time.Du
 			return
 		}
 	}
-	ctx := context.Background()
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)

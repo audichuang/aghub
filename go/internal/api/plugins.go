@@ -879,7 +879,7 @@ func pluginMarket(r *request) (any, error) {
 }
 
 // marketUpdateTimeout is how long a refresh of every marketplace may take.
-const marketUpdateTimeout = 300 * time.Second
+var marketUpdateTimeout = 300 * time.Second
 
 func updatePluginMarket(r *request) (any, error) {
 	installer, err := r.pluginInstaller()
@@ -1013,6 +1013,7 @@ func updateMarketplace(r *request) (any, error) {
 		return nil, fail(http.StatusNotFound, "PLUGIN_MARKETPLACE_NOT_FOUND", "Marketplace '"+name+"' not found")
 	}
 	// claude cannot update one marketplace, so all are refreshed.
+	cli.KillTree = true
 	if err := cli.MarketplaceUpdate(); err != nil {
 		return nil, r.pluginFailure(http.StatusBadGateway, "PLUGIN_MARKETPLACE_UPDATE_FAILED",
 			"Failed to update marketplace '"+name+"'", err)

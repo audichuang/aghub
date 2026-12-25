@@ -75,6 +75,7 @@ var sharedClient = &http.Client{Transport: pooledTransport(), CheckRedirect: fun
 // redials for most of an HTTP/1.1 (proxied) download.
 func pooledTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = Proxy
 	t.MaxIdleConnsPerHost = DefaultConcurrency
 	return t
 }
@@ -104,7 +105,10 @@ func (netTransport) Execute(r HTTPRequest) (HTTPResponse, error) {
 	if r.Headers != nil {
 		req.Header = r.Headers.Clone()
 	}
+	// A network that swallows requests is given up on early, not at the deadline.
+	stall := time.AfterFunc(StallTimeout, cancel)
 	res, err := sharedClient.Do(req)
+	stall.Stop()
 	if err != nil {
 		cancel()
 		return HTTPResponse{}, restFallback("HTTP request failed: " + err.Error())
@@ -280,7 +284,8 @@ func rateRemaining(headers http.Header) (uint64, bool) {
 type GithubRest struct {
 	NoRefBackend // ref operations are served by git
 	Transport    HTTPTransport
-	// Deadline is absolute; Timeout derives a fresh deadline per operation.
+	// Deadline is absolute; Timeout derives a fresh deadline per operation,
+	// never past Deadline.
 	Deadline time.Time
 	Timeout  time.Duration
 	// Concurrency of blob downloads, DefaultConcurrency when zero.
@@ -300,14 +305,15 @@ func NewGithubRest(t HTTPTransport) *GithubRest {
 }
 
 func (g *GithubRest) operationDeadline() (time.Time, error) {
-	if !g.Deadline.IsZero() {
-		_, err := remainingTimeout(g.Deadline)
-		return g.Deadline, err
-	}
-	if g.Timeout > 0 {
+	end := g.Deadline
+	if g.Timeout > 0 && (end.IsZero() || time.Now().Add(g.Timeout).Before(end)) {
 		return time.Now().Add(g.Timeout), nil
 	}
-	return time.Time{}, nil
+	if end.IsZero() {
+		return end, nil
+	}
+	_, err := remainingTimeout(end)
+	return end, err
 }
 
 func remainingTimeout(deadline time.Time) (time.Duration, error) {

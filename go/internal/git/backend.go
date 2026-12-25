@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -137,6 +138,9 @@ func stageSelected(tree RepoTree, paths []string, dest string, load func(oids []
 // GixShallow. Close removes the clones.
 type GitShallow struct {
 	timeout time.Duration
+	// Deadline, when set, ends every remote git process still running at it,
+	// with the processes it started.
+	Deadline time.Time
 
 	mu    sync.Mutex
 	repos map[string]*shallowRepo // by commit oid
@@ -181,15 +185,25 @@ func (g *GitShallow) Close() error {
 	return nil
 }
 
+// bounded is the context of a remote command.
+func (g *GitShallow) bounded() (context.Context, context.CancelFunc) {
+	if g.Deadline.IsZero() {
+		return context.Background(), func() {}
+	}
+	return context.WithDeadline(context.WithValue(context.Background(), ownGroup{}, true), g.Deadline)
+}
+
 func (g *GitShallow) fetchTip(source SourceRef, auth *Credentials) (shallowRepo, string, error) {
-	dir, oid, err := FetchRefToTemp(source.URL, source.Ref, auth, g.timeout)
+	ctx, cancel := g.bounded()
+	defer cancel()
+	dir, oid, err := fetchRefToTemp(ctx, source.URL, source.Ref, auth, g.timeout)
 	if err == nil {
 		return shallowRepo{dir: dir, gitDir: dir}, oid, nil
 	}
 	if !shouldTrySystemGit(source.URL) {
 		return shallowRepo{}, "", err
 	}
-	dir, serr := CloneToTempSystemGit(source.URL, source.Ref)
+	dir, serr := cloneToTempSystemGit(ctx, source.URL, source.Ref)
 	if serr != nil {
 		return shallowRepo{}, "", err
 	}
@@ -443,5 +457,11 @@ func (g *GitShallow) ListBranches(source SourceRef, auth *Credentials) ([]string
 }
 
 func (g *GitShallow) DefaultBranch(source SourceRef, auth *Credentials) (string, error) {
-	return ResolveDefaultBranch(source.URL, auth)
+	ctx, cancel := g.bounded()
+	defer cancel()
+	refs, err := discoverRemoteRefs(ctx, source.URL, auth)
+	if err != nil {
+		return "", err
+	}
+	return DefaultBranchFromRefs(refs), nil
 }

@@ -67,6 +67,11 @@ source accept-rename a b c
 		cases = append(cases, line(args))
 	}
 	for _, args := range cases {
-		t.Run(strings.Join(args, " "), func(t *testing.T) { check(t, parityCase{args: args}) })
+		c := parityCase{args: args}
+		// clap names every argument here, this build's own --archive too.
+		if strings.HasSuffix(strings.Join(args, " "), "--universal --yes=1") {
+			c.addedErr = "|--archive <ZIP>"
+		}
+		t.Run(strings.Join(args, " "), func(t *testing.T) { check(t, c) })
 	}
 }

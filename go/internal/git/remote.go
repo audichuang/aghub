@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Ref is one advertised ref. Object is the peeled commit ("" for an unborn
@@ -33,15 +34,23 @@ func resolveRemoteURL(url string, creds *Credentials, useEnv bool) (string, erro
 	return url, nil
 }
 
-func discoverRemoteRefs(url string, creds *Credentials) ([]Ref, error) {
+func discoverRemoteRefs(ctx context.Context, url string, creds *Credentials) ([]Ref, error) {
 	full, err := resolveRemoteURL(url, creds, false)
 	if err != nil {
 		return nil, err
 	}
-	return advertisedRefs(remoteFor(full))
+	return advertisedRefs(ctx, remoteFor(full))
 }
 
+// LsRemoteTimeout: nothing else bounds a remote that never answers.
+var LsRemoteTimeout = 30 * time.Second
+
 func lsRemote(ctx context.Context, r remote, env ...string) ([]Ref, error) {
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, LsRemoteTimeout)
+		defer cancel()
+	}
 	cmd := plumbing(ctx, r, "ls-remote", "--symref", "--", r.url)
 	// Keeps a surrounding project's .git/config out of the lookup.
 	cmd.Dir = os.TempDir()
@@ -50,8 +59,8 @@ func lsRemote(ctx context.Context, r remote, env ...string) ([]Ref, error) {
 	return parseRefAdvertisement(string(out)), err
 }
 
-func advertisedRefs(r remote) ([]Ref, error) {
-	refs, err := lsRemote(context.Background(), r)
+func advertisedRefs(ctx context.Context, r remote) ([]Ref, error) {
+	refs, err := lsRemote(ctx, r)
 	if err != nil {
 		return nil, cloneFailed(err.Error())
 	}
@@ -67,7 +76,7 @@ func advertisedRefs(r remote) ([]Ref, error) {
 	}
 	defer os.RemoveAll(dir)
 	trace := filepath.Join(dir, "packets")
-	if _, err := lsRemote(context.Background(), r, "GIT_TRACE_PACKET="+trace); err != nil {
+	if _, err := lsRemote(ctx, r, "GIT_TRACE_PACKET="+trace); err != nil {
 		return nil, cloneFailed(err.Error())
 	}
 	packets, err := os.ReadFile(trace)
@@ -110,7 +119,7 @@ func parseRefAdvertisement(stdout string) []Ref {
 
 // ListRemoteBranches returns the sorted branch names of an HTTPS remote.
 func ListRemoteBranches(url string, creds *Credentials) ([]string, error) {
-	refs, err := discoverRemoteRefs(url, creds)
+	refs, err := discoverRemoteRefs(context.Background(), url, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +148,7 @@ func SelectRefOID(refs []Ref, wanted *string) (string, bool) {
 
 // ResolveRefOID resolves a tip from a ref advertisement; "" when not advertised.
 func ResolveRefOID(url string, creds *Credentials, wanted *string) (string, error) {
-	refs, err := discoverRemoteRefs(url, creds)
+	refs, err := discoverRemoteRefs(context.Background(), url, creds)
 	if err != nil {
 		return "", err
 	}
@@ -161,7 +170,7 @@ func DefaultBranchFromRefs(refs []Ref) string {
 
 // ResolveDefaultBranch is the remote default branch name, or "".
 func ResolveDefaultBranch(url string, creds *Credentials) (string, error) {
-	refs, err := discoverRemoteRefs(url, creds)
+	refs, err := discoverRemoteRefs(context.Background(), url, creds)
 	if err != nil {
 		return "", err
 	}

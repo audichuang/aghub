@@ -98,18 +98,31 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 	}
 	// Read before a rename moves the file.
 	preserved := preservedFrontmatter(path)
+	// failed undoes the lock entry's move: until SKILL.md is written the skill
+	// still has its old name, wherever the files are.
+	failed := func() {}
 	if next.Name != current.Name {
-		if path, err = m.renameFiles(path, current, next.Name); err != nil {
+		// Before the files: a lock that cannot be written stops the rename untouched.
+		undo, err := m.carryLock(path, current.Name, next.Name)
+		if err != nil {
 			return none, err
 		}
+		moved, err := m.renameFiles(path, current, next.Name)
+		if err != nil {
+			undo()
+			return none, err
+		}
+		failed, path = undo, moved
 	}
 	content := formatSkill(next, body, preserved)
 	if parent, _ := splitLeaf(path); parent != "" {
 		if err := lock.MkdirAll(parent); err != nil {
+			failed()
 			return none, ioFailure(err)
 		}
 	}
 	if err := replaceFile(path, []byte(content)); err != nil {
+		failed()
 		return none, ioFailure(err)
 	}
 	return next, nil

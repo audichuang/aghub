@@ -42,6 +42,7 @@ type CopyLock struct {
 	Source               *skill.LockSource // the source scope's owner
 	SkillPath, RefCommit *string
 	Hash                 string // the stored hash that goes with Source
+	UpstreamName         string // the source's name, for a skill renamed here
 	// NoWrite leaves the copy untracked. A destination entry naming another
 	// owner still refuses it.
 	NoWrite bool
@@ -190,6 +191,9 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 			_, err = skill.WriteGlobalInstallLockHashed(name, source, record.SkillPath, hash, record.RefCommit)
 		default:
 			_, err = skill.WriteProjectInstallLockHashed(name, source, record.SkillPath, hash, m.Scope.ProjectRoot, record.RefCommit)
+		}
+		if err == nil && record.UpstreamName != "" {
+			err = recordUpstreamName(name, record.UpstreamName, m.Scope)
 		}
 		if err != nil {
 			undo(done.CreatedMaster)

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -319,7 +320,8 @@ func TestOracleYAML(t *testing.T) {
 		out, _ := run("add", "skill", "--from", source)
 		parsed, err := ParseSkillMD(content)
 		if err != nil {
-			if !strings.Contains(string(out), err.Error()) {
+			// This build leaves the value out of the message: it may be a secret.
+			if !strings.Contains(quotedValue.ReplaceAllString(string(out), "$1"), err.Error()) {
 				t.Errorf("%q:\nrust %s\ngo   %v", content, out, err)
 			}
 			continue
@@ -341,8 +343,10 @@ func TestOracleYAML(t *testing.T) {
 	}
 }
 
-// Rust's {:?} escapes by its own Unicode version. The error for a mistagged
-// scalar quotes it whole, so one call compares thousands of characters.
+var quotedValue = regexp.MustCompile(`(invalid (?:type|value): (?:string|integer|boolean|floating point))(?: "(?:[^"\\]|\\.)*"| ` + "`[^`]*`)")
+
+// Rust's {:?} escapes by its own Unicode version. The error for a repeated key
+// quotes it whole, so one call compares thousands of characters.
 func TestOracleQuote(t *testing.T) {
 	run := oracle(t)
 	source := filepath.Join(t.TempDir(), "quote")
@@ -354,7 +358,7 @@ func TestOracleQuote(t *testing.T) {
 				fmt.Fprintf(&chars, `\U%08X`, r)
 			}
 		}
-		content := "---\nname: quote\ndescription: d\nx: !!bool \"" + chars.String() + "\"\n---\n"
+		content := "---\nname: quote\ndescription: d\n? \"" + chars.String() + "\"\n: 1\n? \"" + chars.String() + "\"\n: 2\n---\n"
 		put(t, filepath.Join(source, "SKILL.md"), content)
 		out, _ := run("add", "skill", "--from", source)
 		_, err := ParseSkillMD(content)

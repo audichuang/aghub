@@ -143,6 +143,42 @@ jobs:
                   AGHUB_PARITY_REAL_HOME: ${{ runner.os == 'Windows' && '1' || '' }}
               run: go run ./ci/memory
 
+    # Opt-in (#120): the real github.com with a git that always fails, and a
+    # proxy set only in the system's settings.
+    blocked-git:
+        name: Blocked git, real GitHub (${{ matrix.os }})
+        if: github.event_name == 'workflow_dispatch'
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, macos-latest, windows-latest]
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            # First: the steps below leave skills in the runner's real profile,
+            # which parity refuses to touch on Windows.
+            - name: Fake github.com behind a blocking proxy
+              working-directory: go
+              shell: bash
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli${{ runner.os == 'Windows' && '.exe' || '' }}
+                  AGHUB_PARITY_REAL_HOME: ${{ runner.os == 'Windows' && '1' || '' }}
+              run: go test -count=1 -v -run 'TestBlockedNetworks|TestHelp/source|TestHelp/doctor' ./internal/parity
+            - name: Install, check and diff with a failing git
+              shell: bash
+              run: bash go/ci/real-github.sh
+            - name: The system's proxy settings
+              shell: bash
+              run: bash go/ci/system-proxy.sh
+
     windows-shell:
         name: Windows shells
         runs-on: windows-latest

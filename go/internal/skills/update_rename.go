@@ -14,6 +14,11 @@ import (
 // path, and returns where the marker is now.
 func (m Mutation) renameFiles(path string, current model.Skill, renamed string) (string, error) {
 	old, fresh := sanitize.Name(current.Name), sanitize.Name(renamed)
+	// "My Skill" to "my-skill" moves nothing; Rust takes its own folder for
+	// somebody else's and answers RESOURCE_EXISTS.
+	if old == fresh {
+		return path, nil
+	}
 	parent, leaf := splitLeaf(path)
 	parent = trimSeparators(parent)
 	above, folder := splitLeaf(parent)

@@ -168,7 +168,7 @@ func (r *reader) variant(t *Type, c byte, depth int) (any, error) {
 	}
 	name := v.(string)
 	if !slices.Contains(t.Variants, name) {
-		return nil, r.fail("unknown variant `" + name + "`")
+		return nil, r.fail("unknown variant")
 	}
 	if c == '"' {
 		return name, nil

@@ -130,7 +130,7 @@ func run() error {
 	// -count=1: a cached result would not have run against this oracle.
 	// Above go test's 10 minute default: parity alone takes over 7 on Windows,
 	// where its packages cannot run side by side.
-	args := []string{"test", "-count=1", "-timeout=20m", "-json"}
+	args := []string{"test", "-count=1", "-timeout=30m", "-json"}
 	// Windows: several packages take turns on the one real profile.
 	if runtime.GOOS == "windows" && os.Getenv("AGHUB_PARITY_REAL_HOME") == "1" {
 		args = append(args, "-p=1")

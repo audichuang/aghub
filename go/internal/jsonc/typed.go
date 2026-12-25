@@ -1,7 +1,6 @@
 package jsonc
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -98,41 +97,32 @@ func (t *Type) elem(key string) *Type {
 	return t.Elem
 }
 
-// Describe names a value as serde_json's "invalid type" errors do.
+// Describe names a value as serde_json's "invalid type" errors do, without the
+// value itself, which serde quotes: a config value may be a secret.
 func Describe(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "null"
 	case bool:
-		return fmt.Sprintf("boolean `%t`", x)
+		return "boolean"
 	case string:
-		return "string " + Quote(x)
+		return "string"
 	case []any:
 		return "sequence"
 	case Number:
 		if strings.ContainsAny(string(x), ".e") {
-			return "floating point `" + string(x) + "`"
+			return "floating point"
 		}
-		return "integer `" + string(x) + "`"
+		return "integer"
 	}
 	return "map"
 }
 
 // describeJSONC is Describe for jsonc-parser: serde itself has another word for
-// null, and writes floats without an exponent.
+// null.
 func describeJSONC(v any) string {
-	switch x := v.(type) {
-	case nil:
+	if v == nil {
 		return "unit value"
-	case Number:
-		if strings.ContainsAny(string(x), ".e") {
-			f, _ := strconv.ParseFloat(string(x), 64)
-			text := strconv.FormatFloat(f, 'f', -1, 64)
-			if !strings.Contains(text, ".") {
-				text += ".0"
-			}
-			return "floating point `" + text + "`"
-		}
 	}
 	return Describe(v)
 }

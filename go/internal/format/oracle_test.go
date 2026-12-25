@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,9 @@ import (
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 )
+
+// quoted is a TOML source excerpt, or a value named by a type error.
+var quoted = regexp.MustCompile(`(?m)^ *\d* *\|.*\n|(invalid type: string) "[^"]*"`)
 
 // testdata/oracle.json holds the config literals of the Rust format tests (plus
 // a few more) with what aghub-cli 2.44.3 read from each and wrote back after
@@ -107,7 +111,8 @@ func TestOracle(t *testing.T) {
 		d := agents.Get(model.AgentType(c.Agent)).MCP
 		servers, err := Parse(d, c.In)
 		if c.Err != "" {
-			if err == nil || !strings.HasSuffix(c.Err, err.Error()) {
+			// Unlike Rust's, the errors quote nothing from the file.
+			if err == nil || !strings.HasSuffix(quoted.ReplaceAllString(c.Err, "$1"), err.Error()) {
 				t.Errorf("%s %s %q\nparse error %v\nwant        %s", c.Agent, c.From, c.In, err, c.Err)
 			}
 			continue

@@ -30,6 +30,8 @@ type FetchError struct {
 	Detail string
 	// TooLarge: the folder exceeds the source-hash size limits.
 	TooLarge bool
+	// Routes: Detail lists every route tried and how to import by hand.
+	Routes bool
 }
 
 func (e *FetchError) Error() string {
@@ -45,6 +47,10 @@ func networkError(detail string) error { return &FetchError{Detail: detail} }
 var quotedByGit = regexp.MustCompile(`'[^']*'`)
 
 func mapGitError(err error) error {
+	var archive *git.ArchiveError
+	if errors.As(err, &archive) {
+		return networkError(archive.Msg)
+	}
 	msg := err.Error()
 	// Unlike the Rust build, which has git built in.
 	if strings.HasPrefix(msg, "Failed to run git: ") || strings.Contains(msg, ": Failed to run git: ") {
@@ -82,13 +88,16 @@ func mapGitError(err error) error {
 }
 
 // Repository fetches one source: GitHub REST for github.com, git for everything
-// else and whenever REST declines. Use one per source and Close it, so that a
-// run over many sources holds only what is being judged.
+// else and whenever REST declines, and last the web ZIP download when the
+// network or the git program is what stopped them. It is the only place that
+// falls back. Use one per source and Close it, so that a run over many sources
+// holds only what is being judged.
 type Repository struct {
-	REST  git.RepoFetchBackend // may be nil
-	Git   git.RepoFetchBackend
-	Blobs *git.BlobStore // may be nil
-	Log   output.Log
+	REST    git.RepoFetchBackend // may be nil
+	Git     git.RepoFetchBackend
+	Archive *git.Archive   // may be nil
+	Blobs   *git.BlobStore // may be nil
+	Log     output.Log
 	// whole makes plan select every catalog skill folder and the changelog,
 	// exact just the folders it is given.
 	whole, exact bool
@@ -146,11 +155,22 @@ func (r *Repository) DefaultBranch(sr SourceRef, token string) string {
 	if !ok {
 		return ""
 	}
-	branch, err := lister.DefaultBranch(source, auth)
-	if err != nil {
-		return ""
+	var branch string
+	gitErr := r.blockedBy("git", source)
+	if gitErr == nil {
+		if branch, err = lister.DefaultBranch(source, auth); err == nil {
+			return branch
+		}
+		gitErr = err
 	}
-	return branch
+	if r.archiveCanHelp(source, auth, gitErr) {
+		r.block("git", source, gitErr)
+		branch, err = r.Archive.DefaultBranch(source, auth)
+		if err == nil {
+			return branch
+		}
+	}
+	return ""
 }
 
 // NewRepository caches REST responses under cacheDir.
@@ -160,19 +180,38 @@ func NewRepository(cacheDir string, log output.Log) *Repository {
 	blobs := git.NewBlobStore(filepath.Join(cacheDir, "github-blobs"))
 	rest.Blobs = blobs
 	rest.ETags = git.NewETagStore(filepath.Join(cacheDir, "github-etags"))
-	return &Repository{REST: rest, Git: git.NewGitShallow(fetchHTTPTimeout), Blobs: blobs, Log: log}
+	archive := git.NewArchive(git.NewETagStore(filepath.Join(cacheDir, "archive-etags")))
+	return &Repository{REST: rest, Git: git.NewGitShallow(FetchTimeout), Archive: archive, Blobs: blobs, Log: log}
 }
 
-// Close removes the clones of this repository.
+// Until ends the requests and git processes of what follows at deadline, on top
+// of their own timeouts; zero takes that away.
+func (r *Repository) Until(deadline time.Time) {
+	if rest, ok := r.REST.(*git.GithubRest); ok {
+		rest.Deadline = deadline
+	}
+	if shallow, ok := r.Git.(*git.GitShallow); ok {
+		shallow.Deadline = deadline
+	}
+	if r.Archive != nil {
+		r.Archive.Deadline = deadline
+	}
+}
+
+// Close removes the clones and downloads of this repository.
 func (r *Repository) Close() {
 	if c, ok := r.Git.(io.Closer); ok {
 		c.Close()
+	}
+	if r.Archive != nil {
+		r.Archive.Close()
 	}
 }
 
 // Pinned is a resolved tip, so the fetch gets exactly what was judged.
 type Pinned struct {
 	Snapshot git.RepoSnapshot
+	backend  git.RepoFetchBackend
 	rest     bool
 	source   git.SourceRef
 	auth     *git.Credentials
@@ -223,29 +262,48 @@ func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
 		return nil, err
 	}
 	started := time.Now()
+	var restErr error
 	if rest {
-		snapshot, err := r.REST.Resolve(source, auth)
-		if err == nil {
-			r.Log.Debugf("skill repo resolve: backend=rest ref=%s took=%v", debugRef(sr.refPtr()), time.Since(started))
-			return &Pinned{snapshot, true, source, auth}, nil
+		if restErr = r.blockedBy("rest", source); restErr == nil {
+			var snapshot git.RepoSnapshot
+			snapshot, restErr = r.REST.Resolve(source, auth)
+			if restErr == nil {
+				r.Log.Debugf("skill repo resolve: backend=rest ref=%s took=%v", debugRef(sr.refPtr()), time.Since(started))
+				return &Pinned{snapshot, r.REST, true, source, auth}, nil
+			}
+			if !git.IsRestFallback(restErr) {
+				return nil, mapGitError(restErr)
+			}
+			r.noteREST(source, restErr)
+			r.Log.Debugf("skill repo resolve: rest declined after %v, falling back to gix", time.Since(started))
 		}
-		if !git.IsRestFallback(err) {
-			return nil, mapGitError(err)
-		}
-		r.noteRestFallback(err)
-		r.Log.Debugf("skill repo resolve: rest declined after %v, falling back to gix", time.Since(started))
+		r.noteRestFallback(restErr)
 	}
 	gitStarted := time.Now()
-	snapshot, err := r.Git.Resolve(source, auth)
-	if err != nil {
-		return nil, mapGitError(err)
+	gitErr := r.blockedBy("git", source)
+	if gitErr == nil {
+		var snapshot git.RepoSnapshot
+		if snapshot, gitErr = r.Git.Resolve(source, auth); gitErr == nil {
+			r.Log.Debugf("skill repo resolve: backend=gix ref=%s took=%v total=%v", debugRef(sr.refPtr()), time.Since(gitStarted), time.Since(started))
+			return &Pinned{snapshot, r.Git, false, source, auth}, nil
+		}
 	}
-	r.Log.Debugf("skill repo resolve: backend=gix ref=%s took=%v total=%v", debugRef(sr.refPtr()), time.Since(gitStarted), time.Since(started))
-	return &Pinned{snapshot, false, source, auth}, nil
+	if !r.archiveCanHelp(source, auth, gitErr) {
+		return nil, mapGitError(gitErr)
+	}
+	r.block("git", source, gitErr)
+	r.Log.Debugf("skill repo resolve: git failed after %v, falling back to the ZIP download", time.Since(gitStarted))
+	snapshot, err := r.Archive.Resolve(source, auth)
+	if err != nil {
+		return nil, r.everyRouteFailed(source, restErr, gitErr, err)
+	}
+	r.Log.Debugf("skill repo resolve: backend=zip ref=%s total=%v", debugRef(sr.refPtr()), time.Since(started))
+	return &Pinned{snapshot, r.Archive, false, source, auth}, nil
 }
 
-// Tip is the tip commit without downloading objects. pinned is set only over
-// REST, whose resolve costs the same one request.
+// Tip is the tip commit without downloading objects (a ZIP download may have to,
+// and then keeps it). pinned is set only over REST, whose resolve costs the same
+// one request.
 func (r *Repository) Tip(sr SourceRef, token string) (oid string, pinned *Pinned, err error) {
 	if root := fixtureRoot(); root != "" {
 		fixtureLog("resolve")
@@ -256,24 +314,41 @@ func (r *Repository) Tip(sr SourceRef, token string) (oid string, pinned *Pinned
 		return "", nil, err
 	}
 	started := time.Now()
+	var restErr error
 	if rest {
-		snapshot, err := r.REST.Resolve(source, auth)
-		if err == nil {
-			r.Log.Debugf("skill repo tip: backend=rest ref=%s took=%v", debugRef(sr.refPtr()), time.Since(started))
-			return snapshot.CommitOID, &Pinned{snapshot, true, source, auth}, nil
+		if restErr = r.blockedBy("rest", source); restErr == nil {
+			var snapshot git.RepoSnapshot
+			snapshot, restErr = r.REST.Resolve(source, auth)
+			if restErr == nil {
+				r.Log.Debugf("skill repo tip: backend=rest ref=%s took=%v", debugRef(sr.refPtr()), time.Since(started))
+				return snapshot.CommitOID, &Pinned{snapshot, r.REST, true, source, auth}, nil
+			}
+			if !git.IsRestFallback(restErr) {
+				return "", nil, mapGitError(restErr)
+			}
+			r.noteREST(source, restErr)
+			r.Log.Debugf("skill repo tip: rest declined after %v, falling back to ls-refs", time.Since(started))
 		}
-		if !git.IsRestFallback(err) {
-			return "", nil, mapGitError(err)
-		}
-		r.Log.Debugf("skill repo tip: rest declined after %v, falling back to ls-refs", time.Since(started))
 	}
 	lsStarted := time.Now()
-	tip, err := r.Git.AdvertiseTip(source, auth)
-	if err != nil {
-		return "", nil, mapGitError(err)
+	var tip string
+	gitErr := r.blockedBy("git", source)
+	if gitErr == nil {
+		tip, gitErr = r.Git.AdvertiseTip(source, auth)
 	}
-	r.Log.Debugf("skill repo tip: backend=ls-refs ref=%s found=%t took=%v total=%v",
-		debugRef(sr.refPtr()), tip != "", time.Since(lsStarted), time.Since(started))
+	backend := "ls-refs"
+	if gitErr != nil {
+		if !r.archiveCanHelp(source, auth, gitErr) {
+			return "", nil, mapGitError(gitErr)
+		}
+		r.block("git", source, gitErr)
+		backend = "zip"
+		if tip, err = r.Archive.AdvertiseTip(source, auth); err != nil {
+			return "", nil, r.everyRouteFailed(source, restErr, gitErr, err)
+		}
+	}
+	r.Log.Debugf("skill repo tip: backend=%s ref=%s found=%t took=%v total=%v",
+		backend, debugRef(sr.refPtr()), tip != "", time.Since(lsStarted), time.Since(started))
 	if tip != "" {
 		return tip, nil, nil
 	}
@@ -345,27 +420,59 @@ func (r *Repository) Fetch(pinned *Pinned, installed []Folder, catalog bool) (*F
 	if root := fixtureRoot(); root != "" {
 		return fixtureFetch(root, pinned.source.URL)
 	}
-	fetched, err := r.fetchOn(pinned.Snapshot, pinned.rest, installed, catalog)
+	fetched, err := r.fetchOn(pinned.Snapshot, pinned.backend, installed, catalog)
 	if err == nil || !git.IsRestFallback(err) || !pinned.rest {
 		return fetched, asFetchError(err)
 	}
 	r.noteRestFallback(err)
 	// REST resolved but declined a later step: git takes over, at the same commit.
+	restErr := err
+	r.noteREST(pinned.source, restErr)
 	r.Log.Debugf("skill repo fetch: rest declined after resolve (%s), re-resolving over gix", restReason(err))
 	started := time.Now()
-	tip, err := r.Git.Resolve(pinned.source, pinned.auth)
-	if err != nil {
-		return nil, mapGitError(err)
+	var tip git.RepoSnapshot
+	gitErr := r.blockedBy("git", pinned.source)
+	if gitErr == nil {
+		tip, gitErr = r.Git.Resolve(pinned.source, pinned.auth)
+	}
+	if gitErr != nil {
+		if !r.archiveCanHelp(pinned.source, pinned.auth, gitErr) {
+			return nil, mapGitError(gitErr)
+		}
+		r.block("git", pinned.source, gitErr)
+		return r.fetchArchive(pinned, installed, catalog, restErr, gitErr)
 	}
 	r.Log.Debugf("skill repo resolve: backend=gix ref=%s took=%v", debugRef(pinned.source.Ref), time.Since(started))
 	if tip.CommitOID != pinned.Snapshot.CommitOID {
 		return nil, networkError("source moved while fetching: resolved " + pinned.Snapshot.CommitOID +
 			" but the tip is now " + tip.CommitOID + "; retry")
 	}
-	if fetched, err = r.fetchOn(tip, false, installed, catalog); err != nil {
+	if fetched, err = r.fetchOn(tip, r.Git, installed, catalog); err != nil {
 		return nil, asFetchError(err)
 	}
 	r.backfill(tip, fetched.Root)
+	fetched.Snapshot = pinned.Snapshot
+	return fetched, nil
+}
+
+// fetchArchive takes the ZIP of the commit REST pinned, verified blob by blob
+// against REST's listing when REST can still give it.
+func (r *Repository) fetchArchive(pinned *Pinned, installed []Folder, catalog bool, restErr, gitErr error) (*Fetched, error) {
+	commit := pinned.Snapshot.CommitOID
+	if tree, err := r.REST.ReadTree(pinned.Snapshot); err == nil {
+		r.Archive.Expect(commit, tree)
+	} else {
+		r.Log.Debugf("skill repo fetch: no REST listing to verify the ZIP against: %s", restReason(err))
+	}
+	snapshot, err := r.Archive.Resolve(git.SourceRef{URL: pinned.source.URL, Ref: &commit}, pinned.auth)
+	if err != nil {
+		return nil, r.everyRouteFailed(pinned.source, restErr, gitErr, err)
+	}
+	r.Log.Debugf("skill repo resolve: backend=zip commit=%s", commit)
+	fetched, err := r.fetchOn(snapshot, r.Archive, installed, catalog)
+	if err != nil {
+		return nil, asFetchError(err)
+	}
 	fetched.Snapshot = pinned.Snapshot
 	return fetched, nil
 }
@@ -405,14 +512,16 @@ func (r *Repository) backfill(tip git.RepoSnapshot, root string) {
 	}
 }
 
-func (r *Repository) fetchOn(snapshot git.RepoSnapshot, rest bool, installed []Folder, catalog bool) (*Fetched, error) {
-	backend := r.Git
-	if rest {
-		backend = r.REST
-	}
+func (r *Repository) fetchOn(snapshot git.RepoSnapshot, backend git.RepoFetchBackend, installed []Folder, catalog bool) (*Fetched, error) {
 	paths, proven, handled, err := r.plan(backend, snapshot, installed, catalog)
 	if err != nil {
 		return nil, err
+	}
+	// Also the folders judged from the tree alone: a ZIP's tree has to be earned.
+	if archive, ok := backend.(*git.Archive); ok {
+		if err := archive.Verify(snapshot, selectedFolders(installed, paths)); err != nil {
+			return nil, err
+		}
 	}
 	if slices.Contains(paths, "") {
 		tree, err := backend.ReadTree(snapshot)

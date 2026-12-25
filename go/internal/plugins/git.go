@@ -59,6 +59,9 @@ func (SystemGit) Run(dir string, args ...string) (GitResult, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
+	if proxy := git.GitProxyEnv(); proxy != nil {
+		cmd.Env = append(os.Environ(), proxy...)
+	}
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

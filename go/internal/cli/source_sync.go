@@ -49,11 +49,12 @@ type syncOptions struct {
 	ref                 *string
 	update, install, do bool
 	names               []string
+	archive             *string // a downloaded ZIP to read instead of fetching
 }
 
 func syncRun(c *Context, cmd *cobra.Command, source string) error {
 	flags := cmd.Flags()
-	o := syncOptions{source: strings.TrimSpace(source), ref: flagValue(cmd, "ref")}
+	o := syncOptions{source: strings.TrimSpace(source), ref: flagValue(cmd, "ref"), archive: flagValue(cmd, "archive")}
 	o.update, _ = flags.GetBool("update")
 	o.install, _ = flags.GetBool("install-missing")
 	o.do, _ = flags.GetBool("yes")
@@ -149,7 +150,11 @@ func syncSource(c *Context, o syncOptions) error {
 		return err
 	}
 	shown := git.RedactSourceCredentials(o.source)
-	plan, err := updateDeps(c).PlanSync(o.source, m.Scope, o.ref)
+	deps := updateDeps(c)
+	if o.archive != nil {
+		deps = deps.FromArchive(*o.archive)
+	}
+	plan, err := deps.PlanSync(o.source, m.Scope, o.ref)
 	var multiple *update.MultipleRefs
 	if errors.As(err, &multiple) {
 		names := make([]string, len(multiple.Refs))
@@ -166,6 +171,9 @@ func syncSource(c *Context, o syncOptions) error {
 		return refusalError(o.source, err)
 	}
 	defer plan.Tree.Remove()
+	if o.archive != nil {
+		warnAboutArchive(c, o, plan, m.Scope)
+	}
 
 	rows := plan.Rows
 	if len(o.names) > 0 {
@@ -248,6 +256,23 @@ func syncSource(c *Context, o syncOptions) error {
 		return errors.New("one or more sync actions failed (see the results above)")
 	}
 	return nil
+}
+
+// warnAboutArchive says what a ZIP cannot tell, or tells that looks wrong.
+func warnAboutArchive(c *Context, o syncOptions, plan *update.Plan, scope model.WriteScope) {
+	warn := func(format string, args ...any) { fmt.Fprintf(c.Stderr, "warning: "+format+"\n", args...) }
+	commit := plan.Tree.Snapshot.CommitOID
+	if update.CommitInstalled(o.source, commit, scope) {
+		warn("the ZIP holds commit %s, which is already installed", commit)
+	}
+	switch suffix := git.ZipSuffix(*o.archive, plan.Source); {
+	case plan.Ref != nil, suffix == "", strings.EqualFold(suffix, commit):
+	default:
+		warn("the ZIP looks like a download of '%s' (or of another repository), but the lock will record the default branch; "+
+			"pass --ref <branch or tag> if that is not what you downloaded", suffix)
+	}
+	warn("a ZIP does not show which files the repository's .gitattributes left out of downloads, and check cannot tell later; " +
+		"if a skill lacks a file, reinstall it where git or the GitHub API is reachable")
 }
 
 func applyInstall(m skills.Mutation, plan *update.Plan, d update.SkillDiff, targets []model.AgentType, row *syncActionView) {

@@ -7,7 +7,7 @@ import (
 )
 
 // serde_json 1.0.157's words and positions; its reading into a struct is pinned
-// by the lock and agents.json tests.
+// by the lock and agents.json tests. Unlike serde's, no error names the value.
 func TestDecode(t *testing.T) {
 	list := &Type{Kind: List}
 	pair := &Type{Kind: Struct, Name: "Pair", Fields: []Field{
@@ -26,11 +26,11 @@ func TestDecode(t *testing.T) {
 		{`[1e999]`, nil, "number out of range at line 1 column 6"},
 		{strings.Repeat("[", 5_000_000), nil, "recursion limit exceeded at line 1 column 128"},
 		{" {}", list, "invalid type: map, expected a sequence at line 1 column 1"},
-		{"\"\u200b\"", list, `invalid type: string "\u{200b}", expected a sequence at line 1 column 5`},
+		{"\"\u200b\"", list, "invalid type: string, expected a sequence at line 1 column 5"},
 		{`[1,true]`, pair, `{"a":1,"b":true}`},
 		{`{"b":false,"x":"\ud800"}`, pair, `{"b":false}`},
-		{`{"a":-1}`, pair, "invalid value: integer `-1`, expected u64 at line 1 column 7"},
-		{`{"a":1.0}`, pair, "invalid type: floating point `1.0`, expected u64 at line 1 column 8"},
+		{`{"a":-1}`, pair, "invalid value: integer, expected u64 at line 1 column 7"},
+		{`{"a":1.0}`, pair, "invalid type: floating point, expected u64 at line 1 column 8"},
 	} {
 		v, err := Decode([]byte(c.in), c.t)
 		text, _ := json.Marshal(v)

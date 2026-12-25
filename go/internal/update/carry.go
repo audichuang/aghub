@@ -23,7 +23,7 @@ func lockEntries(scope model.WriteScope) map[string]lock.GlobalEntry {
 			url = *e.SourceURL
 		}
 		out[name] = lock.GlobalEntry{Source: e.Source, SourceType: e.SourceType, SourceURL: url, Ref: e.Ref,
-			SkillPath: e.SkillPath, RefCommit: e.RefCommit, ContentHash: &e.ComputedHash}
+			SkillPath: e.SkillPath, RefCommit: e.RefCommit, ContentHash: &e.ComputedHash, Extra: e.Extra}
 	}
 	return out
 }
@@ -54,7 +54,8 @@ func CarryLock(name string, from, to model.WriteScope) skills.CopyLock {
 		hash = *owner.ContentHash
 	}
 	return skills.CopyLock{Source: &source, SkillPath: owner.SkillPath, RefCommit: owner.RefCommit, Hash: hash,
-		Refusal: oneRefCohort(name, clone, owner.Ref, to)}
+		UpstreamName: lock.UpstreamName(owner.Extra),
+		Refusal:      oneRefCohort(name, clone, owner.Ref, to)}
 }
 
 // projectLockURL is the sourceUrl a project entry records: "" for a GitHub

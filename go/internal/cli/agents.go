@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -47,6 +49,20 @@ func setManaged(c *Context, spec string, managed bool) error {
 	if selection.All {
 		named = model.AllAgents
 	}
+	// Unlike Rust, one writer at a time: of processes run together, each would
+	// otherwise drop the others' changes after all of them reported success.
+	// Only a busy lock refuses: where no lock file can be made, write as Rust does.
+	warnf := lock.Warnf
+	lock.Warnf = func(string, ...any) {}
+	held, err := lock.Acquire("set managed agents", lock.Global)
+	lock.Warnf = warnf
+	var failed *lock.Error
+	switch {
+	case err == nil:
+		defer held.Release()
+	case errors.As(err, &failed) && failed.Kind == lock.KindWouldBlock:
+		return &model.Error{Code: model.CodeMutationLockBusy, Message: failed.Msg}
+	}
 	disabled, _, err := settings.ReadDisabled()
 	if err != nil {
 		return err
@@ -81,27 +97,35 @@ func writeEnabled(on []string) error {
 	path := paths.Join(dir, "agents.json")
 	// Rust's own temp name and failures, which atomicfile would not reproduce;
 	// also for a link, though its target is written another way.
-	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
+	// On Windows a temporary file of its own, unlike Rust: two processes sharing
+	// one can rename each other's and lose agents.json, which manages every
+	// agent again. A folder of Rust's name still fails the write, as there.
+	tmp := path + ".tmp"
+	if info, err := os.Stat(tmp); runtime.GOOS == "windows" && (err != nil || !info.IsDir()) {
+		tmp = path + "." + strconv.Itoa(os.Getpid()) + ".tmp"
+		defer os.Remove(tmp) // gone already after the rename
+	}
+	if err := os.WriteFile(tmp, text, 0o666); err != nil {
 		return err
 	}
 	if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 		if atomicfile.WriteTarget(path, text, 0o666) == nil {
-			os.Remove(path + ".tmp")
+			os.Remove(tmp)
 			return nil
 		}
 		// The link leads where nothing can be written: replace it, as Rust does.
 	}
 	info, statErr := os.Stat(path)
 	if statErr == nil {
-		if err := os.Chmod(path+".tmp", info.Mode().Perm()); err != nil {
+		if err := os.Chmod(tmp, info.Mode().Perm()); err != nil {
 			return err
 		}
 	}
-	err = os.Rename(path+".tmp", path)
+	err = os.Rename(tmp, path)
 	if err != nil && statErr == nil {
 		// Windows refuses to rename over a read-only file. A read-only leftover
 		// would then fail every later write, which Rust's does not.
-		os.Chmod(path+".tmp", info.Mode().Perm()|0o200)
+		os.Chmod(tmp, info.Mode().Perm()|0o200)
 	}
 	return err
 }
