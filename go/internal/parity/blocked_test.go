@@ -145,6 +145,7 @@ func TestBlockedNetworks(t *testing.T) {
 	})
 	base := tempBase(t)
 	apiBlocked := map[string]bool{"api.github.com": true}
+	rawBlocked := map[string]bool{"api.github.com": true, "raw.githubusercontent.com": true}
 
 	// What git produces is the reference for every other network.
 	s := g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "works"})
@@ -264,6 +265,7 @@ func TestBlockedNetworks(t *testing.T) {
 		for args, want := range map[string]string{
 			sync + download(second, "other") + " --update":                     "this ZIP is of another repository",
 			sync + download(second, "r") + " --update --ref " + first:          "the ZIP holds commit " + second,
+			sync + download(second, "r-extra") + " --update --ref main":        "another ref or another repository",
 			sync + filepath.Join(s.Root, "missing.zip") + " --update":          "does not exist",
 			"source sync o/r -g --archive " + download(second, "r") + " --yes": "--yes needs an action",
 		} {
@@ -308,6 +310,16 @@ func TestBlockedNetworks(t *testing.T) {
 		expect(t, r, "--ref master", "no branch or tag named 'master'")
 	})
 
+	// With no .gitattributes to read, github.com itself says so.
+	t.Run("raw files blocked too", func(t *testing.T) {
+		files := skillFiles("v1")
+		delete(files, ".gitattributes")
+		g.commit("plain", files)
+		s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{block: rawBlocked}})
+		defer s.wipe()
+		succeed(s, "source sync o/plain -g --install-missing --yes")
+	})
+
 	// A ZIP that would differ from git's files is refused, not installed.
 	t.Run("export rules on a skill", func(t *testing.T) {
 		files := skillFiles("v1")
@@ -319,6 +331,7 @@ func TestBlockedNetworks(t *testing.T) {
 			want string
 		}{
 			{network{git: "fails", policy: policy{block: apiBlocked}}, "skills/alpha/notes.txt export-ignore"},
+			{network{git: "fails", policy: policy{block: rawBlocked}}, "could not read '.gitattributes'"},
 			{network{git: "fails", policy: policy{apiQuota: 1}}, "differs from the repository at 'skills/alpha/notes.txt'"},
 		} {
 			s := g.sandbox(t, base, "g", n.network)

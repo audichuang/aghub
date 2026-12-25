@@ -187,7 +187,10 @@ func (a *Archive) warn(message string) {
 }
 
 // hidden reads the .gitattributes files the ZIP may have left out: a repository
-// can export-ignore them. Only those above the selected folders are asked for.
+// can export-ignore them. One that cannot be read refuses the ZIP; github.com
+// itself answers 404 for one that does not exist, so a blocked
+// raw.githubusercontent.com matters only when there is one. Only those above the
+// selected folders are asked for.
 //
 // shortcut: one left out from inside a skill folder by its own rule is missed;
 // listing those needs the tree, which only the API or git have.
@@ -224,9 +227,9 @@ func (a *Archive) hidden(r *zipRepo, folders []string) (map[string][]byte, error
 			res.Body.Close()
 		}
 		if err != nil {
-			a.warn("could not look for .gitattributes rules the ZIP leaves out (" + err.Error() +
-				"); files the repository excludes from downloads would be missing")
-			break
+			return nil, archiveErr("could not read '%s', which the ZIP may leave out (%s), so files missing from the "+
+				"download cannot be ruled out; nothing was written. "+
+				"`source sync <source> --archive <file.zip>` imports a ZIP without this check", file, err)
 		}
 	}
 	return found, nil

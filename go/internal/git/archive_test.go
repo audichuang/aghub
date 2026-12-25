@@ -3,6 +3,8 @@ package git
 import (
 	"archive/zip"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -137,5 +139,56 @@ func TestAttributeRules(t *testing.T) {
 	}
 	if _, macro := parseAttributes("", []byte("[attr]skip export-ignore\n")); macro == "" {
 		t.Error("a risky macro was accepted")
+	}
+}
+
+// The folder name is all that tells a local ZIP's ref and repository.
+func TestFileArchiveRef(t *testing.T) {
+	for _, c := range []struct {
+		top, ref string
+		ok       bool
+	}{
+		{"r-main", "main", true},
+		{"r-main", "refs/heads/main", true},
+		{"r-1.2.0", "v1.2.0", true},
+		{"r-v1.2.0-" + zipSHA, "v1.2.0", true}, // gitlab.com
+		{"r-1.28.2-k3s1", "v1.28.2+k3s1", true},
+		{"r--changesets-cli-2.27.1", "@changesets/cli@2.27.1", true},
+		{"R-feature-X", "feature/x", true},
+		{"r-" + zipSHA, "main", true},
+		{"r", "main", true}, // Gitea names no ref
+		{"r-extra-main", "main", false},
+		{"r-extra-1.2.0", "v1.2.0", false},
+		{"r-endor", "vendor", false},
+		{"r-dev", "main", false},
+	} {
+		a := NewFileArchive(writeZip(t, zipSHA, zipFile{name: c.top + "/SKILL.md"}))
+		_, err := a.Resolve(SourceRef{URL: "https://github.com/o/r", Ref: &c.ref}, nil)
+		if (err == nil) != c.ok || err != nil && !strings.Contains(err.Error(), "another repository") {
+			t.Errorf("%s as %s: %v", c.top, c.ref, err)
+		}
+		a.Close()
+	}
+}
+
+// A ZIP cannot show a .gitattributes that was itself left out of it.
+func TestAttributesLeftOutOfZip(t *testing.T) {
+	for want, answer := range map[string]http.HandlerFunc{
+		"":                  http.NotFound,
+		"HTTP 503":          func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) },
+		"s/x export-ignore": func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("s/x export-ignore\n")) },
+	} {
+		server := httptest.NewServer(answer)
+		repo, err := openZip(writeZip(t, zipSHA, zipFile{name: "r-main/s/SKILL.md"}), "r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo.raw = func(file string) string { return server.URL + "/" + file }
+		err = (&Archive{}).checkAttributes(repo, []string{"s"})
+		if (err == nil) != (want == "") || err != nil && !(strings.Contains(err.Error(), want) && strings.Contains(err.Error(), "nothing was written")) {
+			t.Errorf("%q: %v", want, err)
+		}
+		repo.reader.Close()
+		server.Close()
 	}
 }

@@ -268,7 +268,7 @@ func warnAboutArchive(c *Context, o syncOptions, plan *update.Plan, scope model.
 	switch suffix := git.ZipSuffix(*o.archive, plan.Source); {
 	case plan.Ref != nil, suffix == "", strings.EqualFold(suffix, commit):
 	default:
-		warn("the ZIP looks like a download of '%s', but the lock will record the default branch; "+
+		warn("the ZIP looks like a download of '%s' (or of another repository), but the lock will record the default branch; "+
 			"pass --ref <branch or tag> if that is not what you downloaded", suffix)
 	}
 	warn("a ZIP does not show what the repository's .gitattributes left out of downloads")

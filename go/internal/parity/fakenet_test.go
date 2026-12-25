@@ -173,6 +173,9 @@ func (g *fakeGithub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(parts) >= 5 && parts[2] == "raw" {
+			if _, ok := g.rev(parts[1], parts[3]+":"+strings.Join(parts[4:], "/")); !ok {
+				break // github.com answers this itself
+			}
 			http.Redirect(w, r, "https://raw.githubusercontent.com/o/"+parts[1]+"/"+strings.Join(parts[3:], "/"), http.StatusFound)
 			return
 		}

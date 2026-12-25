@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -352,6 +353,10 @@ func (a *Archive) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot, er
 		if source.Ref != nil && isSHA(*source.Ref) && !strings.EqualFold(*source.Ref, commit) {
 			return none, archiveErr("the ZIP holds commit %s, not %s", commit, *source.Ref)
 		}
+		if suffix := ZipSuffix(a.file, source.URL); source.Ref != nil && suffix != "" && !suffixIsOf(suffix, *source.Ref, commit) {
+			return none, archiveErr("the ZIP's folder is '%s', which is not how a download of '%s' at '%s' is named: "+
+				"it is of another ref or another repository", repo.top, repoName(source.URL), *source.Ref)
+		}
 		return snapshotOf(commit), nil
 	}
 	w, err := webRepoOf(source.URL)
@@ -553,6 +558,26 @@ func ZipSuffix(file, source string) string {
 		return top[len(name)+1:]
 	}
 	return ""
+}
+
+var notInFolderName = regexp.MustCompile(`[^a-z0-9.]+`)
+
+// suffixIsOf reports whether a server names the folder of ref's ZIP so. GitHub
+// drops the "v" of v1.2, a branch's "/" and other signs become "-", GitLab may
+// add the commit, and a download by commit names only that.
+func suffixIsOf(suffix, ref, commit string) bool {
+	plain := func(s string) string { return notInFolderName.ReplaceAllString(strings.ToLower(s), "-") }
+	got := plain(suffix)
+	short := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(ref, "refs/"), "heads/"), "tags/")
+	for _, name := range []string{plain(ref), plain(short)} {
+		if len(name) > 1 && name[0] == 'v' && name[1] >= '0' && name[1] <= '9' && got == name[1:] {
+			return true
+		}
+		if got == name || got == name+"-"+commit {
+			return true
+		}
+	}
+	return got == commit
 }
 
 // repoName is the last path segment of any spelling of a source.
