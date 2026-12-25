@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,9 @@ func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbo
 	if n.token != "" {
 		s.Vars["GITHUB_TOKEN"] = n.token
 	}
+	if n.stall != "" { // for the git-remote-https a killed git leaves behind
+		s.Vars["GIT_HTTP_LOW_SPEED_LIMIT"], s.Vars["GIT_HTTP_LOW_SPEED_TIME"] = "1", "5"
+	}
 	switch n.git {
 	case "fails":
 		stubGit(s, "git: blocked by policy")
@@ -55,7 +59,11 @@ func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbo
 		s.Vars["PATH"] += string(os.PathListSeparator) + filepath.Dir(path)
 		config := filepath.Join(s.Root, "gitconfig")
 		// Git for Windows would otherwise ask the Windows store, not the file.
-		s.write(config, "[http]\n\tsslBackend = openssl\n")
+		if runtime.GOOS == "windows" {
+			s.write(config, "[http]\n\tsslBackend = openssl\n")
+		} else {
+			s.write(config, "")
+		}
 		s.Vars["GIT_CONFIG_GLOBAL"] = config
 	}
 	return s
@@ -156,6 +164,9 @@ func TestBlockedNetworks(t *testing.T) {
 	// What git produces is the reference for every other network.
 	s := g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "works"})
 	wantBefore, wantAfter := lifecycle(t, g, s, first, second)
+	if slices.Contains(g.asked(), "codeload.github.com") {
+		t.Fatal("the reference was not fetched by git")
+	}
 	s.wipe()
 	// And what `source sync --update` leaves, for the manual import.
 	s = g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "works"})

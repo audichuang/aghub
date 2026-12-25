@@ -34,6 +34,10 @@ func TestWinHTTP(t *testing.T) {
 		}
 	}))
 	defer proxy.Close()
+	// A canceled request ends with these.
+	stall := StallTimeout
+	StallTimeout = 2 * time.Second
+	defer func() { StallTimeout = stall }()
 	at, _ := url.Parse(proxy.URL)
 	send := func(ctx context.Context, method, path string) (*http.Response, error) {
 		req, _ := http.NewRequestWithContext(ctx, method, "http://host.example"+path, nil)
@@ -54,7 +58,7 @@ func TestWinHTTP(t *testing.T) {
 		t.Errorf("redirect: %+v %v", res, err)
 	}
 	if res, err = send(t.Context(), "HEAD", "/a%2Fb?c=d%20e"); err != nil || res.StatusCode != http.StatusTeapot ||
-		res.Header.Get("Seen") != "HEAD http://host.example/a%2Fb?c=d%20e Basic abc " {
+		res.Header.Get("Seen") != "HEAD http://host.example/a%2Fb?c=d%20e Basic abc" {
 		t.Errorf("HEAD: %+v %v", res, err)
 	}
 

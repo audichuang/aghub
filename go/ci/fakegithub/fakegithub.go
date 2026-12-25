@@ -93,7 +93,10 @@ func (g *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/audichuang/aghub/archive/HEAD.zip" { // doctor's probe
 			return
 		}
-		if strings.Contains(r.URL.Path, ".git/") { // smart HTTP, for a git that works
+		if len(parts) > 2 && (parts[2] == "info" || strings.HasPrefix(parts[2], "git-")) { // smart HTTP, for a git that works
+			if !strings.HasSuffix(parts[1], ".git") { // served all the same
+				r.URL.Path = strings.Replace(r.URL.Path, "/"+parts[1]+"/", "/"+parts[1]+".git/", 1)
+			}
 			if g.DeadGit != nil && g.DeadGit() {
 				<-r.Context().Done()
 				return

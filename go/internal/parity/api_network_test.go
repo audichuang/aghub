@@ -5,6 +5,7 @@ package parity
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -54,6 +55,9 @@ func TestAPIBlockedNetworks(t *testing.T) {
 		return append(trees, installedTree(s))
 	}
 	want := run("o", network{git: "works", policy: policy{block: apiBlocked}})
+	if slices.Contains(g.asked(), "codeload.github.com") {
+		t.Fatal("the reference was not fetched by git")
+	}
 	if !strings.Contains(want[0], "beta") || !strings.Contains(want[1], "added.txt") {
 		t.Fatal("the reference install is not what was expected:\n", want)
 	}
