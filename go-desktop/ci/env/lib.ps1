@@ -345,7 +345,13 @@ function Front($hwnd) {
     [void][Env.Win]::SetForegroundWindow($hwnd)
     Start-Sleep -Milliseconds 300
     $front = [Env.Win]::GetForegroundWindow()
-    if ($front -ne $hwnd) { Say "     the foreground window is $([Env.Win]::ClassName($front)) '$([Env.Win]::Title($front))'" }
+    if ($front -ne $hwnd) {
+        # Windows Search opens over the ARM image's first desktop; Esc closes it.
+        Say "     the foreground window is $([Env.Win]::ClassName($front)) '$([Env.Win]::Title($front))'"
+        KeyTap 0x1B 800
+        [void][Env.Win]::SetForegroundWindow($hwnd)
+        Start-Sleep -Milliseconds 300
+    }
 }
 # Waits until the tree stops growing, so that the page is loaded.
 function Settle($hwnd) {
@@ -388,8 +394,12 @@ function StartApp([string]$run, [string[]]$arguments = @('-lang', 'zh-Hant'), [s
     Front $app.hwnd
     Settle $app.hwnd
     $skills = TryFind $app.hwnd (T 'skills') 'Button'
-    if ($skills) { Say "     the skills button is at $(Describe (Box $skills))"; Click $skills; Settle $app.hwnd }
-    else { Say '     no skills button in the tree' }
+    if ($skills -and (Box $skills).Right -eq 0) {
+        # Which rectangles come back empty tells the app's from the client's.
+        $tray = UiaRoot ([Env.Win]::FindWindow('Shell_TrayWnd', [NullString]::Value))
+        Say "     UI Automation rectangles: skills button $($skills.Current.BoundingRectangle), app window $((UiaRoot $app.hwnd).Current.BoundingRectangle), taskbar $($tray.Current.BoundingRectangle), offscreen $($skills.Current.IsOffscreen)"
+    }
+    if ($skills) { Click $skills; Settle $app.hwnd }
     Say "     $run client $(ClientSize $app.hwnd), window $(Describe (FrameRect $app.hwnd))"
     $app
 }
