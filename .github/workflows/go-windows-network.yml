@@ -48,6 +48,10 @@ jobs:
             - name: Windows' HTTP stack and PAC scripts
               working-directory: go
               run: go test -count=1 -v -run 'TestWinHTTP|TestPACScript|TestProxyRefusal|TestSystemProxy' ./internal/git
+            - name: Unit tests of these packages
+              if: "!cancelled()"
+              working-directory: go
+              run: go test -count=1 ./internal/git ./internal/plugins ./internal/cli ./internal/api ./internal/update ./internal/testhome ./ci/...
             - name: Fetch the Rust oracle
               shell: bash
               run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
