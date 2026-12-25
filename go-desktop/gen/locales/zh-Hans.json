@@ -18,7 +18,7 @@
 	"routeReleaseDownload": "版本下载",
 	"networkRouteOk": "可连接",
 	"networkRouteFailed": "失败",
-	"skillUncheckableZip": "无法检查：所选的 ZIP 无法使用。重新检查即可另选文件。",
+	"skillUncheckableZip": "无法检查：所选的 ZIP 无法使用。请另选文件。",
 	"unreachedSources": "{{count}} 个来源无法连接",
 	"unreachedSourcesShow": "查看来源",
 	"unreachedSourcesTitle": "无法连接的来源",

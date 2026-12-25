@@ -1266,7 +1266,7 @@
 	"routeReleaseDownload": "Release download",
 	"networkRouteOk": "Reachable",
 	"networkRouteFailed": "Failed",
-	"skillUncheckableZip": "Can't check: the chosen ZIP cannot be used. Check again to choose another file.",
+	"skillUncheckableZip": "Can't check: the chosen ZIP cannot be used. Choose another file.",
 	"unreachedSources": "{{count}} source(s) could not be reached",
 	"unreachedSourcesShow": "Show sources",
 	"unreachedSourcesTitle": "Unreachable sources",
