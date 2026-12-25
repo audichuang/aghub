@@ -253,7 +253,8 @@ Go 版伺服器照 Rust 行為、app 裡看得到的兩個：
 
 ## Windows 實機測出的 MyGo 缺陷（可回報上游，尚未回報）
 
-- **組字中移開焦點**：微軟拼音打 nihao、不選字就點別的欄位，欄位留下 `ni'hao`；Windows 原生文字框留下轉換後的字。
+- **組字中移開焦點**：微軟拼音打 nihao、不選字就點別的欄位，欄位留下 `ni'hao`；Windows 原生文字框留下轉換後的字
+  （實測 `你号`）。現在的 Tauri 版（Edge 引擎）同樣留下 `ni'hao`，所以和今天一樣、和原生控制項不一樣。注音三邊都是 `你好`。
   `ui` 的 `textEdit.blur()` 直接把 preedit 原文送出，app 的回呼拿到焦點變化時已經太晚，沒有幾行能繞的做法。
   最小程式 `ci/upstream/imeblur`（`go test` 不需要輸入法就看得到）。實機比對在 `ci/env/ime.ps1`。
 - **Windows 11 ARM64 原生版的元素座標全是 0**：UI Automation 讀到的視窗矩形正確，裡面每個元素是 0,0,0,0，
