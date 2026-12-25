@@ -48,6 +48,9 @@ type Result struct {
 	HealHash           string // the installed copy's hash, for an entry that records none
 	UpstreamCommitTime string // updateAvailable
 	JudgedCommit       string // the commit this row was judged against
+	// LockStale: up to date by its content, but the lock records another hash, as
+	// an update killed before its lock write leaves it. Whoever writes records it.
+	LockStale bool
 }
 
 // ErrCredentialsUnavailable is why nothing was fetched when Deps.Unavailable.
@@ -121,6 +124,10 @@ func classify(m Entry, p probe) Result {
 		out.Status, out.Current, out.Available = StatusUpdateAvailable, current, available
 	case uncheckable:
 		out.Status, out.Reason = StatusUncheckable, ReasonLocal
+	default:
+		if out.LockStale = !skill.LockHashUnknown(m.StoredHash) && *m.StoredHash != p.raw; out.LockStale {
+			out.HealHash = p.raw
+		}
 	}
 	return out
 }
@@ -324,6 +331,9 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		var fetch *FetchError
 		if errors.As(err, &fetch) && fetch.Auth {
 			return all(StatusUncheckable, ReasonAuth)
+		}
+		if fetch != nil && fetch.DiskFull || diskFull(err) {
+			return all(StatusUncheckable, ReasonDiskFull)
 		}
 		// The rows only say "network"; the way out is in the report.
 		if fetch != nil && fetch.Blocked != nil {

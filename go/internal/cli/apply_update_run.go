@@ -104,16 +104,20 @@ func applyOutdated(c *Context, yes bool) error {
 	}{!yes, c.Scope.Label(), []string{}, []renamed{}, []uncheckable{}, []any{}}
 	judged := map[string]string{}
 	views := checkViews(c, locks, true)
+	full := 0
 	for _, view := range views {
-		switch view.Status {
-		case update.StatusUpdateAvailable:
+		switch {
+		case view.Status == update.StatusUpdateAvailable, view.stale:
 			report.Skills = append(report.Skills, view.Name)
 			if view.judged != "" {
 				judged[view.Name] = view.judged
 			}
-		case update.StatusRenamed:
+		case view.Status == update.StatusRenamed:
 			report.Renamed = append(report.Renamed, renamed{view.Name, *view.NewName})
-		case update.StatusUncheckable:
+		case view.Status == update.StatusUncheckable:
+			if *view.Reason == update.ReasonDiskFull {
+				full++
+			}
 			report.Uncheckable = append(report.Uncheckable, uncheckable{view.Name, *view.Reason})
 		}
 	}
@@ -127,10 +131,21 @@ func applyOutdated(c *Context, yes bool) error {
 		}
 	}
 	scope := c.Scope.Label()
+	// Rust answers "network" and exits 0.
+	finish := func() error {
+		if full == 0 {
+			return nil
+		}
+		c.NoteAnswerOnStdout()
+		return fmt.Errorf("could not check %d skill(s): the disk is full", full)
+	}
 
 	if !yes || len(report.Skills) == 0 {
 		if c.JSON {
-			return output.JSON(c.Stdout, report)
+			if err := output.JSON(c.Stdout, report); err != nil {
+				return err
+			}
+			return finish()
 		}
 		switch {
 		case len(report.Skills) > 0:
@@ -145,7 +160,7 @@ func applyOutdated(c *Context, yes bool) error {
 			fmt.Fprintf(c.Stdout, "No update candidates confirmed (%s scope).\n", scope)
 		}
 		notes()
-		return nil
+		return finish()
 	}
 
 	// Each row is pinned to the commit the check judged: a tip that moved since
@@ -197,5 +212,5 @@ func applyOutdated(c *Context, yes bool) error {
 		c.NoteAnswerOnStdout()
 		return fmt.Errorf("%d skill update(s) failed (see the results above)", failed)
 	}
-	return nil
+	return finish()
 }

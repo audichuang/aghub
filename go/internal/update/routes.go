@@ -68,7 +68,7 @@ func (r *Repository) noteREST(source git.SourceRef, err error) {
 
 // archiveCanHelp: git was stopped by something a plain download gets around.
 func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials, err error) bool {
-	if r.Archive == nil || !strings.HasPrefix(source.URL, "https://") {
+	if r.Archive == nil || !strings.HasPrefix(source.URL, "https://") || diskFull(err) {
 		return false
 	}
 	var local *git.Error

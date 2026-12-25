@@ -224,13 +224,16 @@ func localIdentity(e lock.LocalEntry) identity {
 // every lock it writes, so a busy one leaves them all alone.
 func Heal(results []Result, global, project Identities, root string) error {
 	type fix struct{ hash, oid string }
-	globals, projects := map[string]fix{}, map[string]string{}
+	globals, projects := map[string]fix{}, map[string]fix{}
 	for _, r := range results {
 		switch {
 		case r.Scope == "global" && (r.HealHash != "" || r.HealOID != ""):
 			globals[r.Name] = fix{r.HealHash, r.HealOID}
 		case r.Scope == "project" && r.HealHash != "":
-			projects[r.Name] = r.HealHash
+			projects[r.Name] = fix{hash: r.HealHash}
+			if r.LockStale {
+				projects[r.Name] = fix{r.HealHash, r.JudgedCommit}
+			}
 		}
 	}
 	var scopes []lock.Scope
@@ -272,10 +275,13 @@ func Heal(results []Result, global, project Identities, root string) error {
 		return nil
 	}
 	return lock.ModifyLocal(root, func(l *lock.LocalFile) {
-		for name, hash := range projects {
+		for name, f := range projects {
 			entry, ok := l.Skills[name]
 			if want, known := project[name]; ok && known && want == localIdentity(entry) {
-				entry.ApplyComputedHash(hash)
+				entry.ApplyComputedHash(f.hash)
+				if f.oid != "" {
+					entry.RefCommit = &f.oid
+				}
 				l.Skills[name] = entry
 			}
 		}
