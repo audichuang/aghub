@@ -293,11 +293,11 @@ func TestBlockedNetworks(t *testing.T) {
 			t.Fatal("git recorded no v3:\n", want)
 		}
 		s = g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "fails"})
-		defer s.wipe()
 		succeed(s, sync)
 		if got := installedTree(s); got != want {
 			t.Errorf("install differs from git's\n--- git\n%s\n--- here\n%s", want, got)
 		}
+		s.wipe() // Windows has one real profile: never two sandboxes at once
 		// The old name is a missing ref to git, so it is one here too.
 		other := g.sandbox(t, base, "g", network{git: "fails", policy: policy{block: apiBlocked}})
 		defer other.wipe()
