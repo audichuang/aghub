@@ -94,11 +94,10 @@ func New(client *api.Client, t i18n.Table, selected string, prefs ...*store.Stor
 	}
 	m := &Model{
 		env: page.NewEnv(t, client, file), t: t, api: client, storeErr: err,
-		version:   ui.NewSignal(0),
-		query:     ui.NewSignal(""),
-		selected:  ui.NewSignal(selected),
-		agent:     ui.NewSignal(""),
-		panelMode: ui.NewSignal(""),
+		version:  ui.NewSignal(0),
+		query:    ui.NewSignal(""),
+		selected: ui.NewSignal(selected),
+		agent:    ui.NewSignal(""),
 	}
 	// Only the installed app's window reads the machine's sidecar: a test or a
 	// screenshot, which brings its own preferences, sets the path itself.

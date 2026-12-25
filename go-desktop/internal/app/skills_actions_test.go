@@ -219,6 +219,30 @@ func TestViewSourceAndImportFromIt(t *testing.T) {
 	a.sees(zh.T("importFromThisSource"))
 }
 
+// What fills the panel is the page's own: leaving gives it up, however the page
+// is come back to.
+func TestLeavingClosesThePanel(t *testing.T) {
+	a := openActions(t, nil)
+	a.quiet()
+	a.press("docx")
+	a.press(zh.T("viewSkillSource"))
+	a.press(zh.T("importFromThisSource"))
+	a.sees(zh.T("importFromGitRepository"))
+	leave := func(back string) {
+		a.env.Go("/mcp")
+		a.settle()
+		a.env.Go(back)
+		a.settle()
+	}
+	leave("/skills?source=anthropics%2Fskills")
+	a.sees(zh.T("importFromThisSource"))
+
+	a.press(zh.T("addSkill"))
+	a.press(zh.T("createCustomSkill"))
+	leave("/skills")
+	a.sees(zh.T("deleteSkill"))
+}
+
 func TestViewUnknownSource(t *testing.T) {
 	a := openActions(t, nil)
 	a.env.Go("/skills?source=nobody/nothing")

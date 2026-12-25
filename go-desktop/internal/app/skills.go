@@ -36,8 +36,10 @@ type skillsQueries struct {
 
 // skillsPage is /skills, with ?scope=, and ?skill= or ?source=.
 func (m *Model) skillsPage(r *ui.Route) {
-	// The search and the filters are lost on leaving, as in the React app.
+	// The search, the filters and an open form are lost on leaving, as in the
+	// React app.
 	m.query, m.agent = ui.NewSignal(""), ui.NewSignal("")
+	m.panelMode, m.importing = ui.NewSignal(""), false
 	m.selected = ui.NewSignal(ui.Untrack(func() string { return r.Query("skill") }))
 	ui.Watch(func() string { return r.Query("skill") }, func(name, _ string) { m.selected.Set(name) })
 	m.source = ui.NewSignal(ui.Untrack(func() string { return r.Query("source") }))
