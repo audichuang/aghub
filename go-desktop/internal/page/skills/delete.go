@@ -4,7 +4,6 @@ package skills
 
 import (
 	"context"
-	"path"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -245,7 +244,7 @@ func (d *Dialogs) DeleteLocation(name string, l logic.LocationGroup, projectPath
 				s.Background(kit.SurfaceSecondary), s.Align(s.Stretch), s.NoShrink(true),
 			).Children(func() {
 				kit.Text(place, 11, 16.5, kit.Muted)
-				kit.Text(path.Dir(l.SourcePath), kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Font("monospace"), s.MarginTop(kit.Space1))
+				kit.Text(logic.Dir(l.SourcePath), kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Font("monospace"), s.MarginTop(kit.Space1))
 			})
 		})
 	})

@@ -88,6 +88,7 @@ func (desktop) LogDir() (string, error) { return mygo.App.Path(mygo.PathLogs) }
 
 func (desktop) SavePath(name string) (string, error) {
 	return mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      mygo.FocusedWindow(), // or the dialog can hide behind the app
 		DefaultPath: name,
 		Filters:     []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}},
 	})
