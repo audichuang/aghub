@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/user"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -203,6 +204,8 @@ func (r Report) Text() string {
 	return line + "\n" + output.Table(table) + "\n" + strings.Join(r.Advice, "\n")
 }
 
+var urlQuery = regexp.MustCompile(`(://[^\s?"']*)\?[^\s"']*`)
+
 // Shareable is the report fit to paste into a ticket: no credentials, and
 // neither the user's name nor home directory.
 func (r Report) Shareable() Report {
@@ -220,6 +223,7 @@ func (r Report) Shareable() Report {
 	}
 	scrub := strings.NewReplacer(names...).Replace
 	anonymous := func(address string) string {
+		address, _, _ = strings.Cut(address, "?") // a query may hold a token
 		scheme, rest, ok := strings.Cut(address, "://")
 		if !ok {
 			scheme, rest = "", address
@@ -233,16 +237,17 @@ func (r Report) Shareable() Report {
 		}
 		return scrub(scheme + authority[strings.LastIndexByte(authority, '@')+1:] + path)
 	}
+	free := func(text string) string { return scrub(urlQuery.ReplaceAllString(git.RedactURLUserinfo(text), "$1")) }
 	out := r
 	out.Proxy.URL, out.Proxy.PACURL = anonymous(r.Proxy.URL), anonymous(r.Proxy.PACURL)
 	out.Interceptor = scrub(r.Interceptor)
 	out.Routes = slices.Clone(r.Routes)
 	for i := range out.Routes {
-		out.Routes[i].Detail = scrub(git.RedactURLUserinfo(out.Routes[i].Detail))
+		out.Routes[i].Detail = free(out.Routes[i].Detail)
 	}
 	out.Advice = make([]string, len(r.Advice))
 	for i, line := range r.Advice {
-		out.Advice[i] = scrub(git.RedactURLUserinfo(line))
+		out.Advice[i] = free(line)
 	}
 	return out
 }
