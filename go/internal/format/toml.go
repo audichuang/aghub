@@ -29,14 +29,15 @@ func tables(v any) (out []map[string]any, ok bool) {
 // EncodeTOML is toml::to_string_pretty, or toml::to_string when not pretty
 // (they differ only in how arrays are laid out).
 func EncodeTOML(root map[string]any, pretty bool) string {
-	w := &tomlWriter{pretty: pretty}
+	w := &tomlWriter{pretty: pretty, newline: "\n"}
 	w.table(nil, root, false)
 	return w.String()
 }
 
 type tomlWriter struct {
 	strings.Builder
-	pretty bool
+	pretty  bool
+	newline string // ends every line, but not those inside a value
 }
 
 func (w *tomlWriter) table(path []string, t map[string]any, element bool) {
@@ -51,18 +52,18 @@ func (w *tomlWriter) table(path []string, t map[string]any, element bool) {
 	}
 	if len(path) > 0 && (element || len(values) > 0 || len(children) == 0) {
 		if w.Len() > 0 {
-			w.WriteByte('\n')
+			w.WriteString(w.newline)
 		}
 		if element {
-			fmt.Fprintf(w, "[[%s]]\n", strings.Join(path, "."))
+			fmt.Fprintf(w, "[[%s]]%s", strings.Join(path, "."), w.newline)
 		} else {
-			fmt.Fprintf(w, "[%s]\n", strings.Join(path, "."))
+			fmt.Fprintf(w, "[%s]%s", strings.Join(path, "."), w.newline)
 		}
 	}
 	for _, k := range values {
 		w.WriteString(tomlKey(k) + " = ")
 		w.value(t[k])
-		w.WriteByte('\n')
+		w.WriteString(w.newline)
 	}
 	for _, k := range children {
 		sub := append(slices.Clone(path), tomlKey(k))

@@ -37,8 +37,18 @@ func Parse(d *agents.Dialect, content string) ([]model.McpServer, error) {
 }
 
 // Serialize renders servers into the current document ("" when there is no
-// file), keeping what the Rust writer of the dialect keeps.
+// file). Only the entries that change are written anew; what the Rust writer
+// drops of the rest (comments, blank lines, key order, spelling) stays.
 func Serialize(d *agents.Dialect, servers []model.McpServer, original string) (string, error) {
+	rewritten, err := rewrite(d, servers, original)
+	if err != nil {
+		return "", err
+	}
+	return keepRest(d, servers, original, rewritten), nil
+}
+
+// rewrite is the Rust writer of the dialect.
+func rewrite(d *agents.Dialect, servers []model.McpServer, original string) (string, error) {
 	switch d.Format {
 	case agents.JSONMap:
 		return serializeJSONMap(d, servers, original)
