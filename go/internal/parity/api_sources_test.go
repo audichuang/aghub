@@ -63,7 +63,7 @@ func apiFlow(t *testing.T, seed func(*sandbox), rewrite map[string]string, calls
 			answer.body = strings.ReplaceAll(answer.body, `"current_branch":"main"`, `"current_branch":""`)
 			// Each side writes at its own instant.
 			tree := installTimes.ReplaceAllString(timestamps.ReplaceAllString(s.writeTree(), `"$1":X`), `"installedAt":X`)
-			tree = strings.ReplaceAll(tree, `\n      "ref": "main",`, "")
+			tree = strings.ReplaceAll(tree, treeBreak+`      "ref": "main",`, "")
 			out = append(out, step{answer, tree})
 		}
 		s.wipe()

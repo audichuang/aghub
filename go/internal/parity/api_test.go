@@ -267,13 +267,18 @@ func runAPICase(t *testing.T, c apiCase) {
 	// whole case before the other is seeded.
 	type step struct {
 		answer apiAnswer
-		tree   string
+		tree   trees
 	}
 	run := func(name, bin, as string) []step {
 		x := start(name, bin, as)
 		var out []step
+		files := func() string { return timestamp.ReplaceAllString(x.s.writeTree(), "<TIME>") }
+		before := files()
 		for _, call := range c.calls {
-			out = append(out, step{ask(t, x.s, x.url, call), timestamp.ReplaceAllString(x.s.writeTree(), "<TIME>")})
+			answer := ask(t, x.s, x.url, call)
+			after := files()
+			out = append(out, step{answer, trees{before, after}})
+			before = after
 		}
 		x.s.wipe()
 		return out
@@ -287,8 +292,8 @@ func runAPICase(t *testing.T, c apiCase) {
 			t.Errorf("call %d %s %s %v:\n--- oracle %d\n%s\n%s\n--- go %d\n%s\n%s", i, call.request, clip(call.body), call.header,
 				w.status, w.header, clip(w.body), g.status, g.header, clip(g.body))
 		}
-		if got[i].tree != want[i].tree {
-			t.Fatalf("call %d %s: files differ\n%s", i, call.request, lineDiff(want[i].tree, got[i].tree))
+		if diff := treeDiff(call.request, want[i].tree, got[i].tree); diff != "" {
+			t.Fatalf("call %d %s: files differ\n%s", i, call.request, diff)
 		}
 	}
 	if os.Getenv("PDUMP") != "" {
