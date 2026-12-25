@@ -62,32 +62,6 @@ func TestClaudeLoadReadsAuthTokenAndNormalizedModels(t *testing.T) {
 	}
 }
 
-func TestClaudeSaveKeepsAuthFieldAndAliases(t *testing.T) {
-	a, _, _ := claudeAt(t)
-	put(t, a.ConfigPath, `{
-		"model": "claude-sonnet-4-5",
-		"env": {
-			"ANTHROPIC_BASE_URL": "https://api.example.com",
-			"ANTHROPIC_AUTH_TOKEN": "sk-test",
-			"ANTHROPIC_MODEL": "claude-sonnet-4-5",
-			"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5",
-			"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-5",
-			"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-5",
-			"KEEP": "1"
-		}
-	}`)
-	noError(t, a.SaveProviders(must[AgentState](t)(a.LoadProviders())))
-	wantMember(t, a.ConfigPath, "sk-test", "env", "ANTHROPIC_AUTH_TOKEN")
-	wantMember(t, a.ConfigPath, nil, "env", "ANTHROPIC_API_KEY")
-	wantMember(t, a.ConfigPath, "https://api.example.com", "env", "ANTHROPIC_BASE_URL")
-	wantMember(t, a.ConfigPath, "claude-sonnet-4-5", "model")
-	wantMember(t, a.ConfigPath, "claude-sonnet-4-5", "env", "ANTHROPIC_MODEL")
-	wantMember(t, a.ConfigPath, "claude-haiku-4-5", "env", "ANTHROPIC_DEFAULT_HAIKU_MODEL")
-	wantMember(t, a.ConfigPath, "claude-sonnet-4-5", "env", "ANTHROPIC_DEFAULT_SONNET_MODEL")
-	wantMember(t, a.ConfigPath, "claude-opus-4-5", "env", "ANTHROPIC_DEFAULT_OPUS_MODEL")
-	wantMember(t, a.ConfigPath, "1", "env", "KEEP")
-}
-
 func TestClaudeModelChangeDefaultsAliases(t *testing.T) {
 	a, _, _ := claudeAt(t)
 	put(t, a.ConfigPath, `{

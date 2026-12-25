@@ -7,6 +7,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Claude Code keeps one provider in the "env" object of settings.json, so the
@@ -237,6 +238,11 @@ func (a Claude) SaveConfigState(state ClaudeConfig) error {
 
 // ClearProviderConfig removes every override, back to the official login.
 func (a Claude) ClearProviderConfig() error {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return err
+	}
+	defer held.Release()
 	config, err := a.read()
 	if err != nil {
 		return err
@@ -339,6 +345,11 @@ func (a Claude) ActiveProviderID(store Store) (string, error) {
 
 // AddBinding binds a provider and, if setActive, writes it to settings.json.
 func (a Claude) AddBinding(store Store, provider Provider, apiKey string, setActive bool) (AgentBinding, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	defer held.Release()
 	var model *string
 	if len(provider.Models) > 0 {
 		model = &provider.Models[0]
@@ -358,6 +369,11 @@ func (a Claude) AddBinding(store Store, provider Provider, apiKey string, setAct
 
 // SetActiveBinding switches settings.json to a binding.
 func (a Claude) SetActiveBinding(store Store, bindingID string) (AgentState, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentState{}, err
+	}
+	defer held.Release()
 	if bindingID == OfficialLoginProviderID {
 		if err := a.ClearProviderConfig(); err != nil {
 			return AgentState{}, err
@@ -391,6 +407,11 @@ func (a Claude) SetActiveBinding(store Store, bindingID string) (AgentState, err
 
 // RemoveBinding unbinds, clearing settings.json if the binding was in effect.
 func (a Claude) RemoveBinding(store Store, bindingID string) (AgentBinding, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	defer held.Release()
 	rows, err := store.Bindings(claudeID)
 	if err != nil {
 		return AgentBinding{}, err
@@ -564,28 +585,4 @@ func (a Claude) LoadProviders() (AgentState, error) {
 		state.DefaultModel = Model(*c.Model)
 	}
 	return state, nil
-}
-
-// SaveProviders writes the first provider and the default model.
-func (a Claude) SaveProviders(state AgentState) error {
-	if err := state.Validate(claudeID, a.Capabilities()); err != nil {
-		return err
-	}
-	current, err := a.ConfigState()
-	if err != nil {
-		return err
-	}
-	var next ClaudeConfig
-	if len(state.Providers) > 0 {
-		p := state.Providers[0]
-		next.APIBaseURL = p.APIBaseURL
-		if p.Credential.Type == EnvVarCredential {
-			// The state has no key, so an env-backed one is kept.
-			next.APIKey, next.APIKeyEnvName = current.APIKey, ptr(p.Credential.Name)
-		}
-	}
-	if state.DefaultModel != nil {
-		next.Model = ptr(state.DefaultModel.ModelID)
-	}
-	return a.SaveConfigState(next)
 }

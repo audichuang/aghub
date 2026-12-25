@@ -14,6 +14,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/plugins"
 	"github.com/audichuang/aghub/go/internal/skill"
@@ -74,6 +75,9 @@ func scopeName(s string) string {
 // paths.
 func (r *request) pluginFailure(status int, code, message string, cause error) error {
 	r.server.logf("%s: %v", message, cause)
+	if errors.As(cause, new(*model.Error)) {
+		return cause // the mutation lock, which names no path
+	}
 	return fail(status, code, message)
 }
 

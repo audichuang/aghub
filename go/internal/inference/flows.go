@@ -3,6 +3,8 @@ package inference
 import (
 	"errors"
 	"strings"
+
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // The multi-step flows the HTTP routes run: matching an agent's entry to the
@@ -101,6 +103,11 @@ func resync(
 
 // Resync rewrites OpenCode's entry from the inventory.
 func (a OpenCode) Resync(store Store, id string) (AgentBinding, Provider, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, Provider{}, err
+	}
+	defer held.Release()
 	inventory, err := a.Inventory(store)
 	if err != nil {
 		return AgentBinding{}, Provider{}, err
@@ -114,6 +121,11 @@ func (a OpenCode) Resync(store Store, id string) (AgentBinding, Provider, error)
 
 // Resync rewrites Codex's entry from the inventory.
 func (a Codex) Resync(store Store, id string) (AgentBinding, Provider, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, Provider{}, err
+	}
+	defer held.Release()
 	inventory, err := store.Keyed()
 	if err != nil {
 		return AgentBinding{}, Provider{}, err
@@ -126,9 +138,29 @@ func (a Codex) Resync(store Store, id string) (AgentBinding, Provider, error) {
 		func(id string) (string, bool, error) { return a.APIKey(store, id) }, a.AddProvider)
 }
 
+// BindAndActivate adds a provider of the inventory and selects it.
+func (a Codex) BindAndActivate(store Store, provider Provider, apiKey string) (AgentBinding, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	defer held.Release()
+	b, err := a.AddInventoryProvider(store, provider, apiKey)
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	_, err = a.SetActiveProvider(store, b.ID)
+	return b, err
+}
+
 // RekeyAndActivate stores a new key for the provider behind a binding, if one is
 // given, and makes the binding the active one.
 func (a Claude) RekeyAndActivate(store Store, bindingID string, key *string) error {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return err
+	}
+	defer held.Release()
 	if key != nil {
 		row, err := store.Binding(claudeID, bindingID)
 		if err != nil {
@@ -142,7 +174,7 @@ func (a Claude) RekeyAndActivate(store Store, bindingID string, key *string) err
 			return err
 		}
 	}
-	_, err := a.SetActiveBinding(store, bindingID)
+	_, err = a.SetActiveBinding(store, bindingID)
 	return err
 }
 
@@ -150,6 +182,11 @@ func (a Claude) RekeyAndActivate(store Store, bindingID string, key *string) err
 // binding is active, writes it to settings.json again. The provider is returned
 // with ErrNoStoredKey.
 func (a Claude) ResyncBinding(store Store, bindingID string) (AgentBinding, Provider, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, Provider{}, err
+	}
+	defer held.Release()
 	var none AgentBinding
 	row, err := store.Binding(claudeID, bindingID)
 	if err != nil {

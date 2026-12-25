@@ -9,6 +9,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/batch"
 	"github.com/audichuang/aghub/go/internal/format"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 func (m *Manager) unsupported(operation, resource string) error {
@@ -79,7 +80,7 @@ func scopeDebug(scope model.ResourceScope) string {
 func (m *Manager) mutate(check func([]model.McpServer) error,
 	change func([]model.McpServer) ([]model.McpServer, error)) error {
 	if m.MCPPath() != "" {
-		guard, err := m.lock("MCP write")
+		guard, err := lock.AcquireConfig("MCP write", m.Root)
 		if err != nil {
 			return err
 		}

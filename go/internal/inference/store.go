@@ -9,24 +9,22 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Store is the inventory under one app data directory. Every method opens its
-// own connection, so nothing else pays for the database.
+// own connection, so nothing else pays for the database. A write holds the
+// mutation lock over its keyring and row steps: another process may write back
+// the whole row it read, or undo a key in a rollback.
 type Store struct {
 	Dir         string
 	Credentials CredentialStore
 	Warn        io.Writer // warnings and, if Verbose, the SQL trace; nil discards them
 	Verbose     bool
 }
-
-// Serializes the keyring + row sequences in this process, so one rollback cannot
-// undo another's committed key. Across processes it is a known limitation.
-var credentialLock sync.Mutex
 
 const selectProvider = "SELECT id, latin_name, display_name, format, api_base_url, preset, masked_api_key FROM inference_providers"
 
@@ -275,8 +273,11 @@ func (s Store) Create(in Input) (Provider, error) {
 		return Provider{}, err
 	}
 
-	credentialLock.Lock()
-	defer credentialLock.Unlock()
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return Provider{}, err
+	}
+	defer held.Release()
 	db, err := s.open()
 	if err != nil {
 		return Provider{}, err
@@ -320,8 +321,11 @@ func (s Store) Update(id string, patch Patch) (Provider, error) {
 		}
 	}
 
-	credentialLock.Lock()
-	defer credentialLock.Unlock()
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return Provider{}, err
+	}
+	defer held.Release()
 	db, err := s.open()
 	if err != nil {
 		return Provider{}, err
@@ -403,8 +407,11 @@ func (s Store) restoreKey(id, previous string, had bool) {
 // Delete removes the row and its key. It does NOT touch agent configs that
 // refer to the provider; the caller has to remove those first.
 func (s Store) Delete(id string) (Provider, error) {
-	credentialLock.Lock()
-	defer credentialLock.Unlock()
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return Provider{}, err
+	}
+	defer held.Release()
 	db, err := s.open()
 	if err != nil {
 		return Provider{}, err
@@ -445,8 +452,11 @@ func (s Store) SetAPIKey(id, key string) error {
 	if err := ensureAPIKey(key); err != nil {
 		return err
 	}
-	credentialLock.Lock()
-	defer credentialLock.Unlock()
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return err
+	}
+	defer held.Release()
 	db, err := s.open()
 	if err != nil {
 		return err
@@ -471,8 +481,11 @@ func (s Store) SetAPIKey(id, key string) error {
 
 // DeleteAPIKey removes the key of an existing provider and keeps the provider.
 func (s Store) DeleteAPIKey(id string) error {
-	credentialLock.Lock()
-	defer credentialLock.Unlock()
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return err
+	}
+	defer held.Release()
 	db, err := s.open()
 	if err != nil {
 		return err

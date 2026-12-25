@@ -13,6 +13,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // DefaultTimeout bounds the wait for other processes, one deadline for all scopes.
@@ -168,6 +171,49 @@ func Acquire(op string, scopes ...Scope) (*Guard, error) {
 
 // AcquireTimeout is Acquire with an explicit bound on the wait.
 func AcquireTimeout(op string, timeout time.Duration, scopes ...Scope) (*Guard, error) {
+	return acquire(op, timeout, Warnf, scopes)
+}
+
+// AcquireOptional is Acquire for a write that goes on without the lock where no
+// lock file can be made: only a busy lock is an error, and nothing is warned of.
+func AcquireOptional(op string, scopes ...Scope) (*Guard, error) {
+	guard, err := acquire(op, DefaultTimeout, func(string, ...any) {}, scopes)
+	if err != nil && IOError(err).Kind != KindWouldBlock {
+		return &Guard{released: true}, nil
+	}
+	return guard, err
+}
+
+// AcquireConfig is Acquire for a write of an agent's own config file, or of the
+// providers behind it, in the project at root or globally if that is "". A
+// project root can be $HOME, where a project write is the global file, so a
+// global write takes both. A failure is one a surface can show.
+func AcquireConfig(op, root string) (*Guard, error) {
+	scopes := []Scope{Project(root)}
+	if root == "" {
+		scopes = []Scope{Global}
+		if home := paths.Home(); home != "" {
+			scopes = append(scopes, Project(home))
+		}
+	}
+	guard, err := Acquire(op, scopes...)
+	if err != nil {
+		return nil, Coded(err)
+	}
+	return guard, nil
+}
+
+// Coded is err with its wire code: a busy lock is the one retryable failure.
+func Coded(err error) error {
+	e := IOError(err)
+	code := model.CodeIO
+	if e.Kind == KindWouldBlock {
+		code = model.CodeMutationLockBusy
+	}
+	return &model.Error{Code: code, Message: "IO error: " + e.Msg}
+}
+
+func acquire(op string, timeout time.Duration, warnf func(string, ...any), scopes []Scope) (*Guard, error) {
 	if me := goroutineID(); owner.Load() != me {
 		process.Lock()
 		owner.Store(me)
@@ -189,7 +235,7 @@ func AcquireTimeout(op string, timeout time.Duration, scopes ...Scope) (*Guard, 
 		err := checkOrder(r, op)
 		var file *os.File
 		if err == nil {
-			file, err = lockFile(r.path, op, deadline)
+			file, err = lockFile(r.path, op, deadline, warnf)
 		}
 		if err != nil {
 			release()
@@ -233,9 +279,9 @@ func release() {
 
 // lockFile opens path and takes its OS lock before deadline. Every failure is an
 // error: there is no "proceed unlocked".
-func lockFile(path, op string, deadline time.Time) (*os.File, error) {
+func lockFile(path, op string, deadline time.Time, warnf func(string, ...any)) (*os.File, error) {
 	unavailable := func(detail string, err error) error {
-		Warnf("skill mutation lock unavailable for '%s' at '%s': %s: %v", op, path, detail, IOError(err))
+		warnf("skill mutation lock unavailable for '%s' at '%s': %s: %v", op, path, detail, IOError(err))
 		return &Error{Kind: KindOther, err: err, Msg: fmt.Sprintf("the skill mutation lock could not be acquired, "+
 			"so '%s' was refused rather than run without protecting concurrent aghub processes; "+
 			"check that aghub's state directory is writable and supports file locking", op)}
@@ -259,7 +305,7 @@ func lockFile(path, op string, deadline time.Time) (*os.File, error) {
 		}
 		if !time.Now().Before(deadline) {
 			file.Close()
-			Warnf("skill mutation lock held, '%s' gave up on '%s'", op, path)
+			warnf("skill mutation lock held, '%s' gave up on '%s'", op, path)
 			return nil, &Error{Kind: KindWouldBlock, Msg: fmt.Sprintf("another aghub mutation is still in progress, "+
 				"so '%s' timed out waiting for the skill mutation lock; retry once it finishes", op)}
 		}
