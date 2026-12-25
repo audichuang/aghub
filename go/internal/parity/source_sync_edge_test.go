@@ -77,7 +77,7 @@ func TestSourceSyncBrokenState(t *testing.T) {
 			run("source accept-rename older newer -g --yes --json"),
 		}})
 	}
-	cases = append(cases, skillWriteCase{name: "old master cannot be emptied", unixOnly: true,
+	cases = append(cases, skillWriteCase{name: "old master cannot be emptied",
 		fixture: all(git, installed, skillReadOnly("home/.aghub/older", 0o500)), steps: []skillStep{
 			run("source accept-rename older newer -g --yes --json"),
 		}})

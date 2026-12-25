@@ -91,12 +91,19 @@ func writeEnabled(on []string) error {
 		}
 		// The link leads where nothing can be written: replace it, as Rust does.
 	}
-	if info, err := os.Stat(path); err == nil {
+	info, statErr := os.Stat(path)
+	if statErr == nil {
 		if err := os.Chmod(path+".tmp", info.Mode().Perm()); err != nil {
 			return err
 		}
 	}
-	return os.Rename(path+".tmp", path)
+	err = os.Rename(path+".tmp", path)
+	if err != nil && statErr == nil {
+		// Windows refuses to rename over a read-only file. A read-only leftover
+		// would then fail every later write, which Rust's does not.
+		os.Chmod(path+".tmp", info.Mode().Perm()|0o200)
+	}
+	return err
 }
 
 func agentsList(c *Context, _ []string) error {

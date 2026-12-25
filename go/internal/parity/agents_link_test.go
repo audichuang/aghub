@@ -96,7 +96,8 @@ func TestAgentsFileReadOnlyTarget(t *testing.T) {
 			if got != want || got.code != 0 || text != rustText {
 				t.Errorf("got %+v %q\nwant %+v %q", got, text, want, rustText)
 			}
-			if kept := dirMode == 0o700; !rustLink.IsRegular() || kept != (link&os.ModeSymlink != 0) || !kept && link&0o222 != 0 || target&0o222 != 0 {
+			// Windows cannot rename over a read-only file, so the link goes there too.
+			if kept := dirMode == 0o700 && runtime.GOOS != "windows"; !rustLink.IsRegular() || kept != (link&os.ModeSymlink != 0) || !kept && link&0o222 != 0 || target&0o222 != 0 {
 				t.Errorf("modes: go %v and %v, rust %v", link, target, rustLink)
 			}
 		})
@@ -143,6 +144,16 @@ func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 	for name, mode := range map[string]os.FileMode{"symlinked": 0o600, "private": 0o600, "read only": 0o444} {
 		t.Run(name, func(t *testing.T) {
 			linked := name == "symlinked"
+			if runtime.GOOS == "windows" && name == "read only" {
+				// Neither build can rename over a read-only file, and what is
+				// left behind must not stop the next write.
+				checkWrite(t, skillWriteCase{fixture: all(put("app/agents.json", old), skillReadOnly("app/agents.json", mode)), steps: []skillStep{
+					run("agents enable codex --json"),
+					change(skillReadOnly("app/agents.json", 0o644)),
+					run("agents enable codex --json"),
+				}})
+				return
+			}
 			base := tempBase(t)
 			one := func(name, bin string) (result, os.FileInfo, string) {
 				s := newSandbox(t, base, name)

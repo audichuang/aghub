@@ -76,7 +76,8 @@ func TestUpdateSettingsReadOnlyTarget(t *testing.T) {
 				t.Errorf("settings.json: %s %v", text, err)
 			}
 			info, err := os.Lstat(link)
-			if kept := dirMode == 0o700; err != nil || kept != (info.Mode()&os.ModeSymlink != 0) {
+			// Windows cannot rename over a read-only file, so the link goes there.
+			if kept := dirMode == 0o700 && runtime.GOOS != "windows"; err != nil || kept != (info.Mode()&os.ModeSymlink != 0) {
 				t.Errorf("settings.json: %v %v", info.Mode(), err)
 			}
 			if info, err := os.Stat(link); err != nil || info.Mode().Perm()&0o222 != 0 {

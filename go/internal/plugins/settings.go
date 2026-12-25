@@ -110,6 +110,10 @@ func (s Settings) save(path string) error {
 	if err := atomicfile.Replace(path, text, info, 0o666, nil); err != nil {
 		return wrap(osError(err), "Failed to replace settings at %s", path)
 	}
+	if info != nil {
+		// On Windows Replace copied the attributes of the link, not the target.
+		os.Chmod(path, info.Mode().Perm())
+	}
 	return nil
 }
 

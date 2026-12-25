@@ -122,7 +122,8 @@ func checkPluginWrite(t *testing.T, c writeCase) {
 			settingsFile(c.settings)(s)
 		}
 		if c.linked {
-			path, target := filepath.Join(s.Home, ".claude", "settings.json"), filepath.Join(s.Root, "dotfiles.json")
+			// In the home: on Windows the sandbox root is on another drive.
+			path, target := filepath.Join(s.Home, ".claude", "settings.json"), filepath.Join(s.Home, "dotfiles.json")
 			if err := os.Rename(path, target); err != nil {
 				t.Fatal(err)
 			}

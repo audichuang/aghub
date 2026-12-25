@@ -487,7 +487,8 @@ func TestPlannedPartial(t *testing.T) {
 	testhome.Restrict(t, filepath.Dir(dir), 0o555)
 	resp := remove(t, r, "partial", everyone(model.Claude))
 	row := resp.Rows[0]
-	if row.verdict.kind != verdictPartial || !row.executed || !slices.Equal(row.skipped, []string{dir}) || row.Err == nil {
+	// The planned path keeps the descriptor's "/", on Windows too.
+	if row.verdict.kind != verdictPartial || !row.executed || len(row.skipped) != 1 || filepath.Clean(row.skipped[0]) != dir || row.Err == nil {
 		t.Errorf("%+v", row)
 	}
 	if !there(dir) || there(filepath.Join(dir, "SKILL.md")) || !slices.Equal(resp.prune.Pruned, []string{"partial"}) ||
