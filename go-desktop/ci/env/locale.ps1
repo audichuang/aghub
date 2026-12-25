@@ -1,7 +1,5 @@
 # A system in Traditional Chinese and no -lang: the interface, the tray menu,
 # dates, the font of untagged Chinese, and the system's folder and save dialogs.
-# Run after ime.ps1, which installs zh-TW and leaves Bopomofo as the input
-# method a zh-TW user has.
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
 . "$PSScriptRoot/lib.ps1"
 StartSuite 'locale'
@@ -10,6 +8,11 @@ StartStub
 # The display language of a user takes effect at the next sign-in, which a
 # runner cannot do: processes started from now on read these.
 Scenario 'make the system Traditional Chinese' {
+    if (Get-Command Install-Language -ErrorAction SilentlyContinue) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Install-Language zh-TW | Out-Null
+        Say "     Install-Language zh-TW took $([int]$clock.Elapsed.TotalSeconds) s"
+    }
     WinPS 'Set-WinUILanguageOverride -Language zh-TW; Set-Culture zh-TW; $l = New-WinUserLanguageList zh-Hant-TW; $l.Add("en-US"); Set-WinUserLanguageList $l -Force'
     $desktop = 'HKCU:\Control Panel\Desktop'
     Set-ItemProperty $desktop PreferredUILanguages -Type MultiString -Value @('zh-TW')

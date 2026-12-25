@@ -59,13 +59,13 @@ jobs:
         name: ${{ matrix.suite }} (${{ matrix.os }})
         needs: build
         runs-on: ${{ matrix.os }}
-        # Installing a display language alone takes twenty minutes and more.
-        timeout-minutes: 80
+        # locale installs a display language, which alone takes up to 45 minutes.
+        timeout-minutes: ${{ matrix.suite == 'locale' && 90 || 40 }}
         strategy:
             fail-fast: false
             matrix:
                 os: [windows-2025, windows-2022, windows-11-arm]
-                suite: [chinese, a11y, display, lifecycle]
+                suite: [ime, locale, a11y, display, lifecycle]
         defaults:
             run:
                 working-directory: go-desktop
@@ -80,17 +80,7 @@ jobs:
               run: |
                   $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
                   "BIN=bin/$arch" >> $env:GITHUB_ENV
-            - name: Chinese input
-              if: matrix.suite == 'chinese'
-              timeout-minutes: 60
-              run: ./ci/env/ime.ps1 -Bin $env:BIN -Out out/ime
-            - name: A system in Traditional Chinese
-              if: matrix.suite == 'chinese' && !cancelled()
-              timeout-minutes: 12
-              run: ./ci/env/locale.ps1 -Bin $env:BIN -Out out/locale
             - name: ${{ matrix.suite }}
-              if: matrix.suite != 'chinese'
-              timeout-minutes: 30
               run: ./ci/env/${{ matrix.suite }}.ps1 -Bin $env:BIN -Out out
             - uses: actions/upload-artifact@v7
               if: always()

@@ -289,15 +289,12 @@ function MultiLineCases($ime, [string]$approach, [string]$id) {
 StartStub
 Scenario 'install the Chinese input methods' {
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    # The input methods only: the display language takes most of an hour and is
+    # locale.ps1's.
     foreach ($lang in 'zh-TW', 'zh-CN') {
         try {
-            # The display language too, which locale.ps1 needs, only for zh-TW:
-            # it takes over ten minutes a language.
-            if ($lang -eq 'zh-TW' -and (Get-Command Install-Language -ErrorAction SilentlyContinue)) { Install-Language $lang | Out-Null; Say "     Install-Language $lang done" }
-            else {
-                Get-WindowsCapability -Online -Name "Language.*~~~$lang~*" | Where-Object Name -Match 'Basic' |
-                    ForEach-Object { Add-WindowsCapability -Online -Name $_.Name | Out-Null; Say "     added $($_.Name)" }
-            }
+            Get-WindowsCapability -Online -Name "Language.*~~~$lang~*" | Where-Object Name -Match 'Basic' |
+                ForEach-Object { Add-WindowsCapability -Online -Name $_.Name | Out-Null; Say "     added $($_.Name)" }
         }
         catch { Say "     installing $lang failed: $($_.Exception.Message)" }
     }
