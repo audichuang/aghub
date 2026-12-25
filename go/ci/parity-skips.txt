@@ -101,6 +101,9 @@ windows internal/api TestMarketRefreshTimesOut # the fake claude is a shell scri
 #
 # windows-nosymlink: the standard user without Developer Mode. These need a file
 # link, or a link the test cannot replace with a junction.
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_exists # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_missing # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_read_only # needs a file symlink
 windows-nosymlink internal/parity TestInferenceDelete/symlinked_configs # needs a file symlink
 windows-nosymlink internal/parity TestSkillUpdates/linked_manifest_stays_a_link # needs a file symlink
 windows-nosymlink internal/parity TestWriteScenarios/sub-agent_behind_a_link # needs a file symlink

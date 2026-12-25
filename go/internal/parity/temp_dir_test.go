@@ -3,6 +3,7 @@ package parity
 import (
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -23,7 +24,12 @@ func TestNoTempDir(t *testing.T) {
 				s.Vars[key] = filepath.Join(s.Root, "missing")
 			}
 			r := s.exec(bin, line(command)...)
-			r.stdout, r.stderr = random.ReplaceAllString(s.normalize(r.stdout), ".tmp*"), random.ReplaceAllString(s.normalize(r.stderr), ".tmp*")
+			clean := func(out string) string {
+				// The message quotes the path, and JSON the message.
+				out = strings.ReplaceAll(out, strings.ReplaceAll(s.Root, `\`, `\\\\`), "<ROOT>")
+				return random.ReplaceAllString(s.normalize(out), ".tmp*")
+			}
+			r.stdout, r.stderr = clean(r.stdout), clean(r.stderr)
 			seen[i] = r
 		}
 		if seen[0] != seen[1] || seen[1].code == 0 {

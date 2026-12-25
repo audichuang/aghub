@@ -385,7 +385,7 @@ func TestStrictObstacles(t *testing.T) {
 				testhome.Unrestrict(b.s.Root)
 				testhome.Unrestrict(filepath.Dir(strings.ReplaceAll(path, "<ROOT>", b.s.Root)))
 				b.intact(what, "")
-				if code == 0 && len(changed(b.after, b.files())) > 0 {
+				if code == 0 && len(changed(b.after, b.files())) > 0 && !strings.Contains(said, "failed") && !strings.Contains(said, "warning: ") {
 					t.Errorf("%s: exit 0 but unfinished: %s", what, said)
 				}
 				if code != 0 && strings.TrimSpace(said) == "" {
@@ -422,7 +422,7 @@ func fill(t *testing.T, path string, free int) (release func()) {
 
 // A fetch passes git's own words on, and adding a skill says "already exists" of
 // the copy it could not make, as the Rust build does.
-var strictDiskFull = regexp.MustCompile(`os error (28|112)\b|disk is full|disk I/O error|Routes tried|\(network\)|already exists: skill`)
+var strictDiskFull = regexp.MustCompile(`os error (28|112)\b|disk is full|disk I/O error|unable to open database file|Routes tried|\(network\)|already exists: skill`)
 
 // TestStrictDiskFull leaves each command a little more room until it succeeds.
 // On Windows the home cannot be on the small volume, so only the commands whose

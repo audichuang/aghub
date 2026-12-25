@@ -256,7 +256,8 @@ func (s *sandbox) symlink(target, link string) {
 		if !filepath.IsAbs(absolute) {
 			absolute = filepath.Join(filepath.Dir(link), absolute)
 		}
-		if info, statErr := os.Stat(absolute); errors.Is(statErr, fs.ErrNotExist) || statErr == nil && info.IsDir() {
+		info, statErr := os.Stat(absolute)
+		if statErr == nil && info.IsDir() || errors.Is(statErr, fs.ErrNotExist) && filepath.Ext(absolute) == "" {
 			s.junction(absolute, filepath.FromSlash(link))
 			return
 		}

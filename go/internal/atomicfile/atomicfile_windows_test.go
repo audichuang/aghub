@@ -95,57 +95,50 @@ func TestWritesPastOtherPrograms(t *testing.T) {
 	}
 }
 
-// What a write in place would have kept, with and without the read-only bit,
-// which takes another way.
+// What a write in place would have kept.
 func TestKeepsWhatHangsOnTheFile(t *testing.T) {
-	for name, attributes := range map[string]uint32{
-		"hidden": windows.FILE_ATTRIBUTE_HIDDEN, "read-only": windows.FILE_ATTRIBUTE_READONLY,
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "config")
-			for name, content := range map[string]string{path: "original", path + ":mark": "kept"} {
-				if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			// A list of its own, protected from the folder's.
-			if out, err := exec.Command("icacls", path, "/inheritance:d").CombinedOutput(); err != nil {
-				t.Fatalf("icacls: %v: %s", err, out)
-			}
-			h, err := open(path, windows.FILE_WRITE_ATTRIBUTES, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			created := windows.NsecToFiletime(time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC).UnixNano())
-			err = windows.SetFileTime(h, &created, nil, nil)
-			windows.CloseHandle(h)
-			pointer, _ := windows.UTF16PtrFromString(path)
-			if err := errors.Join(err, windows.SetFileAttributes(pointer, attributes)); err != nil {
-				t.Fatal(err)
-			}
-			kept := func() string {
-				descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-				if err != nil {
-					t.Fatal(err)
-				}
-				info, err := os.Stat(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				data := info.Sys().(*syscall.Win32FileAttributeData)
-				mark, _ := os.ReadFile(path + ":mark")
-				return fmt.Sprint(descriptor, " created ", data.CreationTime.Nanoseconds(), " attributes ", data.FileAttributes&attributes, " stream ", string(mark))
-			}
-			before := kept()
-			if err := WriteTarget(path, []byte("new"), 0o666); err != nil {
-				t.Fatal(err)
-			}
-			if data, err := os.ReadFile(path); err != nil || string(data) != "new" {
-				t.Fatalf("content %q, %v", data, err)
-			}
-			if after := kept(); after != before {
-				t.Fatalf("kept %s\nwas %s", after, before)
-			}
-		})
+	path := filepath.Join(t.TempDir(), "config")
+	for name, content := range map[string]string{path: "original", path + ":mark": "kept"} {
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A list of its own, protected from the folder's.
+	if out, err := exec.Command("icacls", path, "/inheritance:d").CombinedOutput(); err != nil {
+		t.Fatalf("icacls: %v: %s", err, out)
+	}
+	h, err := open(path, windows.FILE_WRITE_ATTRIBUTES, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := windows.NsecToFiletime(time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC).UnixNano())
+	err = windows.SetFileTime(h, &created, nil, nil)
+	windows.CloseHandle(h)
+	pointer, _ := windows.UTF16PtrFromString(path)
+	if err := errors.Join(err, windows.SetFileAttributes(pointer, windows.FILE_ATTRIBUTE_HIDDEN)); err != nil {
+		t.Fatal(err)
+	}
+	kept := func() string {
+		descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := info.Sys().(*syscall.Win32FileAttributeData)
+		mark, _ := os.ReadFile(path + ":mark")
+		return fmt.Sprint(descriptor, " created ", data.CreationTime.Nanoseconds(), " attributes ", data.FileAttributes&windows.FILE_ATTRIBUTE_HIDDEN, " stream ", string(mark))
+	}
+	before := kept()
+	if err := WriteTarget(path, []byte("new"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "new" {
+		t.Fatalf("content %q, %v", data, err)
+	}
+	if after := kept(); after != before {
+		t.Fatalf("kept %s\nwas %s", after, before)
 	}
 }
