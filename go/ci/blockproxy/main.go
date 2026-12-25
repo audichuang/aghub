@@ -7,7 +7,7 @@
 package main
 
 import (
-	"context"
+	"bufio"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -81,93 +81,91 @@ func (p *proxy) note(words ...string) {
 	fmt.Fprintln(p.log, strings.Join(words, " "))
 }
 
-// connection carries what an NTLM sign-in has reached on one connection.
-type connection struct{}
-
-func (p *proxy) refuse(w http.ResponseWriter, challenges ...string) {
-	for _, c := range challenges {
-		w.Header().Add("Proxy-Authenticate", c)
-	}
-	p.note("407", strings.Join(challenges, ","))
-	http.Error(w, "sign in", http.StatusProxyAuthRequired)
-}
-
-// signedIn answers the request itself unless the user may pass.
-func (p *proxy) signedIn(w http.ResponseWriter, r *http.Request, scheme string) bool {
+// signedIn returns "" when the user may pass, else what to challenge with.
+func (p *proxy) signedIn(r *http.Request, scheme string, state *signIn) string {
 	given, value, _ := strings.Cut(r.Header.Get("Proxy-Authorization"), " ")
 	switch {
 	case scheme == "":
-		return true
+		return ""
 	case scheme == "Basic":
 		if given == scheme && value == base64.StdEncoding.EncodeToString([]byte("bob:s3cret")) {
-			return true
+			return ""
 		}
-		p.refuse(w, `Basic realm="proxy"`)
-		return false
+		return `Basic realm="proxy"`
 	case given != scheme:
-		p.refuse(w, scheme)
-		return false
+		return scheme
 	}
 	token, _ := base64.StdEncoding.DecodeString(value)
-	reply, user, err := r.Context().Value(connection{}).(*signIn).accept(scheme, token)
+	reply, user, err := state.accept(scheme, token)
 	switch {
 	case err != nil:
 		p.note("refused", err.Error())
-		p.refuse(w, scheme)
+		return scheme
 	case user != "":
 		p.note("user", user)
-		return true
-	default:
-		p.refuse(w, scheme+" "+base64.StdEncoding.EncodeToString(reply))
+		return ""
 	}
-	return false
+	return scheme + " " + base64.StdEncoding.EncodeToString(reply)
 }
 
-func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/proxy.pac" {
-		p.note("PAC")
-		w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
-		fmt.Fprintf(w, "function FindProxyForURL(url, host) {\n  if (isPlainHostName(host)) return \"DIRECT\";\n  return \"PROXY %s\";\n}\n", r.Host)
-		return
-	}
-	if r.Method != http.MethodConnect {
-		http.Error(w, "only https", http.StatusForbidden)
-		return
-	}
-	host, _, _ := net.SplitHostPort(r.Host)
-	to := r.Host
-	if slices.Contains(hosts, host) {
-		now := p.policy()
-		p.note("CONNECT", host)
-		if now.Flaky && p.dueToRefuse() {
-			p.refuse(w, `Basic realm="proxy"`)
+// serve reads requests itself: net/http closes a connection after a refused
+// CONNECT, and an NTLM sign-in takes three on the same one.
+func (p *proxy) serve(down net.Conn) {
+	defer down.Close()
+	in := bufio.NewReader(down)
+	var state signIn
+	for {
+		r, err := http.ReadRequest(in)
+		if err != nil {
 			return
 		}
-		if !p.signedIn(w, r, now.Auth) {
+		answer := func(status int, header, body string) {
+			fmt.Fprintf(down, "HTTP/1.1 %d %s\r\n%sContent-Length: %d\r\n\r\n%s", status, http.StatusText(status), header, len(body), body)
+		}
+		if r.URL.Path == "/proxy.pac" {
+			p.note("PAC")
+			answer(http.StatusOK, "Content-Type: application/x-ns-proxy-autoconfig\r\n", "function FindProxyForURL(url, host) {\n"+
+				"  if (isPlainHostName(host)) return \"DIRECT\";\n  return \"PROXY "+r.Host+"\";\n}\n")
+			continue
+		}
+		if r.Method != http.MethodConnect {
+			answer(http.StatusForbidden, "", "only https")
 			return
 		}
-		if slices.Contains(now.Block, host) {
-			http.Error(w, "blocked", http.StatusForbidden)
+		host, _, _ := net.SplitHostPort(r.Host)
+		to := r.Host
+		if slices.Contains(hosts, host) {
+			now := p.policy()
+			p.note("CONNECT", host)
+			challenge := ""
+			if now.Flaky && p.dueToRefuse() {
+				challenge = `Basic realm="proxy"`
+			} else {
+				challenge = p.signedIn(r, now.Auth, &state)
+			}
+			if challenge != "" {
+				p.note("407", challenge)
+				answer(http.StatusProxyAuthRequired, "Proxy-Authenticate: "+challenge+"\r\n", "sign in")
+				continue
+			}
+			if slices.Contains(now.Block, host) {
+				answer(http.StatusForbidden, "", "blocked")
+				return
+			}
+			if p.inner != "" {
+				to = p.inner
+			}
+		}
+		up, err := net.Dial("tcp", to)
+		if err != nil {
+			answer(http.StatusBadGateway, "", err.Error())
 			return
 		}
-		if p.inner != "" {
-			to = p.inner
-		}
-	}
-	up, err := net.Dial("tcp", to)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		io.WriteString(down, "HTTP/1.1 200 OK\r\n\r\n")
+		go func() { io.Copy(up, in); up.Close() }()
+		io.Copy(down, up)
 		return
 	}
-	down, buffered, err := w.(http.Hijacker).Hijack()
-	if err != nil {
-		up.Close()
-		return
-	}
-	io.WriteString(down, "HTTP/1.1 200 OK\r\n\r\n")
-	go func() { io.Copy(up, buffered); up.Close() }()
-	io.Copy(down, up)
-	down.Close()
 }
 
 // slowWriter sends at most 32 KB per pause.
@@ -269,8 +267,11 @@ func main() {
 	}
 	outer := listen()
 	fmt.Println("http://" + outer.Addr().String())
-	server := &http.Server{Handler: &p, ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
-		return context.WithValue(ctx, connection{}, new(signIn))
-	}}
-	log.Fatal(server.Serve(outer))
+	for {
+		conn, err := outer.Accept()
+		if err != nil {
+			log.Fatal(err)
+		}
+		go p.serve(conn)
+	}
 }

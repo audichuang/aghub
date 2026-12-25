@@ -64,7 +64,8 @@ function New-Start([string]$program, [string[]]$arguments, [hashtable]$extra) {
         AGHUB_DATA_DIR = "$state\app"; PATH = "$(Split-Path $gitExe);$system"
         # Git for Windows may not look into the Windows store.
         GIT_SSL_CAINFO = "$work\ca.pem"; GIT_CONFIG_GLOBAL = "$work\gitconfig"
-    } + $extra
+    }
+    foreach ($name in $extra.Keys) { $vars[$name] = $extra[$name] }
     foreach ($name in $vars.Keys) { $start.Environment[$name] = $vars[$name] }
     $start
 }
@@ -132,6 +133,8 @@ Add-Type -Namespace Lab -Name WinINet -MemberDefinition '[DllImport("wininet.dll
 
 # The user's proxy settings, as the Settings app writes them. Names not given are unset.
 function Set-SystemProxy([hashtable]$values) {
+    # Windows puts a proxy back that is only removed, not switched off.
+    if (-not $values.ContainsKey('ProxyEnable')) { $values.ProxyEnable = 0 }
     foreach ($name in $settingNames) {
         if ($values.ContainsKey($name)) { Set-ItemProperty $settings $name $values[$name] }
         else { Remove-ItemProperty $settings $name -ErrorAction SilentlyContinue }
@@ -305,6 +308,8 @@ try {
     Write-Host "$($blocked.Count) programs are blocked, the proxy is $proxy"
 
     Test-Scenario 'The lab holds' {
+        # Asks nobody but the settings: shows what the scenarios start from.
+        Get-ItemProperty $settings | Select-Object $settingNames | Format-List | Out-String | Write-Host
         $direct = Invoke-Program $gitExe @('ls-remote', 'https://github.com/git/git', 'HEAD') @{ GIT_TERMINAL_PROMPT = '0' } 20
         Write-Host $direct.Text
         Assert ($direct.Code -ne 0) 'git reaches github.com'
@@ -312,8 +317,9 @@ try {
         Assert ($through.Code -ne 0 -and $through.Text.Contains('403')) "git gets through the proxy: $($through.Text)"
 
         Set-SystemProxy @{}
-        $routes = ((Invoke-Aghub 'doctor --network --json').Out | ConvertFrom-Json).routes
-        Assert ($routes.Count -eq 4 -and -not ($routes | Where-Object ok)) "aghub gets out by itself: $($routes | ConvertTo-Json)"
+        $r = Invoke-Aghub 'doctor --network --json'
+        $routes = ($r.Out | ConvertFrom-Json).routes
+        Assert ($routes.Count -eq 4 -and -not ($routes | Where-Object ok)) "aghub gets out by itself: $($r.Out)"
         Use-Api {
             param($send)
             $r = & $send 'POST /skills/git/scan' @{ url = 'https://github.com/mattpocock/skills' }
@@ -445,7 +451,7 @@ try {
         Reset-Machine
         Set-Upstream $first
         $r = Invoke-Aghub 'source sync o/r -g --install-missing --yes' -code 1
-        Assert-Text $r.Text 'Download https://github.com/o/r/archive/HEAD.zip in a browser', 'source sync https://github.com/o/r --archive <file.zip> --install-missing --yes'
+        Assert-Text $r.Text 'Download https://github.com/o/r/archive/main.zip in a browser', 'source sync https://github.com/o/r --archive <file.zip> --ref main --install-missing --yes'
         Assert (-not (Get-Installed)) "something was written: $(Get-Installed)"
         # As the browser of another machine saves it.
         Invoke-Git '--git-dir', "$work\fake\o\r.git", 'archive', '--format=zip', '--prefix=r-main/', '-o', "$work\r-main.zip", $first | Out-Null
