@@ -333,3 +333,11 @@ ending in one large release crate (aghub-api, the desktop crate). A PR splits
 it into two parallel legs on the same restored cache: `app` (sidecar +
 desktop, needs the frontend) and `bins` (standalone CLI + api). Main keeps one
 `all` job per target, since that is the job that saves the cache.
+
+## Rust jobs on workflow changes
+
+Any changed file under `.github/workflows/` used to run all ten Rust and
+frontend jobs. On 2026-12-26 two long-lived PRs that add workflows of their own
+and touch no Rust paid for them on every push: about 80 runner minutes each, and
+other jobs waited up to 26 minutes for one of the account's 20 slots. Only
+`ci.yml` and `release.yml` count now; `actionlint` still reads every workflow.
