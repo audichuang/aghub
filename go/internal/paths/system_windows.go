@@ -1,6 +1,7 @@
 package paths
 
 import (
+	"io/fs"
 	"syscall"
 	"unsafe"
 )
@@ -35,6 +36,26 @@ func knownFolder(f folder) string {
 		n++
 	}
 	return syscall.UTF16ToString(unsafe.Slice(p, n))
+}
+
+// listError is why std could not list dir. std lists with FindFirstFile, which
+// through a file link leading to a directory answers ERROR_DIRECTORY (nothing
+// there), while opening dir says "access denied".
+func listError(dir string, err error) error {
+	pattern, e := syscall.UTF16PtrFromString(Join(dir, "*"))
+	if e != nil {
+		return err
+	}
+	var data syscall.Win32finddata
+	h, e := syscall.FindFirstFile(pattern, &data)
+	if e == nil {
+		syscall.FindClose(h)
+	}
+	// Only this answer replaces Go's: a long path fails here for other reasons.
+	if e == errDirectory {
+		return &fs.PathError{Op: "open", Path: dir, Err: e}
+	}
+	return err
 }
 
 // Errno turns the errno Go invents on Windows for a denied write to a directory

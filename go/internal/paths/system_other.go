@@ -10,6 +10,8 @@ import (
 // Errno is the system error the Rust build reports; Go invents none here.
 func Errno(errno syscall.Errno) syscall.Errno { return errno }
 
+func listError(_ string, err error) error { return err }
+
 // Known folders exist on Windows only; callers check runtime.GOOS first.
 func knownFolder(folder) string { return "" }
 
