@@ -54,7 +54,7 @@ func (v *view) page(r *ui.Route) {
 				kit.Tabs(tab, t.T("settings"), t.T("appearance"), t.T("agentManagement"), t.T("integrations"), t.T("logs"), t.T("application"))
 			})
 			ui.Column().Style(s.Padding(kit.Space4, kit.Space2, kit.Space2), s.Align(s.Stretch), s.Gap(kit.Space4)).Children(func() {
-				ui.DynamicOn(tab.Get, func(i int) {
+				kit.DynamicOn(tab.Get, func(i int) {
 					switch tabIDs[i] {
 					case "agents":
 						v.agents()

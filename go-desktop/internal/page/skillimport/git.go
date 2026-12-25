@@ -162,7 +162,7 @@ func card(c step, body func()) {
 			head.Children(func() {
 				ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Start), s.Gap(kit.Space0_5)).Children(func() {
 					ui.Text(c.title).Style(s.FontSize(kit.TextBase), s.FixedLineHeight(kit.LineBase), s.FontWeight(s.Semibold), s.TextColor(kit.Foreground))
-					ui.DynamicOn(func() string {
+					kit.DynamicOn(func() string {
 						if c.open.Get() || !c.reached() {
 							return ""
 						}
@@ -184,7 +184,7 @@ func card(c step, body func()) {
 				}
 			}).AccessHidden(true)
 			chevron.Children(func() {
-				ui.DynamicOn(c.open.Get, func(open bool) {
+				kit.DynamicOn(c.open.Get, func(open bool) {
 					name := "ChevronRight"
 					if open {
 						name = "ChevronDownOutline"
@@ -301,7 +301,7 @@ func (g *gitPanel) repositoryCard() {
 		reached:  func() bool { return true },
 		toggle:   g.toggleRepository,
 	}, func() {
-		ui.DynamicOn(g.scanError.Get, func(message string) {
+		kit.DynamicOn(g.scanError.Get, func(message string) {
 			if message != "" {
 				kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: message})
 			}
@@ -332,7 +332,7 @@ func (g *gitPanel) repositoryCard() {
 			})
 			ui.Row().Style(s.PaddingTop(kit.Space2), s.Gap(kit.Space2), s.Justify(s.End)).Children(func() {
 				kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), g.o.OnDone)
-				ui.DynamicOn(g.scanning.Get, func(scanning bool) {
+				kit.DynamicOn(g.scanning.Get, func(scanning bool) {
 					if !scanning {
 						kit.Button(kit.Primary, kit.ButtonMd, "", t.T("scanRepo"), g.submitScan)
 						return
@@ -348,7 +348,7 @@ func (g *gitPanel) repositoryCard() {
 // credential for the address.
 func (g *gitPanel) credentialHint() {
 	t := g.e.T
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		if address := g.probe.Get(); !g.private.Get() && isHTTPS(address) {
 			return address
 		}
@@ -358,7 +358,7 @@ func (g *gitPanel) credentialHint() {
 			return
 		}
 		q := page.Use(g.e, query.GitCredentialStatus(g.e.API, g.e.Connection, address))
-		ui.DynamicOn(func() api.GitCredentialStatusResponse { return q.State().Data }, func(res api.GitCredentialStatusResponse) {
+		kit.DynamicOn(func() api.GitCredentialStatusResponse { return q.State().Data }, func(res api.GitCredentialStatusResponse) {
 			host := ""
 			if res.Host != nil {
 				host = *res.Host
@@ -422,12 +422,12 @@ func (g *gitPanel) selectCard(coverage *page.Query[[]api.AgentSkillCoverageDto],
 			})
 		},
 	}, func() {
-		ui.DynamicOn(g.installError.Get, func(message string) {
+		kit.DynamicOn(g.installError.Get, func(message string) {
 			if message != "" {
 				kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: message})
 			}
 		})
-		ui.DynamicOn(g.scan.Get, func(res *api.GitScanResponse) {
+		kit.DynamicOn(g.scan.Get, func(res *api.GitScanResponse) {
 			if res == nil {
 				return
 			}
@@ -464,7 +464,7 @@ func (g *gitPanel) branchSelect(res *api.GitScanResponse) {
 	})
 	kit.Field(t.T("branch"), kit.FieldOptions{Disabled: g.switching.Get}, func() ui.Element {
 		return kit.SelectBox(branch, res.Branches, kit.SelectOptions{Secondary: true, Value: func(value string) {
-			ui.DynamicOn(g.switching.Get, func(switching bool) {
+			kit.DynamicOn(g.switching.Get, func(switching bool) {
 				if switching {
 					ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 						kit.Spinner(16)
@@ -525,7 +525,7 @@ func (g *gitPanel) skillRow(skill api.GitScanSkillEntry) {
 }
 
 func (g *gitPanel) previewDialog() {
-	ui.DynamicOn(g.previewing.Get, func(open bool) {
+	kit.DynamicOn(g.previewing.Get, func(open bool) {
 		if open && g.preview != nil {
 			previewSkill(g.e, g.previewing, *g.preview)
 		}
@@ -596,7 +596,7 @@ func collisionList(text string) {
 // collisions warns of selected skills that are already installed elsewhere.
 func (g *gitPanel) collisions(existing *page.Query[[]api.SkillResponse]) {
 	t := g.e.T
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		st := existing.State()
 		if st.Err != nil {
 			return "failed"
@@ -683,7 +683,7 @@ func (g *gitPanel) destinations(coverage *page.Query[[]api.AgentSkillCoverageDto
 	ui.Show(func() bool { return g.step.Get() == stepSelect }, func() {
 		ui.Row().Style(s.PaddingTop(kit.Space2), s.Gap(kit.Space2), s.Justify(s.End)).Children(func() {
 			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("back"), g.toggleRepository)
-			ui.DynamicOn(func() bool { return coverage.State().Fetching && !coverage.State().HasData }, func(loading bool) {
+			kit.DynamicOn(func() bool { return coverage.State().Fetching && !coverage.State().HasData }, func(loading bool) {
 				if loading {
 					running(t.T("loadingDestinations"))
 					return
@@ -802,7 +802,7 @@ func (g *gitPanel) installCard() {
 		reached: func() bool { return g.step.Get() >= stepInstalling },
 		toggle:  func() { g.open[2].Set(!g.open[2].Peek()) },
 	}, func() {
-		ui.DynamicOn(g.step.Get, func(current int) {
+		kit.DynamicOn(g.step.Get, func(current int) {
 			if current == stepInstalling {
 				ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Center), s.PaddingY(kit.Space6)).Children(func() {
 					kit.Spinner(32)

@@ -40,7 +40,7 @@ func (v *view) network() {
 		setting(t.T("networkCheck"), t.T("networkCheckDescription"), func() {
 			kit.BusyButton(kit.Secondary, kit.ButtonSm, "ArrowPath", t.T("networkCheckRun"), running.Get, check).Disabled(running.Get)
 		})
-		ui.DynamicOn(report.Get, func(r *api.NetworkReport) {
+		kit.DynamicOn(report.Get, func(r *api.NetworkReport) {
 			if r == nil {
 				return
 			}

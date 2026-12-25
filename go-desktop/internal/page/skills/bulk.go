@@ -93,7 +93,7 @@ func (d *Dialogs) BulkDelete(groups []page.SkillGroup, projectPath string, done 
 					fetching bool
 					why      string
 				}
-				ui.DynamicOn(func() shown {
+				kit.DynamicOn(func() shown {
 					st := holders.State()
 					v := shown{fetching: st.Fetching}
 					if st.Err != nil {
@@ -285,7 +285,7 @@ func (d *Dialogs) BulkManage(source string, groups []page.SkillGroup, scope, pro
 			ui.Column().Style(bodyInset, s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 				kit.Text(t.T("bulkManageGroupAgentsHint", "source", source, "count", len(resources)), kit.TextSm, kit.LineSm, kit.Muted).
 					Style(s.MarginBottom(kit.Space3))
-				ui.DynamicOn(func() string {
+				kit.DynamicOn(func() string {
 					if err := coverage.State().Err; err != nil {
 						return err.Error()
 					}
@@ -295,7 +295,7 @@ func (d *Dialogs) BulkManage(source string, groups []page.SkillGroup, scope, pro
 						d.loadFailed(coverage.State().Err, func() { coverage.Refetch() })
 					}
 				})
-				ui.DynamicOn(func() string { return strings.Join(ids(), " ") }, func(string) {
+				kit.DynamicOn(func() string { return strings.Join(ids(), " ") }, func(string) {
 					agents := usable()
 					if len(agents) == 0 {
 						kit.Text(t.T("noTargetAgents"), kit.TextSm, kit.LineSm, kit.Muted)
@@ -328,7 +328,7 @@ func (d *Dialogs) BulkManage(source string, groups []page.SkillGroup, scope, pro
 			})
 		}, func() {
 			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Disabled(applying.Get)
-			ui.DynamicOn(func() [2]int {
+			kit.DynamicOn(func() [2]int {
 				if !applying.Get() {
 					return [2]int{}
 				}
@@ -342,7 +342,7 @@ func (d *Dialogs) BulkManage(source string, groups []page.SkillGroup, scope, pro
 					Disabled(func() bool { return applying.Get() || !ready() || len(plans()) == 0 })
 			})
 		})
-		ui.DynamicOn(confirm.Get, func(asking bool) {
+		kit.DynamicOn(confirm.Get, func(asking bool) {
 			if !asking {
 				return
 			}

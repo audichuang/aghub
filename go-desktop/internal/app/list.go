@@ -242,7 +242,7 @@ func (m *Model) skillListView() *page.TaggedSkillList {
 
 func (m *Model) skillList() {
 	// Until both arrive the list has nothing to say about what is installed.
-	ui.DynamicOn(func() bool { m.version.Get(); return m.loadingLock || m.skills == nil }, func(loading bool) {
+	kit.DynamicOn(func() bool { m.version.Get(); return m.loadingLock || m.skills == nil }, func(loading bool) {
 		if loading {
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Spinner(32) })
 			return

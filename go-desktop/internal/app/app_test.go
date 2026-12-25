@@ -100,6 +100,16 @@ func open(t *testing.T, handler http.Handler) (*Model, *ui.Tester) {
 	m := newModel(t, server.URL+"/api/v1")
 	tt := ui.NewTester(m.View, 1200, 800)
 	t.Cleanup(tt.Close)
+	// MyGo's warnings, which these three places once gave by the thousand.
+	t.Cleanup(func() {
+		for _, at := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(tt.OwnedWrites(), tt.Untracked())))) {
+			for _, file := range []string{"/internal/page/env.go:", "/internal/app/derive.go:", "/internal/page/skills/detail.go:"} {
+				if strings.Contains(at, file) {
+					t.Errorf("MyGo reports %s", at)
+				}
+			}
+		}
+	})
 	if err := m.Settle(tt, nil); err != nil {
 		t.Fatal(err)
 	}

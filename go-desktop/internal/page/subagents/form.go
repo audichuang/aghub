@@ -182,7 +182,7 @@ func (v *view) createForm() {
 	}
 
 	formCard(t.T("createSubAgent"), func() {
-		ui.DynamicOn(failure.Get, func(message string) {
+		kit.DynamicOn(failure.Get, func(message string) {
 			if message == "" {
 				return
 			}
@@ -194,7 +194,7 @@ func (v *view) createForm() {
 			kit.Fieldset("", func() { v.agentSelector(capable, selected, f.submitted) }, nil)
 			v.show(f, t.T("subAgentNamePlaceholder"), func() {
 				actions(t.T("cancel"), func() { v.panel.Set(panel{}) }, func() {
-					ui.DynamicOn(pending.Get, func(busy bool) {
+					kit.DynamicOn(pending.Get, func(busy bool) {
 						label := t.T("createSubAgent")
 						if busy {
 							label = t.T("creating")
@@ -305,7 +305,7 @@ func (v *view) editForm(key string) {
 		kit.Form(func() {
 			v.show(f, "", func() {
 				actions(t.T("cancel"), func() { v.panel.Set(panel{detailPanel, key}) }, func() {
-					ui.DynamicOn(v.updating.Get, func(busy bool) {
+					kit.DynamicOn(v.updating.Get, func(busy bool) {
 						label := t.T("save")
 						if busy {
 							label = t.T("saving")

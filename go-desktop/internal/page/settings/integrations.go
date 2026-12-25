@@ -29,7 +29,7 @@ func (v *view) integrations() {
 		e, p := editors.State(), preferences.State()
 		return !e.HasData && e.Err == nil || !p.HasData && p.Err == nil
 	}
-	ui.DynamicOn(loading, func(loading bool) {
+	kit.DynamicOn(loading, func(loading bool) {
 		if loading {
 			spinner(128)
 			return
@@ -58,7 +58,7 @@ func (v *view) editorCard(editors *page.Query[[]api.ToolInfoDto], preferences *p
 				}
 				return strings.Join(ids, " ")
 			}
-			ui.DynamicOn(key, func(key string) {
+			kit.DynamicOn(key, func(key string) {
 				label := texts(t.T("codeEditors"), t.T("codeEditorsDescription"))
 				if key == "\x00" {
 					label.Style(s.Grow(0), s.Basis(s.Auto))
@@ -152,7 +152,7 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 				}
 				return ""
 			}
-			ui.DynamicOn(message, func(message string) {
+			kit.DynamicOn(message, func(message string) {
 				if message != "" {
 					// React's card puts 4 of its own under what space-y-4 leaves.
 					ui.Column().Style(s.MarginBottom(kit.Space1), s.Align(s.Stretch)).Children(func() {
@@ -161,7 +161,7 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 				}
 			})
 			rows := func() []api.CredentialResponse { return credentials.State().Data }
-			ui.DynamicOn(func() bool { return len(rows()) == 0 }, func(empty bool) {
+			kit.DynamicOn(func() bool { return len(rows()) == 0 }, func(empty bool) {
 				if empty {
 					kit.EmptyTable(t.T("credentials"), []kit.Column{
 						{Title: t.T("credentialName")}, {Title: t.T("credentialType")}, {HideTitle: true},
@@ -220,7 +220,7 @@ func (v *view) credentialCard(credentials *page.Query[[]api.CredentialResponse])
 // noCredentials is what the table says in place of rows; a failure has its
 // banner above.
 func (v *view) noCredentials(credentials *page.Query[[]api.CredentialResponse]) {
-	ui.DynamicOn(func() int {
+	kit.DynamicOn(func() int {
 		state := credentials.State()
 		switch {
 		case state.Err != nil:

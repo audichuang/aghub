@@ -171,7 +171,7 @@ func (v *view) importPanel() {
 
 	kit.Modal(open, kit.ModalOptions{Title: t.T("confirmImport"), Close: t.T("menu.close")}, func() {
 		padded(kit.Space4, func() {
-			ui.DynamicOn(func() string {
+			kit.DynamicOn(func() string {
 				if len(agents.Get()) == 0 {
 					return ""
 				}
@@ -201,7 +201,7 @@ func (v *view) importPanel() {
 		})
 	}, func() {
 		kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) })
-		ui.DynamicOn(pending.Get, func(on bool) {
+		kit.DynamicOn(pending.Get, func(on bool) {
 			label := t.T("confirm")
 			if on {
 				label = t.T("importing")

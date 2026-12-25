@@ -123,7 +123,7 @@ func (r *Resources) Show() {
 			SearchHeader(r.Query, t.T("searchResources"), r.actions)
 		})
 		// Outside the scroll view, which is as high as what it holds.
-		ui.DynamicOn(func() bool { return r.Data().Loading }, func(loading bool) {
+		kit.DynamicOn(func() bool { return r.Data().Loading }, func(loading bool) {
 			if loading {
 				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Spinner(32) })
 				return
@@ -149,7 +149,7 @@ func (r *Resources) Show() {
 func (r *Resources) actions() {
 	t := r.Env.T
 	if r.MultiSelect != nil {
-		ui.DynamicOn(r.MultiSelect.Get, func(on bool) {
+		kit.DynamicOn(r.MultiSelect.Get, func(on bool) {
 			icon, label, color := "RectangleStack", t.T("multiSelect"), kit.Muted
 			if on {
 				icon, label, color = "CheckCircle", t.T("doneSelecting"), kit.Accent
@@ -184,7 +184,7 @@ func (r *Resources) actions() {
 		)
 	}
 	kit.Dropdown(TourAnchor(r.Env, "project-add-resource", kit.IconButton("Plus", 16, 32, kit.DefaultForeground, t.T("add"), nil)), items)
-	ui.DynamicOn(func() bool { return r.Data().Refreshing }, func(busy bool) {
+	kit.DynamicOn(func() bool { return r.Data().Refreshing }, func(busy bool) {
 		b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, t.T("refreshResources"), r.OnRefresh)
 		if busy {
 			kit.Spin(b, time.Second)

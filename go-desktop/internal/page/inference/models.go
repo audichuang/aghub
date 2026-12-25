@@ -208,7 +208,7 @@ func (v *view) editor(m *models, fetch func() []string, hasPreset func() bool, p
 		ui.ScrollView().Style(s.MaxHeight(420), s.Gap(kit.Space2), s.PaddingRight(kit.Space1), s.Align(s.Stretch)).Children(func() {
 			// Made anew when rows come or go or the search changes, not while a
 			// name is typed, which would take the focus from its field.
-			ui.DynamicOn(func() string {
+			kit.DynamicOn(func() string {
 				var b strings.Builder
 				for _, r := range m.shown(query.Get()) {
 					fmt.Fprintf(&b, "%p ", r)
@@ -270,7 +270,7 @@ func (v *view) editor(m *models, fetch func() []string, hasPreset func() bool, p
 		})
 	})
 
-	ui.DynamicOn(m.ticked, func(n int) {
+	kit.DynamicOn(m.ticked, func(n int) {
 		kit.AlertDialog(batch, kit.AlertOptions{
 			Title: t.T("confirmDeleteProviderModels"), Body: t.T("confirmDeleteProviderModelsBody", "count", n),
 			Width: 420, Danger: true, Cancel: t.T("cancel"), Confirm: t.T("delete"), Close: t.T("menu.close"),
@@ -333,7 +333,7 @@ func (v *view) selectAll(m *models, query *ui.Signal[string], batch *ui.Signal[b
 				return t.T("selectedProviderModelsCount", "selected", m.ticked(), "total", len(m.all()))
 			}).Style(smallMuted())
 		})
-		ui.DynamicOn(m.ticked, func(n int) {
+		kit.DynamicOn(m.ticked, func(n int) {
 			if n > 0 {
 				kit.Button(kit.Destructive, kit.ButtonSm, "Trash", t.T("deleteSelectedProviderModels", "count", n), func() { batch.Set(true) })
 			}

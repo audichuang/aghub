@@ -25,7 +25,7 @@ func (v *view) agents() {
 		}
 		return 0
 	}
-	ui.DynamicOn(phase, func(phase int) {
+	kit.DynamicOn(phase, func(phase int) {
 		switch phase {
 		case 0:
 			spinner(128)
@@ -84,7 +84,7 @@ func (v *view) agentList() {
 		})
 		// React's "transparent" card: no shadow.
 		card().Style(s.Shadow(s.BoxShadow{})).Children(func() {
-			ui.DynamicOn(func() bool { return len(ids()) == 0 }, func(empty bool) {
+			kit.DynamicOn(func() bool { return len(ids()) == 0 }, func(empty bool) {
 				if empty {
 					v.noAgents(func() bool { return search.Get() != "" || filter.Get() != 0 })
 					return
@@ -101,7 +101,7 @@ func (v *view) noAgents(filtered func() bool) {
 	t := v.e.T
 	ui.Column().Style(s.PaddingY(kit.Space12+kit.Space4), s.Align(s.Center)).Children(func() {
 		kit.Icon("UserGroup", kit.Space12, kit.Muted).Style(s.MarginBottom(kit.Space4))
-		ui.DynamicOn(filtered, func(filtered bool) {
+		kit.DynamicOn(filtered, func(filtered bool) {
 			title, help := t.T("noAgentsAvailable"), t.T("noAgentsDescription")
 			if filtered {
 				title, help = t.T("noAgentsMatch"), t.T("adjustFiltersDescription")

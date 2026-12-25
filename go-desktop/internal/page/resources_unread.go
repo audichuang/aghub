@@ -11,7 +11,7 @@ import (
 // nothing while failed, which is followed, reports that some of it could not be
 // read.
 func (r *Resources) ShowOr(failed func() bool, unread func()) {
-	ui.DynamicOn(func() bool {
+	kit.DynamicOn(func() bool {
 		d, _, mcps, skills, subAgents := r.parts()
 		return failed() && !d.Loading && len(mcps)+len(skills)+len(subAgents) == 0
 	}, func(nothing bool) {

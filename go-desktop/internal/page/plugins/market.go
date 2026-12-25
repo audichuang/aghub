@@ -110,7 +110,7 @@ func (v *view) marketDialog() {
 			kit.FullTabs(m.tab, t.T("pluginMarketTabs"), t.T("pluginMarketTabPlugins"), t.T("pluginMarketTabMarketplaces"))
 			// Tabs.Panel
 			ui.Column().Style(s.Padding(kit.Space2), s.Align(s.Stretch), s.MinHeight(s.Px(0)), s.Shrink(1)).Children(func() {
-				ui.DynamicOn(m.tab.Get, func(tab int) {
+				kit.DynamicOn(m.tab.Get, func(tab int) {
 					if tab == 1 {
 						v.sourcesTab()
 						return
@@ -169,7 +169,7 @@ func (v *view) pluginsTab(all *page.Query[[]api.CCPluginMarketResponse]) {
 		ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			kit.SearchFieldSecondary(m.search, t.T("searchPlugins"))
 			// The options of a SelectBox are fixed as it is made.
-			ui.DynamicOn(func() string {
+			kit.DynamicOn(func() string {
 				return strings.Join(logic.PluginCategories(all.State().Data), "\x00")
 			}, func(joined string) {
 				options := []string{allCategories}

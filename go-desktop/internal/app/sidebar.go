@@ -48,7 +48,7 @@ func (m *Model) sidebar() {
 			}
 			return key
 		}
-		ui.DynamicOn(entries, func(key string) {
+		kit.DynamicOn(entries, func(key string) {
 			path, ids, _ := strings.Cut(key, "\n")
 			ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Stretch), s.MarginTop(kit.Space2)).Children(func() {
 				for _, id := range strings.Split(ids, "\n") {
@@ -68,7 +68,7 @@ func (m *Model) sidebar() {
 		m.projectList(open, adding)
 		ui.Spacer()
 		settings := func() bool { return logic.IsSidebarHrefActive(e.Router.Path(), "/settings") }
-		ui.DynamicOn(settings, func(active bool) {
+		kit.DynamicOn(settings, func(active bool) {
 			page.TourAnchor(e, "nav-settings", m.navItem(m.t.T("settings"), "Cog6Tooth", "/settings", active))
 		})
 	})
@@ -101,7 +101,7 @@ func (m *Model) projectList(open, adding *ui.Signal[bool]) {
 		head.OnClick(func() { open.Set(!open.Peek()) }).Label(m.t.T("projects")).Children(func() {
 			kit.Line(strings.ToUpper(m.t.T("projects")), kit.TextXS, kit.LineXS, kit.Muted).
 				Style(s.FontWeight(s.Medium), s.LetterSpacing(0.3))
-			ui.DynamicOn(open.Get, func(open bool) {
+			kit.DynamicOn(open.Get, func(open bool) {
 				if open {
 					kit.Icon("ChevronUp", 12, kit.Muted)
 				} else {
@@ -123,7 +123,7 @@ func (m *Model) projectList(open, adding *ui.Signal[bool]) {
 		}
 		return key
 	}
-	ui.DynamicOn(shown, func(key string) {
+	kit.DynamicOn(shown, func(key string) {
 		if key == "" {
 			return
 		}

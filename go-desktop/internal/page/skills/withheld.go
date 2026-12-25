@@ -85,7 +85,7 @@ func (d *Dialogs) Withheld(scope, projectPath string) {
 		}()
 	}
 	remove := func(name string) {
-		it, agents := item(name), usable()
+		it, agents := item(name), ui.Untrack(usable)
 		if len(agents) == 0 || it.busy.Peek() != "" {
 			return
 		}
@@ -133,22 +133,22 @@ func (d *Dialogs) Withheld(scope, projectPath string) {
 					kit.Text(about, kit.TextXS, kit.LineXS, kit.Muted).Style(s.MarginTop(kit.Space0_5), s.MaxLines(2))
 				}
 				kit.Text(t.T("withheldSkillsPickAgents"), kit.TextXS, kit.LineXS, kit.Muted).Style(s.MarginTop(kit.Space2), s.MarginBottom(kit.Space1))
-				ui.DynamicOn(func() string {
+				kit.DynamicOn(func() string {
 					var ids []string
-					for _, a := range usable() {
+					for _, a := range ui.Untrack(usable) {
 						ids = append(ids, a.ID)
 					}
 					return strings.Join(ids, " ")
 				}, func(string) {
 					ui.Row().Style(s.Wrap(true), s.Gap(kit.Space3)).Children(func() {
-						for _, a := range usable() {
+						for _, a := range ui.Untrack(usable) {
 							kit.CheckboxXS(box(it, a.ID), a.DisplayName, kit.CheckOptions{}).
 								Label(sk.Name + " " + a.DisplayName).Disabled(func() bool { return !idle() })
 						}
 					})
 				})
 				ui.Row().Style(s.MarginTop(kit.Space3), s.Gap(kit.Space2), s.Justify(s.End)).Children(func() {
-					ui.DynamicOn(it.confirm.Get, func(confirming string) {
+					kit.DynamicOn(it.confirm.Get, func(confirming string) {
 						if confirming != "" {
 							kit.Button(kit.Secondary, kit.ButtonSm, "", t.T("cancel"), func() { it.confirm.Set("") }).
 								Disabled(func() bool { return !idle() })
@@ -169,11 +169,11 @@ func (d *Dialogs) Withheld(scope, projectPath string) {
 		kit.IconModal(open, kit.ModalOptions{Title: t.T("withheldSkillsTitle"), Width: dialogWidth, Close: t.T("menu.close")}, "ExclamationTriangle", kit.Warning, func() {
 			ui.Column().Style(bodyInset, s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 				kit.Text(t.T("withheldSkillsExplain"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginBottom(kit.Space3))
-				if st := withheld.State(); st.Err != nil && !st.HasData {
+				if st := ui.Untrack(withheld.State); st.Err != nil && !st.HasData {
 					d.loadFailed(st.Err, func() { withheld.Refetch() })
 					return
 				}
-				ui.DynamicOn(func() string {
+				kit.DynamicOn(func() string {
 					var names []string
 					for _, sk := range withheld.State().Data {
 						names = append(names, sk.Name)
@@ -181,7 +181,7 @@ func (d *Dialogs) Withheld(scope, projectPath string) {
 					return strings.Join(names, "\x00")
 				}, func(string) {
 					ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
-						for _, sk := range slices.Clone(withheld.State().Data) {
+						for _, sk := range slices.Clone(ui.Untrack(withheld.State).Data) {
 							one(sk)
 						}
 					})

@@ -120,7 +120,7 @@ func (d *dialog) busy() bool {
 func (d *dialog) body(scroll *ui.Element) {
 	m, t := d.m, d.m.e.T
 	ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-		ui.DynamicOn(func() string {
+		kit.DynamicOn(func() string {
 			m.e.Version()
 			connections, read, err := m.remotes()
 			parts := []string{d.editing, m.e.Connection}
@@ -141,7 +141,7 @@ func (d *dialog) body(scroll *ui.Element) {
 		s.Gap(kit.Space3), s.Align(s.Stretch), s.NoShrink(true), s.PaddingTop(kit.Space4),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.Border),
 	).Children(func() {
-		ui.DynamicOn(func() bool { m.e.Version(); return d.editing != "" }, func(editing bool) {
+		kit.DynamicOn(func() bool { m.e.Version(); return d.editing != "" }, func(editing bool) {
 			title := t.T("connAddConnection")
 			if editing {
 				title = t.T("connEditConnection")
@@ -150,7 +150,7 @@ func (d *dialog) body(scroll *ui.Element) {
 		})
 		d.fields()
 		ui.Row().Style(s.Justify(s.End)).Children(func() {
-			ui.DynamicOn(func() bool { m.e.Version(); return d.reinstalling }, func(running bool) {
+			kit.DynamicOn(func() bool { m.e.Version(); return d.reinstalling }, func(running bool) {
 				label := t.T("connForceReinstall")
 				if running {
 					label = t.T("connReinstalling")
@@ -172,7 +172,7 @@ func (d *dialog) body(scroll *ui.Element) {
 				})
 			})
 		})
-		ui.DynamicOn(func() string {
+		kit.DynamicOn(func() string {
 			m.e.Version()
 			switch {
 			case d.reinstalling:
@@ -286,7 +286,7 @@ func (d *dialog) fields() {
 		kit.Field(t.T("connFieldSshTarget"), kit.FieldOptions{
 			Required: true, Error: d.problem(func(e logic.ConnectionFormErrors) string { return e.SSHTarget }),
 		}, input(d.target, t.T("connFieldSshTargetPlaceholder"))).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
-		ui.DynamicOn(func() string {
+		kit.DynamicOn(func() string {
 			m.e.Version()
 			key := []string{t.T("connChooseSshAlias")}
 			if !d.hostsAsking && d.hostsErr == nil && len(d.hosts) == 0 {
@@ -313,7 +313,7 @@ func (d *dialog) fields() {
 			kit.DropdownStart(b, t.T("connSshAliases"), items, 256, 320)
 		})
 	})
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		m.e.Version()
 		if d.hostsErr == nil {
 			return ""
@@ -338,7 +338,7 @@ func (d *dialog) fields() {
 
 func (d *dialog) footer() {
 	m, t := d.m, d.m.e.T
-	ui.DynamicOn(func() bool { m.e.Version(); return d.testing }, func(testing bool) {
+	kit.DynamicOn(func() bool { m.e.Version(); return d.testing }, func(testing bool) {
 		label := t.T("connTestConnection")
 		if testing {
 			label = t.T("connTesting")

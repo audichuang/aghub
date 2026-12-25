@@ -121,7 +121,7 @@ func (d *Dialogs) Migrate(scope, projectPath string) {
 			})
 		}, func() {
 			kit.Button(kit.Secondary, 44, "", t.T("cancel"), func() { open.Set(false) }).Disabled(pending.Get)
-			ui.DynamicOn(func() string {
+			kit.DynamicOn(func() string {
 				m := model()
 				switch {
 				case m.ran:

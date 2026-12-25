@@ -56,7 +56,7 @@ func View(e *page.Env, _ *ui.Route) {
 	// make anew what is being typed into.
 	answered := false
 	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(func() bool {
+		kit.DynamicOn(func() bool {
 			st := v.providers.State()
 			answered = answered || st.HasData || st.Err != nil
 			return answered
@@ -188,12 +188,12 @@ func errorKey(err error) string {
 
 // failed shows why something could not be read while why returns an error.
 func (v *view) failed(why func() error, retry func()) {
-	ui.DynamicOn(func() string { return errorKey(why()) }, func(message string) {
+	kit.DynamicOn(func() string { return errorKey(why()) }, func(message string) {
 		if message == "" {
 			return
 		}
 		ui.Box().Style(s.Padding(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-			v.failure(why(), retry)
+			v.failure(ui.Untrack(why), retry)
 		})
 	})
 }
@@ -236,14 +236,14 @@ func (v *view) agentRows() {
 		return fuse(v.search.Get(), v.codingAgents(), .4,
 			one(2, func(a codingAgent) string { return a.name }), one(1, func(a codingAgent) string { return a.id }))
 	}
-	ui.DynamicOn(func() int { return len(shown()) }, func(n int) {
+	kit.DynamicOn(func() int { return len(shown()) }, func(n int) {
 		page.SectionHeader("CpuChip", t.T("codingAgents"), n)
 	})
 	type state struct {
 		loading, searching bool
 		agents, why        string
 	}
-	ui.DynamicOn(func() state {
+	kit.DynamicOn(func() state {
 		a := v.e.Agents()
 		return state{
 			loading: !a.Loaded && a.Err == nil, searching: strings.TrimSpace(v.search.Get()) != "",
@@ -254,7 +254,7 @@ func (v *view) agentRows() {
 		case st.why != "":
 			// Not "no agents": what there is could not be asked.
 			ui.Box().Style(s.Padding(kit.Space2), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-				v.failure(v.e.Agents().Err, v.e.RetryAgents)
+				v.failure(ui.Untrack(v.e.Agents).Err, v.e.RetryAgents)
 			})
 		case st.loading:
 			ui.Row().Style(s.Padding(kit.Space4), s.Justify(s.Center), s.NoShrink(true)).Children(func() { kit.Spinner(24) })
@@ -296,7 +296,7 @@ func (v *view) filtered() []api.InferenceProviderResponse {
 
 func (v *view) providerRows() {
 	t := v.e.T
-	ui.DynamicOn(func() int { return len(v.filtered()) }, func(n int) {
+	kit.DynamicOn(func() int { return len(v.filtered()) }, func(n int) {
 		page.SectionHeader("Server", t.T("inferenceProviders"), n)
 	})
 	// The last answer stays on screen when reading it again fails, and no
@@ -306,7 +306,7 @@ func (v *view) providerRows() {
 		unread, none bool
 		rows         string
 	}
-	ui.DynamicOn(func() state {
+	kit.DynamicOn(func() state {
 		st := v.providers.State()
 		var rows []any
 		for _, p := range v.filtered() {
@@ -344,7 +344,7 @@ func (v *view) providerRows() {
 
 func (v *view) panelColumn() {
 	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
-		ui.DynamicOn(v.resolved, func(p panel) {
+		kit.DynamicOn(v.resolved, func(p panel) {
 			switch p.kind {
 			case agentsPanel:
 				v.agentPanel(p.agent)

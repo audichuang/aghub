@@ -148,7 +148,7 @@ func (d *Dialogs) ManageAgents(group func() (page.SkillGroup, bool), projectPath
 			ui.Column().Style(bodyInset, s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true), s.When(applying.Get, s.Opacity(.5))).Children(func() {
 				// React leaves the boxes dead and says nothing when the coverage
 				// cannot be read.
-				ui.DynamicOn(func() string {
+				kit.DynamicOn(func() string {
 					if err := coverage.State().Err; err != nil {
 						return err.Error()
 					}
@@ -187,7 +187,7 @@ func (d *Dialogs) ManageAgents(group func() (page.SkillGroup, bool), projectPath
 			})
 		}, func() {
 			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Disabled(applying.Get)
-			ui.DynamicOn(applying.Get, func(busy bool) {
+			kit.DynamicOn(applying.Get, func(busy bool) {
 				label := t.T("applyChanges")
 				if busy {
 					label = t.T("applying")
@@ -198,7 +198,7 @@ func (d *Dialogs) ManageAgents(group func() (page.SkillGroup, bool), projectPath
 				})
 			})
 		})
-		ui.DynamicOn(confirm.Get, func(asking bool) {
+		kit.DynamicOn(confirm.Get, func(asking bool) {
 			if !asking {
 				return
 			}

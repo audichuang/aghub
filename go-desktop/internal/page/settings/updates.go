@@ -48,7 +48,7 @@ func (u update) idle() bool {
 func (v *view) updates() {
 	t := v.e.T
 	u := v.update()
-	ui.DynamicOn(func() update { v.e.Version(); return *u }, func(now update) {
+	kit.DynamicOn(func() update { v.e.Version(); return *u }, func(now update) {
 		var line string
 		switch now.phase {
 		case updateChecking:

@@ -28,7 +28,7 @@ type detailQueries struct {
 
 func (v *view) detailPane() {
 	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(v.activeID, func(id string) {
+		kit.DynamicOn(v.activeID, func(id string) {
 			if id == "" {
 				v.emptyDetail()
 				return
@@ -451,7 +451,7 @@ func (v *view) pairs(key, title string, values map[string]string) {
 	ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
 		pairsTitle(title)
 		ui.Column().Style(s.Gap(kit.Space1_5), s.Align(s.Stretch)).Children(func() {
-			ui.DynamicOn(open.Get, func(all bool) {
+			kit.DynamicOn(open.Get, func(all bool) {
 				shown := keys
 				if !all && len(keys) > collapsedPairs {
 					shown = keys[:collapsedPairs]

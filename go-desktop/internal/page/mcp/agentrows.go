@@ -39,7 +39,7 @@ func (v *view) agentRow(a api.AgentInfo, checked *ui.Signal[bool], disabled func
 			}
 			state = ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Start))
 			state.Children(func() {
-				ui.DynamicOn(func() shown { return shown{outcome(), change()} }, func(now shown) {
+				kit.DynamicOn(func() shown { return shown{outcome(), change()} }, func(now shown) {
 					line := func(text string, color s.Color) { kit.Text(text, kit.TextXS, kit.LineXS, color) }
 					switch {
 					case now.status == "pending":

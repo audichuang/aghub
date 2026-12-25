@@ -134,7 +134,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 							credential.Set("")
 						}
 					})
-				ui.DynamicOn(func() string {
+				kit.DynamicOn(func() string {
 					if !private.Get() {
 						return ""
 					}
@@ -166,12 +166,12 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 						})
 					}
 				})
-				ui.DynamicOn(failure.Get, func(why string) {
+				kit.DynamicOn(failure.Get, func(why string) {
 					if why != "" {
 						kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: why})
 					}
 				})
-				ui.DynamicOn(func() string {
+				kit.DynamicOn(func() string {
 					if res := found.Get(); res != nil {
 						return strings.Join(res.Branches, "\x00")
 					}
@@ -207,7 +207,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 			})
 		}, func() {
 			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Disabled(syncing.Get)
-			ui.DynamicOn(idle, func(start bool) {
+			kit.DynamicOn(idle, func(start bool) {
 				if start {
 					kit.Button(kit.Primary, kit.ButtonMd, "", t.T("scanRepo"), func() { scan("") }).
 						Disabled(func() bool { return scanning.Get() || private.Get() && credential.Get() == "" })
@@ -217,7 +217,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 					Disabled(func() bool { return matched() == nil || scanning.Get() })
 			})
 		})
-		ui.DynamicOn(preview.Get, func(on bool) {
+		kit.DynamicOn(preview.Get, func(on bool) {
 			if on {
 				d.scanPreview(preview, matched())
 			}

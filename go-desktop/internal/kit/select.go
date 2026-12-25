@@ -54,6 +54,12 @@ func (o SelectOptions) name(value string) string {
 	return o.Name(value)
 }
 
+// now is name for a row's body, which the select makes anew: what Name reads
+// there follows nothing.
+func (o SelectOptions) now(value string) string {
+	return ui.Untrack(func() string { return o.name(value) })
+}
+
 // actionValue is what the Action row stands for among the values.
 const actionValue = "\x00action"
 
@@ -163,7 +169,7 @@ func selectList(body func()) ui.Element {
 }
 
 func selectRow(row ui.Element, value string, on bool, o SelectOptions) {
-	row.Label(o.name(value))
+	row.Label(o.now(value))
 	optionLook(row)
 	row.Style(s.PaddingX(Space2_5))
 	if !o.NoMark {
@@ -176,7 +182,7 @@ func selectRow(row ui.Element, value string, on bool, o SelectOptions) {
 		if o.Content != nil {
 			o.Content(value)
 		} else {
-			selectText(o.name(value))
+			selectText(o.now(value))
 		}
 		if on && !o.NoMark {
 			// In the middle of a row of any height.
@@ -245,7 +251,7 @@ func searchSelect(selected *ui.Signal[string], o SelectOptions) ui.Element {
 						if o.Disabled != nil && o.Disabled(v) {
 							continue
 						}
-						ids, rows, names = append(ids, v), append(rows, row), append(names, o.name(v))
+						ids, rows, names = append(ids, v), append(rows, row), append(names, o.now(v))
 						row.OnClick(func() {
 							open.Set(false)
 							selected.Set(v)

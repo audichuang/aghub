@@ -87,7 +87,7 @@ func (v *view) detail(key string) {
 	}
 	ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Padding(kit.Space6), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-			ui.DynamicOn(fingerprint, func(state string) {
+			kit.DynamicOn(fingerprint, func(state string) {
 				if state == "" {
 					return
 				}
@@ -98,7 +98,7 @@ func (v *view) detail(key string) {
 						kit.Text(first.Name, kit.TextXl, kit.LineXl, kit.Foreground).Style(s.FontWeight(s.Semibold)).Role(ui.RoleHeading)
 						ui.Row().Style(s.Gap(kit.Space2), s.Wrap(true)).Children(func() {
 							icon, label, color := "StarOutline", t.T("starServer"), kit.Muted
-							if slices.Contains(v.stars.State().Data, key) {
+							if slices.Contains(ui.Untrack(v.stars.State).Data, key) {
 								icon, label, color = "Star", t.T("unstarServer"), kit.Warning
 							}
 							kit.IconButton(icon, 20, 44, color, label, star)
@@ -139,7 +139,7 @@ func sectionTitle(text string) ui.Element {
 
 // visible are the group's servers of usable agents.
 func (v *view) visible(g page.McpGroup) []api.McpResponse {
-	a := v.e.Agents()
+	a := ui.Untrack(v.e.Agents)
 	return slices.DeleteFunc(slices.Clone(g.Items), func(m api.McpResponse) bool {
 		return deref(m.Agent) != "" && !a.Usable(*m.Agent)
 	})
@@ -164,7 +164,7 @@ func (v *view) agentChips(g page.McpGroup) {
 		names[m.Name] = true
 	}
 	var roster []string
-	for _, a := range v.e.Agents().Info {
+	for _, a := range ui.Untrack(v.e.Agents).Info {
 		roster = append(roster, a.ID)
 	}
 	ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {

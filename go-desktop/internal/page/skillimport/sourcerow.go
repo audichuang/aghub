@@ -77,7 +77,7 @@ func (s2 sourceRow) draw(v *sourceView, gitRef string) {
 				if skill.Description != nil && *skill.Description != "" {
 					detail = *skill.Description
 				}
-				ui.DynamicOn(open, func(open bool) {
+				kit.DynamicOn(open, func(open bool) {
 					if open {
 						kit.Text(detail, kit.TextXS, 20, kit.Muted)
 						return

@@ -28,7 +28,7 @@ func coverageReady(e *page.Env, q *page.Query[[]api.AgentSkillCoverageDto]) bool
 // withCoverage makes body once the coverage is known. React shows a failed read
 // as "nobody to link" and lets the install through with no agent.
 func withCoverage(e *page.Env, q *page.Query[[]api.AgentSkillCoverageDto], body func(logic.Coverage)) {
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		st := q.State()
 		switch {
 		case st.HasData:

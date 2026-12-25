@@ -47,7 +47,7 @@ func (v *view) listColumn() {
 func (v *view) actions() {
 	t := v.e.T
 	kit.IconButton("Plus", 16, 32, kit.DefaultForeground, t.T("installFromMarket"), func() { v.market.open.Set(true) })
-	ui.DynamicOn(v.multi.Get, func(on bool) {
+	kit.DynamicOn(v.multi.Get, func(on bool) {
 		icon, label, color := "RectangleStack", t.T("multiSelect"), kit.Muted
 		if on {
 			icon, label, color = "CheckCircle", t.T("doneSelecting"), kit.Accent
@@ -62,7 +62,7 @@ func (v *view) actions() {
 			b.Style(s.Background(kit.AccentSoft))
 		}
 	})
-	ui.DynamicOn(func() bool { return v.list.State().Fetching }, func(busy bool) {
+	kit.DynamicOn(func() bool { return v.list.State().Fetching }, func(busy bool) {
 		b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, t.T("refreshPlugins"), func() {
 			v.e.Queries.Refetch([]string{"plugins"})
 			v.e.Queries.Refetch([]string{"skills"})

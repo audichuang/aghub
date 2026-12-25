@@ -174,7 +174,7 @@ func (v *view) manageDialog(key string) dialog {
 		}, func() {
 			st := st
 			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Disabled(st.applying.Get)
-			ui.DynamicOn(st.applying.Get, func(busy bool) {
+			kit.DynamicOn(st.applying.Get, func(busy bool) {
 				label := t.T("applyChanges")
 				if busy {
 					label = t.T("applying")
@@ -370,7 +370,7 @@ func (v *view) destination(st *transferState, of string) {
 		st.selected.Set(nil)
 		st.states.Set(nil)
 	})
-	ui.DynamicOn(st.scope.Get, func(path string) {
+	kit.DynamicOn(st.scope.Get, func(path string) {
 		if path == "" {
 			return
 		}
@@ -387,7 +387,7 @@ func (v *view) destination(st *transferState, of string) {
 					loading bool
 					why     string
 				}
-				ui.DynamicOn(func() shown {
+				kit.DynamicOn(func() shown {
 					d := shown{loading: st.loading()}
 					if err := st.unread(); err != nil {
 						d.why = err.Error()

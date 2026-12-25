@@ -121,7 +121,7 @@ func CreateDialog(e *page.Env, open *ui.Signal[bool]) {
 		kit.Form(func() {
 			// 5: HeroUI's body already has a margin of -3px at the sides.
 			ui.Column().Style(s.Padding(kit.Space2, 5), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-				ui.DynamicOn(f.failure.Get, func(why string) {
+				kit.DynamicOn(f.failure.Get, func(why string) {
 					if why == "" {
 						return
 					}
@@ -173,14 +173,14 @@ func folderArea(e *page.Env, f *projectForm, browse func(), pathError func() str
 			kit.Line(e.T.T("selectProjectFolder"), kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
 			kit.Line(e.T.T("clickToBrowse"), kit.TextXS, kit.LineXS, kit.Muted)
 		})
-		ui.DynamicOn(func() bool { return f.path.Get() != "" }, func(chosen bool) {
+		kit.DynamicOn(func() bool { return f.path.Get() != "" }, func(chosen bool) {
 			if chosen {
 				kit.Input(f.path, true).ReadOnly(true).Label(e.T.T("projectPath")).Style(s.MarginTop(kit.Space2))
 			}
 		})
 		// React writes this too, but its FieldError draws nothing outside a field,
 		// so "create" seems to do nothing.
-		ui.DynamicOn(pathError, func(message string) {
+		kit.DynamicOn(pathError, func(message string) {
 			if message != "" {
 				kit.ErrorText(message)
 			}

@@ -44,7 +44,7 @@ func (v *view) schedule() {
 		}
 		return r
 	}
-	ui.DynamicOn(now, func(r row) {
+	kit.DynamicOn(now, func(r row) {
 		// The path the user gave goes first: a GUI's PATH may lack the CLI.
 		cli := cmp.Or(r.stored, r.status.CLIPath)
 		missing := r.read && cli == ""

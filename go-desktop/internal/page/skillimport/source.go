@@ -123,7 +123,7 @@ func (v *sourceView) header() {
 // accessNote says how the source was read when not with a credential.
 func (v *sourceView) accessNote() {
 	t := v.e.T
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		st := v.diff.State()
 		d := st.Data
 		anonymous := d.UsedCredential != nil && !*d.UsedCredential
@@ -164,7 +164,7 @@ type diffKey struct {
 func (v *sourceView) body() {
 	ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Padding(kit.Space4), s.Gap(kit.Space6), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-			ui.DynamicOn(func() diffKey {
+			kit.DynamicOn(func() diffKey {
 				st := v.diff.State()
 				k := diffKey{checking: v.checking(), at: st.UpdatedAt}
 				if st.Err != nil {
@@ -335,7 +335,7 @@ func (v *sourceView) section(open *ui.Signal[bool], title, icon string, color s.
 		head := ui.ButtonBase().Expanded(open.Get).OnClick(func() { open.Set(!open.Peek()) })
 		head.Style(s.Gap(kit.Space2), s.Align(s.Center), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.Radius(kit.RadiusSm))
 		head.Label(title).Children(func() {
-			ui.DynamicOn(open.Get, func(open bool) {
+			kit.DynamicOn(open.Get, func(open bool) {
 				chevron := "ChevronRight"
 				if open {
 					chevron = "ChevronDownOutline"
@@ -378,7 +378,7 @@ func mutedText(label string, click func()) ui.Element {
 
 // busySmall is small with a label that says what is running.
 func busySmall(variant kit.Variant, icon string, label func() string, disabled func() bool, click func()) {
-	ui.DynamicOn(label, func(text string) {
+	kit.DynamicOn(label, func(text string) {
 		small(variant, icon, text, click).Disabled(disabled)
 	})
 }
@@ -447,7 +447,7 @@ func (v *sourceView) sectionActions(data api.SourceDiffResponse, g states) {
 		all := logic.AllSkillPaths(g.missing)
 		allPicked := func() bool { return len(logic.SelectedSkills(g.missing, v.picked.Get())) == len(g.missing) }
 		busy := func() bool { return v.installing.Get() != "" }
-		ui.DynamicOn(allPicked, func(every bool) {
+		kit.DynamicOn(allPicked, func(every bool) {
 			label := t.T("sourceSelectAll")
 			if every {
 				label = t.T("sourceClearSelection")
@@ -758,7 +758,7 @@ func (v *sourceView) orphans(visible bool) {
 		fetching bool
 		failed   string
 	}
-	ui.DynamicOn(func() state {
+	kit.DynamicOn(func() state {
 		st := preview.State()
 		k := state{count: len(st.Data.Pruned), fetching: st.Fetching}
 		switch {
@@ -776,7 +776,7 @@ func (v *sourceView) orphans(visible bool) {
 				hint = t.T("sourceOrphanHintOne", "count", k.count)
 			}
 			kit.Notice(kit.NoticeOptions{Status: kit.StatusWarning, Title: t.T("sourceOrphanTitle"), Description: hint, Action: func() {
-				ui.DynamicOn(v.pruning.Get, func(pruning bool) {
+				kit.DynamicOn(v.pruning.Get, func(pruning bool) {
 					label := t.T("sourceCleanOrphans")
 					if pruning {
 						label = t.T("sourceCleaningOrphans")
@@ -871,7 +871,7 @@ func (v *sourceView) requestInstall(data api.SourceDiffResponse, skills []api.So
 
 func (v *sourceView) confirmDialog() {
 	t := v.e.T
-	ui.DynamicOn(v.confirming.Get, func(shown bool) {
+	kit.DynamicOn(v.confirming.Get, func(shown bool) {
 		p := v.pending
 		if !shown || p == nil {
 			return

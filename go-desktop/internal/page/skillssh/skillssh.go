@@ -47,7 +47,7 @@ func (l *installed) open() {
 		}
 		return strings.Join(all, "\x00")
 	}
-	ui.DynamicOn(paths, func(string) {
+	kit.DynamicOn(paths, func(string) {
 		l.projects = nil
 		for _, p := range l.e.Projects() {
 			l.projects = append(l.projects, page.Use(l.e, query.ProjectSkillLock(l.e.API, p.Path)))
@@ -101,7 +101,7 @@ func (l *installed) retry() {
 // notice says that the "installed" marks cannot be trusted, where the React
 // page just leaves them out.
 func (l *installed) notice() {
-	ui.DynamicOn(l.failure, func(reason string) {
+	kit.DynamicOn(l.failure, func(reason string) {
 		if reason != "" {
 			page.LoadError(l.e, reason, l.retry).Style(s.MarginBottom(kit.Space3), s.AlignSelf(s.Start))
 		}
@@ -162,7 +162,7 @@ func View(e *page.Env, r *ui.Route) {
 		locks.open()
 		if r.Match("/skills-sh/search") {
 			// The same page shows every query.
-			ui.DynamicOn(func() string { return r.Query("q") }, func(q string) {
+			kit.DynamicOn(func() string { return r.Query("q") }, func(q string) {
 				// Too short to search, the app goes back to the market.
 				if _, ok := searchable(q); ok {
 					results(e, locks, in, q)

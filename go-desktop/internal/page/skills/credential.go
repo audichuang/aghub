@@ -93,7 +93,7 @@ func (d *Dialogs) BindCredential(source string) {
 					ids, why string
 					loaded   bool
 				}
-				ui.DynamicOn(func() shown {
+				kit.DynamicOn(func() shown {
 					st := credentials.State()
 					v := shown{ids: strings.Join(ids(), "\x00"), loaded: st.HasData}
 					if !st.HasData && st.Err != nil {
@@ -115,7 +115,7 @@ func (d *Dialogs) BindCredential(source string) {
 					default:
 						ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
 							label := kit.Label(t.T("selectCredential"))
-							kit.SelectBox(picked, ids(), kit.SelectOptions{Secondary: true, Name: d.credentialName(credentials)}).
+							kit.SelectBox(picked, ui.Untrack(ids), kit.SelectOptions{Secondary: true, Name: d.credentialName(credentials)}).
 								LabelledBy(label).Disabled(pending.Get)
 						})
 					}
@@ -152,7 +152,7 @@ func (d *Dialogs) credentialName(q *page.Query[[]api.CredentialResponse]) func(s
 // createCredential is the dialog that stores a token, shown while open is true;
 // each opening starts empty, the name as defaultName.
 func (d *Dialogs) createCredential(open *ui.Signal[bool], defaultName string, created func(id string)) {
-	ui.DynamicOn(open.Get, func(on bool) {
+	kit.DynamicOn(open.Get, func(on bool) {
 		if on {
 			d.credentialForm(open, defaultName, created)
 		}

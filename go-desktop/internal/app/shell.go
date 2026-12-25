@@ -71,7 +71,7 @@ func (m *Model) View() {
 		// Outside the gate, as in React: it also shows over a host still being
 		// connected.
 		ui.Show(func() bool { return shown() == frameScreen }, func() { onboarding.Mount(m.env) })
-		ui.DynamicOn(shown, func(which screen) {
+		kit.DynamicOn(shown, func(which screen) {
 			switch which {
 			case storeScreen:
 				m.storeError()
@@ -149,7 +149,7 @@ func (m *Model) gate() {
 		}
 		return gatePending
 	}
-	ui.DynamicOn(state, func(state gateState) {
+	kit.DynamicOn(state, func(state gateState) {
 		switch state {
 		case gateReady:
 			m.env.Router.View(m.route).Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch))

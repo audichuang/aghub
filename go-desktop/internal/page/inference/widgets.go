@@ -58,7 +58,7 @@ func iconButton(o button) ui.Element {
 		}
 	})
 	b.Children(func() {
-		ui.DynamicOn(func() bool { return o.turn != nil && o.turn() }, func(turning bool) {
+		kit.DynamicOn(func() bool { return o.turn != nil && o.turn() }, func(turning bool) {
 			mark := kit.Icon(o.icon, kit.Space4, o.mark)
 			if o.hover.IsSet() {
 				mark.Style(s.GroupHover(s.TextColor(o.hover)))

@@ -32,7 +32,7 @@ func (c *controller) welcomeDialog() {
 			kit.Text(t.T("onboardingWizardSubtitle"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginTop(-kit.Space1), s.MarginX(-21))
 			ui.Row().Style(s.MarginTop(kit.Space2), s.Gap(kit.Space5), s.Align(s.Stretch)).Children(func() {
 				ui.Column().Style(s.Grow(2), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Justify(s.Center), s.Gap(kit.Space1_5), s.Align(s.Stretch)).Children(func() {
-					ui.DynamicOn(c.step.Get, func(current int) {
+					kit.DynamicOn(c.step.Get, func(current int) {
 						for i := range wizard {
 							c.stepButton(i, i == current)
 						}
@@ -46,7 +46,7 @@ func (c *controller) welcomeDialog() {
 						step   int
 						hidden bool
 					}
-					ui.DynamicOn(func() shown { return shown{c.step.Get(), hidden.Get()} }, func(now shown) {
+					kit.DynamicOn(func() shown { return shown{c.step.Get(), hidden.Get()} }, func(now shown) {
 						if !now.hidden {
 							c.illustration(wizard[now.step].clip, full)
 						}
@@ -60,7 +60,7 @@ func (c *controller) welcomeDialog() {
 				Disabled(func() bool { return c.step.Get() == 0 })
 		})
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-			ui.DynamicOn(func() bool { return c.step.Get() == len(wizard)-1 }, func(last bool) {
+			kit.DynamicOn(func() bool { return c.step.Get() == len(wizard)-1 }, func(last bool) {
 				if last {
 					kit.Button(kit.Primary, kit.ButtonMd, "", t.T("onboardingGetStarted"), func() {
 						c.welcome.Set(false)
@@ -144,7 +144,7 @@ func (c *controller) illustration(clip string, full *ui.Signal[*ui.VideoPlayer])
 // fullscreen fills the window with the clip; a press or Escape leaves.
 func (c *controller) fullscreen(full *ui.Signal[*ui.VideoPlayer]) {
 	label := c.e.T.T("onboardingVideoFullscreen")
-	ui.DynamicOn(full.Get, func(player *ui.VideoPlayer) {
+	kit.DynamicOn(full.Get, func(player *ui.VideoPlayer) {
 		if player == nil {
 			return
 		}

@@ -181,7 +181,7 @@ func (v *view) newManage(group func() page.McpGroup) dialog {
 				})
 			}, func() {
 				kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Disabled(applying.Get)
-				ui.DynamicOn(applying.Get, func(on bool) {
+				kit.DynamicOn(applying.Get, func(on bool) {
 					label := t.T("applyChanges")
 					if on {
 						label = t.T("applying")
@@ -267,7 +267,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 		if path == global {
 			return t.T("globalScope")
 		}
-		projects := v.e.Projects()
+		projects := ui.Untrack(v.e.Projects)
 		if i := slices.IndexFunc(projects, func(p logic.Project) bool { return p.Path == path }); i >= 0 {
 			return projects[i].Name
 		}
@@ -286,7 +286,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 			loading bool
 			why     string
 		}
-		ui.DynamicOn(func() state {
+		kit.DynamicOn(func() state {
 			q := there.State()
 			switch {
 			case q.Err != nil && !q.Fetching:
@@ -361,7 +361,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 					if own != "" {
 						paths = []string{global}
 					}
-					for _, p := range v.e.Projects() {
+					for _, p := range ui.Untrack(v.e.Projects) {
 						if p.Path != own {
 							paths = append(paths, p.Path)
 						}
@@ -383,7 +383,7 @@ func (v *view) newTransfer(group func() page.McpGroup) dialog {
 							Name: nameOf,
 						}).Label(t.T("selectDestinationScope"))
 					})
-					ui.DynamicOn(destination.Get, func(path string) {
+					kit.DynamicOn(destination.Get, func(path string) {
 						if path == "" {
 							return
 						}

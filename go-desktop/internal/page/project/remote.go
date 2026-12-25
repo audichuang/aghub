@@ -91,7 +91,7 @@ func directoryPicker(e *page.Env, open *ui.Signal[bool], initial func() string, 
 				s.Height(288), s.Radius(kit.RadiusSm), s.BorderWidth(1), s.BorderColor(kit.Border), s.Align(s.Stretch),
 				s.Overflow(s.Clip),
 			).Children(func() {
-				ui.DynamicOn(browse.Get, func(path string) {
+				kit.DynamicOn(browse.Get, func(path string) {
 					listing = nil
 					if path == "" {
 						return

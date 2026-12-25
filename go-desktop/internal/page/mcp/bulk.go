@@ -225,7 +225,7 @@ func (v *view) bulkAgents() (show, dialog func()) {
 			})
 		}, func() {
 			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Disabled(applying.Get)
-			ui.DynamicOn(func() [2]int {
+			kit.DynamicOn(func() [2]int {
 				if !applying.Get() {
 					return [2]int{-1, 0}
 				}
@@ -238,7 +238,7 @@ func (v *view) bulkAgents() (show, dialog func()) {
 				kit.Button(kit.Primary, kit.ButtonMd, "", label, press).Disabled(func() bool { return applying.Get() || len(plans()) == 0 })
 			})
 		})
-		ui.DynamicOn(confirm.Get, func(on bool) {
+		kit.DynamicOn(confirm.Get, func(on bool) {
 			if !on {
 				return
 			}

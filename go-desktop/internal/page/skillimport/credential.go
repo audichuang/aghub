@@ -132,7 +132,7 @@ func (d *credentialDialog) tokenField(problem func() string) {
 		in := kit.Input(d.token, true).Password(true).Placeholder(t.T("credentialTokenPlaceholder"))
 		in.LabelledBy(label).Invalid(invalid)
 		in.Style(s.When(invalid, s.Shadow(s.BoxShadow{Spread: 1, Color: kit.Danger})))
-		ui.DynamicOn(problem, func(message string) {
+		kit.DynamicOn(problem, func(message string) {
 			if message != "" {
 				in.ErrorMessage(ui.Text(message).Style(s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS), s.TextColor(kit.Danger), s.PaddingX(kit.Space1)))
 			}
@@ -166,7 +166,7 @@ func (c credentialChoices) name(id string) string {
 // and failure, which React shows as none stored.
 func withCredentials(e *page.Env, body func(credentialChoices)) {
 	credentials := page.Use(e, query.Credentials(e.API))
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		st := credentials.State()
 		switch {
 		case st.HasData:

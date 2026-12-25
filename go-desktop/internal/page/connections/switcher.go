@@ -37,7 +37,7 @@ func statusDot(status string) {
 // Switcher is the button at the top of the sidebar. It is remade only when what
 // it shows changes, or an open menu would close whenever any query answered.
 func (m *Manager) Switcher() {
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		status := m.Status()
 		parts := []string{status, strconv.FormatBool(m.disconnecting), m.e.Connection}
 		for _, c := range m.e.Connections() {

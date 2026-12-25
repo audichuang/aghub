@@ -20,6 +20,7 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/api/query"
+	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
@@ -76,12 +77,12 @@ func (p *Project) Show(key string, moved func(key string)) {
 			moved(at.Query().Get("server"))
 		}
 	})
-	ui.DynamicOn(v.panel.Get, func(now panel) {
+	kit.DynamicOn(v.panel.Get, func(now panel) {
 		if now.kind == "edit" {
 			v.editPanel(now.key)
 			return
 		}
-		ui.DynamicOn(func() bool { _, ok := v.group(key); return ok }, func(there bool) {
+		kit.DynamicOn(func() bool { _, ok := v.group(key); return ok }, func(there bool) {
 			if !there {
 				p.empty()
 				return

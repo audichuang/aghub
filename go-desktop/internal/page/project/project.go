@@ -31,7 +31,7 @@ func View(e *page.Env, r *ui.Route) {
 		failure      string
 	}
 	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(func() found {
+		kit.DynamicOn(func() found {
 			st := list.State()
 			f := found{known: st.HasData}
 			if i := slices.IndexFunc(st.Data, func(p logic.Project) bool { return p.ID == id }); i >= 0 {
@@ -308,7 +308,7 @@ func (d *detail) panelKey() panelKey {
 
 func (d *detail) panel() {
 	// React leaves out what it could not read; say what and why over the rest.
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		var why []string
 		for _, f := range d.failures() {
 			if line := f.what + ": " + f.err.Error(); !slices.Contains(why, line) {
@@ -334,7 +334,7 @@ func (d *detail) panel() {
 		})
 	})
 	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(d.panelKey, d.show)
+		kit.DynamicOn(d.panelKey, d.show)
 	})
 }
 
@@ -362,7 +362,7 @@ func (d *detail) show(k panelKey) {
 	case k.kind == "mcp" && k.key != "":
 		d.mcp.Show(k.key, func(key string) { d.choose(key, "mcp") })
 	case k.kind == "skill" && k.key != "":
-		ui.DynamicOn(func() bool {
+		kit.DynamicOn(func() bool {
 			_, there := d.skill(k.key)
 			return there
 		}, func(there bool) {

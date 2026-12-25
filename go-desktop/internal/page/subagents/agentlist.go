@@ -112,7 +112,7 @@ func (v *view) agentList(l agentList) {
 					// "success", "failed"); these say the same with ones there are.
 					state = ui.Column().Style(s.Align(s.Start))
 					state.Children(func() {
-						ui.DynamicOn(func() under { return under{l.states.Get()[a.ID], l.diff(a.ID)} }, func(u under) {
+						kit.DynamicOn(func() under { return under{l.states.Get()[a.ID], l.diff(a.ID)} }, func(u under) {
 							ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Start)).Children(func() {
 								switch u.state.status {
 								case pending:

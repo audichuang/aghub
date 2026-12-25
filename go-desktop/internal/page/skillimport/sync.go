@@ -171,7 +171,7 @@ func (d *syncDialog) sync() {
 }
 
 func alert(message func() string) {
-	ui.DynamicOn(message, func(text string) {
+	kit.DynamicOn(message, func(text string) {
 		if text != "" {
 			kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: text})
 		}
@@ -206,7 +206,7 @@ func (d *syncDialog) view() {
 			})
 			alert(d.scanError.Get)
 			alert(d.syncError.Get)
-			ui.DynamicOn(d.scan.Get, d.result)
+			kit.DynamicOn(d.scan.Get, d.result)
 			ui.Show(d.scanning.Get, func() {
 				ui.Row().Style(s.Gap(kit.Space3), s.Align(s.Center), s.Justify(s.Center), s.PaddingY(kit.Space4)).Children(func() {
 					kit.Spinner(24)
@@ -216,13 +216,13 @@ func (d *syncDialog) view() {
 		})
 	}, func() {
 		kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { d.open.Set(false) }).Disabled(d.syncing.Get)
-		ui.DynamicOn(func() bool { return d.scan.Get() == nil }, func(beforeScan bool) {
+		kit.DynamicOn(func() bool { return d.scan.Get() == nil }, func(beforeScan bool) {
 			if beforeScan {
 				kit.Button(kit.Primary, kit.ButtonMd, "", t.T("scanRepo"), func() { d.scanRepo("") }).
 					Disabled(func() bool { return d.scanning.Get() || d.private.Get() && d.credential.Get() == "" })
 				return
 			}
-			ui.DynamicOn(d.syncing.Get, func(syncing bool) {
+			kit.DynamicOn(d.syncing.Get, func(syncing bool) {
 				if syncing {
 					running(t.T("syncingSkill"))
 					return
@@ -233,7 +233,7 @@ func (d *syncDialog) view() {
 		})
 	})
 	d.token.view()
-	ui.DynamicOn(d.previewing.Get, func(open bool) {
+	kit.DynamicOn(d.previewing.Get, func(open bool) {
 		if skill := d.matched(d.scan.Peek()); open && skill != nil {
 			previewSkill(d.e, d.previewing, *skill)
 		}
@@ -255,7 +255,7 @@ func (d *syncDialog) result(res *api.GitScanResponse) {
 		})
 		kit.Field(t.T("branch"), kit.FieldOptions{Disabled: func() bool { return d.switching.Get() || d.syncing.Get() }}, func() ui.Element {
 			return kit.SelectBox(branch, res.Branches, kit.SelectOptions{Secondary: true, Value: func(value string) {
-				ui.DynamicOn(d.switching.Get, func(switching bool) {
+				kit.DynamicOn(d.switching.Get, func(switching bool) {
 					if switching {
 						ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
 							kit.Spinner(16)

@@ -67,7 +67,7 @@ func View(e *page.Env, _ *ui.Route) {
 	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 		type phase int
 		const loading, failed, ready phase = 0, 1, 2
-		ui.DynamicOn(func() phase {
+		kit.DynamicOn(func() phase {
 			switch st := v.list.State(); {
 			case st.HasData:
 				return ready
@@ -218,7 +218,7 @@ func (v *view) confirmDialog() {
 		c    *confirmation
 		body string
 	}
-	ui.DynamicOn(func() shown {
+	kit.DynamicOn(func() shown {
 		c := v.asking.Get()
 		if c == nil {
 			return shown{}

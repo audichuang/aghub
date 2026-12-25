@@ -27,7 +27,7 @@ func New(e *page.Env) *Dialogs {
 
 // View draws the open dialog; it goes once in the page.
 func (d *Dialogs) View() {
-	ui.DynamicOn(d.current.Get, func(c *dialog) {
+	kit.DynamicOn(d.current.Get, func(c *dialog) {
 		if c != nil {
 			c.build()
 		}

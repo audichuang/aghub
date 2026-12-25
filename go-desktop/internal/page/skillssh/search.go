@@ -137,7 +137,7 @@ func results(e *page.Env, locks *installed, in *installer, q string) {
 		})
 	})
 	locks.notice()
-	ui.DynamicOn(x.status, func(status string) {
+	kit.DynamicOn(x.status, func(status string) {
 		switch status {
 		case "loading":
 			ui.Row().Style(s.Justify(s.Center), s.PaddingY(kit.Space12)).Children(func() { kit.Spinner(32) })

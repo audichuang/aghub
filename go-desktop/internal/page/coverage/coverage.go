@@ -60,7 +60,7 @@ func View(e *page.Env, _ *ui.Route) {
 		v.header()
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Padding(kit.Space6), s.Align(s.Stretch)).Children(func() {
 			// MCP servers are global only in this app, so a project is skills only.
-			ui.DynamicOn(v.scope.Get, func(sc scope) {
+			kit.DynamicOn(v.scope.Get, func(sc scope) {
 				v.skills = page.Use(e, query.SkillList(e.API, sc.Scope, sc.Root))
 				v.mcps = nil
 				if sc.Scope == "global" {
@@ -100,7 +100,7 @@ func (v *view) header() {
 				}
 				return k
 			}
-			ui.DynamicOn(key, func(string) {
+			kit.DynamicOn(key, func(string) {
 				sc := v.scope.Peek()
 				current := logic.PageScope{Scope: sc.Scope}
 				if sc.Root != "" {
@@ -283,7 +283,7 @@ func message(text string) {
 
 func (v *view) body() {
 	t := v.e.T
-	ui.DynamicOn(v.status, func(status string) {
+	kit.DynamicOn(v.status, func(status string) {
 		switch status {
 		case "loading":
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Spinner(32) })
@@ -308,7 +308,7 @@ func (v *view) body() {
 			message(t.T("noResults"))
 		case "table":
 			// A refetch that failed, or one section that never answered.
-			ui.DynamicOn(v.failure, func(reason string) {
+			kit.DynamicOn(v.failure, func(reason string) {
 				if reason != "" {
 					page.LoadError(v.e, reason, v.retry).Style(s.MarginBottom(kit.Space3))
 				}
@@ -322,7 +322,7 @@ func (v *view) body() {
 				}
 				return k.String()
 			}
-			ui.DynamicOn(key, func(string) { v.table(v.columns()) })
+			kit.DynamicOn(key, func(string) { v.table(v.columns()) })
 		}
 	})
 }
@@ -468,7 +468,7 @@ func (v *view) toggle(r row, agent, label string, installed bool) {
 	b.Group()
 	b.OnClick(func() { v.click(r, agent) })
 	b.Children(func() {
-		ui.DynamicOn(busy, func(busy bool) {
+		kit.DynamicOn(busy, func(busy bool) {
 			if busy {
 				kit.Spinner(kit.Space4)
 				return

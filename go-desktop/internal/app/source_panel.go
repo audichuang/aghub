@@ -65,7 +65,7 @@ func (m *Model) sourceView(coordinate string) sourceState {
 }
 
 func (m *Model) sourcePanel(coordinate string, importing bool) {
-	ui.DynamicOn(func() sourceState { return m.sourceView(coordinate) }, func(v sourceState) {
+	kit.DynamicOn(func() sourceState { return m.sourceView(coordinate) }, func(v sourceState) {
 		note := func(text string) {
 			kit.Centered().Children(func() { kit.Text(text, kit.TextSm, kit.LineSm, kit.Muted) })
 		}

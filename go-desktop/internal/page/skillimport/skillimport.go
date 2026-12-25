@@ -131,7 +131,7 @@ func panelCard(title string, body func()) {
 
 // errorAlert shows message() while there is one.
 func errorAlert(message func() string) {
-	ui.DynamicOn(message, func(text string) {
+	kit.DynamicOn(message, func(text string) {
 		if text != "" {
 			kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: text}).Style(s.MarginBottom(kit.Space4))
 		}
@@ -142,7 +142,7 @@ func errorAlert(message func() string) {
 // agents" while they load and when reading them fails.
 func withAgents(e *page.Env, body func([]api.AgentInfo)) {
 	type state struct{ loaded, failed, list string }
-	ui.DynamicOn(func() state {
+	kit.DynamicOn(func() state {
 		a := e.Agents()
 		var st state
 		if a.Loaded {
@@ -189,7 +189,7 @@ func agentTags(e *page.Env, label string, agents []api.AgentInfo, chosen *ui.Sig
 			kit.Label(label)
 			kit.InvalidTagGroup(label, options, chosen, func() bool { return problem() != "" })
 		})
-		ui.DynamicOn(problem, func(message string) {
+		kit.DynamicOn(problem, func(message string) {
 			if message != "" {
 				kit.ErrorText(message)
 			}
@@ -245,7 +245,7 @@ func busyDialog(open, busy *ui.Signal[bool], view func()) {
 			open.Set(true)
 		}
 	})
-	ui.DynamicOn(open.Get, func(shown bool) {
+	kit.DynamicOn(open.Get, func(shown bool) {
 		if shown {
 			view()
 		}

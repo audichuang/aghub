@@ -16,14 +16,14 @@ import (
 // caller keeps both answers; project is an id of e.Projects().
 func InstallTargetSelector(e *page.Env, toProject *ui.Signal[bool], project *ui.Signal[string]) {
 	ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(func() bool { e.Version(); return len(e.Projects()) > 0 }, func(can bool) {
+		kit.DynamicOn(func() bool { e.Version(); return len(e.Projects()) > 0 }, func(can bool) {
 			help := e.T.T("noProjectsHelp")
 			if can {
 				help = e.T.T("installToProjectDescription")
 			}
 			kit.CheckboxDescribed(toProject, e.T.T("installToProject"), help, kit.CheckOptions{Secondary: true}).Disabled(!can)
 		})
-		ui.Show(toProject.Get, func() { page.ProjectSelector(e.T, e.Projects(), project) })
+		ui.Show(toProject.Get, func() { page.ProjectSelector(e.T, ui.Untrack(e.Projects), project) })
 	})
 }
 
@@ -68,7 +68,7 @@ func InstallModal(e *page.Env, open *ui.Signal[bool], o InstallModalOptions) {
 				skillInfoCard(o.Name, o.Source)
 			}
 			ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
-				ui.DynamicOn(done, func(results bool) {
+				kit.DynamicOn(done, func(results bool) {
 					if results {
 						resultItems(e, o.Results)
 						return
@@ -85,13 +85,13 @@ func InstallModal(e *page.Env, open *ui.Signal[bool], o InstallModalOptions) {
 			})
 		})
 	}, func() {
-		ui.DynamicOn(done, func(results bool) {
+		kit.DynamicOn(done, func(results bool) {
 			if results {
 				kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("done"), func() { open.Set(false) })
 				return
 			}
 			kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { open.Set(false) }).Disabled(installing)
-			ui.DynamicOn(installing, func(running bool) {
+			kit.DynamicOn(installing, func(running bool) {
 				label := o.ConfirmLabel
 				switch {
 				case label != "":
@@ -127,7 +127,7 @@ func skillInfoCard(name, source string) {
 
 func resultItems(e *page.Env, results *ui.Signal[[]logic.InstallResult]) {
 	ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(func() string {
+		kit.DynamicOn(func() string {
 			var key strings.Builder
 			for _, r := range results.Get() {
 				key.WriteString(r.AgentID + " " + r.Status + " " + r.Error + "\n")

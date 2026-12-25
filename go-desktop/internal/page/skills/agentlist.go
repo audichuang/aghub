@@ -116,7 +116,7 @@ func (d *Dialogs) agentList(l agentList) {
 						state agentState
 						diff  string
 					}
-					ui.DynamicOn(func() under { return under{l.states.Get()[a.ID], l.diff(a.ID)} }, func(u under) {
+					kit.DynamicOn(func() under { return under{l.states.Get()[a.ID], l.diff(a.ID)} }, func(u under) {
 						ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Start)).Children(func() {
 							// React names these marks with keys no language has
 							// ("processing", "success", "failed").

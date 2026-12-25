@@ -116,7 +116,7 @@ func (c *controller) overlay(t *tour) {
 		b := stage.Peek()
 		return ui.Rect{X: b.X + stagePadding, Y: b.Y + stagePadding, W: b.W - 2*stagePadding, H: b.H - 2*stagePadding}
 	}
-	ui.DynamicOn(t.index.Get, func(i int) {
+	kit.DynamicOn(t.index.Get, func(i int) {
 		st := t.steps[i]
 		place := aligns[st.align]
 		place.Side, place.Offset, place.EdgeMargin = st.side, 10, 11

@@ -116,7 +116,7 @@ func (in *installer) dialog() {
 		return x
 	}
 	kit.Modal(in.open, kit.ModalOptions{Title: t.T("installSkill"), Width: 512, Close: t.T("menu.close")}, func() {
-		ui.DynamicOn(in.current.Get, func(x *install) {
+		kit.DynamicOn(in.current.Get, func(x *install) {
 			if x == nil {
 				return
 			}
@@ -125,7 +125,7 @@ func (in *installer) dialog() {
 				// Nothing is between the card and what follows it: its "mb-0"
 				// undoes the React body's spacing below it.
 				ui.Column().Style(s.Radius(kit.Radius), s.Background(kit.SurfaceSecondary), s.PaddingX(kit.Space3), s.PaddingY(10), s.Align(s.Stretch)).Children(func() {
-					ui.DynamicOn(x.all.Get, func(all bool) {
+					kit.DynamicOn(x.all.Get, func(all bool) {
 						name := x.skill.Name
 						if all {
 							name = ""
@@ -134,7 +134,7 @@ func (in *installer) dialog() {
 					})
 				})
 				ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
-					ui.DynamicOn(func() bool { return len(x.results.Get()) > 0 }, func(done bool) {
+					kit.DynamicOn(func() bool { return len(x.results.Get()) > 0 }, func(done bool) {
 						if done {
 							in.results(x)
 							return
@@ -145,7 +145,7 @@ func (in *installer) dialog() {
 			})
 		})
 	}, func() {
-		ui.DynamicOn(phase, func(done *install) {
+		kit.DynamicOn(phase, func(done *install) {
 			if done != nil {
 				kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("done"), func() { in.open.Set(false) })
 				return
@@ -184,7 +184,7 @@ func (in *installer) picker(x *install) {
 	})
 	kit.CheckboxDescribed(x.all, t.T("installAllSkills"), t.T("installAllSkillsDescription"), kit.CheckOptions{Secondary: true})
 	ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(func() bool { return len(e.Projects()) > 0 }, func(some bool) {
+		kit.DynamicOn(func() bool { return len(e.Projects()) > 0 }, func(some bool) {
 			help := "noProjectsHelp"
 			if some {
 				help = "installToProjectDescription"
@@ -207,7 +207,7 @@ func (in *installer) picker(x *install) {
 func (in *installer) results(x *install) {
 	t := in.e.T
 	ui.Column().Style(s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(func() int { return pendingOf(x.results.Get()) }, func(int) {
+		kit.DynamicOn(func() int { return pendingOf(x.results.Get()) }, func(int) {
 			for _, r := range x.results.Peek() {
 				said := ""
 				switch r.Status {

@@ -256,7 +256,7 @@ func (d *dialog) modal() {
 	options := kit.ModalOptions{Title: t.T("reviewImport"), Close: t.T("menu.close")}
 	// HeroUI's modal stays 40px from the window's edges, 90% of the smallest one.
 	kit.ScrollModal(d.open, options, 90, kit.Space2, kit.Space4, func(*ui.Element) {
-		ui.DynamicOn(d.current.Get, func(x *review) {
+		kit.DynamicOn(d.current.Get, func(x *review) {
 			if x == nil {
 				return
 			}
@@ -266,7 +266,7 @@ func (d *dialog) modal() {
 				} else {
 					reviewSkill(t, x)
 				}
-				ui.DynamicOn(installed, func(done bool) {
+				kit.DynamicOn(installed, func(done bool) {
 					if done {
 						d.outcomes(x)
 						return
@@ -276,7 +276,7 @@ func (d *dialog) modal() {
 			})
 		})
 	}, func() {
-		ui.DynamicOn(installed, func(done bool) {
+		kit.DynamicOn(installed, func(done bool) {
 			if done {
 				kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("done"), func() { d.open.Set(false) })
 				return
@@ -444,7 +444,7 @@ func (d *dialog) picker(x *review) {
 			})
 		})
 		ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
-			ui.DynamicOn(func() bool { return len(e.Projects()) > 0 }, func(some bool) {
+			kit.DynamicOn(func() bool { return len(e.Projects()) > 0 }, func(some bool) {
 				help := "noProjectsHelp"
 				if some {
 					help = "installToProjectDescription"

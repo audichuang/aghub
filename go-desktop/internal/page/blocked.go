@@ -88,7 +88,7 @@ func (e *Env) ZIPDialog() {
 			e.answerZIP(shown.Peek(), "")
 		}
 	})
-	ui.DynamicOn(shown.Get, func(ask *zipAsk) {
+	kit.DynamicOn(shown.Get, func(ask *zipAsk) {
 		if ask == nil {
 			return
 		}

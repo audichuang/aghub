@@ -154,7 +154,7 @@ func (d *Dialogs) Transfer(g page.SkillGroup, projectPath string) {
 					selected.Set(nil)
 					states.Set(nil)
 				})
-				ui.DynamicOn(chosen.Get, func(at string) {
+				kit.DynamicOn(chosen.Get, func(at string) {
 					if at == "" {
 						return
 					}
@@ -197,7 +197,7 @@ func (d *Dialogs) copyTo(heading, at string, list *page.Query[[]api.SkillRespons
 				loading bool
 				why     string
 			}
-			ui.DynamicOn(func() shown {
+			kit.DynamicOn(func() shown {
 				v := shown{loading: loading()}
 				if err := unread(); err != nil {
 					v.why = err.Error()

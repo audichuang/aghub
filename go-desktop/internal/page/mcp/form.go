@@ -146,7 +146,7 @@ func (v *view) fields(f *serverForm) {
 	kit.Field(t.T("transportType"), kit.FieldOptions{}, func() ui.Element {
 		return kit.SelectBox(f.kind, transportKinds, kit.SelectOptions{Secondary: true, NoMark: true})
 	})
-	ui.DynamicOn(func() bool { return f.kind.Get() == "stdio" }, func(stdio bool) {
+	kit.DynamicOn(func() bool { return f.kind.Get() == "stdio" }, func(stdio bool) {
 		ui.Column().Style(s.Gap(kit.Space4), s.Align(s.Stretch)).Children(func() {
 			if stdio {
 				textField(t.T("command"), f.command, "npx", true, func() string { return v.commandError(f) })
@@ -245,7 +245,7 @@ func title(text string) {
 
 // alert shows message while it has one.
 func alert(status kit.Status, message func() string) {
-	ui.DynamicOn(message, func(text string) {
+	kit.DynamicOn(message, func(text string) {
 		if text != "" {
 			kit.Notice(kit.NoticeOptions{Status: status, Description: text})
 		}
@@ -279,7 +279,7 @@ func (v *view) agentPicker(label string, chosen *ui.Signal[[]string], message fu
 		agents int
 		text   string
 	}
-	ui.DynamicOn(func() state { return state{len(v.capable()), message()} }, func(now state) {
+	kit.DynamicOn(func() state { return state{len(v.capable()), message()} }, func(now state) {
 		ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
 			agents := v.capable()
 			if len(agents) == 0 {
@@ -367,7 +367,7 @@ func (v *view) createPanel() {
 					s.Background(kit.Surface),
 				).Children(func() {
 					kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { v.done("") })
-					ui.DynamicOn(f.pending.Get, func(pending bool) {
+					kit.DynamicOn(f.pending.Get, func(pending bool) {
 						label := t.T("create")
 						if pending {
 							label = t.T("creating")
@@ -456,7 +456,7 @@ func (v *view) editPanel(key string) {
 				v.advancedFields(f)
 				ui.Row().Style(s.MarginTop(-kit.Space4), s.PaddingTop(kit.Space2), s.Gap(kit.Space2), s.Justify(s.End)).Children(func() {
 					kit.Button(kit.Secondary, kit.ButtonMd, "", t.T("cancel"), func() { v.show(key) })
-					ui.DynamicOn(f.pending.Get, func(pending bool) {
+					kit.DynamicOn(f.pending.Get, func(pending bool) {
 						label := t.T("save")
 						if pending {
 							label = t.T("saving")

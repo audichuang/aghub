@@ -84,7 +84,7 @@ func (d *Dialogs) Delete(g page.SkillGroup, projectPath string) {
 				include  bool
 			}
 			ui.Column().Style(s.Padding(kit.Space2, 5), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-				ui.DynamicOn(func() shown {
+				kit.DynamicOn(func() shown {
 					st := holders.State()
 					v := shown{fetching: st.Fetching, include: include.Get()}
 					if st.Err != nil {

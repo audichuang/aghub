@@ -132,7 +132,7 @@ func (v *view) logs() {
 			}
 			return ""
 		}
-		ui.DynamicOn(statsError, func(message string) {
+		kit.DynamicOn(statsError, func(message string) {
 			if message == "" {
 				return
 			}
@@ -161,7 +161,7 @@ func (v *view) logs() {
 			})
 
 			type filter struct{ level, search string }
-			ui.DynamicOn(func() filter { return filter{level.Get(), debounced.Get()} }, func(f filter) {
+			kit.DynamicOn(func() filter { return filter{level.Get(), debounced.Get()} }, func(f filter) {
 				wanted := f.level
 				if wanted == "ALL" {
 					wanted = ""
@@ -214,7 +214,7 @@ func (v *view) logList(q *page.Query[logPage]) {
 		}
 		return 3
 	}
-	ui.DynamicOn(phase, func(phase int) {
+	kit.DynamicOn(phase, func(phase int) {
 		room := ui.Column().Style(s.Align(s.Center), s.Gap(kit.Space3), s.Padding(kit.Space12, kit.Space4))
 		switch phase {
 		case 0:
@@ -362,7 +362,7 @@ func (v *view) logConfig(open *ui.Signal[bool]) {
 	kit.Modal(open, kit.ModalOptions{Title: t.T("logRotationSettings"), Width: 400}, func() {
 		// Where a browser puts React's inline labels and inputs, 16 apart.
 		ui.Column().Style(s.Gap(kit.Space4), s.Padding(3, 0), s.Align(s.Stretch)).Children(func() {
-			ui.DynamicOn(problem.Get, func(message string) {
+			kit.DynamicOn(problem.Get, func(message string) {
 				if message != "" {
 					v.failed(message, load)
 					return

@@ -114,7 +114,7 @@ func (v *view) sidebar() {
 		}
 		return 1
 	}
-	ui.DynamicOn(phase, func(phase int) {
+	kit.DynamicOn(phase, func(phase int) {
 		card().Children(func() {
 			switch phase {
 			case 0:

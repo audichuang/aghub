@@ -190,7 +190,7 @@ func (d *detail) bulkDelete() {
 	}
 
 	kit.WarnModal(open, kit.ModalOptions{Title: t.T("bulkDeleteConfirmTitle"), Close: t.T("menu.close")}, func() {
-		ui.DynamicOn(func() [2]string {
+		kit.DynamicOn(func() [2]string {
 			st := holders.Get()
 			if st.loading {
 				return [2]string{"loading"}

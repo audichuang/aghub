@@ -51,7 +51,7 @@ func (m *Model) panelKey() panelKind {
 // panel is the right-hand side. Each kind is its own branch, so that what one
 // holds, as a half-filled form, stays while the page's data changes.
 func (m *Model) panel() {
-	ui.DynamicOn(m.panelKey, func(k panelKind) {
+	kit.DynamicOn(m.panelKey, func(k panelKind) {
 		done := func() {
 			m.panelMode.Set("")
 			m.changed()
@@ -76,7 +76,7 @@ func (m *Model) panel() {
 			})
 		default:
 			// A part of its own: a keystroke must not make the detail anew.
-			ui.DynamicOn(func() bool {
+			kit.DynamicOn(func() bool {
 				g, ok := m.skillByName(k.name)
 				return ok && !matchesSearch(g, m.query.Get())
 			}, func(outside bool) {

@@ -43,7 +43,7 @@ func View(e *page.Env, r *ui.Route) {
 		stars: page.Use(e, query.StarredMCPs(e.Store)),
 	}
 	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(v.stage, func(stage string) {
+		kit.DynamicOn(v.stage, func(stage string) {
 			switch stage {
 			case "loading":
 				loading()
@@ -134,7 +134,7 @@ func (v *view) active() string {
 // capable lists the usable agents that take MCP servers.
 func (v *view) capable() []api.AgentInfo {
 	var out []api.AgentInfo
-	for _, a := range v.e.Agents().UsableInfo() {
+	for _, a := range ui.Untrack(v.e.Agents).UsableInfo() {
 		if logic.SupportsMcp(a) {
 			out = append(out, a)
 		}
@@ -214,7 +214,7 @@ func (v *view) body() {
 			page.FloatingBar(v.e.T, count, func() int { return len(v.groups()) }, bulk.manage, nil, bulk.remove)
 		})
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-			ui.DynamicOn(v.panel.Get, func(p panel) {
+			kit.DynamicOn(v.panel.Get, func(p panel) {
 				switch p.kind {
 				case "create":
 					v.createPanel()
@@ -240,7 +240,7 @@ func (v *view) staleNotice() {
 		}
 		return ""
 	}
-	ui.DynamicOn(why, func(message string) {
+	kit.DynamicOn(why, func(message string) {
 		if message == "" {
 			return
 		}
@@ -256,7 +256,7 @@ func (v *view) staleNotice() {
 
 func (v *view) actions() {
 	t := v.e.T
-	ui.DynamicOn(v.multi.Get, func(on bool) {
+	kit.DynamicOn(v.multi.Get, func(on bool) {
 		icon, label, color := "RectangleStack", t.T("multiSelect"), kit.Muted
 		if on {
 			icon, label, color = "CheckCircle", t.T("doneSelecting"), kit.Accent
@@ -277,7 +277,7 @@ func (v *view) actions() {
 		{Label: t.T("manualCreation"), OnClick: func() { v.open("create") }},
 		{Label: t.T("importFromJson"), OnClick: func() { v.open("import") }},
 	})
-	ui.DynamicOn(func() bool { return v.mcps.State().Fetching }, func(busy bool) {
+	kit.DynamicOn(func() bool { return v.mcps.State().Fetching }, func(busy bool) {
 		b := kit.IconButton("ArrowPath", 16, 32, kit.DefaultForeground, t.T("refreshServers"), v.mcps.Refetch)
 		if busy {
 			kit.Spin(b, time.Second)
@@ -309,7 +309,7 @@ func (v *view) click(key string, ordered []string, mods ui.Modifiers) {
 
 // detailPane is the selected server, or what to do when there is none.
 func (v *view) detailPane() {
-	ui.DynamicOn(v.active, func(key string) {
+	kit.DynamicOn(v.active, func(key string) {
 		if key == "" {
 			v.noSelection()
 			return
@@ -337,7 +337,7 @@ func (v *view) detailPane() {
 
 func (v *view) noSelection() {
 	t := v.e.T
-	ui.DynamicOn(func() bool { return len(v.capable()) > 0 }, func(capable bool) {
+	kit.DynamicOn(func() bool { return len(v.capable()) > 0 }, func(capable bool) {
 		kit.Centered().Style(s.Grow(1)).Children(func() {
 			if !capable {
 				kit.Text(t.T("noTargetAgents"), kit.TextSm, kit.LineSm, kit.Muted)

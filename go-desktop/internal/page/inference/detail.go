@@ -133,7 +133,7 @@ func (v *view) detail(latinName string) {
 		}()
 	}
 
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		p, ok := v.find(latinName)
 		if !ok {
 			return ""
@@ -185,7 +185,7 @@ func (v *view) detail(latinName string) {
 								}
 								return preview
 							}).Tooltip(preview).Style(s.Grow(1), s.Basis(s.Px(0)))
-							ui.DynamicOn(func() bool { return revealed.Get() != "" }, func(shown bool) {
+							kit.DynamicOn(func() bool { return revealed.Get() != "" }, func(shown bool) {
 								label, icon := t.T("revealProviderApiKey"), "Eye"
 								if shown {
 									label, icon = t.T("hideProviderApiKey"), "EyeSlash"
@@ -230,7 +230,7 @@ func (v *view) detail(latinName string) {
 // noProvider stands for the detail when there is no provider to show.
 func (v *view) noProvider() {
 	t := v.e.T
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		st := v.providers.State()
 		switch {
 		case st.HasData:

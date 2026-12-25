@@ -228,7 +228,7 @@ func (a *agentView) content(refetch func()) {
 		loaded    bool
 		rows, why string
 	}
-	ui.DynamicOn(func() state {
+	kit.DynamicOn(func() state {
 		d := a.data()
 		b, _ := json.Marshal([]any{d.providers, d.active, d.profile})
 		return state{loaded: d.loaded, rows: string(b), why: errorKey(d.err)}
@@ -510,7 +510,7 @@ func (a *agentView) deleteDialog() {
 	default:
 		title, confirm = "deleteOpenCodeProvider", "deleteOpenCodeProviderConfirm"
 	}
-	ui.DynamicOn(func() string { return a.target.Get().Name }, func(name string) {
+	kit.DynamicOn(func() string { return a.target.Get().Name }, func(name string) {
 		kit.AlertDialog(a.removing, kit.AlertOptions{
 			Title: t.T(title), Body: t.T(confirm, "name", name), //keys: deleteClaudeProvider deleteCodexProvider deleteOpenCodeProvider
 			Width: 420, Danger: true, Cancel: t.T("cancel"), Confirm: t.T("delete"), Close: t.T("menu.close"),
@@ -609,7 +609,7 @@ func (a *agentView) addDialog() {
 					unread, loading bool
 					options         string
 				}
-				ui.DynamicOn(func() state {
+				kit.DynamicOn(func() state {
 					st := v.providers.State()
 					var b strings.Builder
 					for _, p := range a.sources() {
@@ -642,7 +642,7 @@ func dialogContent(body func()) {
 }
 
 func dangerNotice(message *ui.Signal[string]) {
-	ui.DynamicOn(message.Get, func(text string) {
+	kit.DynamicOn(message.Get, func(text string) {
 		if text != "" {
 			kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: text}).Label(text)
 		}

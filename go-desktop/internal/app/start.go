@@ -15,7 +15,7 @@ func Start(t i18n.Table, connect func() (string, error), show func(base string) 
 	failed := ui.NewSignal(err != nil)
 	var model *Model
 	return func() {
-		ui.DynamicOn(failed.Get, func(down bool) {
+		kit.DynamicOn(failed.Get, func(down bool) {
 			if !down {
 				if model == nil {
 					model = show(base)
@@ -27,7 +27,7 @@ func Start(t i18n.Table, connect func() (string, error), show func(base string) 
 			kit.Themes(c)
 			why := ui.NewSignal(err.Error())
 			fullWindow(func() {
-				ui.DynamicOn(why.Get, func(reason string) {
+				kit.DynamicOn(why.Get, func(reason string) {
 					page.ErrorCard(t.T("connStatusError"), t.T("connErrorTitle", "label", t.T("connLocal")), reason, func() {
 						kit.Button(kit.Primary, kit.ButtonMd, "", t.T("connRetry"), func() {
 							if base, err = connect(); err == nil {

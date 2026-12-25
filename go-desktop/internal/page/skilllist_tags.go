@@ -82,7 +82,7 @@ func (l *TaggedSkillList) taggedItem(r listRow) {
 func (l *TaggedSkillList) chips(name string) {
 	joined := func() string { return strings.Join(l.Tags(name), "\x00") }
 	ui.Show(func() bool { return joined() != "" }, func() {
-		ui.DynamicOn(joined, func(all string) {
+		kit.DynamicOn(joined, func(all string) {
 			tags := strings.Split(all, "\x00")
 			ui.Row().Style(s.Gap(kit.Space1), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 				for _, tag := range tags[:min(2, len(tags))] {

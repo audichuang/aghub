@@ -66,7 +66,7 @@ func (e *Env) Mount() {
 	e.detected = Use(e, query.AgentAvailability(e.API))
 	// The selection is seeded from the roster and what is detected, so it
 	// waits for both: a failed one would seed an empty world.
-	ui.DynamicOn(func() bool { return e.roster.State().HasData && e.detected.State().HasData }, func(ready bool) {
+	kit.DynamicOn(func() bool { return e.roster.State().HasData && e.detected.State().HasData }, func(ready bool) {
 		if ready {
 			e.disabled = Use(e, e.disabledQuery())
 		}

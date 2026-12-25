@@ -11,6 +11,7 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/api/query"
+	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 	skillui "github.com/audichuang/aghub/go-desktop/internal/page/skills"
@@ -49,7 +50,7 @@ func (m *Model) skillsPage(r *ui.Route) {
 	ui.OnCleanup(func() { m.q, m.list = nil, nil })
 
 	scope := func() scopeKey { return scopeOf(r.Query("scope"), m.env.Projects()) }
-	ui.DynamicOn(scope, func(k scopeKey) {
+	kit.DynamicOn(scope, func(k scopeKey) {
 		// A checked name does not carry over to another data root.
 		m.sel, m.multi = page.NewSelection(), ui.NewSignal(false)
 		m.bind(k)
@@ -62,7 +63,7 @@ func (m *Model) skillsPage(r *ui.Route) {
 		// Made before the columns: the detail keeps the one it is made with, and a
 		// cached list shows it at once.
 		m.dialogs = skillui.New(m.env)
-		ui.DynamicOn(func() bool { m.version.Get(); return m.fatal() != nil }, func(failed bool) {
+		kit.DynamicOn(func() bool { m.version.Get(); return m.fatal() != nil }, func(failed bool) {
 			if failed {
 				m.loadFailed()
 				return

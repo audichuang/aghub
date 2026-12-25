@@ -140,7 +140,7 @@ func (v *view) listQuery() query.Options[[]api.SubAgentResponse] {
 func View(e *page.Env, _ *ui.Route) {
 	v := newView(e, "global", "")
 	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(func() stage { return v.data.Get().stage }, func(st stage) {
+		kit.DynamicOn(func() stage { return v.data.Get().stage }, func(st stage) {
 			switch st {
 			case loading:
 				skeleton()
@@ -258,7 +258,7 @@ func (v *view) listColumn() {
 			kit.IconOnly(kit.Ghost, kit.ButtonSm, "Plus", t.T("createSubAgent"), v.create)
 		})
 		// The last answer stays on screen when reading it again fails.
-		ui.DynamicOn(func() string {
+		kit.DynamicOn(func() string {
 			if err := v.data.Get().err; err != nil {
 				return err.Error()
 			}
@@ -274,7 +274,7 @@ func (v *view) listColumn() {
 				})
 			})
 		})
-		ui.DynamicOn(func() string {
+		kit.DynamicOn(func() string {
 			shown, all := v.filtered()
 			var b strings.Builder
 			fmt.Fprintf(&b, "%d %d", all, len(shown))
@@ -356,7 +356,7 @@ func (v *view) rows() {
 
 func (v *view) panelColumn() {
 	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
-		ui.DynamicOn(v.panel.Get, func(p panel) {
+		kit.DynamicOn(v.panel.Get, func(p panel) {
 			switch p.kind {
 			case createPanel:
 				v.createForm()

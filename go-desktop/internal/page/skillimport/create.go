@@ -93,7 +93,7 @@ func (f *agentForm) send(failedKey string, call func(context.Context, string) er
 // footer is cancel and the submit button, which names the action running.
 func (f *agentForm) footer(agents []api.AgentInfo, idle, running string, cancel, submit func()) {
 	kit.Button(kit.Secondary, kit.ButtonMd, "", f.e.T.T("cancel"), cancel)
-	ui.DynamicOn(f.pending.Get, func(pending bool) {
+	kit.DynamicOn(f.pending.Get, func(pending bool) {
 		label := idle
 		if pending {
 			label = running

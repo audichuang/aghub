@@ -86,7 +86,7 @@ func Mount(e *page.Env) {
 	})
 
 	c.welcomeDialog()
-	ui.DynamicOn(c.tour.Get, func(t *tour) {
+	kit.DynamicOn(c.tour.Get, func(t *tour) {
 		if t != nil {
 			c.overlay(t)
 		}

@@ -20,7 +20,7 @@ const longWait = 90
 // Gate shows ready once the chosen host can be read, and why it cannot until
 // then.
 func (m *Manager) Gate(ready func()) {
-	ui.DynamicOn(func() string {
+	kit.DynamicOn(func() string {
 		m.e.Version()
 		return m.key(m.view())
 	}, func(key string) {
@@ -108,7 +108,7 @@ func (m *Manager) pendingScreen() {
 				}
 				column(t.T("connPendingTarget"), func() { mono(c.SSHTarget) })
 				column(t.T("connPendingElapsed"), func() {
-					ui.DynamicOn(elapsed.Get, func(n int) { mono(t.T("connPendingElapsedValue", "seconds", strconv.Itoa(n))) })
+					kit.DynamicOn(elapsed.Get, func(n int) { mono(t.T("connPendingElapsedValue", "seconds", strconv.Itoa(n))) })
 				})
 			})
 			ui.Column().Style(s.MarginTop(kit.Space5), s.Gap(kit.Space3), s.Align(s.Stretch)).Children(func() {
@@ -132,7 +132,7 @@ func (m *Manager) pendingScreen() {
 					})
 				}
 			})
-			ui.DynamicOn(func() bool { return elapsed.Get() >= longWait }, func(long bool) {
+			kit.DynamicOn(func() bool { return elapsed.Get() >= longWait }, func(long bool) {
 				if !long {
 					return
 				}
@@ -140,7 +140,7 @@ func (m *Manager) pendingScreen() {
 					s.MarginTop(kit.Space5), s.Padding(kit.Space2, kit.Space3), s.Radius(kit.RadiusSm),
 					s.Background(kit.Warning.Alpha(.1)), s.BorderWidth(1), s.BorderColor(kit.Warning.Alpha(.3)),
 				).Children(func() {
-					ui.DynamicOn(elapsed.Get, func(n int) {
+					kit.DynamicOn(elapsed.Get, func(n int) {
 						kit.Text(t.T("connPendingLongWait", "seconds", strconv.Itoa(n)), kit.TextXS, 20, kit.WarningSoftForeground)
 					})
 				})

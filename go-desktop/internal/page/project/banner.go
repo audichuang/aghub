@@ -23,7 +23,7 @@ func (d *detail) banner() {
 		title, hint, failure string
 		count                int
 	}
-	ui.DynamicOn(func() shown {
+	kit.DynamicOn(func() shown {
 		st := preview.State()
 		if st.Err != nil && !st.Fetching {
 			return shown{failure: st.Err.Error()}

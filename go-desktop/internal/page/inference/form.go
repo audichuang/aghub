@@ -335,7 +335,7 @@ func (f *form) draw() {
 	t := f.v.e.T
 	ui.ScrollView().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch)).TrackScroll(f.scroll).Children(func() {
 		ui.Column().Style(s.Padding(kit.Space6), s.Gap(kit.Space4), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-			ui.DynamicOn(f.failure.Get, func(message string) {
+			kit.DynamicOn(f.failure.Get, func(message string) {
 				if message != "" {
 					kit.Notice(kit.NoticeOptions{Status: kit.StatusDanger, Description: message}).Label(message)
 				}
@@ -376,6 +376,12 @@ func (f *form) presetCard() {
 		}
 		return api.InferenceProviderPresetResponse{}, false
 	}
+	// For the bodies, which the select makes anew: name is also the trigger's
+	// binding, which must go on following the list.
+	shown := func(id string) (p api.InferenceProviderPresetResponse, ok bool) {
+		ui.Untrack(func() bool { p, ok = find(id); return ok })
+		return p, ok
+	}
 	matching := func(query string) []string {
 		ids := []string{noPreset}
 		name := one(1, func(p api.InferenceProviderPresetResponse) string { return p.Name })
@@ -399,7 +405,7 @@ func (f *form) presetCard() {
 			Secondary: true, Name: name,
 			Value: func(id string) {
 				ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center), s.MinWidth(s.Px(0))).Children(func() {
-					p, ok := find(id)
+					p, ok := shown(id)
 					if !ok {
 						kit.Line(t.T("providerPresetsNone"), kit.TextSm, kit.LineSm, kit.Muted)
 						return
@@ -409,7 +415,7 @@ func (f *form) presetCard() {
 				})
 			},
 			Content: func(id string) {
-				p, ok := find(id)
+				p, ok := shown(id)
 				if !ok {
 					kit.Line(t.T("providerPresetsNone"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.Grow(1))
 					return
@@ -627,7 +633,7 @@ func (f *form) keyField(c *ui.Context) {
 	// Required when new, and without the asterisk, as in the app.
 	field(fieldOptions{label: t.T("providerApiKey"), trailing: trailing, problem: f.keyError}, func() ui.Element {
 		group, in := kit.InputGroup(f.key, func() {
-			ui.DynamicOn(f.showKey.Get, func(shown bool) {
+			kit.DynamicOn(f.showKey.Get, func(shown bool) {
 				label, icon := t.T("revealProviderApiKey"), "Eye"
 				if shown {
 					label, icon = t.T("hideProviderApiKey"), "EyeSlash"

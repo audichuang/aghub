@@ -70,7 +70,7 @@ type failure struct {
 func Detail(e *page.Env, o DetailOptions) {
 	d := &detail{
 		e: e, o: o, scope: "global",
-		version: ui.NewSignal(0), showContent: ui.NewSignal(false), showFiles: ui.NewSignal(false),
+		version: ui.NewSignal(0),
 	}
 	if o.ProjectPath == "" {
 		d.globalLock = page.Use(e, query.GlobalSkillLock(e.API))
@@ -89,17 +89,16 @@ func Detail(e *page.Env, o DetailOptions) {
 	d.prefs = page.Use(e, query.IntegrationPreferences(e.Store))
 
 	// The files follow the place the skill is read from.
-	ui.DynamicOn(d.path, func(at string) {
+	kit.DynamicOn(d.path, func(at string) {
 		d.gen++
 		d.content, d.tree, d.actionErr, d.allLocations = nil, nil, nil, false
-		d.showContent.Set(false)
-		d.showFiles.Set(false)
+		d.showContent, d.showFiles = ui.NewSignal(false), ui.NewSignal(false) // closed for another place
 		if at != "" {
 			d.content = page.Use(e, query.SkillContent(e.API, at, d.scope, o.ProjectPath))
 			d.tree = page.Use(e, query.SkillTree(e.API, at, d.scope, o.ProjectPath))
 		}
 		var shown [2]int
-		ui.DynamicOn(func() [2]int {
+		kit.DynamicOn(func() [2]int {
 			// Both are read either way, or their changes are missed.
 			now := [2]int{d.version.Get(), e.Version()}
 			if !o.Dialogs.Open() {
@@ -191,7 +190,7 @@ func (d *detail) card(g page.SkillGroup) {
 			if d.content == nil {
 				return
 			}
-			if content := d.content.State(); !content.HasData && content.Err != nil {
+			if content := ui.Untrack(d.content.State); !content.HasData && content.Err != nil {
 				d.readFailed(t.T("skillContent"), content.Err)
 			} else if content.Data != "" {
 				kit.Accordion(t.T("skillContent"), "", d.showContent, func() {
@@ -200,7 +199,7 @@ func (d *detail) card(g page.SkillGroup) {
 					})
 				})
 			}
-			tree := d.tree.State()
+			tree := ui.Untrack(d.tree.State)
 			if !tree.HasData {
 				if tree.Err != nil {
 					d.readFailed(t.T("skillFiles"), tree.Err)
@@ -262,7 +261,7 @@ func (d *detail) usageLine(name string) {
 	if d.usage == nil {
 		return
 	}
-	rows := d.usage.State().Data
+	rows := ui.Untrack(d.usage.State).Data
 	i := slices.IndexFunc(rows, func(u api.SkillUsageResponse) bool { return u.Name == name })
 	if i < 0 {
 		return
@@ -294,7 +293,7 @@ func (d *detail) actions(g page.SkillGroup) {
 			search.Disabled(true)
 		}
 		star, color, label := "StarOutline", kit.Muted, t.T("starSkill")
-		if slices.Contains(d.stars.State().Data, name) {
+		if slices.Contains(ui.Untrack(d.stars.State).Data, name) {
 			star, color, label = "Star", kit.Warning, t.T("unstarSkill")
 		}
 		kit.IconButton(star, 20, 44, color, label, func() { d.toggleStar(name) })
@@ -311,7 +310,7 @@ func (d *detail) toggleStar(name string) {
 
 func (d *detail) locations(g page.SkillGroup) {
 	var agents []string
-	for _, a := range d.e.Agents().Info {
+	for _, a := range ui.Untrack(d.e.Agents).Info {
 		agents = append(agents, a.ID)
 	}
 	all := logic.BuildLocationGroups(g.Items, agents)
@@ -346,7 +345,7 @@ func (d *detail) locations(g page.SkillGroup) {
 }
 
 func (d *detail) location(skill string, l logic.LocationGroup) {
-	t, agents := d.e.T, d.e.Agents()
+	t, agents := d.e.T, ui.Untrack(d.e.Agents)
 	var names []string
 	for _, x := range l.Installations {
 		names = append(names, agents.Name(x.Agent))
@@ -370,14 +369,14 @@ func (d *detail) location(skill string, l logic.LocationGroup) {
 			kit.IconButton("Trash", 16, 32, kit.Muted, t.T("delete"), func() { d.o.Dialogs.DeleteLocation(skill, l, d.o.ProjectPath) })
 			// Without an installed editor React sends a request that can only fail.
 			kit.IconButton("CodeBracket", 16, 32, kit.Muted, t.T("editInEditor"), func() { d.openInEditor(l.SourcePath) }).
-				Disabled(d.editor() == "")
+				Disabled(ui.Untrack(d.editor) == "")
 			kit.IconButton("Folder", 16, 32, kit.Muted, t.T("openFolder"), func() { d.openFolder(l.SourcePath) })
 		})
 	})
 }
 
 func (d *detail) source(g page.SkillGroup) {
-	lock := d.lock()
+	lock := ui.Untrack(d.lock)
 	i := slices.IndexFunc(lock, func(e LockEntry) bool { return e.Name == g.Name })
 	if i < 0 {
 		return
@@ -385,7 +384,7 @@ func (d *detail) source(g page.SkillGroup) {
 	t, entry := d.e.T, lock[i]
 	hash, link, binding := entry.Hash, entry.Link(), entry.Binding(d.scope)
 	scope := sourceOf(g.Items[0])
-	checks := d.updates.State()
+	checks := ui.Untrack(d.updates.State)
 	var update api.SkillUpdateResponse
 	at := slices.IndexFunc(checks.Data, func(u api.SkillUpdateResponse) bool { return u.Name == g.Name && u.Scope == scope })
 	if at >= 0 {
