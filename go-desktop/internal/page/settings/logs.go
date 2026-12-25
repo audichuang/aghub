@@ -263,12 +263,20 @@ func logRow(e logEntry) {
 				colors = [2]s.Color{s.Transparent, kit.Muted}
 			}
 			// Tailwind's pairs read 2.6:1 on a contrast theme.
-			if c := ui.Current(); ui.Untrack(func() bool { return c.Preferences().HighContrast }) {
-				colors = [2]s.Color{kit.SurfaceTertiary, kit.Foreground}
+			c := ui.Current()
+			shown := func(side int, contrast s.Color) func() s.Color {
+				return func() s.Color {
+					if c.Preferences().HighContrast {
+						return contrast
+					}
+					return colors[side]
+				}
 			}
 			ui.Row().Style(
-				s.Width(51), s.NoShrink(true), s.PaddingX(kit.Space1), s.Radius(4), s.Justify(s.Center), s.Background(colors[0]),
-			).Children(func() { kit.Line(e.Level, kit.TextXS, kit.LineXS, colors[1]).Style(s.FontWeight(s.Semibold)) })
+				s.Width(51), s.NoShrink(true), s.PaddingX(kit.Space1), s.Radius(4), s.Justify(s.Center), s.Background(shown(0, kit.SurfaceTertiary)),
+			).Children(func() {
+				kit.Line(e.Level, kit.TextXS, kit.LineXS, colors[1]).Style(s.TextColor(shown(1, kit.Foreground)), s.FontWeight(s.Semibold))
+			})
 			kit.Line(e.Target, kit.TextXS, kit.LineXS, kit.Muted).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)))
 		})
 		kit.Text(e.Message, kit.TextXS, kit.LineXS, kit.Foreground)

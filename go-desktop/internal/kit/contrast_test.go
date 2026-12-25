@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"math"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -31,6 +32,25 @@ func contrast(a, b color.RGBA) float64 {
 	}
 	x, y := light(a), light(b)
 	return (max(x, y) + .05) / (min(x, y) + .05)
+}
+
+// What is on screen takes the colors, so no view has to be built again.
+func TestContrastRecolorsWhatIsBuilt(t *testing.T) {
+	// One token of two colors and one of a single color for both themes.
+	for _, token := range []s.Color{Foreground, Accent} {
+		tt := ui.NewTester(func() { ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(token)) }, 4, 4)
+		defer tt.Close()
+		before := tt.Image().RGBAAt(1, 1)
+		recolor(&contrastColors{window: s.RGB(0, 0, 0), text: s.RGB(255, 0, 0), highlight: s.RGB(0, 255, 0), highlightText: s.RGB(0, 0, 255)})
+		t.Cleanup(func() { recolor(nil) })
+		tt.SetDark(true)
+		tt.SetDark(false)
+		tt.Advance(time.Second)
+		if got := tt.Image().RGBAAt(1, 1); got == before || got.R+got.G != 255 {
+			t.Errorf("shows %v, was %v", got, before)
+		}
+		recolor(nil)
+	}
 }
 
 func TestContrastTheme(t *testing.T) {

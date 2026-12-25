@@ -85,7 +85,11 @@ var OverlayShadow = []s.BoxShadow{
 var InvalidShadow = []s.BoxShadow{{Spread: 1, Color: Danger}}
 
 // hover is color-mix(in oklab, base 90%, its foreground 10%).
-func hover(base, on s.Color) s.Color { return base.MixOklab(on, .1) }
+func hover(base, on s.Color) s.Color {
+	l, d := sides(base)
+	ol, od := sides(on)
+	return pair(l.MixOklab(ol, .1), d.MixOklab(od, .1))
+}
 
 // sides returns a color's two themes. LightDark gives a plain color when
 // they are the same, as the accent's are.
@@ -171,7 +175,23 @@ func shade(a float32) s.Color { return pair(s.RGBA(0, 0, 0, a), s.Transparent) }
 
 func ok(l, c float32) s.Color { return s.Oklch(l, c, 253.83) }
 
-func pair(light, dark s.Color) s.Color { return s.LightDark(light, dark) }
+// pair is a token with an entry of its own in MyGo's table, even with one color
+// for both themes, so that a contrast theme can replace it (recolor).
+func pair(light, dark s.Color) s.Color {
+	if light != dark {
+		return s.LightDark(light, dark)
+	}
+	// LightDark gives back a plain color for equal sides: make the entry with a
+	// stand-in no other has, then give it the color.
+	standIns++
+	c := s.LightDark(light, s.RGBA(standIns, 1, 2, 0))
+	adaptive.Lock()
+	defer adaptive.Unlock()
+	adaptive.pairs[slot(c)] = [2]s.Color{light, dark}
+	return c
+}
+
+var standIns uint8
 
 // Themes gives MyGo's own drawing (tooltips, menus, carets, focus rings,
 // scroll bars) the same colors. It goes on every window.
@@ -180,12 +200,6 @@ func Themes(c *ui.Context) {
 	// itself. Text size scales everything there, so it zooms here; a theme the
 	// app sets gets neither from MyGo.
 	ui.Watch(func() float32 { return c.Preferences().TextScale }, func(z, _ float32) { c.SetZoom(z) })
-	// Read once: the app builds the view again when it changes.
-	if ui.Untrack(func() bool { return c.Preferences().HighContrast }) {
-		recolor(systemContrast())
-	} else {
-		recolor(nil)
-	}
 	theme := func(base *ui.Theme) *ui.Theme {
 		t := *base
 		side := func(col s.Color) s.Color { return base.Resolve(col) }
@@ -210,7 +224,15 @@ func Themes(c *ui.Context) {
 		t.TooltipDelay = -1
 		return &t
 	}
-	c.SetThemes(theme(ui.LightTheme()), theme(ui.DarkTheme()))
+	ui.Watch(func() bool { return c.Preferences().HighContrast }, func(on, _ bool) {
+		if on {
+			recolor(systemContrast())
+		} else {
+			recolor(nil)
+		}
+		// MyGo's theme holds what the tokens show at the time.
+		c.SetThemes(theme(ui.LightTheme()), theme(ui.DarkTheme()))
+	})
 	c.SetTooltipStyle(s.Of(
 		s.Padding(Space2), s.Radius(RadiusField), s.Background(Overlay), s.TextColor(Foreground),
 		s.FontSize(TextXS), s.FixedLineHeight(LineXS), s.MaxWidth(320), s.BorderWidth(0), s.Shadow(OverlayShadow),
