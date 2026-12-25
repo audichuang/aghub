@@ -17,12 +17,18 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
+	"github.com/audichuang/aghub/go/server/servertest"
 )
 
 var logs = store.LogConfig{MaxFileSizeMB: 1, MaxArchives: 2}
 
 // A fake desktop: nothing is shown or registered.
-func TestMain(m *testing.M) { os.Exit(apptest.Run(m)) }
+// The package links the server inside the app, so it may not write agent state
+// into the real home.
+func TestMain(m *testing.M) {
+	check := servertest.Guard()
+	os.Exit(check(apptest.Run(m)))
+}
 
 // fakeApp records what the package asks of the app and keeps its listeners.
 type fakeApp struct {

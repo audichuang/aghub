@@ -24,14 +24,16 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/app"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page/pagetest"
 	projectpage "github.com/audichuang/aghub/go-desktop/internal/page/project"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go/server"
+	"github.com/audichuang/aghub/go/server/servertest"
 )
 
 var (
-	cli, home string // the Go CLI built from ../go, and the temporary home
+	cli, home string // the Go CLI, and the temporary home
 	tr        = i18n.Load("zh-Hant")
 	explore   = flag.Bool("explore", false, "log every screen")
 )
@@ -61,65 +63,52 @@ func actAsEditor() {
 func TestMain(m *testing.M) {
 	actAsEditor()
 	actAsClaude()
-	flag.Parse()
-	code, err := run(m)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		code = 1
+	// The test binary under this name is the Go CLI.
+	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "aghub-cli" {
+		servertest.RunCLI()
 	}
-	os.Exit(code)
+	flag.Parse()
+	servertest.Main(m, machine)
 }
 
-// run gives every test one temporary machine: nothing of the real home, the
-// system's git configuration or the installed claude reaches it.
-func run(m *testing.M) (int, error) {
-	root, err := os.MkdirTemp("", "aghub-e2e-")
-	if err != nil {
-		return 0, err
-	}
-	defer os.RemoveAll(root)
-	if root, err = filepath.EvalSymlinks(root); err != nil {
-		return 0, err
-	}
-	// Before HOME moves, which would move Go's caches with it.
-	cli = filepath.Join(root, "aghub-cli")
-	if runtime.GOOS == "windows" {
-		cli += ".exe"
-	}
-	build := exec.Command("go", "build", "-o", cli, "./cmd/aghub-cli")
-	build.Dir = filepath.Join("..", "..", "..", "go")
-	if out, err := build.CombinedOutput(); err != nil {
-		return 0, fmt.Errorf("go build aghub-cli: %w\n%s", err, out)
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return 0, err
-	}
-	bin := filepath.Join(root, "bin")
-	home = filepath.Join(root, "home")
-	for _, dir := range []string{bin, home, filepath.Join(home, ".claude"), filepath.Join(home, ".codex")} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return 0, err
+// machine fills the temporary home: nothing of the system's git configuration
+// or the installed claude reaches a test.
+func machine(temp string) {
+	check := func(err error) {
+		if err != nil {
+			panic(err)
 		}
 	}
-	editor := filepath.Join(bin, "code")
+	var err error
+	home, err = filepath.EvalSymlinks(temp)
+	check(err)
+	self, err := os.Executable()
+	check(err)
+	exe := ""
 	if runtime.GOOS == "windows" {
-		editor += ".exe"
+		exe = ".exe"
 	}
-	if err := linkOrCopy(self, editor); err != nil {
-		return 0, err
+	bin := filepath.Join(home, "bin")
+	cli = filepath.Join(bin, "aghub-cli"+exe)
+	for _, dir := range []string{bin, filepath.Join(home, ".claude"), filepath.Join(home, ".codex")} {
+		check(os.MkdirAll(dir, 0o755))
 	}
+	check(linkOrCopy(self, filepath.Join(bin, "code"+exe)))
+	check(linkOrCopy(self, cli))
 	// The system's folders only, with no claude: the agents are found by their
 	// directories alone, and the plugins page has to say the CLI is missing.
 	search := []string{bin, "/usr/bin", "/bin"}
 	if runtime.GOOS == "windows" {
-		git, err := exec.LookPath("git")
-		if err != nil {
-			return 0, err
+		search = []string{bin, filepath.Join(os.Getenv("SystemRoot"), "System32")}
+		// git runs a file:// remote's upload-pack through sh, which may sit
+		// in another folder of Git for Windows.
+		for _, name := range []string{"git", "sh"} {
+			path, err := exec.LookPath(name)
+			check(err)
+			search = append(search, filepath.Dir(path))
 		}
-		search = []string{bin, filepath.Dir(git), filepath.Join(os.Getenv("SystemRoot"), "System32")}
 	}
-	env := map[string]string{
+	for name, value := range map[string]string{
 		"HOME": home, "USERPROFILE": home,
 		"APPDATA": filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA": filepath.Join(home, "AppData", "Local"),
 		"XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_DATA_HOME": filepath.Join(home, ".local", "share"),
@@ -127,15 +116,9 @@ func run(m *testing.M) (int, error) {
 		"AGHUB_DATA_DIR":      filepath.Join(home, "aghub-data"),
 		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": filepath.Join(home, "gitconfig"),
 		"PATH": strings.Join(search, string(os.PathListSeparator)),
+	} {
+		check(os.Setenv(name, value))
 	}
-	for name, value := range env {
-		os.Setenv(name, value)
-	}
-	// Per-agent overrides would lead out of the temporary home.
-	for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "GEMINI_CLI_HOME", "OPENCLAW_CONFIG_PATH", "OPENCLAW_STATE_DIR", "PI_CODING_AGENT_DIR", "COPILOT_HOME", "GROK_HOME", "KIMI_SHARE_DIR", "HERMES_HOME"} {
-		os.Unsetenv(name)
-	}
-	return m.Run(), nil
 }
 
 func linkOrCopy(from, to string) error {
@@ -263,13 +246,20 @@ func (w *window) find(name string, roles ...ui.AccessRole) (ui.AccessInfo, bool)
 	return ui.AccessInfo{}, false
 }
 
+// wait is the element of that name once it can be used: what brings it, as a
+// scan or a write, may still be running.
+func (w *window) wait(name string, roles ...ui.AccessRole) (a ui.AccessInfo) {
+	w.t.Helper()
+	w.until(fmt.Sprintf("%q", name), func() (ok bool) {
+		a, ok = w.find(name, roles...)
+		return ok
+	})
+	return a
+}
+
 func (w *window) click(name string, roles ...ui.AccessRole) {
 	w.t.Helper()
-	a, ok := w.find(name, roles...)
-	if !ok {
-		w.dump("missing " + name)
-		w.t.Fatalf("no %q to click: %q", name, w.Texts())
-	}
+	a := w.wait(name, roles...)
 	w.ClickAt(a.Bounds.Center())
 	w.settle()
 	w.dump("after " + name)
@@ -289,6 +279,9 @@ func (w *window) button(name string) { w.t.Helper(); w.click(name, ui.RoleButton
 // pick selects exactly names in the agent selector shown.
 func (w *window) pick(names ...string) {
 	w.t.Helper()
+	for _, name := range names {
+		w.wait(name, roleTag)
+	}
 	for _, a := range w.AccessAll() {
 		if a.Role == roleTag && a.Selected != slices.Contains(names, a.Name) {
 			w.ClickAt(a.Bounds.Center())
@@ -300,17 +293,8 @@ func (w *window) pick(names ...string) {
 // fill replaces what the text field named label holds.
 func (w *window) fill(label, text string) {
 	w.t.Helper()
-	a, ok := w.find(label, ui.RoleTextField)
-	if !ok {
-		w.dump("missing field " + label)
-		w.t.Fatalf("no field %q: %q", label, w.Texts())
-	}
-	w.ClickAt(a.Bounds.Center())
-	mod := ui.Ctrl
-	if runtime.GOOS == "darwin" {
-		mod = ui.Super
-	}
-	w.Key(mod, ui.KeyA)
+	w.ClickAt(w.wait(label, ui.RoleTextField).Bounds.Center())
+	pagetest.SelectAll(w.Tester)
 	w.Key(0, ui.KeyBackspace)
 	w.Type(text)
 	w.settle()
@@ -530,6 +514,10 @@ func (g gitSource) publish(name, body string) {
 func TestImportFromGitAndUpdate(t *testing.T) {
 	source := newGitSource(t)
 	source.publish("from-git", "first version")
+	// The pages say only that a repository could not be reached; git says why.
+	if out, err := exec.Command("git", "ls-remote", sourceURL).CombinedOutput(); err != nil {
+		t.Fatalf("git ls-remote: %v\n%s", err, out)
+	}
 	w := open(t)
 	w.go_("/skills")
 	w.click(tr.T("addSkill"))
