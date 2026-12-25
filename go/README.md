@@ -65,8 +65,16 @@ secrets masked. A failure is the usual `{"error": …}` envelope.
 | `credential-access`                                                                                       | info; warn when another script in the folder uses the network                                 |
 | `agent-instructions-file`                                                                                 | info                                                                                          |
 
+A decoder and code execution pair up anywhere in a script or in one Markdown code block, and on
+one line anywhere else. A download pairs with a later run of the saved file anywhere in the same
+file. Instructions to run a bundled script are looked for in every Markdown and `.txt` file; outside
+SKILL.md and agent files the two must be within 2 lines (6 there), and only "before applying …"
+counts as urgency.
+
 `audit.Scan(dir)` is one folder; `audit.Compare(old, new)` is what a new version adds (files
 added, changed, removed; only the findings, scripts, commands and hosts the old one did not have).
+The per-file limit of 20 findings per rule does not hide a new one: all of the old version's are
+remembered, up to 100,000 distinct ones, past which old findings show up as new.
 
 Change a rule only after measuring it on real skills (mattpocock/skills, anthropics/skills,
 vercel-labs/agent-skills, mvanhorn/last30days-skill): a block on an honest skill teaches people to

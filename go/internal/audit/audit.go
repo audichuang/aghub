@@ -4,6 +4,7 @@
 package audit
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io/fs"
@@ -80,18 +81,24 @@ type Diff struct {
 const (
 	perFileRule = 20
 	maxFindings = 1000
+	// shortcut: Compare remembers this many distinct findings of the old
+	// version; past that, old ones are reported as new, never the reverse.
+	maxKnown = 100_000
 )
 
 type scanner struct {
-	root     string // resolved
-	report   Report
-	seen     map[[2]string]int // {file, rule}
-	kept     map[Severity]int
-	files    []string        // regular files, "/"-separated
-	bundled  map[string]bool // base names of scripts, for instructions that name one
-	vendored map[string]*vendor
-	total    int64
-	full     bool
+	root   string // resolved
+	report Report
+	seen   map[[2]string]int // {file, rule}
+	// For Compare: record counts every finding of the old version, however many
+	// are kept; known is that count, taken out of the new version's findings.
+	record, known map[[sha256.Size]byte]int
+	kept          map[Severity]int
+	files         []string        // regular files, "/"-separated
+	bundled       map[string]bool // base names of scripts, for instructions that name one
+	vendored      map[string]*vendor
+	total         int64
+	full          bool
 	// networked: some script talks to the network, so another one reading
 	// credentials is more than a note.
 	networked bool
@@ -106,7 +113,9 @@ type vendor struct {
 }
 
 // Scan reads every file under dir.
-func Scan(dir string) (Report, error) {
+func Scan(dir string) (Report, error) { return scanDir(dir, nil, nil) }
+
+func scanDir(dir string, record, known map[[sha256.Size]byte]int) (Report, error) {
 	root := paths.ResolveExisting(dir)
 	info, err := os.Stat(root)
 	if err != nil {
@@ -120,7 +129,7 @@ func Scan(dir string) (Report, error) {
 	}
 	s := &scanner{
 		root: root, seen: map[[2]string]int{}, kept: map[Severity]int{}, bundled: map[string]bool{}, vendored: map[string]*vendor{},
-		commands: map[string]bool{}, hosts: map[string]bool{},
+		commands: map[string]bool{}, hosts: map[string]bool{}, record: record, known: known,
 		report: Report{Findings: []Finding{}, digests: map[string]string{}},
 	}
 	// All names first: an instruction may name a script that is read later.
@@ -140,7 +149,7 @@ func Scan(dir string) (Report, error) {
 			Rule: "vendored-code", Severity: v.severity, File: dir, Excerpt: clean(strings.Join(v.names, ", ")),
 			Why: "Dependencies shipped inside a skill are code that nobody reading SKILL.md sees, and can imitate a well-known package.",
 			key: hex.EncodeToString(v.digest),
-		})
+		}, nil)
 	}
 	slices.SortStableFunc(s.report.Findings, func(a, b Finding) int {
 		if n := rank(a.Severity) - rank(b.Severity); n != 0 {
@@ -170,15 +179,32 @@ func sorted(set map[string]bool) []string {
 	return out
 }
 
-// add records a finding. file is as on disk.
-func (s *scanner) add(f Finding) {
+// add records a finding. file is as on disk; h is the line it is about, nil for
+// none.
+func (s *scanner) add(f Finding, h *hit) {
 	f.File = clean(f.File)
+	if s.record != nil || s.known != nil {
+		id := sha256.Sum256([]byte(f.Rule + "\x00" + f.File + "\x00" + f.key))
+		if s.record != nil {
+			if _, ok := s.record[id]; ok || len(s.record) < maxKnown {
+				s.record[id]++
+			}
+		}
+		// Not news, and it must not use up the room of what is.
+		if s.known[id] > 0 {
+			s.known[id]--
+			return
+		}
+	}
 	k := [2]string{f.File, f.Rule}
 	if s.seen[k]++; s.seen[k] > perFileRule {
 		return
 	}
 	if s.kept[f.Severity]++; s.kept[f.Severity] > maxFindings {
 		return
+	}
+	if h != nil {
+		f.Excerpt = excerpt(h.text, h.at)
 	}
 	s.report.Findings = append(s.report.Findings, f)
 }
@@ -188,7 +214,7 @@ func (s *scanner) unchecked(severity Severity, file, what string) {
 		Rule: "not-checked", Severity: severity, File: file, Excerpt: clean(what),
 		Why: "Part of the folder was not read, so nothing is known about it.",
 		key: what,
-	})
+	}, nil)
 }
 
 func (s *scanner) walk(dir, rel string, depth int) {
@@ -272,16 +298,17 @@ func (s *scanner) link(path, dir, rel string) {
 		Rule: "outside-link", Severity: Block, File: rel, Excerpt: clean("-> " + target),
 		Why: "A link that leaves the skill lets it read or overwrite files elsewhere on this computer.",
 		key: target,
-	})
+	}, nil)
 }
 
 // Compare scans both folders and keeps what only the new one has.
 func Compare(oldDir, newDir string) (Diff, error) {
-	before, err := Scan(oldDir)
+	had := map[[sha256.Size]byte]int{}
+	before, err := scanDir(oldDir, had, nil)
 	if err != nil {
 		return Diff{}, err
 	}
-	after, err := Scan(newDir)
+	after, err := scanDir(newDir, nil, had)
 	if err != nil {
 		return Diff{}, err
 	}
@@ -298,19 +325,6 @@ func Compare(oldDir, newDir string) (Diff, error) {
 		if _, ok := after.digests[file]; !ok {
 			d.Removed = append(d.Removed, clean(file))
 		}
-	}
-	had := map[[3]string]int{}
-	for _, f := range before.Findings {
-		had[[3]string{f.Rule, f.File, f.key}]++
-	}
-	d.Findings = []Finding{}
-	for _, f := range after.Findings {
-		k := [3]string{f.Rule, f.File, f.key}
-		if had[k] > 0 {
-			had[k]--
-			continue
-		}
-		d.Findings = append(d.Findings, f)
 	}
 	added := func(now, then []string) []string {
 		return slices.DeleteFunc(slices.Clone(now), func(v string) bool { return slices.Contains(then, v) })
