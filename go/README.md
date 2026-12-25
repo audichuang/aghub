@@ -150,7 +150,37 @@ the profile.
 
 Peak RSS of `check --online` and `source diff` against 13 local sources, next to Rust's, and of
 the update commands against a 100 MB repository ZIP; it fails above 64 MB, and CI runs it on every
-OS.
+OS. Both it and `ci/build.sh` build with `ci/overlay`, which takes a 32 MiB buffer of the standard
+library out of the program: Windows Defender reads a new program's whole memory and makes it
+resident. Whatever else ships this code (the desktop's API server) has to build with it too.
+
+## Strict runs
+
+They stay out of `go.yml`. `internal/parity/strict_test.go` (tag `strict`) stops every kind of write
+halfway: `kill -9`, a full disk (`AGHUB_STRICT_SMALL=<small volume>`), a file another program has
+open, denied access, 16 writers at once, Go and Rust mixed. Each file has to be its old or its new
+version, and running the command again has to finish. `AGHUB_STRICT_RUST=1` runs them on the oracle,
+to see whether it does the same.
+
+- Windows: `.github/workflows/go-windows-strict.yml`, on every push to `go-cli` or by hand, with
+  Defender on. A standard user without the symlink right, paths near MAX_PATH, UNC, subst, another
+  drive, junctions, `core.autocrlf`, git 2.7, console code pages, memory, and the writes above.
+- macOS: `AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli ci/macos-strict.sh`, about half an hour, no sudo.
+  It works in temp homes and on disk images it creates and detaches: the writes above with a full
+  HFS+ volume, configs on exFAT, and the parity suite on case-sensitive APFS and in a folder with
+  Chinese, spaces and emoji.
+
+Where the Go build differs from Rust on purpose when a write is in the way:
+
+| Situation                                                               | Rust                                                 | Go                                                                                      |
+| ----------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Config, Windows: another program has it open and lets nobody replace it | truncates and rewrites it in place, or fails at once | waits up to 2 s, then refuses and names the program as the reason; the file stays whole |
+| Config, Windows: alternate streams, ACL, creation time                  | kept, as it rewrites in place                        | kept, copied to the replacement                                                         |
+| Config on a full disk or killed halfway                                 | may be left truncated                                | the old file stays                                                                      |
+| Project files past MAX_PATH, Windows                                    | "os error 3" for sub-agents and `skills-lock.json`   | written                                                                                 |
+| `agents.json`, several processes at once                                | one fixed temp name and no lock: writes are lost     | own temp names under the mutation lock                                                  |
+| `inference delete` while `config.toml` is in use                        | the Codex binding is gone, the config is not         | both stay, so it can be run again                                                       |
+| `check --online` when git cannot run                                    | (has git built in)                                   | a warning on stderr says to install git                                                 |
 
 ## Adding a case
 

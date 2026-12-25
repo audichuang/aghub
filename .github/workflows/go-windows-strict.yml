@@ -1,0 +1,88 @@
+name: Go, strict Windows
+
+# The Windows machines users have and go.yml does not: a standard user, Defender
+# on, long and network paths, an old git, another code page, writes that are
+# stopped halfway. go/README.md, "Strict runs".
+
+on:
+    push:
+        branches: ["go-cli", "go-w9"]
+        paths: ["go/**", ".github/workflows/go-windows-strict.yml"]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+env:
+    TZ: UTC
+    CGO_ENABLED: "0"
+    GO_VERSION: 1.27.5
+    # The parity oracle, as in go.yml.
+    ORACLE_VERSION: v2.44.3
+    ORACLE_SHA256_WINDOWS: cb735ff4f9ec8146e75504053f67220dfcd3741c90f97403f9716f9401f8a78b
+    AGHUB_PARITY_REAL_HOME: "1"
+
+jobs:
+    strict:
+        name: ${{ matrix.name }}
+        runs-on: windows-latest
+        timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    # The HTTP cases need a built aghub-api and run in go.yml.
+                    - name: Standard user, the whole suite
+                      run: ./ci/windows-user.ps1 -Command 'go run ./ci/paritygate -skip ^TestAPI'
+                    - name: Paths near MAX_PATH
+                      run: ./ci/windows-paths.ps1 -Variant long
+                    - name: Project on a UNC share
+                      run: ./ci/windows-paths.ps1 -Variant unc
+                    - name: Project on a subst drive
+                      run: ./ci/windows-paths.ps1 -Variant subst
+                    - name: Project on another drive
+                      run: ./ci/windows-paths.ps1 -Variant drive
+                    - name: Project behind a junction
+                      run: ./ci/windows-paths.ps1 -Variant junction
+                    - name: core.autocrlf true
+                      run: $env:AGHUB_PARITY_AUTOCRLF = 'true'; go run ./ci/paritygate -run '^(TestUpdate|TestSourceSync)'
+                    - name: git 2.7
+                      run: ./ci/windows-oldgit.ps1
+                    - name: Console code pages
+                      run: ./ci/windows-console.ps1
+                    - name: Memory with Defender
+                      run: go run ./ci/memory
+                    - name: Killed writes
+                      run: go test -count=1 -tags strict -timeout 50m -run '^TestStrictKill$' ./internal/parity
+                    - name: Files in use, denied access, many writers
+                      run: go test -count=1 -tags strict -timeout 50m -run '^TestStrict(Obstacles|Concurrency)$' ./internal/parity
+                    - name: Full disk
+                      run: >-
+                          ./ci/windows-disk.ps1 -Letter W -MB 64; $env:AGHUB_STRICT_SMALL = 'W:\';
+                          go test -count=1 -tags strict -timeout 50m -v -run '^TestStrictDiskFull$' ./internal/parity
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on, as on a user's machine
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: ${{ matrix.name }}
+              shell: pwsh
+              working-directory: go
+              run: |
+                  ${{ matrix.run }}
+                  exit $LASTEXITCODE

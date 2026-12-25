@@ -4,7 +4,7 @@ name: Go
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "go-w9"]
         paths: ["go/**", ".github/workflows/go.yml"]
     pull_request:
         branches: ["main"]
