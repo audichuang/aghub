@@ -60,6 +60,12 @@ func lsRemote(ctx context.Context, r remote, env ...string) ([]Ref, error) {
 }
 
 func advertisedRefs(ctx context.Context, r remote) ([]Ref, error) {
+	// First, as nothing here works without one and the error says so.
+	dir, err := tempDir()
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
 	refs, err := lsRemote(ctx, r)
 	if err != nil {
 		return nil, cloneFailed(err.Error())
@@ -70,11 +76,6 @@ func advertisedRefs(ctx context.Context, r remote) ([]Ref, error) {
 	// An unborn HEAD (an empty repository) still names its branch, as it did
 	// for gix, but ls-remote does not print it; only the packet trace has it.
 	// Pkt-lines carry no credentials.
-	dir, err := tempDir()
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
 	trace := filepath.Join(dir, "packets")
 	if _, err := lsRemote(ctx, r, "GIT_TRACE_PACKET="+trace); err != nil {
 		return nil, cloneFailed(err.Error())

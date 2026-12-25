@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -186,6 +187,13 @@ func checkViews(c *Context, locks lockSnapshot, online bool) []checkView {
 			view.Reason = &r.Reason
 		}
 		views[i] = view
+	}
+	// The rows only say "network", which would hide that git cannot run: missing,
+	// or macOS's /usr/bin/git without the command line tools behind it.
+	if online && slices.ContainsFunc(views, func(v checkView) bool {
+		return v.Reason != nil && *v.Reason == "network"
+	}) && exec.Command("git", "--version").Run() != nil {
+		deps.Log.Warnf("git has to be installed to check sources served over git: install git and make sure it is on PATH")
 	}
 	return views
 }

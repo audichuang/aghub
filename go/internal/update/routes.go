@@ -58,6 +58,10 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 	if r.Archive == nil || !strings.HasPrefix(source.URL, "https://") {
 		return false
 	}
+	var local *git.Error
+	if errors.As(err, &local) && local.Kind == git.KindTempDirFailed {
+		return false
+	}
 	// Not with quoted parts cut out, as mapGitError does: git's "didn't" would
 	// open a quote and swallow the words looked for.
 	text := strings.ToLower(err.Error())

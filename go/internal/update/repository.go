@@ -78,6 +78,10 @@ func mapGitError(err error) error {
 			scheme, _, _ = strings.Cut(scheme, "'")
 			return networkError(head + "Fetch failed: The '" + scheme + "' protocol is currently unsupported")
 		}
+		// The pack arrived and could not be stored, as on a full disk.
+		if strings.Contains(detail, "index-pack") || strings.Contains(detail, "unpack-objects") {
+			return networkError(head + "Fetch failed: Failed to consume the pack sent by the remote")
+		}
 		for _, marker := range []string{"Cloning into ", "unable to access", "remote error:", "Could not read from remote repository"} {
 			if strings.Contains(detail, marker) {
 				return networkError(head + "Fetch failed: Transport handshake failed")
@@ -538,7 +542,7 @@ func (r *Repository) fetchOn(snapshot git.RepoSnapshot, backend git.RepoFetchBac
 			return nil, &FetchError{Detail: "skill folder exceeds the source-hash size limits", TooLarge: true}
 		}
 	}
-	dest, err := os.MkdirTemp("", ".tmp")
+	dest, err := git.TempDir()
 	if err != nil {
 		return nil, networkError("temp dir: " + err.Error())
 	}

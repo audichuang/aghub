@@ -3,6 +3,7 @@ package atomicfile
 import (
 	"errors"
 	"os"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -29,6 +30,12 @@ func Copy(from, to string) error {
 		return err
 	}
 	_ = giveOwner(info, to) // fcopyfile tries and ignores a refusal too
-	copyAttributes(from, info, to)
-	return os.Chtimes(to, info.ModTime(), info.ModTime())
+	_ = copyAttributes(from, info, to)
+	if err := os.Chtimes(to, info.ModTime(), info.ModTime()); err != nil {
+		return err
+	}
+	// Last, as uchg stops the calls above. Zero counts: exFAT shows a new dot
+	// file as hidden until its flags are written.
+	_ = syscall.Chflags(to, int(info.Sys().(*syscall.Stat_t).Flags))
+	return nil
 }

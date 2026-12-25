@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/model"
 )
 
 // StagedEntryMode is the git tree entry mode as relevant to staging.
@@ -78,7 +80,7 @@ func stageEntries(entries []StagedEntry, files map[string]string, selectionRoots
 		return err
 	}
 	if err := os.MkdirAll(dest, 0o777); err != nil {
-		return stageErr(StageIO, err.Error())
+		return stageErr(StageIO, model.IOMessage(err))
 	}
 	for _, e := range entries {
 		if e.Mode == Gitlink {
@@ -198,7 +200,7 @@ func stageOne(e StagedEntry, file, dest string) error {
 	// Rust refuses links off unix.
 	if e.Mode == Symlink && runtime.GOOS == "windows" {
 		if err := os.MkdirAll(filepath.Dir(target), 0o777); err != nil {
-			return stageErr(StageIO, err.Error())
+			return stageErr(StageIO, model.IOMessage(err))
 		}
 		return stageErr(SymlinkUnsupported, e.Path)
 	}
@@ -215,7 +217,7 @@ func stageOne(e StagedEntry, file, dest string) error {
 		}
 	}
 	if err != nil {
-		return stageErr(StageIO, err.Error())
+		return stageErr(StageIO, model.IOMessage(err))
 	}
 	return nil
 }
