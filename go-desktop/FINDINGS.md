@@ -43,6 +43,9 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
   Windows amd64 52.9 MB（37.6）、arm64 48.6 MB（34.2）。沒跟 Tauri 版比。
 - **啟動與記憶體**（Mac mini，.app 用 `open` 開、50 個技能、`perftour.go`）：`open` 到技能清單出現約 0.94 秒（程序啟動後
   0.46 秒）。`footprint` 在技能頁 134 MB；每頁走一遍為一輪，20 輪在 140-147 MB，不成長。歡迎頁開著影片時到過 205 MB。
+  歡迎影片另量過一次（真視窗、暫存 HOME、`-no-keyring`）：播放中 138 MB；視窗隱藏後播放器還在 70 MB（MyGo 已停止解碼，
+  也還回繪圖記憶體），再釋放播放器 66 MB，重新顯示並重開 139 MB。視窗看不到時（含被整個蓋住）現在會釋放播放器，
+  代價是回來從頭播、全螢幕會退出；只省約 4 MB。關掉對話框時本來就關閉播放器，沒另外量。
   重量：`go build -tags perftour`，用法在檔頭。
 - **框架**：beta 版，API 仍可能變動；需要 Go 1.27.3。
 

@@ -37,6 +37,9 @@ artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL�
 
 - 150% 首次開窗高 1097px，蓋住工作列、超出 1080 列的螢幕（MyGo 只替還原的視窗收進工作區）。已修，smoke 每種縮放都
   檢查視窗不大於工作區。Tauri 版沒有自己收尺寸，是否一樣超出沒實測。
+- `go test` 在 Windows 上要靠 `go/server/servertest` 換暫存家目錄：Known Folder 不理會 `HOME`。Go CLI 由測試執行檔本身扮演。
+- 無頭測試裡讀開機啟動（`mygo.App.OpenAtLogin`）會永遠等不到沒在跑的 app，`internal/e2e` 換掉這一項。
+- smoke 先寫入「看過歡迎頁」的 `store.json`，否則對話框蓋住要檢查的頁面。
 - 紅的兩項在測試：全選寫死 `Super+A`（Windows 要 `Ctrl+A`）、`TestURLScheme` 沒關記錄檔就刪暫存目錄。已修。
 - 仍有的差異：標題列按鈕是 MyGo 內建樣子（寬 46 DIP，React 版 48px）；toast 是 MyGo 樣子，會蓋到下方按鈕。
 
