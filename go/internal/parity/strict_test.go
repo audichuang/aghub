@@ -350,7 +350,7 @@ func TestStrictKill(t *testing.T) {
 func TestStrictObstacles(t *testing.T) {
 	obstacles := map[string]func(t *testing.T, path string) (remove func()){
 		"read-only file":   func(t *testing.T, path string) func() { testhome.Restrict(t, path, 0o400); return nil },
-		"read-only folder": func(t *testing.T, path string) func() { testhome.Restrict(t, filepath.Dir(path), 0o500); return nil },
+		"read-only folder": func(t *testing.T, path string) func() { testhome.Restrict(t, path, 0o500); return nil },
 	}
 	if runtime.GOOS == "windows" {
 		for name, exclusive := range map[string]bool{"open": false, "open, not shared": true} {
@@ -377,13 +377,22 @@ func TestStrictObstacles(t *testing.T) {
 					continue // a file the command creates, or a link
 				}
 				what := name + " " + path
-				remove := obstacles[name](t, strings.ReplaceAll(path, "<ROOT>", b.s.Root))
+				restricted := strings.ReplaceAll(path, "<ROOT>", b.s.Root)
+				if folder := filepath.Dir(restricted); name == "read-only folder" {
+					if folder == b.s.Home {
+						continue // on Windows the whole real profile
+					}
+					restricted = folder
+				}
+				remove := obstacles[name](t, restricted)
 				code, said := b.run(b.args)
 				if remove != nil {
 					remove()
 				}
-				testhome.Unrestrict(b.s.Root)
-				testhome.Unrestrict(filepath.Dir(strings.ReplaceAll(path, "<ROOT>", b.s.Root)))
+				testhome.Unrestrict(restricted)
+				if folder := filepath.Dir(restricted); folder != b.s.Home {
+					testhome.Unrestrict(folder) // SQLite gives its side files the same mode
+				}
 				b.intact(what, "")
 				if code == 0 && len(changed(b.after, b.files())) > 0 && !strings.Contains(said, "failed") && !strings.Contains(said, "warning: ") {
 					t.Errorf("%s: exit 0 but unfinished: %s", what, said)
@@ -417,7 +426,20 @@ func fill(t *testing.T, path string, free int) (release func()) {
 	}
 	f.Close()
 	os.Remove(spare)
-	return func() { os.Remove(path) }
+	return func() {
+		os.Remove(path)
+		// The room comes back a moment later: APFS takes its time, and Windows
+		// waits for whoever still scans the file.
+		for range 100 {
+			err := os.WriteFile(spare, make([]byte, 4<<20), 0o644)
+			os.Remove(spare)
+			if err == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatal("the volume did not get its room back")
+	}
 }
 
 // A fetch passes git's own words on, and adding a skill says "already exists" of
@@ -535,6 +557,7 @@ func TestStrictConcurrency(t *testing.T) {
 					s.write(filepath.Join(s.Root, "src", "p"+n(i), "SKILL.md"), manifest("p"+n(i)))
 				}
 				var wg sync.WaitGroup
+				var refused [writers]bool
 				for i := range writers {
 					at, bin := *s, goBin
 					if !c.goOnly && i%2 == 0 {
@@ -547,7 +570,10 @@ func TestStrictConcurrency(t *testing.T) {
 					}
 					cmd := at.command(bin, line(args)...)
 					wg.Go(func() {
-						if out, err := cmd.CombinedOutput(); err != nil {
+						out, err := cmd.CombinedOutput()
+						// Rust gives up at once where a reader has the file open.
+						refused[i] = err != nil && bin == oracleBin && runtime.GOOS == "windows" && strings.Contains(string(out), "(os error ")
+						if err != nil && !refused[i] {
 							t.Errorf("writer %d: %v\n%s", i, err, out)
 						}
 					})
@@ -558,7 +584,7 @@ func TestStrictConcurrency(t *testing.T) {
 					t.Fatal(err)
 				}
 				for i := range writers {
-					if want := strings.Replace(c.want, "*", c.each(i), 1); strings.Contains(string(content), want) == c.gone {
+					if want := strings.Replace(c.want, "*", c.each(i), 1); !refused[i] && strings.Contains(string(content), want) == c.gone {
 						t.Errorf("%s: the write of %s was lost", c.file, want)
 					}
 				}
