@@ -79,10 +79,7 @@ func TestNativeSharedWithRustMacOS(t *testing.T) {
 
 	// A shared item: a provider row without a key, then an item open to both.
 	store := inference.Store{Dir: oracle.dataDir, Credentials: inference.FileCredentials{Path: t.TempDir() + "/keys.json"}}
-	p, err := store.Create(inference.Input{LatinName: "shared", DisplayName: "s", Format: inference.Anthropic, APIBaseURL: "u", APIKey: "placeholder"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := create(t, store, inference.Input{LatinName: "shared", DisplayName: "s", Format: inference.Anthropic, APIBaseURL: "u", APIKey: "placeholder"})
 	oracle.cleanup(p.ID)
 	security(t, "add-generic-password", "-A", "-s", service, "-a", account(p.ID), "-w", "seed", keychain)
 	self, err := os.Executable()

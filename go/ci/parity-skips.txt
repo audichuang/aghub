@@ -74,6 +74,7 @@ windows internal/parity TestSkillUpdates/mode_is_kept # Windows keeps only the r
 windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/nothing_fits # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/add_manually # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/add_manually_json # no file size limit to fake a full disk with
 windows internal/parity TestAddOnAFullDisk # no file size limit to fake a full disk with
 windows internal/parity TestConfigWritesWhileLocked # needs a home for each write
 windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no file size limit to fake a full disk with

@@ -19,6 +19,7 @@ import (
 	gocli "github.com/audichuang/aghub/go/internal/cli"
 	"github.com/audichuang/aghub/go/internal/inference"
 	"github.com/audichuang/aghub/go/internal/keyring"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // These tests write to the OS keyring. ci/native-keyring.sh runs them on
@@ -61,6 +62,24 @@ func TestNativeRoundTrip(t *testing.T) {
 	if err := ring.Delete(service, user); !errors.Is(err, keyring.ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
+}
+
+// create stores a provider under a throwaway home, where its lock file goes. Only
+// for this call: the macOS keychain is found through HOME.
+func create(t *testing.T, store inference.Store, in inference.Input) inference.Provider {
+	t.Helper()
+	elsewhere := t.TempDir()
+	defer func(on bool) { paths.FoldersFromEnv = on }(paths.FoldersFromEnv)
+	paths.FoldersFromEnv = true
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		defer os.Setenv(key, os.Getenv(key))
+		os.Setenv(key, elsewhere)
+	}
+	p, err := store.Create(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 type cli struct {
@@ -186,10 +205,7 @@ func TestNativeSharedWithRust(t *testing.T) {
 	}
 
 	store := inference.Store{Dir: oracle.dataDir, Credentials: keys}
-	p, err := store.Create(inference.Input{LatinName: "fromgo", DisplayName: "g", Format: inference.Anthropic, APIBaseURL: "u", APIKey: secret})
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := create(t, store, inference.Input{LatinName: "fromgo", DisplayName: "g", Format: inference.Anthropic, APIBaseURL: "u", APIKey: secret})
 	oracle.cleanup(p.ID)
 	if got := oracle.run(nil, "inference", "key", p.ID); !strings.Contains(got, "stored=true") {
 		t.Fatalf("the oracle does not read Go's key: %s", got)
