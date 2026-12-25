@@ -30,6 +30,7 @@ func attempt(t testing.TB, bin string, c command, f fault, target string, place 
 	w.setup(c)
 	o := outcome{before: w.snapshot()}
 	f.apply(w, w.real(target))
+	w.fault = f.name + " " + target
 	o.res = w.run(bin, c.args)
 	w.release()
 	o.after = w.snapshot()

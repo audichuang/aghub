@@ -57,6 +57,9 @@ var shared = []struct {
 		"skill add copies straight into the Master: a kill leaves part of it, and later adds refuse it"},
 	{regexp.MustCompile(`^skill add( from| project)? \| disk full[^|]*\| \$D: broken in both builds: (\S*\.aghub/|the next run does not work)`),
 		"skill add copies straight into the Master: a full disk leaves part of it, and later adds refuse it"},
+	// Rows of the old database, not a corrupt one.
+	{regexp.MustCompile(`(?s)^inference delete \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): torn: \$D/inference_providers\.db is neither version\n.*is:  file (agent_provider_bindings|inference_models) `),
+		"inference delete detaches one agent after another: a kill in between leaves the earlier ones detached, and a retry finishes"},
 	{regexp.MustCompile(`^inference update \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): torn: \$D/inference_providers\.db`),
 		"inference update writes the provider row and its models separately"},
 	{regexp.MustCompile(`^inference add \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): (torn: \$D/inference_providers\.db|the next run does not work)`),

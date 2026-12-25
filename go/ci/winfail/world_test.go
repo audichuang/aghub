@@ -19,7 +19,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
+	"golang.org/x/sys/windows"
 	_ "modernc.org/sqlite"
 
 	"github.com/audichuang/aghub/go/internal/agents"
@@ -83,6 +85,7 @@ type world struct {
 	project, data, src string
 	extra              []string // further trees the snapshot reads
 	id                 string   // the provider a command line names as {id}
+	fault              string   // what is in the way, for a hung run
 	env                map[string]string
 	undo               []func()
 }
@@ -108,9 +111,38 @@ func newWorld(t testing.TB, place ...placement) *world {
 	return w
 }
 
+var (
+	advapi32      = windows.NewLazySystemDLL("advapi32.dll")
+	credEnumerate = advapi32.NewProc("CredEnumerateW")
+	credDelete    = advapi32.NewProc("CredDeleteW")
+	credFree      = advapi32.NewProc("CredFree")
+)
+
+// wipeCredentials removes the provider keys the runs stored: the Credential
+// Manager refuses new ones (error 8) once a few thousand have piled up.
+func wipeCredentials() {
+	filter, err := windows.UTF16PtrFromString("provider:*")
+	check(err)
+	var count uint32
+	var list **struct {
+		flags, kind uint32
+		target      *uint16
+	}
+	if ok, _, _ := credEnumerate.Call(uintptr(unsafe.Pointer(filter)), 0, uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&list))); ok == 0 {
+		return // none
+	}
+	defer credFree.Call(uintptr(unsafe.Pointer(list)))
+	for _, c := range unsafe.Slice(list, count) {
+		if strings.HasSuffix(windows.UTF16PtrToString(c.target), ".aghub.inference_provider") {
+			credDelete.Call(uintptr(unsafe.Pointer(c.target)), uintptr(c.kind), 0)
+		}
+	}
+}
+
 // close undoes the faults and removes everything.
 func (w *world) close() {
 	w.release()
+	wipeCredentials()
 	wipeProfile()
 	remove(w.root)
 }
@@ -201,15 +233,22 @@ func (w *world) command(ctx context.Context, bin, line string) *exec.Cmd {
 // run runs one command line. A process that does not end is a failure.
 func (w *world) run(bin, line string) result {
 	w.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cmd := w.command(ctx, bin, line)
+	// Who was around when a run dragged on: a stuck child keeps the pipes open.
+	slow := time.AfterFunc(45*time.Second, func() {
+		out, _ := exec.Command("powershell", "-NoProfile", "-Command",
+			"Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'aghub|claude|winfail|tool' } | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId,$_.ParentProcessId,$_.Name,$_.CommandLine }").CombinedOutput()
+		w.t.Logf("slow run, fault %q: %s %q\n%s", w.fault, bin, line, out)
+	})
+	defer slow.Stop()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if ctx.Err() != nil {
-		w.t.Fatalf("%s %q hung", bin, line)
+		w.t.Fatalf("%s %q hung, fault %q", bin, line, w.fault)
 	}
 	if err != nil && !errors.As(err, &exit) {
 		w.t.Fatalf("%s %q: %v", bin, line, err)

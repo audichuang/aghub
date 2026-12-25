@@ -176,6 +176,14 @@ var tooSmall = map[string]string{
 	"agents enable":    "agents.json is a few dozen bytes, kept inside the file table",
 }
 
+// misreported names the commands where both builds word a failed copy as
+// something else: the disk is then shown to be the cause by the same run
+// succeeding once there is room.
+var misreported = map[string]string{
+	"skill add from":    "Resource already exists: skill 'pk'",
+	"skill add project": "Resource already exists: skill 'pk'",
+}
+
 // TestDiskFull runs every write on a volume with a few bytes to none left.
 func TestDiskFull(t *testing.T) {
 	r := newReport(t, "full disk (NTFS virtual disk)")
@@ -192,10 +200,15 @@ func TestDiskFull(t *testing.T) {
 			}
 			var refused, rustRefused int
 			var said, other string
+			var first, last result
 			var codes []string
 			for _, spare := range spares {
 				ours, rust := scenario(t, r, c, ref, full(root, spare), "$D", allOn(root))
 				codes = append(codes, fmt.Sprintf("%d/%d", ours.res.code, rust.res.code))
+				if spare == spares[0] {
+					first = ours.res
+				}
+				last = ours.res
 				if ours.res.code != 0 && noSpace.MatchString(ours.res.stderr+ours.res.stdout) {
 					refused++
 					said, _, _ = strings.Cut(strings.TrimSpace(ours.res.stderr+ours.res.stdout), "\n")
@@ -209,9 +222,13 @@ func TestDiskFull(t *testing.T) {
 			}
 			note := clip(strings.ReplaceAll(said, "|", "/"))
 			if refused == 0 {
-				if why := tooSmall[c.name]; why != "" {
-					note = "cannot be refused: " + why
-				} else {
+				words := misreported[c.name]
+				switch {
+				case tooSmall[c.name] != "":
+					note = "cannot be refused: " + tooSmall[c.name]
+				case words != "" && first.code != 0 && strings.Contains(first.stderr, words) && last.code == 0:
+					note = "DEFECT shared with Rust: out of space is reported as \"" + words + "\"; succeeds with room"
+				default:
 					r.fail(c.name, "no run of this build ran out of space, so the full disk was not tested: %s", strings.Join(codes, " "))
 				}
 			}
