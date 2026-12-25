@@ -5,7 +5,8 @@
 #   - it opens TLS with a company certificate authority from the Windows store, and
 #     refuses the git protocol.
 # Every scenario installs, checks and updates with aghub-cli and through aghub-api,
-# and must leave the files and the lock git leaves.
+# and must leave the files and the lock git leaves. The plugin scenarios do the same
+# with the real claude program, which the workflow installs beforehand.
 #
 # It changes the firewall, the certificate store and the proxy settings, and writes to
 # the real profile, so it runs in CI only. The runner's own agent stays reachable: the
@@ -26,6 +27,9 @@ foreach ($program in 'cmd/aghub-cli', 'cmd/aghub-api', 'ci/blockproxy') {
 }
 $cli = "$work\bin\aghub-cli.exe"
 $gitExe = (Get-Command git).Source
+$claudeDir = "$env:RUNNER_TEMP\claude\node_modules\.bin"
+$claudeExe = @(Get-ChildItem -Recurse "$claudeDir\.." -Filter claude.exe | ForEach-Object FullName)
+if (-not $claudeExe) { throw 'claude is not installed in RUNNER_TEMP\claude' }
 $system = "$env:SystemRoot\System32"
 $settings = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
 $settingNames = 'ProxyEnable', 'ProxyServer', 'ProxyOverride', 'AutoConfigURL'
@@ -235,6 +239,82 @@ function Test-Lifecycle([hashtable]$extra = @{}) {
     Assert (-not $served) "git was used after all: $served"
 }
 
+# ── plugins ─────────────────────────────────────────────────────────────────
+
+# claude in a directory of its own, without a login.
+function Get-ClaudeVars([switch]$NoGit) {
+    $config = "$work\run$script:run\claude"
+    New-Item -ItemType Directory -Force $config | Out-Null
+    @{
+        CLAUDE_CONFIG_DIR = $config; DISABLE_AUTOUPDATER = '1'; NODE_EXTRA_CA_CERTS = "$work\ca.pem"
+        PATH = ($NoGit ? "$claudeDir;$system;$system\WindowsPowerShell\v1.0" : "$(Split-Path $gitExe);$claudeDir;$system;$system\WindowsPowerShell\v1.0")
+    }
+}
+
+# The files claude installed for a plugin, by its version.
+function Get-Plugin([string]$market, [string]$name) {
+    $cache = "$work\run$script:run\claude\plugins\cache\$market\$name"
+    $lines = foreach ($file in Get-ChildItem -Recurse -File -Force $cache | Where-Object FullName -notmatch '\\\.git\\|\\\.(orphaned_at|in_use)|\\0\.0\.1\\') {
+        "$($file.FullName.Substring($cache.Length)) $((Get-FileHash $file.FullName).Hash)"
+    }
+    ($lines | Sort-Object) -join "`n"
+}
+
+function Get-PluginVersions([hashtable]$vars) {
+    $list = (Invoke-Aghub 'plugin list --json' $vars).Out
+    $list = $list.Substring($list.IndexOf('[')) | ConvertFrom-Json
+    ($list | Sort-Object name | ForEach-Object { "$($_.name) $($_.version)" }) -join ', '
+}
+
+function Set-PluginUpstream([string]$version) {
+    foreach ($repo in 'market', 'tool') { Invoke-Git '--git-dir', "$work\fake\o\$repo.git", 'update-ref', 'refs/heads/main', "refs/tags/v$version" | Out-Null }
+}
+
+# A plugin inside the marketplace and one in another repository: add, install, and
+# update to a new version. Returns what is installed after both steps.
+function Test-Plugins([switch]$NoGit, [switch]$Api) {
+    Reset-Machine
+    Set-PluginUpstream '1.0.0'
+    $vars = Get-ClaudeVars -NoGit:$NoGit
+    $trees = { Get-Plugin acme near; Get-Plugin acme far }
+    if ($Api) {
+        Use-Api -extra $vars {
+            param($send)
+            foreach ($call in @('/plugins/marketplaces', @{ source = 'o/market' }), @('/plugins/install', @{ plugin_id = 'near@acme' }), @('/plugins/install', @{ plugin_id = 'far@acme' })) {
+                $r = & $send "POST $($call[0])" $call[1]
+                Assert ($r.StatusCode -lt 300 -and $r.Content -notmatch '"success":false') $r.Content
+            }
+            & $trees
+            Set-PluginUpstream '2.0.0'
+            $r = & $send 'POST /plugins/marketplaces/acme/update'
+            Assert ($r.StatusCode -lt 300 -and $r.Content -notmatch '"success":false') $r.Content
+            foreach ($id in 'near@acme', 'far@acme') {
+                $r = & $send 'POST /plugins/update' @{ plugin_id = $id }
+                Assert ($r.StatusCode -lt 300 -and $r.Content -notmatch '"success":false') $r.Content
+            }
+        }
+    } else {
+        foreach ($line in 'marketplace add o/market', 'install near@acme', 'install far@acme') { Write-Host (Invoke-Aghub "plugin $line" $vars).Text }
+        & $trees
+        Set-PluginUpstream '2.0.0'
+        foreach ($line in 'marketplace update acme', 'update near@acme', 'update far@acme') { Write-Host (Invoke-Aghub "plugin $line" $vars).Text }
+    }
+    $versions = Get-PluginVersions $vars
+    Assert ($versions -eq 'far 2.0.0, near 2.0.0') "installed: $versions"
+    & $trees
+}
+
+# Both programs, compared with what claude leaves where git works.
+function Test-PluginLifecycle([switch]$NoGit) {
+    foreach ($api in $false, $true) {
+        $got = @(Test-Plugins -NoGit:$NoGit -Api:$api)
+        Assert ($got.Count -eq 4) "Test-Plugins returned $($got.Count) trees"
+        for ($i = 0; $i -lt 4; $i++) { Assert-Same $got[$i] $wantPlugins[$i] "plugin tree $i" }
+    }
+    $served = Get-ProxyLog | Where-Object { $_ -match 'POST .*git-upload-pack' }
+    Assert (-not $served) "git was used after all: $served"
+}
+
 $script:results = @()
 
 function Test-Scenario([string]$name, [scriptblock]$body) {
@@ -284,12 +364,36 @@ Write-Source 'skills\alpha\added.txt' "new`n"
 $second = Save-Commit
 Invoke-Git 'clone', '-q', '--bare', $source, "$work\fake\o\r.git" | Out-Null
 
+# A marketplace with a plugin of its own, and one from the repository o/tool.
+foreach ($repo in 'market', 'tool') { Invoke-Git 'init', '-q', '-b', 'main', "$work\$repo" | Out-Null }
+foreach ($version in '1.0.0', '2.0.0') {
+    $files = @{
+        'market\.claude-plugin\marketplace.json' = '{"name":"acme","owner":{"name":"A"},"plugins":[{"name":"near","source":"./near","description":"n"},{"name":"far","description":"f","source":{"source":"github","repo":"o/tool"}}]}'
+        'market\near\.claude-plugin\plugin.json' = "{`"name`":`"near`",`"version`":`"$version`",`"description`":`"d`"}"
+        'market\near\skills\s\SKILL.md' = "---`nname: s`ndescription: $version`n---`n"
+        'tool\.claude-plugin\plugin.json' = "{`"name`":`"far`",`"version`":`"$version`",`"description`":`"d`"}"
+        'tool\skills\t\SKILL.md' = "---`nname: t`ndescription: $version`n---`n"
+    }
+    foreach ($name in $files.Keys) {
+        New-Item -ItemType Directory -Force (Split-Path "$work\$name") | Out-Null
+        [IO.File]::WriteAllText("$work\$name", $files[$name])
+    }
+    foreach ($repo in 'market', 'tool') {
+        Invoke-Git '-C', "$work\$repo", 'add', '--all' | Out-Null
+        Invoke-Git '-C', "$work\$repo", 'commit', '-q', '-m', $version | Out-Null
+        Invoke-Git '-C', "$work\$repo", 'tag', "v$version" | Out-Null
+    }
+}
+foreach ($repo in 'market', 'tool') { Invoke-Git 'clone', '-q', '--bare', "$work\$repo", "$work\fake\o\$repo.git" | Out-Null }
+
 # ── the lab ─────────────────────────────────────────────────────────────────
 
 $before = Get-ItemProperty $settings
 $firewall = Get-NetFirewallProfile | Select-Object Name, Enabled
 $gitRoot = Split-Path (Split-Path $gitExe)
-$blocked = @(Get-ChildItem -Recurse -File $gitRoot -Filter 'git*.exe' | ForEach-Object FullName) + $cli + "$work\bin\aghub-api.exe"
+$blocked = @(Get-ChildItem -Recurse -File $gitRoot -Filter 'git*.exe' | ForEach-Object FullName) +
+    @(Get-ChildItem -Recurse -File "$gitRoot\usr\bin" -Filter 'ssh.exe' | ForEach-Object FullName) + "$system\OpenSSH\ssh.exe" +
+    $claudeExe + $cli + "$work\bin\aghub-api.exe"
 $proxyProcess = $certificate = $null
 try {
     Set-Policy @{ Real = $true; Git = 'refuse' }
@@ -363,8 +467,7 @@ try {
 
     Test-Scenario 'The same with a token' {
         Set-Policy @{ Block = @('api.github.com'); Git = 'refuse' }
-        $got = @(Test-Cli @{ GITHUB_TOKEN = 'ghp_example' })
-        Assert-Same $got[1] $want.Cli[1] 'update'
+        Test-Lifecycle @{ GITHUB_TOKEN = 'ghp_example' }
     }
 
     Test-Scenario 'Git hangs, its packets are dropped' {
@@ -424,8 +527,7 @@ try {
     Test-Scenario 'A PAC script that cannot be read' {
         Set-SystemProxy @{ AutoConfigURL = 'http://127.0.0.1:1/none.pac'; ProxyEnable = 1; ProxyServer = $proxy }
         Set-Policy @{ Block = @('api.github.com'); Git = 'refuse' }
-        $got = @(Test-Cli)
-        Assert-Same $got[1] $want.Cli[1] 'update'
+        Test-Lifecycle
         Assert-Text (Invoke-Aghub 'doctor --network').Out '(PAC), which could not be used'
     }
 
@@ -452,6 +554,12 @@ try {
         Set-Upstream $first
         $r = Invoke-Aghub 'source sync o/r -g --install-missing --yes' -code 1
         Assert-Text $r.Text 'Download https://github.com/o/r/archive/main.zip in a browser', 'source sync https://github.com/o/r --archive <file.zip> --ref main --install-missing --yes'
+        Use-Api {
+            param($send)
+            $r = & $send 'POST /skills/git/scan' @{ url = 'https://github.com/o/r' }
+            Assert ($r.StatusCode -eq 400) $r.Content
+            Assert-Text $r.Content 'https://github.com/o/r/archive/main.zip'
+        }
         Assert (-not (Get-Installed)) "something was written: $(Get-Installed)"
         # As the browser of another machine saves it.
         Invoke-Git '--git-dir', "$work\fake\o\r.git", 'archive', '--format=zip', '--prefix=r-main/', '-o', "$work\r-main.zip", $first | Out-Null
@@ -465,6 +573,7 @@ try {
         Reset-Machine
         [void](Invoke-Aghub $sync)
         $byGit = Get-Installed
+        Assert ([bool](Get-ProxyLog | Where-Object { $_ -match 'POST .*mattpocock/skills.*git-upload-pack' })) 'git was not used'
         Set-Policy @{ Real = $true; Block = @('api.github.com'); Git = 'refuse'; Auth = 'Negotiate' }
         Reset-Machine
         [void](Invoke-Aghub $sync)
@@ -476,7 +585,79 @@ try {
         Assert (($doctor.routes | ForEach-Object ok) -join ' ' -eq 'False False True True') ($doctor | ConvertTo-Json -Depth 5)
     }
 
-    # Add the scenarios of plugins here: Set-Policy, Reset-Machine, Invoke-Aghub 'plugin ...'.
+    # The settings every user of the machine gets from an administrator.
+    Test-Scenario 'A proxy set by group policy' {
+        $policies = 'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings'
+        $machine = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+        Set-SystemProxy @{}
+        try {
+            New-Item -Force $policies | Out-Null
+            Set-ItemProperty $policies ProxySettingsPerUser 0 -Type DWord
+            Set-ItemProperty $machine ProxyEnable 1 -Type DWord
+            Set-ItemProperty $machine ProxyServer $proxy
+            foreach ($option in 39, 37) { [void][Lab.WinINet]::InternetSetOption([IntPtr]::Zero, $option, [IntPtr]::Zero, 0) }
+            Set-Policy @{ Block = @('api.github.com'); Git = 'refuse' }
+            Test-Lifecycle
+        } finally {
+            Remove-ItemProperty $policies ProxySettingsPerUser
+            foreach ($name in 'ProxyEnable', 'ProxyServer') { Remove-ItemProperty $machine $name -ErrorAction SilentlyContinue }
+        }
+    }
+
+    # Where git gets through, claude takes github.com over ssh unless told otherwise.
+    $overHTTPS = "`n[url `"https://github.com/`"]`n`tinsteadOf = git@github.com:`n"
+    $gitconfig = Get-Content -Raw "$work\gitconfig"
+    Test-Scenario 'Plugins, reference: git allowed' {
+        [IO.File]::WriteAllText("$work\gitconfig", $gitconfig + $overHTTPS)
+        Set-Policy @{ Block = @('api.github.com'); Git = 'allow' }
+        $script:wantPlugins = @(Test-Plugins)
+        Assert ($wantPlugins.Count -eq 4 -and $wantPlugins[2] -match '2\.0\.0\\skills\\s' -and $wantPlugins[3] -match '2\.0\.0\\skills\\t') "unexpected reference: $wantPlugins"
+        foreach ($repo in 'market', 'tool') { Assert ([bool](Get-ProxyLog | Where-Object { $_ -match "POST .*/o/$repo.*git-upload-pack" })) "git did not fetch $repo" }
+    }
+    [IO.File]::WriteAllText("$work\gitconfig", $gitconfig)
+
+    $pluginNetworks = [ordered]@{
+        'git refused' = @{ Git = 'refuse' }; 'git hangs' = @{ Git = 'drop' }; 'no git installed' = @{ Git = 'refuse' }
+        'a proxy that wants the logged-in user' = @{ Git = 'refuse'; Auth = 'Negotiate' }
+    }
+    foreach ($name in $pluginNetworks.Keys) {
+        Test-Scenario "Plugins, $name" {
+            Set-Policy (@{ Block = @('api.github.com') } + $pluginNetworks[$name])
+            Test-PluginLifecycle -NoGit:($name -eq 'no git installed')
+        }
+    }
+    Test-Scenario 'Plugins, only a PAC script' {
+        Set-SystemProxy @{ AutoConfigURL = "$proxyURL/proxy.pac" }
+        Set-Policy @{ Block = @('api.github.com'); Git = 'refuse' }
+        Test-PluginLifecycle
+    }
+
+    # One whose marketplace holds the plugin, one whose plugin claude downloads.
+    Test-Scenario 'Plugins of the real github.com' {
+        $real = 'ponytail', 'prismantis'
+        $trees = foreach ($git in 'allow', 'refuse') {
+            [IO.File]::WriteAllText("$work\gitconfig", $gitconfig + ($git -eq 'allow' ? $overHTTPS : ''))
+            Set-Policy @{ Real = $true; Block = @('api.github.com'); Git = $git }
+            Reset-Machine
+            $vars = Get-ClaudeVars
+            [void](Invoke-Aghub 'plugin marketplace add DietrichGebert/ponytail' $vars)
+            [void](Invoke-Aghub 'plugin marketplace add NahumLitvin/prismantis' $vars)
+            foreach ($plugin in $real) { [void](Invoke-Aghub "plugin install $plugin@$plugin" $vars) }
+            $installedBefore = Get-PluginVersions $vars
+            # As if installed long ago.
+            $state = "$($vars.CLAUDE_CONFIG_DIR)\plugins"
+            foreach ($plugin in $real) { Rename-Item (Get-ChildItem "$state\cache\$plugin\$plugin").FullName '0.0.1' }
+            $list = Get-Content -Raw "$state\installed_plugins.json"
+            $list = $list -replace '"version": "[\d.]+"', '"version": "0.0.1"' -replace '(cache(?:\\\\\w+){2}\\\\)[\d.]+', '${1}0.0.1'
+            [IO.File]::WriteAllText("$state\installed_plugins.json", $list)
+            Assert ((Get-PluginVersions $vars) -eq 'ponytail 0.0.1, prismantis 0.0.1') "not made older: $list"
+            foreach ($plugin in $real) { [void](Invoke-Aghub "plugin update $plugin@$plugin" $vars) }
+            Assert ((Get-PluginVersions $vars) -eq $installedBefore) "after the update: $(Get-PluginVersions $vars), before: $installedBefore"
+            Assert ([bool](Get-ProxyLog | Where-Object { $_ -match 'POST .*git-upload-pack' }) -eq ($git -eq 'allow')) "git $($git): $(Get-ProxyLog)"
+            ($real | ForEach-Object { Get-Plugin $_ $_ }) -join "`n"
+        }
+        Assert-Same $trees[1] $trees[0] 'the plugins'
+    }
 } finally {
     netsh advfirewall firewall delete rule name=$rule | Out-Null
     foreach ($p in $firewall) { Set-NetFirewallProfile -Name $p.Name -Enabled $p.Enabled }

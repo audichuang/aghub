@@ -316,7 +316,11 @@ func fakeClaudeCLI(dir, git string, args []string) {
 			break
 		}
 		if blocked {
-			needGit("Failed to add marketplace: Failed to clone marketplace repository: fatal: unable to access")
+			// As the real one puts it, sign-in and all, when port 22 is closed.
+			needGit("Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. SSH (git@github.com:%[1]s.git): "+
+				"Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, "+
+				"or use an HTTPS URL instead.\n\nOriginal error: fatal: Could not read from remote repository.\n\nHTTPS (https://github.com/%[1]s.git): "+
+				"Failed to clone marketplace repository: fatal: unable to access 'https://github.com/%[1]s.git/'", source)
 		}
 		die("Failed to add marketplace: this fake clones nothing")
 	case strings.HasPrefix(line, "plugin marketplace update"):
@@ -333,6 +337,11 @@ func fakeClaudeCLI(dir, git string, args []string) {
 				continue
 			}
 			source, local := p.Source.(string)
+			if from, _ := p.Source.(map[string]any); from["source"] == "archive" { // over the web
+				installed[args[2]] = p.Version
+				writeState(installedPath, installed)
+				os.Exit(0)
+			}
 			if !local {
 				if blocked {
 					needGit("Failed to install plugin: Failed to clone repository: ")

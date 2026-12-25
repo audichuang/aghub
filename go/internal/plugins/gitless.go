@@ -144,7 +144,8 @@ func throughGit(cli *CLI, r repo, step func(*CLI) error) (why, err error) {
 	return reach(context.Background(), r), err
 }
 
-// blamesGit reports that claude failed on git and not on what git answered.
+// blamesGit reports that claude failed on something it needs git for; whether git
+// gets through is then asked of git.
 func blamesGit(err error) bool {
 	// Without the command line in front, which holds names that could read as
 	// anything.
@@ -154,8 +155,7 @@ func blamesGit(err error) bool {
 	}
 	return slices.ContainsFunc([]string{"unable to access", "could not resolve", "failed to connect", "timed out",
 		"connection refused", "connection reset", "deadline has elapsed", "connect tunnel", "clone", "fetch",
-		"could not be refreshed", "git ", "enoent: git"}, func(m string) bool { return strings.Contains(text, m) }) &&
-		git.Obstructed("https://github.com", errors.New(text), nil)
+		"could not be refreshed", "git ", "enoent: git"}, func(m string) bool { return strings.Contains(text, m) })
 }
 
 // noWay is the answer where git hangs and no ZIP can stand in.
