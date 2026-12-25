@@ -282,7 +282,19 @@ func (p *skillPlan) sharedRefusal(agent model.AgentType, stillReadFrom []string)
 		message += "; cannot verify agent '" + strings.Join(p.unreadable, "', '") +
 			"' (skills directory unreadable), so the shared master must stay"
 	}
-	return model.Unsupported(message)
+	err := model.Unsupported(message)
+	kind := "shared"
+	target := model.RejectedTarget{Agent: string(agent), Reason: message, Kind: &kind}
+	if len(stillReadFrom) > 0 {
+		var removing []model.AgentType
+		for _, d := range p.deletes {
+			removing = append(removing, d.Target.Agent)
+		}
+		target.Path = &stillReadFrom[0]
+		target.Readers = p.remover.SharedReaders(stillReadFrom[0], removing)
+	}
+	err.Rejected = []model.RejectedTarget{target}
+	return err
 }
 
 // RestoredByCopy: a copy of this reconcile puts an entry where target reads.

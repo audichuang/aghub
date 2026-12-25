@@ -184,6 +184,13 @@ func skillCases() []apiCase {
 			send("POST /skills/reconcile", `{"source":{"agent":"claude","scope":"global","name":"made"},"removed":["cursor","codex"],"confirm":true}`),
 			send("POST /skills/reconcile", `{"source":{"agent":"cursor","scope":"global","name":"alpha"},"added":["claude"],"removed":["cursor"],"confirm":true}`),
 		}},
+		// A Master a shared folder serves stays, and the refusal says who reads it.
+		{name: "skill reconcile refused over a shared folder", seed: plain, calls: []apiCall{
+			send("POST /skills/reconcile", `{"source":{"agent":"codex","scope":"global","name":"shared"},"removed":["codex"],"confirm":true}`),
+			send("POST /skills/reconcile", `{"source":{"agent":"codex","scope":"global","name":"shared"},"added":["claude"],"removed":["codex"],"confirm":true}`),
+			send("POST /skills/reconcile", `{"source":{"agent":"codex","scope":"global","name":"shared"},"added":["claude"],"removed":["codex","cursor"]}`),
+			send("POST /skills/reconcile", `{"source":{"agent":"codex",`+inBoth+`,"name":"both"},"removed":["codex"],"confirm":true}`),
+		}},
 		// A relink that cannot finish puts the folder and every link back.
 		{name: "skill rename rolled back", seed: func(s *sandbox) {
 			s.write(filepath.Join(s.Home, ".cursor/skills/taken/SKILL.md"), skillText("someone-else", "in the way"))

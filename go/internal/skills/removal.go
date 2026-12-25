@@ -802,6 +802,15 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 	return verdict{kind: verdictRemoved}
 }
 
+// SharedReaders is who else reads path, for a refusal over a shared folder.
+func (r Remover) SharedReaders(path string, requested []model.AgentType) []model.RejectedTargetReader {
+	readers := []model.RejectedTargetReader{}
+	for _, id := range r.readersOutside(path, requested, true) {
+		readers = append(readers, model.RejectedTargetReader{Agent: string(id), Managed: r.Managed(id)})
+	}
+	return readers
+}
+
 // refusedError is the one wording of a refusal. rejected are the agents it is
 // about; requested are left out of the readers it names.
 func (r Remover) refusedError(v verdict, allAgents bool, agent model.AgentType, rejected, requested []model.AgentType) error {
@@ -814,10 +823,7 @@ func (r Remover) refusedError(v verdict, allAgents bool, agent model.AgentType, 
 	if v.path != "" {
 		path = &v.path
 		if v.cause == "shared" {
-			readers = []model.RejectedTargetReader{}
-			for _, id := range r.readersOutside(v.path, requested, true) {
-				readers = append(readers, model.RejectedTargetReader{Agent: string(id), Managed: r.Managed(id)})
-			}
+			readers = r.SharedReaders(v.path, requested)
 		}
 	}
 	err := model.Unsupported("Cannot " + operation + " " + v.reason + " for " + string(agent) + " agent")
