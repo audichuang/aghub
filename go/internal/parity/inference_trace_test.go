@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,17 +15,20 @@ import (
 
 var elapsed = regexp.MustCompile(`elapsed=\S+ elapsed_secs=\S+`)
 
-// sameStderr compares two runs including every line of stderr. Lines are
-// sorted: the oracle logs from sqlx's worker thread, so its last SQL line and
-// the final "Error:" race.
+// sorted drops what differs between two runs of one build: times, and the order
+// of lines, since the oracle logs from sqlx's worker thread and its last SQL
+// line and the final "Error:" race.
+func sorted(r result) result {
+	lines := strings.Split(elapsed.ReplaceAllString(r.stderr, "<ELAPSED>"), "\n")
+	slices.Sort(lines)
+	r.stderr = strings.Join(lines, "\n")
+	return r
+}
+
+// sameStderr compares two runs including every line of stderr.
 func sameStderr(t *testing.T, args []string, got, want result) {
 	t.Helper()
-	normal := func(stderr string) string {
-		lines := strings.Split(elapsed.ReplaceAllString(stderr, "<ELAPSED>"), "\n")
-		slices.Sort(lines)
-		return strings.Join(lines, "\n")
-	}
-	got.stderr, want.stderr = normal(got.stderr), normal(want.stderr)
+	got, want = sorted(got), sorted(want)
 	if got != want {
 		t.Errorf("%q differs\n--- oracle: exit %d\n%s%s\n--- go: exit %d\n%s%s", args, want.code, want.stdout, want.stderr, got.code, got.stdout, got.stderr)
 	}
@@ -43,8 +47,20 @@ func checkStderr(t *testing.T, c parityCase) {
 		r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
 		return r
 	}
+	got := one("g", goBin)
+	// That thread may also not be done when the oracle exits, so a line is
+	// sometimes missing: take its fullest run of several. Go runs once.
 	want := one("o", oracleBin)
-	sameStderr(t, c.args, one("g", goBin), want)
+	least := 1
+	if slices.Contains(c.args, "-v") {
+		least = 3 // Go must not pass by lacking a line one oracle run lost
+	}
+	for i := 1; i < least || i < 20 && sorted(got) != sorted(want); i++ {
+		if r := one("o"+strconv.Itoa(i), oracleBin); strings.Count(r.stderr, "\n") > strings.Count(want.stderr, "\n") {
+			want = r
+		}
+	}
+	sameStderr(t, c.args, got, want)
 }
 
 // Under -v both builds print every SQL statement.
@@ -116,6 +132,11 @@ func TestInferenceLocked(t *testing.T) {
 			both.Go(func() { want = s.exec(oracleBin, c.args...) })
 			both.Go(func() { got = s.exec(goBin, c.args...) })
 			both.Wait()
+			// The oracle may exit before its thread has logged the slow
+			// statement; only the oracle is run again.
+			for i := 0; i < 5 && !strings.Contains(want.stderr, "slow statement"); i++ {
+				want = s.exec(oracleBin, c.args...)
+			}
 			if !strings.Contains(want.stderr, "slow statement") || want.code != 1 {
 				t.Fatalf("the oracle was not locked out: %+v", want)
 			}
