@@ -211,6 +211,10 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 | 推理            | 儲存中切走，完成後不把畫面拉回來；刪除失敗也重讀（伺服器可能做了一半）                                                       |                                                                                               |
 | 推理            | 錯誤訊息引用到的 API key 遮成「••••」；顯示中的 key 不放進 tooltip                                                           |                                                                                               |
 | 推理            | 寫死的英文 Show/Hide 無障礙名稱改用語系檔；官網連結只開 http(s)                                                              |                                                                                               |
+| 技能、外掛      | 沒有路徑連得到來源：各路徑原因、開下載頁、匯入下載的 ZIP 接續原本的動作（只有 CLI 的 `--archive`）                           | `page.TestBlockedSourceOffersTheZIP`、`api.TestBlockedRequestsRunAgainFromTheChosenZIP`       |
+| 設定            | 「網路檢查」卡，複製的內容去掉帳密與使用者名稱（只有 `doctor --network`）                                                    | `settings.TestNetworkCheckShowsTheReportAndCopiesTheShareableOne`                             |
+| 外框            | 文字放大到版面放不下時，頁面維持可讀寬度、水平捲動（沒跟 React 比）                                                          | `app.TestPagesStayReadableAtLargeTextSizes`                                                   |
+| 技能            | Windows「用編輯器開啟」能啟動 PATH 上的 `.cmd`，如 VS Code 的 `code.cmd`（Rust 只啟動 `.exe`，回「program not found」）      | `go/internal/api` 的 `TestEditorScriptGetsThePathAsItIs`（Windows 才跑）                      |
 
 錯誤原因照 `src/lib/api.ts`：API 有回訊息就顯示訊息，沒有才是 `Request failed with status code …` 加網址（假 API 的 500
 沒標成 JSON，截圖裡是後者）。用量（`skills/usage`）讀不到仍不提示，同 React。
@@ -239,10 +243,10 @@ Go 版伺服器在 Windows 實機上測出、這個分支已修的兩個（Rust 
 - 設定檔被別的程式開著時，訊息沒說是哪個檔。Go 版只在 sharing／lock violation 時帶上路徑
   （`go/internal/format/store.go`），其他 I/O 錯誤照 Rust 原文。
 
-Windows 實機另外看到一個照 Rust 行為、要在伺服器修的：
+Windows 實機另外看到一個，Go 版伺服器已改（上面的差異表）：
 
 - `open-with-editor` 在 Windows 只啟動 `<指令>.exe`，PATH 上的 VS Code 是 `code.cmd`，按「用編輯器開啟」得到
-  `Failed to open editor: program not found`（編輯器清單卻顯示已安裝）。原生版現在會顯示這句（Tauri 版當成功）。
+  `Failed to open editor: program not found`（編輯器清單卻顯示已安裝）。Rust 版仍是這樣（Tauri 版還當成功）。
 
 Go 版伺服器照 Rust 行為、app 裡看得到的兩個：
 
