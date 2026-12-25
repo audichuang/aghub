@@ -212,7 +212,10 @@ Adding, changing, enabling, disabling or deleting an MCP server changes that ser
   writer loses nothing on this file (`Settled`), its bytes are written. Otherwise the original is
   edited, and the result is used only if it reads back as the same configuration (`Same`).
 - A deleted server takes along the comments inside it and the comment lines touching it from above; a
-  comment set off by a blank line stays. A renamed server keeps the ones above it.
+  comment set off by a blank line stays. So do those below its last line in TOML: they may be
+  another server, commented out. In YAML the ones below that are indented deeper than its name go.
+- A renamed server gets its new name in place, with all its comments. In a JSON file without comments
+  it moves to the end of the map, as in Rust.
 - A changed value takes along the comments inside the old value (a list of args, say).
 - Still rewritten whole, comments lost: a file where the edit does not read back right. Known case:
   Hermes entries that share a YAML anchor, when the one with the anchor changes. A non-empty
