@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -114,39 +113,11 @@ func gitKeeps(dir, root string) string {
 	}
 	switch gitTracked(dir) {
 	case gitYes:
-		return dir + " is tracked by git, so deleting it is refused; keep authoring it there, or untrack it deliberately with `git rm -r --cached " +
-			dir + "` (and commit that), then delete again"
+		return untrackHint(dir)
 	case gitNo:
 		return ""
 	}
-	return "could not tell whether git tracks " + dir + " (git missing, unusable repository or timed out), so deleting it is refused; " +
-		"fix git for that repository and delete again, or remove the directory yourself"
-}
-
-// chainPasses reports whether link, or its chain of targets, steps on one of links.
-func chainPasses(link string, links []string) bool {
-	var wanted []string
-	for _, l := range links {
-		wanted = append(wanted, entryIdentity(l))
-	}
-	if len(wanted) == 0 {
-		return false
-	}
-	for hop, i := link, 0; i <= 40; i++ {
-		if slices.Contains(wanted, entryIdentity(hop)) {
-			return true
-		}
-		target, err := os.Readlink(hop)
-		if err != nil {
-			return false
-		}
-		if !filepath.IsAbs(target) {
-			parent, _ := splitLeaf(hop)
-			target = paths.Join(parent, target)
-		}
-		hop = target
-	}
-	return false
+	return gitUndecidedHint(dir)
 }
 
 // removeOld removes every copy of name and then its stored Master.

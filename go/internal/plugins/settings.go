@@ -8,11 +8,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
-	"time"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -101,12 +100,14 @@ func (s Settings) save(path string) error {
 	if err != nil {
 		return err
 	}
-	temp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+strconv.Itoa(os.Getpid())+"."+
-		strconv.FormatInt(time.Now().UnixNano(), 10)+".tmp")
-	if err := os.WriteFile(temp, text, 0o666); err != nil {
-		return wrap(osError(err), "Failed to write temporary settings to %s", temp)
+	// Rust renames a new file over path, which turns a symlinked settings.json
+	// (dotfiles repositories) into a regular one and resets its mode.
+	if atomicfile.WriteTarget(path, text, 0o666) == nil {
+		return nil
 	}
-	if err := os.Rename(temp, path); err != nil {
+	// It leads where nothing can be written: replace it, as Rust does.
+	info, _ := os.Stat(path)
+	if err := atomicfile.Replace(path, text, info, 0o666, nil); err != nil {
 		return wrap(osError(err), "Failed to replace settings at %s", path)
 	}
 	return nil

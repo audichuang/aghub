@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -63,7 +65,8 @@ func setManaged(c *Context, spec string, managed bool) error {
 }
 
 // writeEnabled stores the allow-list. A temp file and a rename: a half-written
-// file would read as "manage everything".
+// file would read as "manage everything". Unlike Rust, a symlinked agents.json
+// stays a link and keeps its mode.
 func writeEnabled(on []string) error {
 	dir := paths.AppDataDir()
 	if err := lock.MkdirAll(dir); err != nil {
@@ -76,8 +79,22 @@ func writeEnabled(on []string) error {
 		return err
 	}
 	path := paths.Join(dir, "agents.json")
+	// Rust's own temp name and failures, which atomicfile would not reproduce;
+	// also for a link, though its target is written another way.
 	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
 		return err
+	}
+	if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		if atomicfile.WriteTarget(path, text, 0o666) == nil {
+			os.Remove(path + ".tmp")
+			return nil
+		}
+		// The link leads where nothing can be written: replace it, as Rust does.
+	}
+	if info, err := os.Stat(path); err == nil {
+		if err := os.Chmod(path+".tmp", info.Mode().Perm()); err != nil {
+			return err
+		}
 	}
 	return os.Rename(path+".tmp", path)
 }

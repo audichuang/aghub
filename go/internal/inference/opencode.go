@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -93,6 +94,30 @@ var (
 	}}
 	authType = &jsonc.Type{Kind: jsonc.Map, Optional: true}
 )
+
+// jsonTokens are what may hold "-0" (strings and comments), and whole numbers,
+// so that the "-0" of an exponent such as 1e-0 is not taken for one.
+var jsonTokens = regexp.MustCompile(`"(?:\\.|[^"\\])*"|//[^\r\n]*|(?s:/\*.*?\*/)|-?[0-9][0-9.eE+-]*`)
+
+// readAsWritten reads a config LoadProviders accepted, with -0 as jsonc.Patch
+// reads it, so that patching it back leaves the arrays holding one alone.
+func readAsWritten(path string, t *jsonc.Type) (*jsonc.Object, error) {
+	content, _, err := readText(path)
+	if err != nil {
+		return nil, err
+	}
+	v, err := jsonc.ParseTyped(jsonTokens.ReplaceAllStringFunc(content, func(token string) string {
+		if token == "-0" {
+			return "-0.0"
+		}
+		return token
+	}), t)
+	object, ok := v.(*jsonc.Object)
+	if !ok {
+		object = jsonc.NewObject()
+	}
+	return object, err
+}
 
 // readJSONC reads a document as an object, empty for a missing or blank file.
 func readJSONC(path string, t *jsonc.Type, invalid func(string, string, string) error) (*jsonc.Object, error) {
@@ -580,11 +605,34 @@ func (a OpenCode) RemoveProvider(providerID string) (AgentBinding, error) {
 	if !ok {
 		return none, notFound(id)
 	}
-	state.Providers = slices.DeleteFunc(state.Providers, func(p AgentBinding) bool { return p.ID == id })
-	if err := a.SaveProviders(state); err != nil {
+	// Rust saves the whole state back, which rewrites every other entry
+	// (endpoint to baseURL, /v1 and name added); only this one is taken out here.
+	config, err := readAsWritten(a.ConfigPath, configType)
+	if err != nil {
 		return none, err
 	}
-	auth, err := a.readAuth()
+	if providers := objectAt(config, "provider"); providers != nil {
+		found := false
+		for _, k := range slices.Clone(providers.Keys()) {
+			if clean, _ := cleanRouteID(k); clean == id {
+				providers.Delete(k)
+				found = true
+			}
+		}
+		if found {
+			if providers.Len() == 0 {
+				config.Delete("provider")
+			}
+			content, err := patched(a.ConfigPath, config, invalidConfig)
+			if err != nil {
+				return none, err
+			}
+			if err := writeText(a.ConfigPath, content); err != nil {
+				return none, err
+			}
+		}
+	}
+	auth, err := readAsWritten(a.AuthPath, authType)
 	if err != nil {
 		return none, err
 	}

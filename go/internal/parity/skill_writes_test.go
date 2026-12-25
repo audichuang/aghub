@@ -616,6 +616,9 @@ func TestSkillWritesDiskFull(t *testing.T) {
 			limited("2", "add skills --name manual --json"), run(from + " --json"),
 		}},
 		{name: "project lock does not fit", fixture: all(source, inProjectDir), steps: []skillStep{limited("0", "-p "+from+" --json")}},
+		{name: "prune", fixture: held, steps: []skillStep{
+			limited("0", "prune-lock --yes --json"), limited("0", "prune-lock --yes"), limited("0", "delete skills a --all-agents --yes --json"),
+		}},
 		{name: "agents", steps: []skillStep{limited("0", "agents disable zed --json"), limited("0", "agents enable zed")}},
 		// Rust truncates the manifest here; TestReplaceFileOnAFullDisk pins that Go does not.
 		{name: "update", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []skillStep{limited("2", long)}},

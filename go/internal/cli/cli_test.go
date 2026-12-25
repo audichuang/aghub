@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"bytes"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -52,22 +50,6 @@ func TestSimilar(t *testing.T) {
 	} {
 		if got := similar(c.word, c.candidates); !slices.Equal(got, c.want) {
 			t.Errorf("similar(%q) = %q, want %q", c.word, got, c.want)
-		}
-	}
-}
-
-// Not comparable with the oracle: it has these commands implemented.
-func TestUnportedCommandsFail(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	for _, args := range [][]string{
-		{"-a", "claude,codex", "add", "skills", "-n", "x"},
-		{"transfer", "skill", "--from-agent", "jb", "--name", "x", "--to", "codex", "cursor"},
-		{"reconcile", "skill", "--from-agent", "claude", "--name", "x", "--add", "codex,cursor", "--add", "kiro"},
-	} {
-		var stdout, stderr bytes.Buffer
-		code := Run(append([]string{"--json"}, args...), &stdout, &stderr)
-		if code != 1 || !strings.Contains(stdout.String(), "not implemented in the Go build yet") {
-			t.Errorf("%v: exit %d\n%s%s", args, code, &stdout, &stderr)
 		}
 	}
 }

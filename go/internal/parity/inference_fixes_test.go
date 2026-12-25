@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -44,16 +45,11 @@ var keptOrder = deleteChange{
 // inventory has the /v1 form; Rust leaves it in both files.
 var typedRemoved = []deleteChange{
 	// The size lines stand alone: the live transcript adds modes to them.
-	{"(154 bytes)", "(44 bytes)"},
-	{"(318 bytes)", "(281 bytes)"},
+	{"(154 bytes)", "(26 bytes)"},
+	{"(318 bytes)", "(208 bytes)"},
 	{
-		rust: `{"env":{"ANTHROPIC_BASE_URL":"https://x.example","ANTHROPIC_AUTH_TOKEN":"sk-acme","ANTHROPIC_MODEL":"claude-acme","KEEP":"k"},"model":"claude-acme","z":1}`,
-		fixed: `{
-  "env": {
-    "KEEP": "k"
-  },
-  "z": 1
-}`,
+		rust:  `{"env":{"ANTHROPIC_BASE_URL":"https://x.example","ANTHROPIC_AUTH_TOKEN":"sk-acme","ANTHROPIC_MODEL":"claude-acme","KEEP":"k"},"model":"claude-acme","z":1}`,
+		fixed: `{"env":{"KEEP":"k"},"z":1}`,
 	},
 	{
 		rust: `{
@@ -65,18 +61,141 @@ var typedRemoved = []deleteChange{
 }`,
 		fixed: `{
   "provider": {
-    "otherkey": {
-      "options": { "baseURL": "https://x.example", "apiKey": "sk-else" },
-      "name": "otherkey"
-    },
-    "elsewhere": {
-      "options": { "baseURL": "https://elsewhere.example", "apiKey": "sk-acme" },
-      "name": "elsewhere"
-    }
+    "otherkey": { "options": { "baseURL": "https://x.example", "apiKey": "sk-else" } },
+    "elsewhere": { "options": { "baseURL": "https://elsewhere.example", "apiKey": "sk-acme" } }
   }
 }`,
 	},
 }
+
+// keptEntries: removing an OpenCode provider takes out that entry alone, where
+// Rust saves the whole state back and rewrites the others (endpoint becomes
+// baseURL, names are added).
+func keptEntries(rustSize, size string, eol func(string) string) []deleteChange {
+	if eol == nil {
+		eol = func(s string) string { return s }
+	}
+	return []deleteChange{
+		{"(" + rustSize + " bytes)", "(" + size + " bytes)"},
+		{eol(`      "options": {
+        "apiKey": "{env:OTHER_KEY}",
+        "baseURL": "https://other.example"
+      },
+      "name": "other"`), eol(`      "options": { "endpoint": "https://other.example", "apiKey": "{env:OTHER_KEY}" }`)},
+		{eol(`    "elsewhere": {
+      "options": { "baseURL": "https://elsewhere.example", "apiKey": "sk-acme" },
+      "name": "elsewhere"
+    },`), eol(`    "elsewhere": { "options": { "baseURL": "https://elsewhere.example", "apiKey": "sk-acme" } },`)},
+	}
+}
+
+// keptSlash: the same for an "acme" entry that stays because it has no key.
+var keptSlash = deleteChange{
+	`"name": "Acme", "options": { "baseURL": "https://api.acme.example/v1" }`,
+	`"name": "Acme", "options": { "baseURL": "https://api.acme.example/v1/" }`,
+}
+
+// sizes is a file Go leaves differently: the two size lines and the contents.
+func sizes(rustSize, size, rust, fixed string) []deleteChange {
+	return []deleteChange{{"(" + rustSize + " bytes)", "(" + size + " bytes)"}, {rust, fixed}}
+}
+
+// whole is a file Go leaves differently, given all of it.
+func whole(rust, fixed string) []deleteChange {
+	return sizes(strconv.Itoa(len(rust)), strconv.Itoa(len(fixed)), rust, fixed)
+}
+
+// without is text less the given parts.
+func without(text string, parts ...string) string {
+	for _, part := range parts {
+		text = strings.Replace(text, part, "", 1)
+	}
+	return text
+}
+
+// refused: Rust deletes the provider although the key is in a config that can not
+// be read or written; the Go build keeps the provider, so a retry finds the key.
+func refused(message string) []deleteChange {
+	return []deleteChange{
+		{`exit 0
+--- stdout
+id:           ` + idA + `
+latin_name:   acme
+display_name: Acme
+format:       openai_responses
+api_base_url: https://api.acme.example/v1
+masked_key:   sk-***cme
+models:       gpt
+--- stderr
+`, "exit 1\n--- stdout\n--- stderr\nError: " + message + "\n"},
+		{`(50 bytes)
+{"`, `(99 bytes)
+{"` + idA + `":"sk-acme","`},
+		{idB + " beta \n--- rows\n\n", idA + " acme sk-***cme\n" + idB + " beta \n--- rows\n" + idA + " gpt\n"},
+	}
+}
+
+const acmeAccess = `"ANTHROPIC_BASE_URL":"https://api.acme.example","ANTHROPIC_AUTH_TOKEN":"sk-acme",`
+
+// neverBoundCodexFixed keeps the user's models of the selections it removes.
+const neverBoundCodexFixed = `model = "gpt"
+
+[profiles.work]
+model = "w"
+
+[profiles.other]
+model = "x"
+model_provider = "otherkey"
+
+# another key
+[model_providers.otherkey]
+base_url = "https://api.acme.example/v1"
+experimental_bearer_token = "sk-else"
+
+[model_providers.elsewhere] # another address
+base_url = "https://elsewhere.example/v1"
+experimental_bearer_token = "sk-acme"
+`
+
+const unboundCodexFixed = neverBoundCodexFixed + `
+[model_providers.keep]
+base_url = "https://api.acme.example/v1"
+experimental_bearer_token = "sk-acme"
+`
+
+const rewrittenOpenCode = `{
+  "provider": {
+    "zeta": {
+      "options": {
+        "apiKey": "sk-z",
+        "baseURL": "https://other.example"
+      },
+      "name": "zeta"
+    },
+    // acme goes, the comment stays
+    "beta": {
+      "name": "beta"
+    },
+    "slash": {
+      "name": "slash/",
+      "options": {
+        "baseURL": "https://bare.example"
+      }
+    }
+  }
+}
+`
+
+const removedOpenCode = `{
+  "model": null,
+  "provider": {
+    "zeta": { "options": { "endpoint": "https://other.example", "apiKey": "sk-z" }, "models": {} },
+    // acme goes, the comment stays
+    "slash/": {"options":{"baseURL":"https://bare.example","n":[1.50, 1e5, -0],"s":"-0 // /*"},"npm":null,"name":null}, /* c */
+    "beta": { "options": {} }
+  }
+}
+`
 
 // deleteChanges are the edits that turn a case's recorded transcript into the Go
 // build's. Each must match exactly once.
@@ -109,6 +228,55 @@ var deleteChanges = func() map[string][]deleteChange {
 	} {
 		changes[name] = []deleteChange{keptOrder}
 	}
+	add := func(name string, c []deleteChange) { changes[name] = append(changes[name], c...) }
+	for _, name := range []string{"all agents", "all agents json", "all agents verbose", "claude not active",
+		"dotted toml", "explicit providers table", "inline providers", "sole provider", "sql delete fails"} {
+		add(name, keptEntries("561", "480", nil))
+	}
+	add("crlf", keptEntries("584", "496", crlf))
+	for _, name := range []string{"env key reference", "env overrides", "symlinked configs"} {
+		add(name, append(keptEntries("698", "618", nil), keptSlash))
+	}
+	for _, name := range []string{"opencode invalid punycode host", "opencode denormalized punycode host"} {
+		add(name, sizes("47", "24", `{"provider": { "k": {
+      "name": "k"
+    }}}`, `{"provider": { "k": {}}}`))
+	}
+	add("opencode null options", sizes("106", "82", `{"provider": { "k": {
+      "name": "k"
+    }, "m": {
+      "models": {"a": {}},
+      "name": "m"
+    }}}`, `{"provider": { "k": {"options": null}, "m": {"models": {"a": {"options": null}}}}}`))
+	add("opencode numbers", sizes("93", "90", "[1.5, 100000.0, 0]", "[1.50, 1e5, -0]"))
+	add("opencode untouched entries", sizes("355", "335", rewrittenOpenCode, removedOpenCode))
+	// No binding names them, but the address and token are the deleted provider's.
+	add("codex reserved binding", whole(claudeSettings, without(claudeSettings,
+		`"ANTHROPIC_BASE_URL":"`+acmeURL+`","ANTHROPIC_AUTH_TOKEN":"sk-acme",`)))
+	add("claude model picked", whole(pickedSettings, without(pickedSettings, acmeAccess,
+		`"ANTHROPIC_MODEL":"claude-acme",`, `"ANTHROPIC_DEFAULT_HAIKU_MODEL":"claude-acme",`)))
+	add("claude never bound", whole(pickedSettings, without(pickedSettings, acmeAccess)))
+	add("claude never bound layout", whole(laidOutSettings, without(laidOutSettings,
+		"\t\"ANTHROPIC_BASE_URL\" : \"https://api.acme.example\",\r\n", ",\r\n\t\"ANTHROPIC_AUTH_TOKEN\": \"sk-acme\"")))
+	add("claude second key", whole(secondKey, without(secondKey, `"ANTHROPIC_API_KEY":"sk-acme",`)))
+	add("claude never bound read only", refused("IO error: Permission denied (os error 13)"))
+	add("codex never bound read only", refused("IO error: Permission denied (os error 13)"))
+	add("codex comments apart", whole(commentsApart, commentsApartFixed))
+	// Rust takes out the bound "acme" alone.
+	boundGone := strings.Replace(unboundCodex, "[model_providers.acme]\nbase_url = \""+acmeURL+"\"\nexperimental_bearer_token = \"sk-acme\"\n\n", "", 1)
+	add("codex unbound tables", whole(boundGone, unboundCodexFixed))
+	add("codex never bound", whole(unboundCodex, neverBoundCodexFixed))
+	add("codex unbound crlf", sizes("171", "64", crlf("\n"+unboundCRLF), ""))
+	add("codex inline unbound", sizes("137", "41",
+		"twin = { base_url = \""+acmeURL+"\", experimental_bearer_token = \"sk-acme\" }  # t\n", ""))
+	add("broken configs with the key", refused(`invalid codex provider config at <ROOT>/home/.codex/config.toml: TOML parse error at line 2, column 9
+  |
+2 | model = 
+  |         ^
+string values must be quoted, expected literal string
+`))
+	add("broken codex auth with the key", refused("invalid codex credential store at <ROOT>/home/.codex/auth.json: expected `,` or `}` at line 1 column 29"))
+	add("broken claude with the key", refused("invalid claude provider config at <ROOT>/home/.claude/settings.json: key must be a string at line 1 column 3"))
 	return changes
 }()
 
@@ -155,8 +323,195 @@ func typedWorld(change func(f *agentFiles)) func(*sandbox) {
 	}
 }
 
+// pickedSettings is claudeSettings after another model was picked: the key is
+// still the provider's, so Rust leaves it (the binding no longer matches).
+const pickedSettings = `{"model":"claude-mine","env":{"ANTHROPIC_BASE_URL":"https://api.acme.example","ANTHROPIC_AUTH_TOKEN":"sk-acme","ANTHROPIC_MODEL":"claude-acme","ANTHROPIC_DEFAULT_HAIKU_MODEL":"claude-acme","ANTHROPIC_DEFAULT_OPUS_MODEL":"claude-mine","KEEP":"k"},"z":1}`
+
+// secondKey is pickedSettings with the key beside a token that is another one.
+const secondKey = `{"env":{"ANTHROPIC_BASE_URL":"` + acmeURL + `","ANTHROPIC_AUTH_TOKEN":"sk-else","ANTHROPIC_API_KEY":"sk-acme","ANTHROPIC_MODEL":"claude-acme"}}`
+
+// laidOutSettings holds values, line endings and spacing that writing JSON again
+// would alter.
+var laidOutSettings = crlf("{\n\t\"n\": 1.50, \"big\": 123456789012345678901234567890,\n\n  \"u\": \"\\u00e9\",\n\t\"env\" : {\n" +
+	"\t\"ANTHROPIC_BASE_URL\" : \"https://api.acme.example\",\n\t\"KEEP\": \"\\u2603\",\n\t\"ANTHROPIC_AUTH_TOKEN\": \"sk-acme\"\n  }\n}\n")
+
+// commentsApart: a blank line sets the first comment off from the removed table,
+// so it is about "keep"; the models are the user's.
+const commentsApart = `model = "my-own"
+model_provider = "gone"
+
+[profiles.p]
+model = "mine2"
+model_provider = "gone"
+
+[model_providers.keep]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-else"
+# keep: rotate monthly
+# env_key = "OLD"
+
+# about gone
+[model_providers.gone]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-acme"
+`
+
+const commentsApartFixed = `model = "my-own"
+
+[profiles.p]
+model = "mine2"
+
+[model_providers.keep]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-else"
+# keep: rotate monthly
+# env_key = "OLD"
+
+`
+
+// unboundCodex holds, beside the bound "acme", tables no binding owns. "keep" is
+// bound to the other provider and stays whatever it holds.
+const unboundCodex = `model = "gpt"
+model_provider = "twin"
+
+[profiles.work]
+model = "w"
+model_provider = "header"
+
+[profiles.other]
+model = "x"
+model_provider = "otherkey"
+
+[model_providers.acme]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-acme"
+
+# bare origin, same key
+[model_providers.twin]
+base_url = "https://api.acme.example/"
+experimental_bearer_token = "sk-acme"
+
+[model_providers.header]
+base_url = "` + acmeURL + `"
+
+[model_providers.header.http_headers]
+Authorization = "Bearer sk-acme"
+
+[model_providers.envref]
+base_url = "` + acmeURL + `"
+env_key = "ACME_KEY"
+
+[model_providers.shared]
+base_url = "` + acmeURL + `"
+requires_openai_auth = true
+
+# another key
+[model_providers.otherkey]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-else"
+
+[model_providers.elsewhere] # another address
+base_url = "https://elsewhere.example/v1"
+experimental_bearer_token = "sk-acme"
+
+[model_providers.keep]
+base_url = "` + acmeURL + `"
+experimental_bearer_token = "sk-acme"
+`
+
+const unboundCRLF = "[model_providers.twin]\nbase_url = \"" + acmeURL + "\"\nexperimental_bearer_token = \"sk-acme\"\n"
+
+// untouchedOpenCode has, beside the removed "acme", everything a save of the
+// whole state would rewrite.
+const untouchedOpenCode = `{
+  "model": null,
+  "provider": {
+    "zeta": { "options": { "endpoint": "https://other.example", "apiKey": "sk-z" }, "models": {} },
+    // acme goes, the comment stays
+    "acme": { "options": { "baseURL": "` + acmeURL + `", "apiKey": "sk-acme" } },
+    "slash/": {"options":{"baseURL":"https://bare.example","n":[1.50, 1e5, -0],"s":"-0 // /*"},"npm":null,"name":null}, /* c */
+    "beta": { "options": {} }
+  }
+}
+`
+
+func unboundCodexWorld(bindings []binding) func(*sandbox) {
+	return func(s *sandbox) {
+		s.t.Helper()
+		deleteWorld(s, bothKeys, bindings...)
+		agentFiles{codex: unboundCodex, codexAuth: `{"OPENAI_API_KEY":"sk-acme"}`}.write(s)
+		s.Vars["ACME_KEY"] = "sk-acme"
+	}
+}
+
+// claudeOnly is the usual database with only Claude's settings.
+func claudeOnly(settings string, bindings []binding) func(*sandbox) {
+	return func(s *sandbox) {
+		s.t.Helper()
+		deleteWorld(s, bothKeys, bindings...)
+		agentFiles{claude: settings}.write(s)
+	}
+}
+
 func fixedDeleteCases() []deleteCase {
 	return []deleteCase{
+		{name: "claude model picked", setup: claudeOnly(pickedSettings, usualBindings)},
+		{name: "claude never bound", setup: claudeOnly(pickedSettings, nil)},
+		{name: "claude never bound layout", setup: claudeOnly(laidOutSettings, nil)},
+		{name: "claude never bound read only", needsMode: true, setup: func(s *sandbox) {
+			claudeOnly(pickedSettings, nil)(s)
+			if err := os.Chmod(filepath.Join(s.Home, ".claude", "settings.json"), 0o400); err != nil {
+				s.t.Fatal(err)
+			}
+		}},
+		{name: "codex never bound read only", needsMode: true, setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: unboundCRLF}.write(s)
+			if err := os.Chmod(filepath.Join(s.Home, ".codex", "config.toml"), 0o400); err != nil {
+				s.t.Fatal(err)
+			}
+		}},
+		{name: "codex comments apart", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: commentsApart}.write(s)
+		}},
+		{name: "claude second key", setup: claudeOnly(secondKey, usualBindings)},
+		// The other bound provider has this address and key: its settings.
+		{name: "claude twin bound", setup: func(s *sandbox) {
+			claudeOnly(pickedSettings, []binding{{"claude", "c1", idA, "'claude-acme'"}, {"claude", "c2", idB, "NULL"}})(s)
+			s.write(filepath.Join(s.Root, "keys.json"), `{"`+idA+`":"sk-acme","`+idB+`":"sk-acme"}`)
+			sqlite(s, "UPDATE inference_providers SET api_base_url = 'https://api.acme.example' WHERE id = '"+idB+"'")
+		}},
+		{name: "codex unbound tables", setup: unboundCodexWorld(usualBindings)},
+		{name: "codex never bound", setup: unboundCodexWorld(nil)},
+		{name: "codex unbound crlf", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: crlf("# header\nmodel = \"gpt-5\"   # keep me\n\n" + unboundCRLF + "\n[tui]\ntheme = \"dark\"\n")}.write(s)
+		}},
+		{name: "codex inline unbound", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: "[model_providers]\nother = { name = \"O\" }\ntwin = { base_url = \"" + acmeURL + "\", experimental_bearer_token = \"sk-acme\" }  # t\n"}.write(s)
+		}},
+		{name: "broken configs with the key", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: "experimental_bearer_token = \"sk-acme\"\nmodel = \n"}.write(s)
+		}},
+		{name: "broken claude with the key", setup: claudeOnly("{ // sk-acme\n}", nil)},
+		// The table takes its key from auth.json, which does not parse.
+		{name: "broken codex auth with the key", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{codex: "[model_providers.twin]\nbase_url = \"" + acmeURL + "\"\nrequires_openai_auth = true\n",
+				codexAuth: `{"OPENAI_API_KEY":"sk-acme" bad`}.write(s)
+		}},
+		// Without the key they are not the deletion's business, as in Rust.
+		{name: "broken configs without the key", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{claude: "{ // c\n}", codex: "model = \n"}.write(s)
+		}},
+		{name: "opencode untouched entries", setup: func(s *sandbox) {
+			deleteWorld(s, bothKeys)
+			agentFiles{openCode: untouchedOpenCode, openCodeAuth: openCodeAuth}.write(s)
+		}},
 		{name: "typed address", setup: typedWorld(nil)},
 		// Another key is another provider's entry, left as Rust leaves it.
 		{name: "typed address other key", setup: typedWorld(func(f *agentFiles) {

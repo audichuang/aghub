@@ -629,6 +629,11 @@ func (a Codex) APIKey(store Store, providerID string) (string, bool, error) {
 	if !ok {
 		return "", false, nil
 	}
+	return a.tableKey(t)
+}
+
+// tableKey is the key Codex would use for a provider table.
+func (a Codex) tableKey(t *format.TOMLTable) (string, bool, error) {
 	if shared, _ := t.Bool("requires_openai_auth"); shared && !t.Has("auth") {
 		return a.sharedKey()
 	}
@@ -701,24 +706,177 @@ func (a Codex) RemoveProvider(store Store, providerID string) (AgentBinding, err
 		return none, err
 	}
 	providers.Remove(id)
-	clearSelection := func(t *format.TOMLTable) {
-		if selected, ok := t.String("model_provider"); ok && selected == id {
-			t.Remove("model_provider")
-			t.Remove("model")
-		}
-	}
-	clearSelection(doc.Root)
-	if profiles, ok := doc.Root.Table("profiles"); ok {
-		for _, name := range profiles.Keys() {
-			if profile, ok := profiles.Table(name); ok {
-				clearSelection(profile)
-			}
-		}
-	}
+	clearSelection(doc, id, "model_provider", "model")
 	if err := a.write(doc); err != nil {
 		return none, err
 	}
 	return b, nil
+}
+
+// clearSelection removes keys at the top level and in the profiles where the
+// removed provider is selected.
+func clearSelection(doc *format.TOMLDocument, id string, keys ...string) {
+	clear := func(t *format.TOMLTable) {
+		if selected, ok := t.String("model_provider"); ok && selected == id {
+			for _, key := range keys {
+				t.Remove(key)
+			}
+		}
+	}
+	clear(doc.Root)
+	if profiles, ok := doc.Root.Table("profiles"); ok {
+		for _, name := range profiles.Keys() {
+			if profile, ok := profiles.Table(name); ok {
+				clear(profile)
+			}
+		}
+	}
+}
+
+// removeUnbound removes the tables no binding owns that hold a deleted
+// provider's address and key.
+func (a Codex) removeUnbound(store Store, provider Provider, key string) error {
+	doc, err := a.read()
+	if err != nil {
+		return unreadable(a.ConfigPath, key, err)
+	}
+	providers, ok := doc.Root.TableLike("model_providers")
+	if !ok {
+		return nil
+	}
+	var ids []string
+	for _, id := range providers.Keys() {
+		t, ok := providers.TableLike(id)
+		if !ok {
+			continue
+		}
+		if url, ok := t.String("base_url"); !ok || !sameAddress(provider, url) {
+			continue
+		}
+		found, ok, err := a.tableKey(t)
+		if err != nil { // only auth.json is read here
+			if err := unreadable(a.AuthPath, key, err); err != nil {
+				return err
+			}
+		}
+		if ok && found == key {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := store.Bindings(codexID)
+	if err != nil {
+		return err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		clean, _ := cleanRouteID(id)
+		return slices.ContainsFunc(rows, func(r Binding) bool { return r.ID == clean })
+	})
+	if len(ids) == 0 {
+		return nil
+	}
+	// Rust does not touch the file here, so what stays keeps its bytes.
+	before, _, err := readText(a.ConfigPath)
+	if err != nil {
+		return err
+	}
+	text, err := editLines(before, func(doc *format.TOMLDocument) {
+		providers, ok := doc.Root.TableLike("model_providers")
+		if !ok {
+			return
+		}
+		for _, id := range ids {
+			providers.Remove(id)
+			// The model is the user's own: no binding says it is the provider's.
+			clearSelection(doc, id, "model_provider")
+		}
+	})
+	if err != nil {
+		return invalidConfig(codexID, a.ConfigPath, err.Error())
+	}
+	return writeText(a.ConfigPath, text)
+}
+
+// editLines applies edit, which only removes lines, and leaves the others byte
+// for byte: writing TOML alone loses line endings, a byte order mark and a
+// missing final newline. A removed table or key takes the comment directly above
+// it along, but not one that a blank line sets apart.
+func editLines(before string, edit func(*format.TOMLDocument)) (string, error) {
+	rest, marked := strings.CutPrefix(before, "\ufeff")
+	lines := slices.Collect(strings.Lines(rest))
+	eol := "\n"
+	if len(lines) > 0 && strings.HasSuffix(lines[0], "\r\n") {
+		eol = "\r\n"
+	}
+	bare := func(line string) string { return strings.TrimRight(line, "\r\n") }
+	blank := func(line string) bool { return strings.TrimSpace(line) == "" }
+	aside := func(line string) bool { return blank(line) || strings.HasPrefix(strings.TrimSpace(line), "#") }
+
+	// Blank lines and comments repeat, so each gets its number.
+	var numbered strings.Builder
+	for i, line := range lines {
+		if aside(line) {
+			fmt.Fprintf(&numbered, "#%d#", i)
+		}
+		numbered.WriteString(line)
+	}
+	doc, err := format.ParseTOMLDocument(numbered.String())
+	if err != nil {
+		return "", err
+	}
+	edit(doc)
+
+	out := make([]string, len(lines)+1)
+	next := 0
+	for line := range strings.Lines(doc.String()) {
+		line = bare(line)
+		find := func(from int) int {
+			for i := from; i < len(lines); i++ {
+				if out[i] == "" && bare(lines[i]) == line {
+					return i
+				}
+			}
+			return -1
+		}
+		var i int
+		if n, _ := fmt.Sscanf(line, "#%d#", &i); n == 0 {
+			// The writer groups dotted keys, so a line may come from further up.
+			if i = find(next); i < 0 {
+				i = find(0)
+			}
+		}
+		if i < 0 { // an inline table that lost a member
+			out[next] += line + eol
+			continue
+		}
+		out[i] += lines[i]
+		next = i + 1
+	}
+
+	for from := 0; from < len(lines); from++ {
+		to := from
+		for to < len(lines) && aside(lines[to]) {
+			to++
+		}
+		if to > from && to < len(lines) && out[to] == "" &&
+			(from == 0 || out[from-1] != "" || strings.HasPrefix(strings.TrimSpace(lines[to]), "[")) {
+			apart := to
+			for apart > from && !blank(lines[apart-1]) {
+				apart--
+			}
+			if slices.ContainsFunc(lines[from:apart], func(line string) bool { return !blank(line) }) {
+				copy(out[from:apart], lines[from:apart])
+			}
+		}
+		from = to
+	}
+	text := strings.Join(out, "")
+	if marked {
+		text = "\ufeff" + text
+	}
+	return text, nil
 }
 
 // LoadProviders reads config.toml alone.

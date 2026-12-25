@@ -131,6 +131,9 @@ type Adoption struct {
 	// Fetched: the content came from a remote checkout, so an existing Master
 	// must always match it; local content is only compared on adoption.
 	Fetched bool
+	// KeepOwner: a same-scope regrant reassigns nothing, so the recorded owner
+	// is not compared.
+	KeepOwner bool
 }
 
 // Guard refuses a source that does not own the lock entry or a Master holding
@@ -153,7 +156,7 @@ func (a Adoption) check() (owner Owner, tracked, adopts bool, err error) {
 	}
 	owner, tracked = LockOwner(a.Name, a.Scope)
 	regrant := !a.Fetched && master != "" && samePath(master, a.SourceRoot)
-	if tracked && !regrant && !sameOwner(owner, a.Source) {
+	if tracked && !a.KeepOwner && !regrant && !sameOwner(owner, a.Source) {
 		return owner, tracked, false, model.ValidationFailed("Skill '" + a.Name + "' is already owned by source '" + owner.SourceType + ":" +
 			git.RedactSourceCredentials(owner.Source) + "'; its canonical source owner differs from requested source '" +
 			a.Source.SourceType + ":" + git.RedactSourceCredentials(a.Source.Source) + "', so reassignment was refused")

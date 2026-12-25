@@ -1,7 +1,9 @@
 package inference
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
@@ -51,15 +53,21 @@ func (Claude) Capabilities() Capabilities {
 }
 
 func (a Claude) read() (any, error) {
+	config, _, err := a.readBoth()
+	return config, err
+}
+
+// readBoth is read with the text the settings came from.
+func (a Claude) readBoth() (config any, content string, err error) {
 	content, found, err := readText(a.ConfigPath)
 	if err != nil || !found {
-		return jsonc.NewObject(), err
+		return jsonc.NewObject(), content, err
 	}
-	v, err := jsonc.Decode([]byte(content), nil)
+	config, err = jsonc.Decode([]byte(content), nil)
 	if err != nil {
-		return nil, invalidConfig(claudeID, a.ConfigPath, err.Error())
+		return nil, content, invalidConfig(claudeID, a.ConfigPath, err.Error())
 	}
-	return v, nil
+	return config, content, nil
 }
 
 func (a Claude) write(config any) error {
@@ -252,10 +260,8 @@ func (a Claude) ClearProviderConfig() error {
 	return a.write(config)
 }
 
-// activeRow is the binding whose URL, key and model settings.json holds. A
-// binding named leaving, about to be removed, also counts when no other does and
-// its address is only the same once normalised (see sameAddress).
-func (a Claude) activeRow(store Store, rows []Binding, leaving string) (*Binding, error) {
+// activeRow is the binding whose URL, key and model settings.json holds.
+func (a Claude) activeRow(store Store, rows []Binding) (*Binding, error) {
 	current, err := a.ConfigState()
 	if err != nil {
 		return nil, err
@@ -264,7 +270,6 @@ func (a Claude) activeRow(store Store, rows []Binding, leaving string) (*Binding
 	if current.APIBaseURL != nil {
 		url = *current.APIBaseURL
 	}
-	var loose *Binding
 	for i, row := range rows {
 		provider, err := store.Get(row.ProviderID)
 		if err != nil {
@@ -275,17 +280,11 @@ func (a Claude) activeRow(store Store, rows []Binding, leaving string) (*Binding
 			return nil, err
 		}
 		sameKey := !stored && current.APIKey == nil || stored && current.APIKey != nil && key == *current.APIKey
-		if !sameKey || !equalOptional(row.Model, current.Model) {
-			continue
-		}
-		if provider.APIBaseURL == url {
+		if sameKey && provider.APIBaseURL == url && equalOptional(row.Model, current.Model) {
 			return &rows[i], nil
 		}
-		if row.ID == leaving && current.APIBaseURL != nil && sameAddress(provider, url) {
-			loose = &rows[i]
-		}
 	}
-	return loose, nil
+	return nil, nil
 }
 
 // BindingsState is the official login and every bound provider.
@@ -294,7 +293,7 @@ func (a Claude) BindingsState(store Store) (AgentState, error) {
 	if err != nil {
 		return AgentState{}, err
 	}
-	active, err := a.activeRow(store, rows, "")
+	active, err := a.activeRow(store, rows)
 	if err != nil {
 		return AgentState{}, err
 	}
@@ -322,7 +321,7 @@ func (a Claude) ActiveBindingID(store Store) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	row, err := a.activeRow(store, rows, "")
+	row, err := a.activeRow(store, rows)
 	if err != nil || row == nil {
 		return "", err
 	}
@@ -396,7 +395,7 @@ func (a Claude) RemoveBinding(store Store, bindingID string) (AgentBinding, erro
 	if err != nil {
 		return AgentBinding{}, err
 	}
-	active, err := a.activeRow(store, rows, bindingID)
+	active, err := a.activeRow(store, rows)
 	if err != nil {
 		return AgentBinding{}, err
 	}
@@ -418,6 +417,117 @@ func (a Claude) RemoveBinding(store Store, bindingID string) (AgentBinding, erro
 		}
 	}
 	return binding, nil
+}
+
+// removeLeftover takes a deleted provider's address and key out of
+// settings.json, with the model values that are still the bound ones. Rust does
+// not touch the file here, so what stays keeps its bytes.
+func (a Claude) removeLeftover(store Store, provider Provider, key string, bound []Binding) error {
+	config, content, err := a.readBoth()
+	if err != nil {
+		return unreadable(a.ConfigPath, key, err)
+	}
+	root, _ := config.(*jsonc.Object)
+	env := objectAt(config, "env")
+	if env == nil {
+		return nil
+	}
+	url := stringAt(env, baseURLEnv)
+	if url == nil || !sameAddress(provider, *url) {
+		return nil
+	}
+	drop := map[string]bool{}
+	for _, name := range []string{authTokenEnv, claudeKeyEnv} {
+		if v := stringAt(env, name); v != nil && *v == key {
+			drop[name] = true
+		}
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	// Another bound provider with this address and key owns the settings.
+	rows, err := store.Bindings(claudeID)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		other, err := store.Get(row.ProviderID)
+		if err != nil {
+			return err
+		}
+		if !sameAddress(other, *url) {
+			continue
+		}
+		if k, stored, err := store.APIKey(other.ID); err != nil || stored && k == key {
+			return err
+		}
+	}
+	// The address and models stay while another key still uses them.
+	dropModel := false
+	if (drop[authTokenEnv] || stringAt(env, authTokenEnv) == nil) && (drop[claudeKeyEnv] || stringAt(env, claudeKeyEnv) == nil) {
+		drop[baseURLEnv] = true
+		isBound := func(v *string) bool {
+			return v != nil && slices.ContainsFunc(bound, func(r Binding) bool { return r.Model != nil && *r.Model == *v })
+		}
+		dropModel = isBound(stringAt(root, modelKey))
+		for _, name := range []string{modelEnv, smallFastModelEnv, reasoningModelEnv, haikuModelEnv, sonnetModelEnv, opusModelEnv} {
+			if isBound(stringAt(env, name)) {
+				drop[name] = true
+			}
+		}
+	}
+	text, err := editMembers(content, func(name, value string) (string, bool) {
+		if name != "env" || !strings.HasPrefix(value, "{") {
+			return value, name != modelKey || !dropModel
+		}
+		// Parsed above, so it can not fail.
+		value, _ = editMembers(value, func(name, value string) (string, bool) { return value, !drop[name] })
+		return value, value != "{}"
+	})
+	if err != nil {
+		return invalidConfig(claudeID, a.ConfigPath, err.Error())
+	}
+	return writeText(a.ConfigPath, text)
+}
+
+// editMembers passes every member of the JSON object in text to edit, which
+// returns its new value and whether it stays. All other bytes stay.
+func editMembers(text string, edit func(name, value string) (string, bool)) (string, error) {
+	dec := json.NewDecoder(strings.NewReader(text))
+	if _, err := dec.Token(); err != nil {
+		return "", err
+	}
+	open := int(dec.InputOffset())
+	out, lead, end := "", "", open
+	for first := true; dec.More(); first = false {
+		name, err := dec.Token()
+		if err != nil {
+			return "", err
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return "", err
+		}
+		start := end + len(text[end:]) - len(strings.TrimLeft(text[end:], " \t\r\n,"))
+		separator := text[end:start]
+		end = int(dec.InputOffset())
+		if first {
+			lead = separator
+		}
+		value, keep := edit(name.(string), string(raw))
+		if !keep {
+			continue
+		}
+		if out == "" {
+			separator = lead
+		}
+		out += separator + text[start:end-len(raw)] + value
+	}
+	closing := strings.LastIndexByte(text, '}')
+	if out != "" {
+		out += text[end:closing]
+	}
+	return text[:open] + out + text[closing:], nil
 }
 
 // SyncActiveBinding writes a provider into settings.json.

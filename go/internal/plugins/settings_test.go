@@ -1,0 +1,89 @@
+package plugins
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/output"
+)
+
+// No command writes pluginConfig (only the Rust HTTP API does), so this is the
+// only place the difference from Rust can be checked.
+func TestUpdateSettingsKeepsLinkAndMode(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "dotfiles.json"), filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(target, []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("symlinks unavailable: ", err)
+	}
+	if err := UpdateSettings(link, output.Log{}, func(o *jsonc.Object) { o.Set("a@b", "v") }); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("settings.json is no longer a link: %v %v", info, err)
+	}
+	info, err := os.Stat(target)
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("target mode: %v %v", info, err)
+	}
+	if text, err := os.ReadFile(target); err != nil || !strings.Contains(string(text), `"a@b": "v"`) {
+		t.Errorf("target: %s %v", text, err)
+	}
+}
+
+// A link into a missing folder cannot be written through; Rust replaces it.
+func TestUpdateSettingsReplacesDeadLink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "settings.json")
+	if err := os.Symlink(filepath.Join(dir, "gone", "settings.json"), link); err != nil {
+		t.Skip("symlinks unavailable: ", err)
+	}
+	if err := UpdateSettings(link, output.Log{}, func(o *jsonc.Object) { o.Set("a@b", "v") }); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(link)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("settings.json: %v %v", info, err)
+	}
+	if text, err := os.ReadFile(link); err != nil || !strings.Contains(string(text), `"a@b": "v"`) {
+		t.Errorf("settings.json: %s %v", text, err)
+	}
+}
+
+// Rust's rename does not mind a read-only settings.json; the link stays where
+// its target can be replaced.
+func TestUpdateSettingsReadOnlyTarget(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("unix only: mode bits, which root ignores")
+	}
+	for name, dirMode := range map[string]os.FileMode{"file": 0o700, "file and folder": 0o500} {
+		t.Run(name, func(t *testing.T) {
+			dir, dotfiles := t.TempDir(), t.TempDir()
+			target, link := filepath.Join(dotfiles, "settings.json"), filepath.Join(dir, "settings.json")
+			if err := errors.Join(os.WriteFile(target, []byte("{}"), 0o400), os.Symlink(target, link), os.Chmod(dotfiles, dirMode)); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(dotfiles, 0o700) })
+			if err := UpdateSettings(link, output.Log{}, func(o *jsonc.Object) { o.Set("a@b", "v") }); err != nil {
+				t.Fatal(err)
+			}
+			if text, err := os.ReadFile(link); err != nil || !strings.Contains(string(text), `"a@b": "v"`) {
+				t.Errorf("settings.json: %s %v", text, err)
+			}
+			info, err := os.Lstat(link)
+			if kept := dirMode == 0o700; err != nil || kept != (info.Mode()&os.ModeSymlink != 0) {
+				t.Errorf("settings.json: %v %v", info.Mode(), err)
+			}
+			if info, err := os.Stat(link); err != nil || info.Mode().Perm() != 0o400 {
+				t.Errorf("settings.json: %v %v", info.Mode(), err)
+			}
+		})
+	}
+}

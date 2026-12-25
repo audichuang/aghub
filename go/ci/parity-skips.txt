@@ -19,6 +19,23 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
 windows internal/parity TestUnreadable # the fixtures take away unix file modes
 windows internal/parity TestUpdateSidecarReadOnly # the fixture takes away write permission on a folder
+windows internal/parity TestInferenceDelete/missing_key_file # the golden holds the unix text of os error 2
+windows internal/parity TestInferenceDelete/claude_read_only # the golden holds the unix text of a mode-bit refusal
+windows internal/parity TestInferenceDelete/codex_unwritable # the golden holds the unix text of a mode-bit refusal
+windows internal/parity TestInferenceDelete/claude_never_bound_read_only # the golden holds the unix text of a mode-bit refusal
+windows internal/parity TestInferenceDelete/codex_never_bound_read_only # the golden holds the unix text of a mode-bit refusal
+windows internal/parity TestInferenceDelete/symlinked_configs # making a symlink needs a privilege
+windows internal/parity TestAgentsFileKeepsLinkAndMode # unix only: mode bits and symlinks
+windows internal/parity TestPluginWrites/plugin_install_a@b_linked_settings # making a symlink needs a privilege
+windows internal/parity TestPluginWrites/plugin_enable_a@b_linked_settings # making a symlink needs a privilege
+windows internal/parity TestPluginWrites/plugin_disable_a@b_linked_settings # making a symlink needs a privilege
+windows internal/parity TestAgentsFileReadOnlyTarget # unix only: mode bits
+windows internal/parity TestAgentsFileReadOnlyDataDir # unix only: mode bits
+windows internal/parity TestAgentsFileDanglingLink # unix only: symlinks and a read-only folder
+windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
+windows internal/plugins TestUpdateSettingsKeepsLinkAndMode # file symlinks need a privilege
+windows internal/plugins TestUpdateSettingsReadOnlyTarget # unix only: mode bits
+windows internal/plugins TestUpdateSettingsReplacesDeadLink # file symlinks need a privilege
 #
 # Reading is denied with mode bits, which Windows does not have.
 windows internal/parity TestSkillCases/unreadable_group_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
@@ -103,7 +120,6 @@ windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no f
 windows internal/parity TestSkillWritesDiskFull/agents # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/update # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit to fake a full disk with
-windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
 #
 # repair: a failure is provoked with mode bits.
 windows internal/parity TestRepairModes/one_unreadable_skill # mode bits cannot deny access
@@ -151,3 +167,51 @@ windows-long internal/parity TestWriteScenarios/sub-agent_project_opencode # Rus
 windows-long internal/parity TestWriteScenarios/sub-agent_project_copilot # Rust cannot write past MAX_PATH
 windows-long internal/parity TestWriteScenarios/sub-agent_project_antigravity # Rust cannot write past MAX_PATH
 windows-long internal/parity TestWriteScenarios/sub-agent_project_grok # Rust cannot write past MAX_PATH
+windows internal/parity TestSkillRemovals/prune_lock_unreadable_lock # mode bits cannot deny reading
+windows internal/parity TestSkillRemovals/unreadable_lock_in_text # mode bits cannot deny reading
+windows internal/parity TestSkillRemovals/unreadable_lock_with_a_list # mode bits cannot deny reading
+windows internal/parity TestSkillRemovals/unreadable_project_lock # mode bits cannot deny reading
+windows internal/parity TestSkillWritesDiskFull/prune # no file size limit to fake a full disk with
+windows internal/parity TestSkillRemovals/unreadable_holder # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/master_cannot_go # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/master_cannot_go_from_a_list # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/master_cannot_go_in_text # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/link_cannot_go # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/master_half_readable # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/lock_cannot_be_written # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/lock_cannot_be_written_in_text # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/prune_lock_unreadable_disk # the fixture takes away unix file modes
+windows internal/parity TestSkillRemovals/prune_lock_cannot_write_the_project # the fixture takes away unix file modes
+windows internal/parity TestSkillMoves/move_cannot_take_the_master # the fixture takes away unix file modes
+windows internal/parity TestSkillMoves/unreadable_holder_blocks_the_master # the fixture takes away unix file modes
+windows internal/parity TestSkillMoves/link_that_cannot_be_unlinked # the fixture takes away unix file modes
+#
+# Unit tests of the skill removal, transfer and reconcile.
+windows internal/skills TestPruneEntries # the Windows home ignores the environment
+windows internal/skills TestProjectPruneLeavesTheGlobalLock # the Windows home ignores the environment
+windows internal/skills TestPreviewPruneForRemoval # the Windows home ignores the environment
+windows internal/skills TestPrune # the Windows home ignores the environment
+windows internal/skills TestPruneDiskSet # the Windows home ignores the environment
+windows internal/skills TestPruneScope # the Windows home ignores the environment
+windows internal/skills TestOrphanMasterGoesOnlyWithAllAgents # the Windows home ignores the environment
+windows internal/skills TestPlannedKeptSharedMaster # the Windows home ignores the environment
+windows internal/skills TestPlannedRefusedSharedSlot # the Windows home ignores the environment
+windows internal/skills TestPlannedRefusedForADisabledHolder # the Windows home ignores the environment
+windows internal/skills TestSparedMasterPreviewsAndDoesNotPrune # the Windows home ignores the environment
+windows internal/skills TestRemoveAtRefusesDotDotAndTheSkillsRoot/global_trailing # the Windows home ignores the environment
+windows internal/skills TestRemoveAtRefusesDotDotAndTheSkillsRoot/global_root # the Windows home ignores the environment
+windows internal/skills TestPruneAbortsOnAnInaccessibleDir # mode bits do not exist on Windows
+windows internal/skills TestPruneAbortsOnAnUnreadableDir # mode bits do not exist on Windows
+windows internal/skills TestPlannedPartial # mode bits do not exist on Windows
+windows internal/skills TestRemoveAtReportsAFailedDelete # mode bits do not exist on Windows
+windows internal/skills TestExecuteRemovalContinuesAfterAFailure # mode bits do not exist on Windows
+windows internal/skills TestInstallLocalRollsBackAfterTheCopy # mode bits do not exist on Windows
+windows internal/skills TestCommitRefusesWhenAHolderBecomesUnreadable # a junction cannot loop on itself
+windows internal/skills TestKeepsMasterSkipsTheUnreadableHolderRefusal # a junction cannot loop on itself
+windows internal/skills TestSkillDirAtRefusesALoop # a junction cannot loop on itself
+windows internal/skills TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected # a junction cannot point through a file
+windows internal/cli TestReconcileSkillRefusesAPluginOwnedRemoval # the fake claude is a shell script
+windows internal/cli TestReconcileSkillFailedMasterDeleteCreditsNoSibling # mode bits do not exist on Windows
+windows internal/cli TestReconcileSkillRefusesAnOnlyCopyTheTargetMasterDiffersFrom # the Windows home ignores the environment
+windows internal/cli TestReconcileSkillRefusesACopyThatRestoresAnAbsentTarget # the Windows home ignores the environment
+windows internal/cli TestReconcileSkillGoneSource/a_link_that_cannot_be_unlinked_keeps_the_Master # mode bits do not exist on Windows
