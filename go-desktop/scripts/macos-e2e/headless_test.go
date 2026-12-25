@@ -135,6 +135,10 @@ func TestReduceMotionOnlyFades(t *testing.T) {
 		if !tt.HasText("Delete All") {
 			t.Fatalf("reduce motion %v: the dialog did not open: %q", reduce, tt.Texts())
 		}
+		// A slow answer shows "Loading" first, and text that changes is not text that moves.
+		for deadline := time.Now().Add(5 * time.Second); tt.HasText("Loading") && time.Now().Before(deadline); tt.Advance(0) {
+			time.Sleep(time.Millisecond)
+		}
 		var opening []image.Image
 		for range 8 {
 			tt.Advance(16 * time.Millisecond)
