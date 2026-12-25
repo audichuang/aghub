@@ -60,6 +60,7 @@ func actAsEditor() {
 
 func TestMain(m *testing.M) {
 	actAsEditor()
+	actAsClaude()
 	flag.Parse()
 	code, err := run(m)
 	if err != nil {
