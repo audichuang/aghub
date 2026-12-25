@@ -53,11 +53,16 @@ type Result struct {
 	Marketplace Marketplace   // OpAdd
 	Info        InstalledInfo // OpInstall, OpUpdate
 	Notes       []string      // lines for the user
+	ViaZip      bool          // the web's ZIP stood in for git
 }
 
 // ZipError is a failure of the ZIP route. Its text names no local path, so a
 // server may send it on.
-type ZipError struct{ Text string }
+type ZipError struct {
+	Text string
+	// Blocked, when a download got nothing through either, is what to fetch by hand.
+	Blocked *git.Blocked
+}
 
 func (e *ZipError) Error() string { return e.Text }
 
@@ -158,7 +163,7 @@ func blamesGit(err error) bool {
 
 // noWay is the answer where git hangs and no ZIP can stand in.
 func noWay(r repo, why error) error {
-	return &ZipError{"claude needs git to fetch " + r.Slug + " from GitHub, and git got " + why.Error() +
+	return &ZipError{Text: "claude needs git to fetch " + r.Slug + " from GitHub, and git got " + why.Error() +
 		". The ZIP download cannot replace it here: that works only for marketplaces from GitHub, and not for Anthropic's, " +
 		"which claude takes only through git. Try again on a network where git works"}
 }
@@ -267,6 +272,7 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 	refresh := func(name string, markets map[string]market, why error) {
 		got, err := in.viaZip(cli, Request{Op: OpRefresh, Target: name, Scope: ScopeGlobal}, name, markets, why)
 		out.Notes = append(out.Notes, got.Notes...)
+		out.ViaZip = out.ViaZip || got.ViaZip
 		if first == nil {
 			first = err
 		}

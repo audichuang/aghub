@@ -122,12 +122,19 @@ func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials,
 // everyRouteFailed says what was tried and how to get the skills anyway.
 func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zipErr error) error {
 	var b strings.Builder
+	blocked := &git.Blocked{Source: git.RedactURLUserinfo(strings.TrimSuffix(source.URL, ".git"))}
+	tried := func(route, reason string) {
+		blocked.Routes = append(blocked.Routes, git.BlockedRoute{Route: route, Reason: git.RedactURLUserinfo(reason)})
+	}
 	b.WriteString("could not fetch the source. Routes tried:")
 	if restErr != nil {
+		tried("github-api", restReason(restErr))
 		b.WriteString("\n  GitHub API: " + restReason(restErr))
 	}
+	tried("git-https", gitReason(gitErr))
 	b.WriteString("\n  git: " + gitReason(gitErr))
 	address, known := git.DownloadURL(source)
+	blocked.Download = git.RedactURLUserinfo(address)
 	zip := zipErr.Error()
 	var archive *git.ArchiveError
 	if errors.As(zipErr, &archive) {
@@ -141,6 +148,7 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 		}
 		where = "aghub does not know where this host offers ZIP downloads. If the repository's page has one, download it in a browser"
 	}
+	tried("zip-download", zip)
 	b.WriteString("\n  ZIP download: " + zip)
 	ref := ""
 	if source.Ref != nil {
@@ -148,7 +156,8 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 	}
 	b.WriteString("\n" + where + ", then run:\n  aghub-cli <-g|-p> source sync " +
 		strings.TrimSuffix(source.URL, ".git") + " --archive <file.zip>" + ref + " --install-missing --yes")
-	return &FetchError{Detail: git.RedactURLUserinfo(b.String()), Routes: true}
+	r.observe(blocked)
+	return &FetchError{Detail: git.RedactURLUserinfo(b.String()), Blocked: blocked}
 }
 
 func gitReason(err error) string {

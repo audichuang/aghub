@@ -89,7 +89,16 @@ func (r *request) pluginFailure(status int, code, message string, cause error) e
 func (r *request) applyPlugins(installer *plugins.Installer, req plugins.Request) (plugins.Result, error) {
 	// The keyring is read only when a ZIP has to be downloaded.
 	installer.Token = func(source string) string { return r.sourceAuth().token(source) }
-	return installer.Apply(req)
+	req.Archive = r.archive
+	out, err := installer.Apply(req)
+	if out.ViaZip {
+		r.note.observe(nil)
+	}
+	var zip *plugins.ZipError
+	if errors.As(err, &zip) && zip.Blocked != nil {
+		r.note.observe(zip.Blocked)
+	}
+	return out, err
 }
 
 // withNotes is message and what the user should know about how it went.

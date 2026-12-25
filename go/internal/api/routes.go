@@ -11,12 +11,17 @@ type route struct {
 	// json routes answer 404 to any other Content-Type, as Rocket's
 	// `format = "json"` does.
 	json bool
+	// stream routes read the body themselves, under their own bound.
+	stream bool
 }
 
 // table is every route the Rust server mounts. A route without a handler
 // answers 501, and every route sits behind the trusted-origin guard (see
 // serve), so a surface only has to call handle.
 var table = []route{
+	// Go only, see archive.go.
+	{method: "POST", pattern: "/archives", stream: true},
+
 	{method: "GET", pattern: "/agents"},
 	{method: "GET", pattern: "/agents/availability"},
 	{method: "GET", pattern: "/agents/disabled"},

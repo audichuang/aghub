@@ -151,12 +151,20 @@ func (r *request) updateDeps(token func(string) string, blocked func(string) boo
 		log = output.Log{W: syncWriter{&logLock, log.W}}
 	}
 	cache := paths.Join(paths.AppDataDir(), "cache")
-	return update.Deps{
-		Token:         token,
-		Unavailable:   blocked,
-		NewRepository: func() *update.Repository { return update.NewRepository(cache, log) },
-		Log:           log,
+	deps := update.Deps{
+		Token:       token,
+		Unavailable: blocked,
+		NewRepository: func() *update.Repository {
+			repo := update.NewRepository(cache, log)
+			repo.Observe = r.note.observe
+			return repo
+		},
+		Log: log,
 	}
+	if r.archive != "" {
+		deps = deps.FromArchive(r.archive)
+	}
+	return deps
 }
 
 // ResolvedToken is a stored token and the origin it is pinned to.

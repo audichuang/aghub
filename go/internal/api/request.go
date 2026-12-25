@@ -27,6 +27,8 @@ type request struct {
 	agent   model.AgentType // of {agent}
 	body    []byte
 	bodyErr error
+	archive string // the uploaded ZIP archiveHeader named, "" = none
+	note    routeNote
 }
 
 type param struct{ name, value string }

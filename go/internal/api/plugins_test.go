@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -29,9 +31,17 @@ func TestPluginRoutesWithGitBlocked(t *testing.T) {
 	}
 	t.Cleanup(func() { plugins.OpenArchive = real })
 
+	var reply http.Header
 	check := func(method, path, body string, status int, wants ...string) {
 		t.Helper()
-		code, got := call(s, method, path, body)
+		r := httptest.NewRequest(method, "http://127.0.0.1/api/v1"+path, strings.NewReader(body))
+		if body != "" {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		recorded := httptest.NewRecorder()
+		s.ServeHTTP(recorded, r)
+		code, got := recorded.Code, recorded.Body.String()
+		reply = recorded.Header()
 		if code != status {
 			t.Fatalf("%s %s: %d %s\n%v", method, path, code, got, w.Calls())
 		}
@@ -46,9 +56,15 @@ func TestPluginRoutesWithGitBlocked(t *testing.T) {
 	}
 	check("POST", "/plugins/marketplaces", `{"source":"acme/market"}`, 400,
 		"PLUGIN_MARKETPLACE_ADD_FAILED", "Routes tried:", "plugin marketplace add acme/market --archive", "archive/HEAD.zip")
+	if reply.Get(blockedHeader) == "" {
+		t.Error("a marketplace no route reached is not reported")
+	}
 	serve("1.0.0")
 	check("POST", "/plugins/marketplaces", `{"source":"acme/market"}`, 200,
 		"Added marketplace 'acme'. git could not reach github.com; used the ZIP download: acme/market@aaaaaaa")
+	if reply.Get(viaZipHeader) != "1" {
+		t.Error("the ZIP stood in for git unsaid")
+	}
 	check("POST", "/plugins/install", `{"plugin_id":"near@acme"}`, 200, "installed successfully (version: 1.0.0)")
 	serve("2.0.0")
 	check("POST", "/plugins/update", `{"plugin_id":"near@acme"}`, 200, "updated successfully (version: 2.0.0)", "new major version")

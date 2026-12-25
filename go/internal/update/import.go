@@ -9,6 +9,7 @@ import (
 // over the network, not even a credential helper is asked.
 func (d Deps) FromArchive(file string) Deps {
 	d.Token = func(string) string { return "" }
+	d.Unavailable = nil
 	d.NewRepository = func() *Repository { return &Repository{Git: git.NewFileArchive(file), Log: d.Log} }
 	return d
 }

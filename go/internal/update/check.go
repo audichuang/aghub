@@ -324,7 +324,7 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 			return all(StatusUncheckable, ReasonAuth)
 		}
 		// The rows only say "network"; the way out is in the report.
-		if fetch != nil && fetch.Routes {
+		if fetch != nil && fetch.Blocked != nil {
 			d.Log.Warnf("%s: %s", git.RedactSourceCredentials(sr.Source), fetch.Detail)
 		}
 		return all(StatusUncheckable, ReasonNetwork)

@@ -30,8 +30,8 @@ type FetchError struct {
 	Detail string
 	// TooLarge: the folder exceeds the source-hash size limits.
 	TooLarge bool
-	// Routes: Detail lists every route tried and how to import by hand.
-	Routes bool
+	// Blocked, when no route got through, is what Detail says in parts.
+	Blocked *git.Blocked
 }
 
 func (e *FetchError) Error() string {
@@ -106,6 +106,16 @@ type Repository struct {
 	// exact just the folders it is given.
 	whole, exact bool
 	restFallback string
+	// Observe, when set, hears how the web's ZIP went: nil when the download
+	// stood in for git, else what no route got through to. It may be called
+	// from more than one goroutine.
+	Observe func(*git.Blocked)
+}
+
+func (r *Repository) observe(blocked *git.Blocked) {
+	if r.Observe != nil {
+		r.Observe(blocked)
+	}
 }
 
 // RestFallback is why REST first declined here: "rateLimited", "unavailable",
@@ -294,6 +304,7 @@ func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
 		return &Pinned{snapshot, r.Git, false, source, auth, nil}, nil
 	}
 	r.Log.Debugf("skill repo resolve: backend=zip ref=%s total=%v", debugRef(sr.refPtr()), time.Since(started))
+	r.observe(nil)
 	return &Pinned{snapshot, r.Archive, false, source, auth, gitErr}, nil
 }
 
@@ -460,6 +471,9 @@ func (r *Repository) fetchZip(pinned *Pinned, zip git.RepoSnapshot, gitErr error
 	}
 	if err != nil {
 		return nil, asFetchError(err)
+	}
+	if fetched.Snapshot.CommitOID == pinned.Snapshot.CommitOID {
+		r.observe(nil)
 	}
 	fetched.Snapshot = pinned.Snapshot
 	return fetched, nil

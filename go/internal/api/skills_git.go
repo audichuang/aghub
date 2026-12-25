@@ -140,9 +140,12 @@ func scanSource(r *request) (any, error) {
 	if strPtr(body, "session_id") != nil {
 		prior = r.server.sessions.active(old)
 	}
-	token, blocked, err := r.scanToken(url, strPtr(body, "credential_id"), prior)
-	if err != nil {
-		return nil, err
+	var token string
+	var blocked bool
+	if r.archive == "" {
+		if token, blocked, err = r.scanToken(url, strPtr(body, "credential_id"), prior); err != nil {
+			return nil, err
+		}
 	}
 	// The keyring is named only once the source asks for a credential.
 	failed := func(err error, otherwise error) error {
@@ -177,6 +180,8 @@ func scanSource(r *request) (any, error) {
 	var branches []string
 	if prior != nil {
 		branches = prior.branches // no extra request on a branch switch
+	} else if r.archive != "" {
+		// A ZIP holds one branch.
 	} else if branches, err = repo.Branches(update.SourceRef{Source: url}, token); err != nil {
 		reason := "NETWORK"
 		var fetch *update.FetchError
@@ -218,6 +223,7 @@ func (r *request) withSession(id string, f func(*pinnedSession) (any, error)) (a
 	if !ok {
 		return nil, errNoSession
 	}
+	s.repo.Observe = r.note.observe
 	done := false
 	defer func() {
 		if done {
@@ -404,7 +410,7 @@ func installFromSource(r *request) (any, error) {
 	}
 	source := str(body, "source")
 	auth := r.sourceAuth()
-	if auth.blocked(source) {
+	if r.archive == "" && auth.blocked(source) {
 		return nil, errKeychain
 	}
 	token := auth.token(source)

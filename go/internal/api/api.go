@@ -39,6 +39,7 @@ type server struct {
 	creds *credentialStore
 	// sessions are the source scans waiting for an install.
 	sessions sessionStore
+	archives archiveStore
 }
 
 // Handler serves the API.
@@ -194,7 +195,15 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			Code:  "NOT_IMPLEMENTED"})
 		return
 	}
-	if method != http.MethodGet {
+	if id := r.Header.Get(archiveHeader); id != "" {
+		path, ok := s.archives.path(id)
+		if !ok {
+			writeError(w, errNoArchive)
+			return
+		}
+		req.archive = path
+	}
+	if method != http.MethodGet && !found.stream {
 		// In one piece when the length is known: growing leaves the body's size
 		// in garbage several times over.
 		size := min(max(r.ContentLength, 0), bodyLimit) + bytes.MinRead
@@ -203,6 +212,7 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		req.body = text.Bytes()
 	}
 	reply, err := serve(req)
+	req.note.write(w.Header())
 	if err != nil {
 		writeError(w, err)
 		return
