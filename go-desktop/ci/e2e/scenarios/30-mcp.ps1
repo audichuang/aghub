@@ -11,7 +11,7 @@ function Expect-Kept {
     if ($claude.numStartups -ne 7 -or $claude.keep.'中文' -cne '保留 🚀') { throw "other content of .claude.json was lost: $(Read-Text '.claude.json')" }
     Expect-File '.codex/config.toml' 'model = "o3"'
     if ((Read-Text '.codex/config.toml') -notmatch '# keep this comment') {
-        Add-Defect 'Adding or editing an MCP server of Codex rewrites ~/.codex/config.toml and drops every comment (crates/agents/src/format/toml_format.rs writes a toml::Value). The app, the React app and aghub-cli 2.44.3 alike.'
+        Add-KnownFailure 'Comments in ~/.codex/config.toml survive adding, editing or deleting an MCP server' 'crates/agents/src/format/toml_format.rs writes a toml::Value, which has none; the React app and aghub-cli 2.44.3 alike.'
     }
     Expect-File '.config/opencode/opencode.jsonc' '// keep this comment[\s\S]*"theme"'
 }
@@ -73,6 +73,7 @@ Scenario 'mcp-add-three-transports' -StateHome {
         $before = Get-Snapshot
         Press 'Create' -Type Button -Last
         Expect-Match 'no SSE MCP transport'
+        Snap 'refused'
         Expect-Unchanged $before
         Set-McpAgents 'Claude Code'
         Press 'Create' -Type Button -Last
@@ -93,22 +94,70 @@ Scenario 'mcp-add-three-transports' -StateHome {
     }
 }
 
+# The server of a name in an agent's file, deleted from the window: cancel
+# changes nothing, confirming removes it and leaves the rest of the file.
+function Remove-Server([string]$name, [string]$agent, [string]$file, [string]$kept) {
+    Press $name
+    $now = Get-Snapshot
+    Press 'Delete server' -Type Button
+    Snap "preview-$name"
+    Press 'Cancel' -Type Button -Last
+    Expect-Unchanged $now
+    Press 'Delete server' -Type Button
+    Press 'Delete server' -Type Button -Last
+    $null = Wait-For { (Read-Text $file) -notmatch $name } "$name to leave $file"
+    Expect-Gone $name
+    Expect-File $file $kept
+    Expect-Kept
+    Expect-Cli $agent mcps $name $false
+}
+function Edit-Server([string]$name, [string]$field, [string]$value) {
+    Press $name
+    Press 'Edit server' -Type Button
+    Expect 'Edit MCP Server'
+    Fill $field $value
+    Press 'Save' -Type Button -Last
+}
+
+# One server of each transport: stdio and SSE in Claude Code's JSON, streamable
+# HTTP in Codex's TOML and in OpenCode's JSONC.
 Scenario 'mcp-edit-delete-transfer' -StateHome {
     New-McpFiles
+    $claude = Read-Json '.claude.json'
+    $claude.mcpServers.'seed-sse' = @{ type = 'sse'; url = 'http://127.0.0.1:9/seed-sse' }
+    Write-Text '.claude.json' ($claude | ConvertTo-Json -Depth 8 -Compress)
+    Add-Content -LiteralPath (P '.codex/config.toml') "`n[mcp_servers.toml-http]`nurl = `"http://127.0.0.1:9/seed-http`""
+    Write-Text '.config/opencode/opencode.jsonc' "{`n  // keep this comment`n  `"theme`": `"x`",`n  `"mcp`": { `"jsonc-http`": { `"type`": `"remote`", `"url`": `"http://127.0.0.1:9/seed-oc`" } }`n}`n"
     Boot
     $toml = Read-Text '.codex/config.toml'
     $jsonc = Read-Text '.config/opencode/opencode.jsonc'
-    Step 'edit a server' {
+    Step 'edit a stdio server' {
         Press 'MCP Servers' -Type Button
-        Press 'seed-stdio'
-        Press 'Edit server' -Type Button
-        Expect 'Edit MCP Server'
-        Fill 'Command' 'node'
-        Press 'Save' -Type Button -Last
+        Edit-Server 'seed-stdio' 'Command' 'node'
         Expect-File '.claude.json' '"command"\s*:\s*"node"'
         if ((Read-Json '.claude.json').mcpServers.'seed-stdio'.env.A -cne '1') { throw 'the environment was lost on save' }
         Expect-Kept
         if ((Read-Text '.codex/config.toml') -cne $toml -or (Read-Text '.config/opencode/opencode.jsonc') -cne $jsonc) { throw 'another agent''s file changed' }
+    }
+    Step 'edit an SSE server' {
+        Edit-Server 'seed-sse' 'URL' 'http://127.0.0.1:9/sse-edited'
+        Expect-File '.claude.json' 'sse-edited'
+        $server = (Read-Json '.claude.json').mcpServers.'seed-sse'
+        if ($server.type -cne 'sse') { throw "the transport became '$($server.type)'" }
+        Expect-Kept
+        Expect-Cli claude mcps 'seed-sse'
+    }
+    Step 'edit a streamable HTTP server in JSONC' {
+        Edit-Server 'jsonc-http' 'URL' 'http://127.0.0.1:9/oc-edited'
+        Expect-File '.config/opencode/opencode.jsonc' 'oc-edited'
+        Expect-Kept
+        Expect-Cli opencode mcps 'jsonc-http'
+    }
+    Step 'edit a streamable HTTP server in TOML' {
+        Edit-Server 'toml-http' 'URL' 'http://127.0.0.1:9/http-edited'
+        Expect-File '.codex/config.toml' 'toml-http[\s\S]*http-edited'
+        Expect-Kept
+        Expect-Cli codex mcps 'toml-http'
     }
     Step 'give a Codex server to Claude Code' {
         Press 'toml-seed'
@@ -120,18 +169,8 @@ Scenario 'mcp-edit-delete-transfer' -StateHome {
         Expect-Cli claude mcps 'toml-seed'
         Expect-Cli codex mcps 'toml-seed'
     }
-    Step 'delete a server, cancel first' {
-        Press 'seed-stdio'
-        $now = Get-Snapshot
-        Press 'Delete server' -Type Button
-        Press 'Cancel' -Type Button -Last
-        Expect-Unchanged $now
-        Press 'Delete server' -Type Button
-        Press 'Delete server' -Type Button -Last
-        $null = Wait-For { -not (Read-Json '.claude.json').mcpServers.ContainsKey('seed-stdio') } 'seed-stdio to leave .claude.json'
-        Expect-Gone 'seed-stdio'
-        Expect-Kept
-        Expect-Cli claude mcps 'seed-stdio' $false
-        Expect-Cli claude mcps 'toml-seed'
-    }
+    Step 'delete a stdio server' { Remove-Server 'seed-stdio' claude '.claude.json' 'toml-seed' }
+    Step 'delete an SSE server' { Remove-Server 'seed-sse' claude '.claude.json' 'toml-seed' }
+    Step 'delete a server in JSONC' { Remove-Server 'jsonc-http' opencode '.config/opencode/opencode.jsonc' '"theme"' }
+    Step 'delete a server in TOML' { Remove-Server 'toml-http' codex '.codex/config.toml' 'toml-seed' }
 }

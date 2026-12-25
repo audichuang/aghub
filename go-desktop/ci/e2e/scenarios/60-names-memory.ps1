@@ -81,16 +81,25 @@ Scenario 'memory-page-switches' {
     New-McpFiles
     Boot
     function Get-Memory { $script:App.Refresh(); [int]($script:App.WorkingSet64 / 1MB) }
-    # 150 switches, not 50: a heap still filling and a leak look alike until then.
-    Step '150 page switches' {
+    # The first 50 switches fill caches; the heap then takes about 50 more to
+    # reach its size. From 100 on it must stay level: the mean of the last 100
+    # switches against the mean of the 100 before. A leak under about 0.1 MB a
+    # switch is not seen.
+    Step '300 page switches' {
         $pages = 'Skills', 'Coverage', 'MCP Servers', 'Sub-agents', 'Settings'
         $at = @{}
-        foreach ($i in 1..150) {
+        foreach ($i in 1..300) {
             Press $pages[$i % $pages.Count] -Type Button
             if ($i % 25 -eq 0) { $at[$i] = Get-Memory; Say "     after $i switches: $($at[$i]) MB" }
         }
+        $mean = { param($from) (@(0..3 | ForEach-Object { $at[$from + 25 * $_] }) | Measure-Object -Average).Average }
+        $before, $last = (& $mean 125), (& $mean 225)
+        $script:Memory.Add("| memory-page-switches: after 50 / mean of 125-200 / mean of 225-300 | $($at[50]) | $([int]$before) / $([int]$last) |")
         # Emulated, the number also counts the translator's cache: not judged.
-        if ($at[150] - $at[75] -gt 20 -and -not $script:ArmEmulated) { throw "working set grows: $($at[75]) MB after 75 switches, $($at[150]) MB after 150" }
-        Assert-Budget $at[150]
+        if (-not $script:ArmEmulated) {
+            if ($last - $before -gt 10) { throw "working set grows: mean $([int]$before) MB over switches 125-200, $([int]$last) MB over 225-300" }
+            if ($at[300] - $at[50] -gt 60) { throw "working set grew from $($at[50]) MB after 50 switches to $($at[300]) MB after 300" }
+        }
+        Assert-Budget (($at.Values | Measure-Object -Maximum).Maximum)
     }
 }

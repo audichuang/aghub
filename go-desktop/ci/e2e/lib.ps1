@@ -164,6 +164,15 @@ function Press {
 function Add-Defect([string]$What) {
     if (-not $script:Defects.Contains($What)) { $script:Defects.Add($What) }
 }
+# A check that ran and failed on a known defect this app cannot fix. It does not
+# fail the job, so its scenario is reported as PARTIAL, not ok, and the check is
+# listed under "not covered" with the reason.
+function Add-KnownFailure([string]$Check, [string]$Why) {
+    $script:Partial.Add($Check)
+    $line = "$Check - FAILS today: $Why"
+    if (-not $script:NotCovered.Contains($line)) { $script:NotCovered.Add($line) }
+    Say "     KNOWN FAILURE: $line"
+}
 
 # -Above: a button under the scrolled area, so that what the area still cuts off
 # does not count as shown.
@@ -265,6 +274,12 @@ function Expect-Responsive {
     }
     if (-not (Wait-Job $job -Timeout 10)) { throw 'UI Automation did not answer within 10 s' }
     Remove-Job $job -Force
+}
+
+# A picture in the middle of a step, where what it claims does not last to the
+# step's own picture.
+function Snap([string]$Label) {
+    Shot ('{0}-{1:d2}a-{2}' -f $script:Current, $script:StepNo, $Label) (ScreenRect)
 }
 
 # A step: what it does and checks, then a numbered picture.
@@ -510,6 +525,7 @@ function Invoke-Scenario($scenario) {
     $script:StepNo = 0
     $script:BackendNo = 0
     $script:App = $script:Api = $null
+    $script:Partial = [Collections.Generic.List[string]]::new()
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Say "== $($script:Current)$($script:Wired ? " (on $($script:WiredExe))" : '')"
     try {
@@ -526,7 +542,8 @@ function Invoke-Scenario($scenario) {
             $script:Memory.Add("| $($script:Current) | $($script:MemoryStart) | $end |")
             Assert-Budget $end
         }
-        Say "ok $($script:Current) in $([int]$clock.Elapsed.TotalSeconds)s"
+        $verdict = $script:Partial.Count ? "PARTIAL $($script:Current) (known failure: $($script:Partial -join '; '))" : "ok $($script:Current)"
+        Say "$verdict in $([int]$clock.Elapsed.TotalSeconds)s"
     }
     catch {
         $line = "FAIL $($script:Current) at step '$($script:StepName)': $_ (line $($_.InvocationInfo.ScriptLineNumber) of $(Split-Path -Leaf "$($_.InvocationInfo.ScriptName)"))"

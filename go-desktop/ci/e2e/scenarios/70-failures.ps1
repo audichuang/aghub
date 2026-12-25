@@ -96,16 +96,22 @@ Scenario 'failure-backend-killed' -StateHome {
 Scenario 'failure-backend-slow' -StateHome {
     New-McpFiles
     Boot
-    Step 'the backend does not answer' {
+    Step 'the backend does not answer: the window says so' {
         Press 'MCP Servers' -Type Button
         Expect 'seed-stdio'
         Suspend-Backend
         try {
             Press 'Refresh servers'
-            Press 'Skills' -Type Button
-            foreach ($i in 1..4) { Expect-Responsive; Start-Sleep -Seconds 3 }
-            Press 'MCP Servers' -Type Button
+            foreach ($i in 1..4) { Expect-Responsive; Start-Sleep -Seconds 1 }
+            # The client gives a read 10 s an attempt.
+            Expect-Match 'timed out' 90
+            Expect-Responsive
             Expect 'seed-stdio' # what was read stays on screen
+            Snap 'timed-out'
+            Press 'Skills' -Type Button
+            Expect-Responsive
+            Press 'MCP Servers' -Type Button
+            Expect 'seed-stdio'
         }
         finally { Resume-Backend }
     }
@@ -204,6 +210,6 @@ Scenario 'mcp-global-write-real-home' {
         $cli = (& $env:AGHUB_E2E_CLI -g -a claude add mcps -n 'from-the-cli' -c 'node x.js' 2>&1) -join ' '
         Say "     the released CLI says: $cli"
         if ($LASTEXITCODE -eq 0 -or $cli -notmatch 'mutation lock') { throw 'the CLI does not fail the same way: this is not the known defect' }
-        $script:Defects.Add('WINDOWS: adding, editing or deleting a global MCP server or sub-agent always fails ("context deadline exceeded" in the window, "timed out waiting for the skill mutation lock" from aghub-cli). The process deadlocks against its own lock (crates/skill/src/lock/guard.rs: the global lock path is not canonicalized, the home-as-project one is).')
+        Add-KnownFailure 'WINDOWS: adding, editing or deleting a global MCP server or sub-agent under a real home' 'it always times out ("context deadline exceeded" in the window, "timed out waiting for the skill mutation lock" from aghub-cli): the process deadlocks against its own lock (crates/skill/src/lock/guard.rs: the global lock path is not canonicalized, the home-as-project one is).'
     }
 }

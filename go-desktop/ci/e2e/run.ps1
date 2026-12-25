@@ -37,6 +37,7 @@ $script:Path0 = $env:PATH
 $script:Root = 'C:\e2e'
 $script:Memory = [Collections.Generic.List[string]]::new()
 $script:Defects = [Collections.Generic.List[string]]::new()
+$script:NotCovered = [Collections.Generic.List[string]]::new()
 $script:StepName = ''
 $script:ArmEmulated = $false
 
@@ -106,10 +107,12 @@ finally {
     foreach ($defect in $script:Defects) { Say "defect: $defect" }
     $summary = @(
         "## e2e: $os ($arch), $Lang, $ThemeName, shard $Shard/$Shards", ''
-        (Get-Content $script:ReportFile | Where-Object { $_ -match '^(ok |FAIL |== )' } | ForEach-Object { "- $_" })
+        (Get-Content $script:ReportFile | Where-Object { $_ -match '^(ok |PARTIAL |FAIL |== )' } | ForEach-Object { "- $_" })
         '', '| scenario | app at start, MB | at end, MB |', '| --- | --- | --- |', $script:Memory
         '', '### Product defects seen by this run (they do not fail it)', ($script:Defects | ForEach-Object { "- $_" })
         '', '### not covered'
+        ($script:NotCovered | ForEach-Object { "- $_" })
+        '- Update withholding a skill whose stored copy was edited by hand: there is no such behaviour, an update restores the source (skills/aghub-cli says so). A diverged agent copy is withheld and tested.'
         '- skills.sh search and install: a public service, blocked'
         '- What Explorer shows after "Open folder": it runs under the runner''s real profile and reads the swapped home as its own. Checked only that it was asked for ...\.claude\skills\alpha-notes.'
         '- Inference providers, Projects and Add Project: "Not ported yet" in this build'

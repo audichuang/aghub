@@ -16,6 +16,7 @@ Scenario 'skills-browse' {
         Expect 'This skill isn''t in your current search results.'
         $null = Wait-For { @(Find-Now 'alpha-notes' 'Button').Count -eq 0 } 'alpha-notes to leave the list'
         Expect 'beta-review'
+        Snap 'filtered'
         Fill 'Search skills...' ''
         Expect 'alpha-notes'
     }
@@ -28,14 +29,18 @@ Scenario 'skills-browse' {
         Press 'Favorite' -Type Button
         $null = Wait-For { (Read-Prefs).starredSkills -ccontains 'alpha-notes' } 'the star in store.json'
     }
-    Step 'open file in the editor' {
+    # VS Code puts code.cmd on PATH, which the backend cannot start.
+    Step 'open file with code.cmd' {
         Press 'Edit in editor' -Type Button
-        $null = Wait-For { Select-String -Path (Join-Path $script:Out "$($script:Current).backend1.log") -SimpleMatch 'api request started: POST /api/v1/integrations/open-with-editor' -Quiet } 'the app to ask for the editor'
-        $started = try { Wait-For { (Read-Text 'bin/calls.log') -match 'code .*alpha-notes' } 'the editor' 15 } catch { $false }
-        if (-not $started) {
-            Shot 'edit-in-editor-nothing' (ScreenRect)
-            Add-Defect 'Windows: "Edit in editor" does nothing, without a word, for an editor on PATH as code.cmd (how VS Code installs). The route answers 200 with the reason as text, which this app and the React app drop (crates/api/src/routes/integrations.rs, open_with_editor; its Command::new("code") looks for code.exe only). Screenshot edit-in-editor-nothing.png.'
-        }
+        Expect-Match 'Failed to open editor' 30
+        if (Test-Path (P 'bin/calls.log')) { throw "code.cmd ran: $(Read-Text 'bin/calls.log')" }
+        Add-KnownFailure '"Edit in editor" opens the file when the editor is code.cmd (how VS Code installs)' 'aghub-api starts "code", which finds code.exe only (crates/api/src/routes/integrations.rs, open_with_editor). The window says it failed.'
+    }
+    Step 'open file with an editor' {
+        Copy-Item (Join-Path $script:Bin 'fakecode.exe') (P 'bin/code.exe')
+        Press 'Edit in editor' -Type Button
+        $null = Wait-For { (Read-Text 'bin/calls.log') -match 'code\.exe .*alpha-notes' } 'the editor to be given the file' 30
+        Expect-Gone 'Failed to open editor*'
     }
     Step 'open folder' {
         Press 'Open folder' -Type Button
@@ -123,6 +128,7 @@ Scenario 'skill-delete' {
         Open-Skill 'alpha-notes'
         Press 'Delete' -Type Button -Near (Find '*.codex/skills*')
         Expect 'Cancel'
+        Snap 'preview'
         Press 'Cancel' -Type Button -Last
         Expect-Unchanged $before
     }
@@ -140,6 +146,7 @@ Scenario 'skill-delete' {
         Press 'Delete Skill' -Type Button
         Expect 'Delete All'
         Expect-Match '\.claude[\\/]skills'
+        Snap 'preview'
         Press 'Cancel' -Type Button -Last
         Expect-Unchanged $now
     }
@@ -221,6 +228,7 @@ Scenario 'skill-bulk' {
     Step 'delete preview, cancelled' {
         Press 'Delete Selected' -Type Button
         Expect 'Bulk Delete'
+        Snap 'preview'
         Press 'Cancel' -Type Button -Last
         Expect-Unchanged $before
     }

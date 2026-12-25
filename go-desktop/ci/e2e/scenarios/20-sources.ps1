@@ -26,6 +26,7 @@ Scenario 'skill-import-git' -Wired {
     Step 'install' {
         Press 'Install Selected' -Type Button
         Expect 'Done' 60 # "Installation complete" is on screen but not in its header's name
+        Snap 'installed'
         Add-Defect 'Import from git: the heading changes to "Installation complete" but its accessible name stays "Install" (internal/page/skillimport/git.go card: head.Label(c.title()) is read once), so a screen reader is not told.'
         Expect-File '.aghub/one/SKILL.md' 'one v1'
         Expect-Link '.claude/skills/one' '.aghub/one'
@@ -39,28 +40,36 @@ Scenario 'skill-import-git' -Wired {
     Expect-Unchanged $before '.aghub/one*', '.claude/skills/one', '.codex*', '.agents*', '.aghub/.*'
 }
 
+# One skill's Codex copy was edited apart from the stored one: update withholds
+# it. An edit of the stored copy itself is overwritten, which aghub documents
+# (skills/aghub-cli: an update restores the source).
 Scenario 'skill-update-all' {
-    $url = New-Repo 'upd' @{ one = 'one v1'; two = 'two v1' }
-    Install-Repo $url
-    Add-Content -LiteralPath (P '.aghub/one/SKILL.md') 'edited by hand'
-    Set-RepoSkill 'upd' 'one' 'one v2'
-    Set-RepoSkill 'upd' 'two' 'two v2'
+    $url = New-Repo 'upd' @{ one = 'one v1'; two = 'two v1'; three = 'three v1' }
+    Install-Repo $url 'claude,codex'
+    [IO.Directory]::Delete((P '.codex/skills/one')) # the link only, not what it points at
+    Write-Text '.codex/skills/one/SKILL.md' ((Read-Text '.aghub/one/SKILL.md') + "edited by hand`n")
+    Add-Content -LiteralPath (P '.aghub/three/SKILL.md') 'edited in place'
+    foreach ($skill in 'one', 'two', 'three') { Set-RepoSkill 'upd' $skill "$skill v2" }
     Publish-Repo 'upd'
+    $fork = Read-Text '.codex/skills/one/SKILL.md'
+    $stored = Read-Text '.aghub/one/SKILL.md'
     Boot
     Step 'check for updates' {
         Press 'Skills' -Type Button
         Press 'Refresh skills'
         Expect-Match (Pattern '{{count}} skill(s) can update') 60
     }
-    # A local edit is not withheld: the released CLI documents that an update
-    # restores the upstream text, and the React button asks nothing either.
-    Step 'update all, the edited skill included' {
+    Step 'update all, the diverged skill withheld' {
         Press 'Update all' -Type Button
         Expect-File '.aghub/two/SKILL.md' 'two v2' 60
-        Expect-File '.aghub/one/SKILL.md' 'one v2' 60
-        $kept = Get-ChildItem -LiteralPath $script:HomeDir -Recurse -File -Force | Where-Object FullName -NotMatch '\\AppData\\' | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch 'edited by hand' -Quiet }
-        if (-not $kept) { $script:Defects.Add('Update all overwrites a hand edited skill without warning and keeps no copy of the edit (backend behaviour, the same in the React app and the CLI).') }
+        Expect-File '.aghub/three/SKILL.md' 'three v2' 60
+        Expect-Match ([regex]::Escape((K 'sourceUpdateSomeFailedOne').Replace('{{count}}', '1'))) 60
+        Snap 'withheld'
+        if ((Read-Text '.codex/skills/one/SKILL.md') -cne $fork) { throw 'the edited Codex copy changed' }
+        if ((Read-Text '.aghub/one/SKILL.md') -cne $stored) { throw 'the stored copy of the withheld skill changed' }
+        if ((Get-Entry '.codex/skills/one').LinkTarget) { throw 'the edited copy was replaced by a link' }
         Expect-Link '.claude/skills/one' '.aghub/one'
+        Expect-Link '.claude/skills/two' '.aghub/two'
         Expect-Cli claude skills 'two'
     }
 }

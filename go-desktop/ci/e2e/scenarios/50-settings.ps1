@@ -138,22 +138,21 @@ Scenario 'connection-dialog' {
         Expect 'SSH host is required.'
         if ((Read-Prefs).connections) { throw 'an invalid connection was saved' }
     }
-    Step 'a bad port is refused or corrected' {
+    # The number field corrects what is out of range once it loses the focus.
+    Step 'a bad port is corrected' {
         Fill 'Label' 'build box' -Last
         Fill 'SSH host' 'e2e@example.invalid' -Last
-        Fill 'Port' '0' -Last
-        Press 'Save' -Type Button -Last
-        Start-Sleep -Seconds 1
-        $saved = (Read-Prefs).connections
-        if ($saved -and ($saved[0].port -lt 1 -or $saved[0].port -gt 65535)) { throw "saved port $($saved[0].port)" }
-        if (-not $saved) { Expect 'Port must be a whole number between 1 and 65535.' }
+        Press 'Port' -Type Edit -Last
+        Send '^a'
+        Type-Text '0'
+        Send '{TAB}'
+        $null = Wait-For { (Get-Value (Find @(L 'Port') -Type Edit -Last)) -ceq '1' } "the port 0 to become 1 (holds '$(Get-Value (Find @(L 'Port') -Type Edit -Last))')"
     }
-    Step 'a valid one is saved and listed' {
-        if (-not (Read-Prefs).connections) {
-            Fill 'Port' '2222' -Last
-            Press 'Save' -Type Button -Last
-        }
+    Step 'it is saved and listed' {
+        Press 'Save' -Type Button -Last
         $null = Wait-For { (Read-Prefs).connections[0].sshTarget -ceq 'e2e@example.invalid' } 'the connection in store.json'
+        $port = (Read-Prefs).connections[0].port
+        if ($port -ne 1) { throw "saved port $port" }
         Expect 'build box'
     }
 }
@@ -166,6 +165,7 @@ Scenario 'deeplink-cancel-confirm' -Wired -StateHome {
         Start-Process 'aghub://import?type=skill&source=owner/repo&name=linked-skill'
         Expect 'Review Import' 30
         Expect-Match 'linked-skill'
+        Snap 'skill-link'
         Press 'Cancel' -Type Button -Last
         Expect-Gone 'Review Import'
         Expect-Unchanged $before
@@ -181,6 +181,7 @@ Scenario 'deeplink-cancel-confirm' -Wired -StateHome {
         Set-Check 'Claude Code' $true
         Press 'Install' -Type Button -Last
         Expect 'Installed successfully'
+        Snap 'installed'
         Expect-File '.claude.json' 'linked-docs'
         Expect-Kept
         Expect-Cli claude mcps 'linked-docs'
