@@ -113,6 +113,27 @@ The default branch's name, which the lock records, is what the server states (Gi
 `commits.atom` feed, the GitLab and Gitea APIs); when it states none, the lock holds no ref and
 later runs follow HEAD. A ref GitHub serves only because the branch was renamed counts as missing.
 
+**Plugins** (`internal/plugins`, `Installer.Apply`, the one way in for both surfaces). claude only
+installs through git, so for a GitHub source git cannot reach, the repository ZIP is downloaded into
+`<app data>/plugin-marketplaces/<name>/` (`marketplace/` plus `origin.json`: repository and commit)
+and claude is pointed there with `plugin marketplace add <dir>`. claude then keeps the installed
+plugins, their scope and enabled state. What claude 2.1.358 does by itself (probed with a git that
+always fails): `marketplace add` and `update` of a GitHub source, and `install`/`update` of a plugin
+with its own repository, all need git; a plugin that is a folder of an already cloned marketplace
+installs without. With a git that hangs, claude was still waiting after 15 minutes, so aghub asks
+git itself first (6 s) and skips claude when nothing answers.
+
+- git is asked again after 10 minutes. Unchanged when claude succeeds.
+- A copy stays a copy when git works again (claude refuses to switch a declared marketplace back):
+  aghub keeps updating it over the ZIP, claude's own auto-update reads only the folder.
+- A plugin never goes to a lower version; one that had a version and lost it is refused. A refused or
+  failed step puts the previous copy back.
+- claude reserves the official marketplaces' names for GitHub sources: they cannot become copies.
+- Last resort: `plugin marketplace add <owner/repo> --archive <file.zip>` and
+  `plugin marketplace update <name> --archive <file.zip>`; the second also takes the ZIP of one
+  plugin's own repository.
+- A GET or HEAD of the ZIP route is sent once more after a 407.
+
 Run against the real services: github.com with public repositories (install, check, diff). For
 gitlab.com, codeberg.org and gitea.com only the download, its commit and the default branch;
 installing from them is untested, and so is Gitea's or Forgejo's behaviour elsewhere. For private
