@@ -177,6 +177,13 @@ $stubApi = '-api', 'http://127.0.0.1:8899/api/v1'
 $stateFile = Join-Path $env:APPDATA 'aghub-go-dev\window-state.json'
 $logFile = Join-Path $env:APPDATA 'aghub-go-dev\logs\aghub.log'
 
+# A first run opens the welcome dialog, which covers the pages checked here.
+$store = Join-Path $env:APPDATA 'com.akrc.aghub\store.json'
+function SeedStore([string]$more) {
+    New-Item -ItemType Directory -Force (Split-Path $store) | Out-Null
+    Set-Content $store "{`"version`":7,`"onboardingProgress`":{`"hasSeenWelcome`":true}$more}"
+}
+
 function Until([scriptblock]$test) {
     foreach ($try in 1..50) {
         if (& $test) { return $true }
@@ -458,9 +465,7 @@ function StartAtLogin {
 
 # The Tauri build's preferences file, with the system in light mode.
 function StoredPreferences {
-    $store = Join-Path $env:APPDATA 'com.akrc.aghub\store.json'
-    New-Item -ItemType Directory -Force (Split-Path $store) | Out-Null
-    Set-Content $store '{"version":7,"theme":"dark","language":"zh-TW"}'
+    SeedStore ',"theme":"dark","language":"zh-TW"'
     $p = StartApp 'stored-theme' @()
     try {
         $hwnd = MainWindow $p
@@ -469,7 +474,8 @@ function StoredPreferences {
         Start-Sleep -Seconds 5
         WindowShot 'stored-theme' $hwnd
         $name = (SearchField $hwnd)?.Current.Name
-        Check ($name -eq '搜尋技能...') "a stored language wins over an English system: '$name'"
+        # The first page is the MCP servers.
+        Check ($name -eq '搜尋伺服器...') "a stored language wins over an English system: '$name'"
         $image = [Drawing.Bitmap]::new((Join-Path $Out 'stored-theme.png'))
         $brightness = $image.GetPixel([int]($image.Width / 2), 16).GetBrightness() # the empty title bar
         $image.Dispose()
@@ -588,6 +594,7 @@ try {
     }
 
     Theme 1
+    SeedStore
     Run '100-light' @('-lang', 'zh-Hant') 'button' 96 -type -maximize
     # No -lang: what the system's languages give.
     Run '100-default-lang' @() 'WM_CLOSE' 96 -type
