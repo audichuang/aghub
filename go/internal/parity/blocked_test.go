@@ -40,6 +40,9 @@ func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbo
 	} {
 		s.Vars[key] = value
 	}
+	if n.policy.slowGit > 0 {
+		s.Vars["AGHUB_TEST_REACH"] = "1"
+	}
 	if n.token != "" {
 		s.Vars["GITHUB_TOKEN"] = n.token
 	}
@@ -203,6 +206,29 @@ func TestBlockedNetworks(t *testing.T) {
 			}
 		})
 	}
+
+	// A git that is slow by itself looks like one that hangs. Where the ZIP is no
+	// help it is waited for, and the next command does so at once.
+	t.Run("slow git, no ZIP", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "works", policy: policy{slowGit: 2 * time.Second,
+			block: map[string]bool{"api.github.com": true, "codeload.github.com": true}}})
+		defer s.wipe()
+		g.reset("r", first)
+		const again = "git was cut short"
+		expect(t, succeed(s, "-v "+install), install, again)
+		if got := installedTree(s); got != wantBefore {
+			t.Errorf("install differs from git's\n--- git\n%s\n--- here\n%s", wantBefore, got)
+		}
+		g.reset("r", second)
+		for _, args := range []string{"-v " + check_, "-v " + apply} {
+			if r := succeed(s, args); strings.Contains(r.stderr, again) {
+				t.Errorf("%s: %s", args, r.stderr)
+			}
+		}
+		if got := installedTree(s); got != wantAfter {
+			t.Errorf("update differs from git's\n--- git\n%s\n--- here\n%s", wantAfter, got)
+		}
+	})
 
 	t.Run("proxy password missing", func(t *testing.T) {
 		s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{login: "bob:s3cret"}})
@@ -373,6 +399,19 @@ func TestBlockedNetworks(t *testing.T) {
 				t.Errorf("exit %d:\n%s", r.code, installedTree(s))
 			}
 			expect(t, r, args, n.want, "nothing was written")
+			s.wipe()
+		}
+	})
+
+	// Such a ZIP is no help either, so a slow git is waited for.
+	t.Run("export rules on a skill, slow git", func(t *testing.T) {
+		for _, p := range []policy{{block: apiBlocked}, {apiQuota: 1}} {
+			p.slowGit = 2 * time.Second
+			s := g.sandbox(t, base, "g", network{git: "works", policy: p})
+			succeed(s, "source sync o/hidden -g --install-missing --yes")
+			if !strings.Contains(installedTree(s), "notes.txt") {
+				t.Error(installedTree(s))
+			}
 			s.wipe()
 		}
 	})

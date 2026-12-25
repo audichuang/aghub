@@ -48,6 +48,9 @@ func fakeNetworkHooks() {
 		git.StallTimeout, git.LsRemoteTimeout, update.FetchTimeout = stall, stall, stall
 		git.PipeWait = time.Second
 	}
+	if os.Getenv("AGHUB_TEST_REACH") != "" {
+		git.ReachTimeout = time.Second
+	}
 }
 
 // policy is what the proxy does.
@@ -55,6 +58,7 @@ type policy struct {
 	block     map[string]bool // host: 403
 	blackhole map[string]bool // host: accepted, never answered
 	deadGit   bool            // git's own requests are never answered either
+	slowGit   time.Duration   // before each answer to git; the web is as fast as ever
 	login     string          // "user:password" the proxy asks for
 	challenge string          // Proxy-Authenticate, "Basic" by default
 	flaky     bool            // a tunnel is answered 407 every half second
@@ -113,7 +117,11 @@ func newFakeGithub(t *testing.T) *fakeGithub {
 	g := &fakeGithub{t: t}
 	g.Root = t.TempDir()
 	g.Quota = func() int { return g.current().apiQuota }
-	g.DeadGit = func() bool { return g.current().deadGit }
+	g.DeadGit = func() bool {
+		p := g.current()
+		time.Sleep(p.slowGit)
+		return p.deadGit
+	}
 
 	ca, leaf, err := fakegithub.Certificate("aghub fake network", fakegithub.Hosts)
 	if err != nil {

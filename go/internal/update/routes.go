@@ -80,6 +80,40 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 	return git.Obstructed(source.URL, err, downloads)
 }
 
+// gitOrZip asks git, and the web's ZIP when git was stopped by something a plain
+// download gets around. A git that was cut short may just be slow: where the ZIP
+// is no help, it gets all its time after all. gitErr is why the ZIP was needed.
+func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials, restErr error,
+	viaGit, viaZip func() (T, error)) (out T, gitErr, err error) {
+	if gitErr = r.blockedBy("git", source); gitErr == nil {
+		if out, gitErr = viaGit(); gitErr == nil {
+			return out, nil, nil
+		}
+	}
+	var zipErr error // nil when a ZIP was never the answer
+	if r.archiveCanHelp(source, auth, gitErr) {
+		r.block("git", source, gitErr)
+		if out, zipErr = viaZip(); zipErr == nil {
+			return out, gitErr, nil
+		}
+	}
+	if git.CutShort(source.URL, gitErr) {
+		r.Log.Debugf("skill repo: git was cut short and nothing else helps, giving it all its time")
+		if gitErr = git.Unhurried(source.URL, func() (err error) { out, err = viaGit(); return err }); gitErr == nil {
+			return out, nil, nil
+		}
+		if r.archiveCanHelp(source, auth, gitErr) {
+			r.block("git", source, gitErr)
+		} else {
+			zipErr = nil
+		}
+	}
+	if zipErr == nil {
+		return out, gitErr, mapGitError(gitErr)
+	}
+	return out, gitErr, r.everyRouteFailed(source, restErr, gitErr, zipErr)
+}
+
 // everyRouteFailed says what was tried and how to get the skills anyway.
 func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zipErr error) error {
 	var b strings.Builder
@@ -96,7 +130,6 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 	}
 	where := "Download " + address + " in a browser"
 	if !known {
-		git.ForgetHang(source.URL) // with no other way in, git is worth asking each time
 		// A 404 at a guessed address does not mean that the repository is missing.
 		if strings.HasPrefix(zip, "HTTP 404") {
 			zip = "HTTP 404 at the address Gitea and Forgejo use"
