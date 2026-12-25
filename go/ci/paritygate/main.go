@@ -9,9 +9,11 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"os/exec"
@@ -134,7 +136,10 @@ func share(list, part string) ([]string, error) {
 			names = append(names, line)
 		}
 	}
-	slices.Sort(names)
+	// By hash: tests named alike are the slow ones next to each other.
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Compare(crc32.ChecksumIEEE([]byte(a)), crc32.ChecksumIEEE([]byte(b)))
+	})
 	var out []string
 	for n := i - 1; n < len(names); n += of {
 		out = append(out, names[n])
