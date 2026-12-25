@@ -14,6 +14,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 func TestSkillDirAt(t *testing.T) {
@@ -207,10 +208,9 @@ func TestRemoveAtLocksOnlyToCommit(t *testing.T) {
 }
 
 func TestRemoveAtReportsAFailedDelete(t *testing.T) {
-	unixOnly(t)
 	r, root := project(t)
 	foo := writeSkill(t, slot(root, "claude", "foo"), "foo")
-	lockDir(t, foo, 0o555)
+	testhome.Restrict(t, foo, 0o555)
 	resp, err := r.RemoveAt(foo, of(model.Claude))
 	if err != nil || resp.Rows[0].outcome != removalPartial || !there(skillFile(foo)) {
 		t.Fatalf("%+v %v", resp, err)

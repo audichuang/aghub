@@ -15,6 +15,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 type scenario struct {
@@ -248,10 +249,7 @@ x = 1
 // readOnlyDir fails every create in dir; cleanup makes it removable again.
 func readOnlyDir(s *sandbox, path string) {
 	s.mkdir(path)
-	if err := os.Chmod(path, 0o555); err != nil {
-		s.t.Fatal(err)
-	}
-	s.t.Cleanup(func() { os.Chmod(path, 0o755) })
+	testhome.Restrict(s.t, path, 0o555)
 }
 
 func writeSeeded(files map[string]string) func(*sandbox) {

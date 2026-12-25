@@ -12,6 +12,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // isolate points every home the removal reads at temp dirs.
@@ -50,21 +51,6 @@ func referred(t *testing.T, master, dir string) model.Skill {
 }
 
 func there(path string) bool { _, err := os.Lstat(path); return err == nil }
-
-func unixOnly(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		t.Skip("needs unix file modes")
-	}
-}
-
-func lockDir(t *testing.T, dir string, mode os.FileMode) {
-	t.Helper()
-	if err := os.Chmod(dir, mode); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(dir, 0o755) })
-}
 
 func TestContainment(t *testing.T) {
 	root, outside := tempDir(t), tempDir(t)
@@ -119,7 +105,8 @@ func TestPlanNeverSchedulesAnOutOfTreeMaster(t *testing.T) {
 // no referrer.
 func TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("a junction cannot point through a file")
+		// Parity "a holder's link through a file" holds both builds to it there.
+		t.Skip("a path through a file is only \"not found\" on Windows")
 	}
 	r, root := projectRemover(t)
 	master := writeSkill(t, filepath.Join(root, ".agents", "skills", "foo"), "foo")
@@ -174,11 +161,10 @@ func TestExecuteRemoval(t *testing.T) {
 }
 
 func TestExecuteRemovalContinuesAfterAFailure(t *testing.T) {
-	unixOnly(t)
 	root := tempDir(t)
 	first, second := writeSkill(t, filepath.Join(root, "a"), "a"), writeSkill(t, filepath.Join(root, "c"), "c")
 	blocked := writeSkill(t, filepath.Join(root, "blocked", "b"), "b")
-	lockDir(t, filepath.Join(root, "blocked"), 0o500)
+	testhome.Restrict(t, filepath.Join(root, "blocked"), 0o500)
 	removed, _, failed := executeRemoval([]string{first, blocked, second}, []string{root})
 	if len(removed) != 2 || len(failed) != 1 || there(first) || there(second) || !there(blocked) {
 		t.Errorf("removed %v, failed %v", removed, failed)

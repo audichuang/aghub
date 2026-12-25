@@ -57,6 +57,7 @@ func Guard() func(code int) int {
 // and fails the package if agent state appeared in the real one. setup runs
 // with the home in place.
 func Main(m *testing.M, setup ...func(home string)) {
+	actAsClaude()
 	check := Guard()
 	paths.FoldersFromEnv = true
 	home, inherited := os.LookupEnv(marker)

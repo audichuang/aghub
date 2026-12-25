@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 func writeMarketplace(t *testing.T, root string, plugins string) {
@@ -162,7 +163,7 @@ func TestMarketplacePath(t *testing.T) {
 
 func TestLifecycle(t *testing.T) {
 	setHome(t)
-	installClaude(t, `[{"id":"a@m","version":"3","scope":"user","enabled":true,"installPath":"/x"}]`)
+	testhome.InstallClaude(t, `[{"id":"a@m","version":"3","scope":"user","enabled":true,"installPath":"/x"}]`)
 	in, err := NewInstaller(testGit, output.Log{})
 	if err != nil {
 		t.Fatal(err)

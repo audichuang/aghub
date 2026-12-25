@@ -19,6 +19,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skills"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // transferEnv isolates every root and returns the home and a project root the
@@ -248,15 +249,10 @@ func TestReconcileSkillAddsNeedNoConfirmation(t *testing.T) {
 
 func TestReconcileSkillRefusesAPluginOwnedRemoval(t *testing.T) {
 	home, root := transferEnv(t)
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake claude is a shell script")
-	}
 	owned := skillAt(t, filepath.Join(slot(model.Claude, root), "helper"), "helper", "Plugin")
 	encoded, _ := json.Marshal(owned)
 	entry := `{"id":"tool@market","version":"1.0.0","scope":"user","enabled":true,"installPath":` + string(encoded) + `}`
-	fake := filepath.Join(os.Getenv("PATH"), "claude")
-	put(t, fake, "#!/bin/sh\necho '["+entry+"]'\n")
-	os.Chmod(fake, 0o755)
+	testhome.InstallClaude(t, "["+entry+"]")
 	put(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"),
 		`{"version":2,"plugins":{"tool@market":[{"scope":"user","installPath":`+string(encoded)+`,"version":"1.0.0"}]}}`)
 	for _, extra := range [][]string{{"--yes"}, {"--dry-run"}} {
@@ -283,13 +279,9 @@ func TestReconcileSkillNeverHolderFailsItsOwnRow(t *testing.T) {
 }
 
 func TestReconcileSkillFailedMasterDeleteCreditsNoSibling(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		t.Skip("needs mode bits to deny the delete")
-	}
 	_, root := transferEnv(t)
 	master := linked(t, root, "mine", ".claude/skills", ".windsurf/skills")
-	os.Chmod(master, 0o555)
-	t.Cleanup(func() { os.Chmod(master, 0o755) })
+	testhome.Restrict(t, master, 0o555)
 	got := reconcile(t, model.Claude, "mine", nil, list(model.Claude, model.Windsurf))
 	failed, sibling := got.row(model.Claude), got.row(model.Windsurf)
 	if gone(filepath.Join(master, "SKILL.md")) || failed.Success || strings.Contains(rowError(failed), "not found") || sibling.Success {
@@ -677,13 +669,8 @@ func TestReconcileSkillGoneSource(t *testing.T) {
 		}
 	})
 	t.Run("a link that cannot be unlinked keeps the Master", func(t *testing.T) {
-		if runtime.GOOS == "windows" || os.Getuid() == 0 {
-			t.Skip("needs mode bits to deny the unlink")
-		}
 		_, master, links := goneSource(t, model.Claude, model.Cursor)
-		dir := filepath.Dir(links[1])
-		os.Chmod(dir, 0o555)
-		defer os.Chmod(dir, 0o755)
+		testhome.Restrict(t, filepath.Dir(links[1]), 0o555)
 		got := reconcile(t, model.Claude, "gone-src", nil, list(model.Claude, model.Cursor))
 		if gone(filepath.Join(master, "SKILL.md")) || len(got.view.Results) != 2 {
 			t.Fatalf("%+v", got)

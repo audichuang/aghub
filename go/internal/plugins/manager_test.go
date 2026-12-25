@@ -11,6 +11,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 func TestParseID(t *testing.T) {
@@ -212,7 +213,7 @@ func TestManager(t *testing.T) {
 	dir := filepath.Join(home, "plugin")
 	writeFile(t, filepath.Join(dir, "skills/s/SKILL.md"), "x")
 	writeFile(t, filepath.Join(home, ".claude/settings.json"), `{"pluginConfig":{"demo@m":{"k":1}}}`)
-	installClaude(t, fmt.Sprintf(`[{"id":"demo@m","version":"1","scope":"user","enabled":true,"installPath":%q}]`,
+	testhome.InstallClaude(t, fmt.Sprintf(`[{"id":"demo@m","version":"1","scope":"user","enabled":true,"installPath":%q}]`,
 		filepath.ToSlash(dir)))
 	dir = filepath.ToSlash(dir)
 

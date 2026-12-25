@@ -19,6 +19,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // project is an isolated project root and the Remover over it.
@@ -426,7 +427,7 @@ func globalEntry(t *testing.T, name, dir string) (Remover, string, string) {
 
 func TestPlannedKeptSharedMaster(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		// Parity "holder link through a file" holds both builds to it there.
+		// Parity "a holder's link through a file" holds both builds to it there.
 		t.Skip("a path through a file is only \"not found\" on Windows")
 	}
 	r, master, lockPath := globalEntry(t, "kept-skill", ".aghub")
@@ -482,9 +483,8 @@ func TestPlannedRefusedForADisabledHolder(t *testing.T) {
 
 // The delete took SKILL.md before it failed, so the lock entry goes.
 func TestPlannedPartial(t *testing.T) {
-	unixOnly(t)
 	r, dir, lockPath := globalEntry(t, "partial", ".claude/skills")
-	lockDir(t, filepath.Dir(dir), 0o555)
+	testhome.Restrict(t, filepath.Dir(dir), 0o555)
 	resp := remove(t, r, "partial", everyone(model.Claude))
 	row := resp.Rows[0]
 	if row.verdict.kind != verdictPartial || !row.executed || !slices.Equal(row.skipped, []string{dir}) || row.Err == nil {

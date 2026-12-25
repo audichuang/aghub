@@ -158,35 +158,35 @@ func TestSkillRemovals(t *testing.T) {
 		{name: "broken config alone", fixture: all(held, put("home/.cursor/mcp.json", "{")), steps: every("delete skills a")},
 		{name: "unlisted agent refuses", fixture: held, steps: []skillStep{
 			run("-a claude,bogus delete skills a --json"), run("-a all delete skills a --json"), run("-p delete skills a --json")}},
-		{name: "unreadable holder", unixOnly: true, fixture: all(held, func(s *sandbox) { s.mkdir(s.at("home/.kiro/skills")) },
+		{name: "unreadable holder", fixture: all(held, func(s *sandbox) { s.mkdir(s.at("home/.kiro/skills")) },
 			skillReadOnly("home/.kiro/skills", 0o000)), steps: append(every("-a claude,cursor delete skills a"),
 			every("delete skills a --all-agents")...)},
 		// The failures after the first destructive step.
-		{name: "master cannot go", unixOnly: true, fixture: all(onlyClaude, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
+		{name: "master cannot go", fixture: all(onlyClaude, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
 			run("delete skills a --yes --json"),
 			change(skillReadOnly("home/.aghub", 0o755)),
 			run("delete skills a --all-agents --yes"),
 		}},
-		{name: "master cannot go from a list", unixOnly: true, fixture: all(held, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
+		{name: "master cannot go from a list", fixture: all(held, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
 			run("-a claude,cursor delete skills a --yes --json"),
 			change(skillReadOnly("home/.aghub", 0o755)),
 		}},
-		{name: "master cannot go in text", unixOnly: true, fixture: all(onlyClaude, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
+		{name: "master cannot go in text", fixture: all(onlyClaude, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
 			run("delete skills a --yes"),
 			change(skillReadOnly("home/.aghub", 0o755)),
 		}},
-		{name: "link cannot go", unixOnly: true, fixture: all(held, skillReadOnly("home/.cursor/skills", 0o555)), steps: []skillStep{
+		{name: "link cannot go", fixture: all(held, skillReadOnly("home/.cursor/skills", 0o555)), steps: []skillStep{
 			run("delete skills a --all-agents --yes --json"),
 			run("-a claude,cursor delete skills a --yes"),
 			change(skillReadOnly("home/.cursor/skills", 0o755)),
 		}},
-		{name: "master half readable", unixOnly: true, fixture: all(onlyClaude, put("home/.aghub/a/sub/f", "x"), skillReadOnly("home/.aghub/a/sub", 0o555)),
+		{name: "master half readable", fixture: all(onlyClaude, put("home/.aghub/a/sub/f", "x"), skillReadOnly("home/.aghub/a/sub", 0o555)),
 			steps: []skillStep{run("delete skills a --yes --json"), change(skillReadOnly("home/.aghub/a/sub", 0o755))}},
-		{name: "lock cannot be written", unixOnly: true, fixture: all(onlyClaude, skillReadOnly("state/skills", 0o555)), steps: []skillStep{
+		{name: "lock cannot be written", fixture: all(onlyClaude, skillReadOnly("state/skills", 0o555)), steps: []skillStep{
 			run("delete skills a --yes --json"),
 			change(skillReadOnly("state/skills", 0o755)),
 		}},
-		{name: "lock cannot be written in text", unixOnly: true, fixture: all(held, skillReadOnly("state/skills", 0o555)), steps: []skillStep{
+		{name: "lock cannot be written in text", fixture: all(held, skillReadOnly("state/skills", 0o555)), steps: []skillStep{
 			run("delete skills a --all-agents --yes"),
 			change(skillReadOnly("state/skills", 0o755)),
 		}},
@@ -258,31 +258,31 @@ func TestSkillRemovals(t *testing.T) {
 		{name: "prune lock broken project", fixture: all(held, inProjectDir, put("proj/skills-lock.json", broken)), steps: []skillStep{
 			run("prune-lock --all --yes --json"), run("prune-lock --all"), run("prune-lock -p --yes"),
 		}},
-		{name: "prune lock unreadable disk", unixOnly: true, fixture: all(held, skillReadOnly("home/.cursor/skills", 0o000)), steps: []skillStep{
+		{name: "prune lock unreadable disk", fixture: all(held, skillReadOnly("home/.cursor/skills", 0o000)), steps: []skillStep{
 			run("prune-lock --json"), run("prune-lock --yes --json"), run("delete skills b --yes --json"),
 			change(skillReadOnly("home/.cursor/skills", 0o755)),
 		}},
 		// The lock read after the files are already gone must still word the refusal.
-		{name: "prune lock unreadable lock", unixOnly: true, fixture: all(onlyClaude, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
+		{name: "prune lock unreadable lock", fixture: all(onlyClaude, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
 			run("prune-lock --json"), run("prune-lock --yes --json"), run("-v prune-lock --yes"),
 			run("delete skills a --json"), run("delete skills a --yes --json"),
 		}},
-		{name: "unreadable lock in text", unixOnly: true, fixture: all(onlyClaude, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
+		{name: "unreadable lock in text", fixture: all(onlyClaude, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
 			run("delete skills a --all-agents --yes"),
 		}},
-		{name: "unreadable lock with a list", unixOnly: true, fixture: all(held, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
+		{name: "unreadable lock with a list", fixture: all(held, skillReadOnly("state/skills/.skill-lock.json", 0o000)), steps: []skillStep{
 			run("-a claude,cursor delete skills a --yes --json"),
 		}},
 		{name: "lock is a directory", fixture: all(put("home/.aghub/a/SKILL.md", manifest("a")), link("home/.aghub/a", "home/.claude/skills/a"),
 			func(s *sandbox) { s.mkdir(s.at("state/skills/.skill-lock.json")) }), steps: []skillStep{
 			run("prune-lock --yes --json"), run("prune-lock --yes"), run("delete skills a --yes --json"),
 		}},
-		{name: "unreadable project lock", unixOnly: true, fixture: all(inProjectDir, put("proj/.aghub/a/SKILL.md", manifest("a")),
+		{name: "unreadable project lock", fixture: all(inProjectDir, put("proj/.aghub/a/SKILL.md", manifest("a")),
 			link("proj/.aghub/a", "proj/.claude/skills/a"), put("proj/skills-lock.json", `{"version":1,"skills":{}}`),
 			skillReadOnly("proj/skills-lock.json", 0o000)), steps: []skillStep{
 			run("-p prune-lock --yes --json"), run("-p delete skills a --yes --json"),
 		}},
-		{name: "prune lock cannot write the project", unixOnly: true, fixture: all(held, inProjectDir,
+		{name: "prune lock cannot write the project", fixture: all(held, inProjectDir,
 			put("proj/skills-lock.json", `{"version":1,"skills":{"gone":{"source":"o/r","sourceType":"github","computedHash":"y"}}}`),
 			skillReadOnly("proj", 0o555)), steps: []skillStep{
 			run("prune-lock --all --yes --json"),
@@ -366,7 +366,7 @@ func TestSkillMoves(t *testing.T) {
 			steps: reconcile(from + "--add cursor --remove claude")},
 		{name: "a copy fails", fixture: all(held, put("home/.gemini/skills/a/notes", "mine")), steps: reconcile(from + "--add gemini --remove cursor")},
 		{name: "unsupported target", fixture: alone, steps: reconcile(from + "--add zed --remove claude")},
-		{name: "move cannot take the master", unixOnly: true, fixture: all(held, skillReadOnly("home/.cursor/skills", 0o555)), steps: []skillStep{
+		{name: "move cannot take the master", fixture: all(held, skillReadOnly("home/.cursor/skills", 0o555)), steps: []skillStep{
 			run("reconcile skill " + from + "--remove claude,cursor --yes --json"),
 			change(skillReadOnly("home/.cursor/skills", 0o755)),
 		}},
@@ -382,10 +382,10 @@ func TestSkillMoves(t *testing.T) {
 		{name: "add two sharing a dir", fixture: alone, steps: reconcile(from + "--add codex,warp,amp")},
 		{name: "drop a private copy while adding", fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")),
 			steps: reconcile(from + "--add codex --remove claude")},
-		{name: "unreadable holder blocks the master", unixOnly: true, fixture: all(held, func(s *sandbox) { s.mkdir(s.at("home/.kiro/skills")) },
+		{name: "unreadable holder blocks the master", fixture: all(held, func(s *sandbox) { s.mkdir(s.at("home/.kiro/skills")) },
 			skillReadOnly("home/.kiro/skills", 0o000)), steps: append(append(reconcile(from+"--remove claude,cursor"),
 			reconcile(from+"--remove claude,cursor,kiro")...), reconcile(from+"--add codex --remove claude")...)},
-		{name: "link that cannot be unlinked", unixOnly: true, fixture: all(held, link("home/.aghub/a", "home/.kiro/skills/a"),
+		{name: "link that cannot be unlinked", fixture: all(held, link("home/.aghub/a", "home/.kiro/skills/a"),
 			skillReadOnly("home/.cursor/skills", 0o555)), steps: []skillStep{
 			run("reconcile skill " + from + "--remove claude,cursor,kiro --yes --json"),
 			run("reconcile skill " + from + "--remove claude,cursor,kiro --yes"),

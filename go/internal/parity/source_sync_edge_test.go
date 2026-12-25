@@ -1,12 +1,11 @@
 package parity
 
 import (
-	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // TestSourceSyncBrokenState compares the warnings of damaged aghub state.
@@ -68,7 +67,7 @@ func TestSourceSyncBrokenState(t *testing.T) {
 		"unreadable sibling folder":   skillReadOnly("home/.aghub/older", 0),
 		"unreadable store":            skillReadOnly("home/.aghub", 0),
 	} {
-		cases = append(cases, skillWriteCase{name: name, unixOnly: true, fixture: all(git, installed, deny), steps: []skillStep{
+		cases = append(cases, skillWriteCase{name: name, fixture: all(git, installed, deny), steps: []skillStep{
 			run("apply-update skills alpha -g --yes --json"),
 			run("apply-update skills --outdated -g --yes"),
 			run("apply-update skills --outdated -g --yes --json"),
@@ -96,9 +95,6 @@ func TestSourceSyncLeftovers(t *testing.T) {
 	if oracleBin == "" {
 		unavailable(t, "AGHUB_ORACLE is not set")
 	}
-	if runtime.GOOS == "windows" {
-		t.Skip("unix only")
-	}
 	rewrite := map[string]string{"https://fixture.invalid/": newUpstream(t).url}
 	for _, command := range []string{
 		"apply-update skills alpha -g --yes --json",
@@ -107,14 +103,8 @@ func TestSourceSyncLeftovers(t *testing.T) {
 	} {
 		t.Run(command, func(t *testing.T) {
 			base := tempBase(t)
-			t.Cleanup(func() {
-				filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
-					if err == nil && d.IsDir() {
-						os.Chmod(path, 0o755)
-					}
-					return nil
-				})
-			})
+			// The copy that cannot be deleted has moved since it was restricted.
+			t.Cleanup(func() { testhome.Unrestrict(base) })
 			one := func(name, bin string) (result, string) {
 				s := newSandbox(t, base, name)
 				gitSandbox(s, rewrite)
@@ -128,7 +118,9 @@ func TestSourceSyncLeftovers(t *testing.T) {
 				r := s.exec(bin, line(command)...)
 				clean := func(out string) string { return swapTemp.ReplaceAllString(s.normalize(out), "$1-PID-$2") }
 				r.stdout, r.stderr = clean(r.stdout), clean(r.stderr)
-				return r, clean(tree(s))
+				files := clean(tree(s))
+				s.wipe() // the next run shares the profile
+				return r, files
 			}
 			want, wantTree := one("o", oracleBin)
 			got, gotTree := one("g", goBin)

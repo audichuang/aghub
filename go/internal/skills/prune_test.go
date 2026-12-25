@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 const entry = `{"source":"o/r","sourceType":"github","sourceUrl":"u","skillFolderHash":"","computedHash":"h",` +
@@ -82,12 +83,11 @@ func TestPruneDiskSet(t *testing.T) {
 }
 
 func TestPruneAbortsOnAnUnreadableDir(t *testing.T) {
-	unixOnly(t)
 	home, lockPath := globalWorld(t)
 	before := content(t, lockPath)
 	dir := filepath.Join(home, ".cursor", "skills")
 	writeSkill(t, filepath.Join(dir, "x"), "x")
-	lockDir(t, dir, 0)
+	testhome.Restrict(t, dir, 0)
 	if got, err := Prune(model.WriteScope{}); err == nil || content(t, lockPath) != before {
 		t.Fatalf("the lock must stay: pruned %v, %v", got, err)
 	}

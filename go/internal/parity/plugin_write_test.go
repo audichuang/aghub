@@ -226,7 +226,7 @@ func TestPluginWrites(t *testing.T) {
 	for _, verb := range []string{"install", "enable", "disable"} {
 		scope := map[string]string{"install": " --scope user"}[verb]
 		named("linked settings", "plugin "+verb+" a@b", map[string][]reply{list: {installedAt("user")}, "plugin " + verb + " a@b" + scope: {touched}})
-		cases[len(cases)-1].linked, cases[len(cases)-1].unixOnly = true, true
+		cases[len(cases)-1].linked = true
 	}
 	for _, flags := range []string{"--keep-data", "--prune", "--keep-data --prune"} {
 		add("plugin uninstall a@b "+flags, nil)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 func TestCLIError(t *testing.T) {
@@ -33,7 +34,7 @@ func TestLenientSkipsBadEntries(t *testing.T) {
 }
 
 func TestPluginListSkipsBadEntry(t *testing.T) {
-	bin := installClaude(t, `[
+	bin := testhome.InstallClaude(t, `[
  {"id":"good@m","version":"1","scope":"user","enabled":true,"installPath":"/x","installedAt":"t","lastUpdated":"t"},
  {"id":"broken@m","scope":"user"}
 ]`)
@@ -178,7 +179,7 @@ func TestDecodeMarketplace(t *testing.T) {
 
 // One directory entry used to break the whole list.
 func TestMarketplaceListWithMixedSources(t *testing.T) {
-	installClaude(t, `[
+	testhome.InstallClaude(t, `[
 		{"name":"a","source":"github","repo":"o/r","installLocation":"/x/a"},
 		{"name":"b","source":"directory","path":"/p/b","installLocation":"/p/b"}
 	]`)
@@ -261,7 +262,7 @@ func TestDecodeAvailable(t *testing.T) {
 }
 
 func TestFullCatalog(t *testing.T) {
-	installClaude(t, `{
+	testhome.InstallClaude(t, `{
 		"installed": [],
 		"available": [
 			{

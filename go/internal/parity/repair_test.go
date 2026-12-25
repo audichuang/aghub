@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // The quarantine directory is named after the moment of the run, in the output
@@ -250,9 +250,7 @@ func TestRepairModes(t *testing.T) {
 		return []skillStep{
 			run("-p repair --yes --json"), run("-p repair --yes"),
 			change(func(s *sandbox) {
-				if err := os.Chmod(s.at(restore), 0o755); err != nil {
-					s.t.Fatal(err)
-				}
+				testhome.Restrict(s.t, s.at(restore), 0o755)
 			}),
 			run("-p repair --yes --json"),
 		}
@@ -307,11 +305,6 @@ func TestRepairModes(t *testing.T) {
 			git("init", "-q", "--separate-git-dir", s.at("bin/repo.git"))
 			git("add", "--", ".agents/skills/alpha/SKILL.md")
 		}), steps: previewAndCommit("-p")},
-	}
-	// The others take access away with mode bits.
-	portable := []string{"links inside a legacy skill", "relative chain", "git tracked source"}
-	for i := range cases {
-		cases[i].unixOnly = !slices.Contains(portable, cases[i].name)
 	}
 	repairCases(t, cases)
 }

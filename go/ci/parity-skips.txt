@@ -17,56 +17,7 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 #
 # TestInference's "no keyring" cases are not skips: they are only generated on
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
-windows internal/parity TestUnreadable # the fixtures take away unix file modes
-windows internal/parity TestUpdateSidecarReadOnly # the fixture takes away write permission on a folder
-windows internal/parity TestAgentsFileKeepsLinkAndMode # unix only: mode bits and symlinks
-windows internal/parity TestPluginWrites/plugin_install_a@b_linked_settings # making a symlink needs a privilege
-windows internal/parity TestPluginWrites/plugin_enable_a@b_linked_settings # making a symlink needs a privilege
-windows internal/parity TestPluginWrites/plugin_disable_a@b_linked_settings # making a symlink needs a privilege
-windows internal/parity TestAgentsFileReadOnlyTarget # unix only: mode bits
-windows internal/parity TestAgentsFileReadOnlyDataDir # unix only: mode bits
-windows internal/parity TestAgentsFileDanglingLink # unix only: symlinks and a read-only folder
 windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
-windows internal/plugins TestUpdateSettingsReadOnlyTarget # unix only: mode bits
-#
-# Reading is denied with mode bits, which Windows does not have.
-windows internal/parity TestSkillCases/unreadable_group_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_-g_describe_skills_alpha_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_-g_doctor_--verify-links_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_group_dir_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-g_describe_skills_alpha_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-g_doctor_--verify-links_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_manifest_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-g_describe_skills_alpha_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-g_doctor_--verify-links_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_master_store_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-g_describe_skills_alpha_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-g_doctor_--verify-links_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_skills_dir_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_0_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_0_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_0_-a_all_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_0_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_100_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_100_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_100_-a_all_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/claude.json_mode_100_skill-usage_-v # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_get_skills # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-g_describe_skills_alpha # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_-a_all_-g_get_skills_--json # mode bits cannot deny reading
-windows internal/parity TestSkillCases/unreadable_sub-agent_dir_skill-usage_-v # mode bits cannot deny reading
 #
 # Windows arguments are UTF-16, so none of them can hold a stray byte.
 windows internal/parity TestCases/not_UTF-8_0 # arguments are UTF-16
@@ -96,15 +47,9 @@ windows internal/keyring TestNativeRoundTrip # runs in the native keyring step
 windows internal/keyring TestNativeSharedWithRust # runs in the native keyring step
 darwin internal/keyring TestNativeSharedWithRustMacOS # runs in the native keyring step
 #
-#
-# Skill writes: a failure is provoked with mode bits on a folder or an unreadable
-# file. The only mode Windows keeps is the read-only attribute of a file.
-windows internal/parity TestSkillWrites/from_a_source_with_an_unreadable_file # mode bits cannot deny reading
-windows internal/parity TestSkillWrites/unwritable_skills_dir # the read-only attribute does not stop writes into a folder
-windows internal/parity TestSkillWrites/unwritable_store # the read-only attribute does not stop writes into a folder
-windows internal/parity TestSkillUpdates/read-only_folder,_writable_manifest # the read-only attribute does not stop writes into a folder
+# Skill writes. Where a case needs access taken away, testhome.Restrict uses an
+# ACL on Windows, so only these are left.
 windows internal/parity TestSkillUpdates/mode_is_kept # Windows keeps only the read-only attribute, which the read-only case covers
-windows internal/parity TestAgentToggles/unwritable_data_dir # the read-only attribute does not stop writes into a folder
 windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/nothing_fits # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no file size limit to fake a full disk with
@@ -112,53 +57,9 @@ windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no f
 windows internal/parity TestSkillWritesDiskFull/agents # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/update # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit to fake a full disk with
-#
-# repair: a failure is provoked with mode bits.
-windows internal/parity TestRepairModes/one_unreadable_skill # mode bits cannot deny access
-windows internal/parity TestRepairModes/unreadable_file_in_a_legacy_skill # mode bits cannot deny access
-windows internal/parity TestRepairModes/unreadable_fork # mode bits cannot deny access
-windows internal/parity TestRepairModes/unwritable_shared_slot # mode bits cannot deny access
-windows internal/parity TestRepairModes/unwritable_quarantine # mode bits cannot deny access
-windows internal/parity TestRepairModes/unwritable_compat_dir # mode bits cannot deny access
-windows internal/parity TestRepairModes/unreadable_compat_dir # mode bits cannot deny access
-#
-windows internal/parity TestSourceSync/unwritable_lock # mode bits cannot deny writing
-windows internal/parity TestSourceSync/unwritable_lock_rename # mode bits cannot deny writing
-windows internal/parity TestSourceSync/unwritable_master # mode bits cannot deny writing
-windows internal/parity TestSourceSyncBrokenState/unreadable_sibling_manifest # mode bits cannot deny reading
-windows internal/parity TestSourceSyncBrokenState/unreadable_own_manifest # mode bits cannot deny reading
-windows internal/parity TestSourceSyncBrokenState/unreadable_own_assets # mode bits cannot deny reading
-windows internal/parity TestSourceSyncBrokenState/unreadable_sibling_folder # mode bits cannot deny reading
-windows internal/parity TestSourceSyncBrokenState/unreadable_store # mode bits cannot deny reading
-windows internal/parity TestSourceSyncBrokenState/old_master_cannot_be_emptied # mode bits cannot deny writing
-windows internal/parity TestSourceSyncLeftovers # mode bits cannot deny writing
-windows internal/parity TestSkillRemovals/prune_lock_unreadable_lock # mode bits cannot deny reading
-windows internal/parity TestSkillRemovals/unreadable_lock_in_text # mode bits cannot deny reading
-windows internal/parity TestSkillRemovals/unreadable_lock_with_a_list # mode bits cannot deny reading
-windows internal/parity TestSkillRemovals/unreadable_project_lock # mode bits cannot deny reading
 windows internal/parity TestSkillWritesDiskFull/prune # no file size limit to fake a full disk with
-windows internal/parity TestSkillRemovals/unreadable_holder # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/master_cannot_go # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/master_cannot_go_from_a_list # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/master_cannot_go_in_text # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/link_cannot_go # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/master_half_readable # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/lock_cannot_be_written # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/lock_cannot_be_written_in_text # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/prune_lock_unreadable_disk # the fixture takes away unix file modes
-windows internal/parity TestSkillRemovals/prune_lock_cannot_write_the_project # the fixture takes away unix file modes
-windows internal/parity TestSkillMoves/move_cannot_take_the_master # the fixture takes away unix file modes
-windows internal/parity TestSkillMoves/unreadable_holder_blocks_the_master # the fixture takes away unix file modes
-windows internal/parity TestSkillMoves/link_that_cannot_be_unlinked # the fixture takes away unix file modes
 #
 # Unit tests of the skill removal, transfer and reconcile.
-windows internal/skills TestPruneAbortsOnAnInaccessibleDir # mode bits do not exist on Windows
-windows internal/skills TestPruneAbortsOnAnUnreadableDir # mode bits do not exist on Windows
-windows internal/skills TestPlannedPartial # mode bits do not exist on Windows
-windows internal/skills TestRemoveAtReportsAFailedDelete # mode bits do not exist on Windows
-windows internal/skills TestExecuteRemovalContinuesAfterAFailure # mode bits do not exist on Windows
-windows internal/skills TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected # a junction cannot point through a file
-windows internal/skills TestPlannedKeptSharedMaster # a path through a file is only "not found" there, see parity "holder link through a file"
-windows internal/cli TestReconcileSkillRefusesAPluginOwnedRemoval # the fake claude is a shell script
-windows internal/cli TestReconcileSkillFailedMasterDeleteCreditsNoSibling # mode bits do not exist on Windows
-windows internal/cli TestReconcileSkillGoneSource/a_link_that_cannot_be_unlinked_keeps_the_Master # mode bits do not exist on Windows
+windows internal/skills TestPruneAbortsOnAnInaccessibleDir # a path through a file is only "not found" there, see parity "a holder's link through a file"
+windows internal/skills TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected # a path through a file is only "not found" there, see parity "a holder's link through a file"
+windows internal/skills TestPlannedKeptSharedMaster # a path through a file is only "not found" there, see parity "a holder's link through a file"

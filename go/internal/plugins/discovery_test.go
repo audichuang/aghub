@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 func TestDisplayAuthorAndURL(t *testing.T) {
@@ -196,7 +197,7 @@ func TestNewRegistry(t *testing.T) {
 		`{"catalog":{"plugins":{"ui-fixture@ui-test-market":{"unique_installs":7}}}}`)
 	writeFile(t, filepath.Join(pluginsDir, "install-counts-cache.json"),
 		`{"counts":[{"plugin":"ui-fixture@ui-test-market","unique_installs":1},{"plugin":"only@local","unique_installs":3}]}`)
-	installClaude(t, `[{"id":"ui-fixture@ui-test-market","version":"2","scope":"user","enabled":true,"installPath":"/x"},
+	testhome.InstallClaude(t, `[{"id":"ui-fixture@ui-test-market","version":"2","scope":"user","enabled":true,"installPath":"/x"},
 		{"id":"only@local","version":"","scope":"user","enabled":false,"installPath":"/y"}]`)
 	r, err := NewRegistry(DefaultDiscoveryConfig(), output.Log{})
 	if err != nil {

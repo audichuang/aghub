@@ -1,11 +1,12 @@
 package parity
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // Rust renames agents.json.tmp over agents.json, so a symlinked file becomes a
@@ -14,9 +15,6 @@ import (
 // A dangling link into a folder that exists is written through and stays, where
 // Rust replaces it. One that leads nowhere writable is replaced, as in Rust.
 func TestAgentsFileDanglingLink(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("unix only: symlinks")
-	}
 	for _, c := range []struct {
 		name, target string
 		kept         bool
@@ -26,9 +24,6 @@ func TestAgentsFileDanglingLink(t *testing.T) {
 		{"folder read only", "ro/agents.json", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if c.name == "folder read only" && os.Getuid() == 0 {
-				t.Skip("root ignores file modes")
-			}
 			base := tempBase(t)
 			one := func(name, bin string) (result, os.FileMode, string) {
 				s := newSandbox(t, base, name)
@@ -38,10 +33,7 @@ func TestAgentsFileDanglingLink(t *testing.T) {
 					s.write(filepath.Join(s.Root, dir, "keep"), "")
 				}
 				ro := filepath.Join(s.Root, "ro")
-				if err := os.Chmod(ro, 0o500); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { os.Chmod(ro, 0o700) })
+				testhome.Restrict(t, ro, 0o500)
 				s.symlink(target, path)
 				r := s.exec(bin, line("agents disable claude")...)
 				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
@@ -73,9 +65,6 @@ func TestAgentsFileDanglingLink(t *testing.T) {
 // A read-only target is no obstacle to Rust, which replaces the link. The Go
 // build replaces the target, or like Rust the link when it can not; the mode stays.
 func TestAgentsFileReadOnlyTarget(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		t.Skip("unix only: mode bits, which root ignores")
-	}
 	for name, dirMode := range map[string]os.FileMode{"file": 0o700, "file and folder": 0o500} {
 		t.Run(name, func(t *testing.T) {
 			base := tempBase(t)
@@ -84,10 +73,8 @@ func TestAgentsFileReadOnlyTarget(t *testing.T) {
 				path, file := filepath.Join(s.Vars["AGHUB_DATA_DIR"], "agents.json"), filepath.Join(s.Root, "dotfiles", "a.json")
 				s.write(file, `{"enabled":["claude","codex"]}`)
 				s.symlink("../dotfiles/a.json", path)
-				if err := errors.Join(os.Chmod(file, 0o400), os.Chmod(filepath.Dir(file), dirMode)); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { os.Chmod(filepath.Dir(file), 0o700) })
+				testhome.Restrict(t, file, 0o400)
+				testhome.Restrict(t, filepath.Dir(file), dirMode)
 				r = s.exec(bin, line("agents disable codex")...)
 				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
 				linkInfo, err := os.Lstat(path)
@@ -109,7 +96,7 @@ func TestAgentsFileReadOnlyTarget(t *testing.T) {
 			if got != want || got.code != 0 || text != rustText {
 				t.Errorf("got %+v %q\nwant %+v %q", got, text, want, rustText)
 			}
-			if kept := dirMode == 0o700; !rustLink.IsRegular() || kept != (link&os.ModeSymlink != 0) || !kept && link != 0o400 || target != 0o400 {
+			if kept := dirMode == 0o700; !rustLink.IsRegular() || kept != (link&os.ModeSymlink != 0) || !kept && link&0o222 != 0 || target&0o222 != 0 {
 				t.Errorf("modes: go %v and %v, rust %v", link, target, rustLink)
 			}
 		})
@@ -118,9 +105,6 @@ func TestAgentsFileReadOnlyTarget(t *testing.T) {
 
 // Rust needs to write its temporary file beside agents.json, link or not.
 func TestAgentsFileReadOnlyDataDir(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		t.Skip("unix only: mode bits, which root ignores")
-	}
 	const old = `{"enabled":["claude","codex"]}`
 	for _, args := range []string{"agents disable codex", "agents enable cursor", "agents disable all --json"} {
 		t.Run(args, func(t *testing.T) {
@@ -130,10 +114,7 @@ func TestAgentsFileReadOnlyDataDir(t *testing.T) {
 				dir, file := s.Vars["AGHUB_DATA_DIR"], filepath.Join(s.Root, "dotfiles", "a.json")
 				s.write(file, old)
 				s.symlink("../dotfiles/a.json", filepath.Join(dir, "agents.json"))
-				if err := os.Chmod(dir, 0o555); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { os.Chmod(dir, 0o755) })
+				testhome.Restrict(t, dir, 0o555)
 				r := s.exec(bin, line(args)...)
 				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
 				if text, err := os.ReadFile(file); err != nil || string(text) != old {
@@ -149,10 +130,15 @@ func TestAgentsFileReadOnlyDataDir(t *testing.T) {
 	}
 }
 
-func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
+// kept is what an OS keeps of a file mode: Windows only the read-only bit.
+func kept(mode os.FileMode) os.FileMode {
 	if runtime.GOOS == "windows" {
-		t.Skip("unix only: mode bits and symlinks")
+		return mode & 0o200
 	}
+	return mode
+}
+
+func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 	const old = `{"enabled":["claude"]}`
 	for name, mode := range map[string]os.FileMode{"symlinked": 0o600, "private": 0o600, "read only": 0o444} {
 		t.Run(name, func(t *testing.T) {
@@ -189,13 +175,13 @@ func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 			if got != want || got.code != 0 {
 				t.Errorf("got %+v\nwant %+v", got, want)
 			}
-			if !rustInfo.Mode().IsRegular() || rustInfo.Mode() == mode || linked != (rustFile == old) {
+			if !rustInfo.Mode().IsRegular() || runtime.GOOS != "windows" && rustInfo.Mode() == mode || linked != (rustFile == old) {
 				t.Errorf("the oracle no longer resets the file: %v %s", rustInfo.Mode(), rustFile)
 			}
 			if linked != (info.Mode()&os.ModeSymlink != 0) || file == old {
 				t.Errorf("go: %v %s", info.Mode(), file)
 			}
-			if target, err := os.Stat(filepath.Join(base, "g", "app", "agents.json")); err != nil || target.Mode() != mode {
+			if target, err := os.Stat(filepath.Join(base, "g", "app", "agents.json")); err != nil || kept(target.Mode()) != kept(mode) {
 				t.Errorf("go: mode %v %v", target, err)
 			}
 		})

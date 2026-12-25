@@ -1,19 +1,14 @@
 package plugins
 
 import (
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/testhome"
 )
-
-// fakeClaude, when set, makes this test binary run as claude and print it.
-const fakeClaude = "AGHUB_TEST_CLAUDE_STDOUT"
 
 var gitBin string // found before PATH is emptied
 
@@ -33,10 +28,6 @@ var testGit = SystemGit{Resolve: func(reference string) (Remote, bool) {
 }}
 
 func TestMain(m *testing.M) {
-	if out, ok := os.LookupEnv(fakeClaude); ok && strings.HasPrefix(filepath.Base(os.Args[0]), "claude") {
-		os.Stdout.WriteString(out)
-		os.Exit(0)
-	}
 	// Nothing here may reach the real home or the real claude.
 	gitBin, _ = exec.LookPath("git")
 	testhome.Main(m, func(home string) {
@@ -44,40 +35,6 @@ func TestMain(m *testing.M) {
 		os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 		os.Setenv("PATH", home)
 	})
-}
-
-// installClaude puts a claude that prints stdout first on PATH.
-func installClaude(t *testing.T, stdout string) string {
-	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "claude")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	if os.Link(self, bin) != nil {
-		in, err := os.Open(self)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer in.Close()
-		out, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY, 0o755)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(out, in); err != nil {
-			t.Fatal(err)
-		}
-		if err := out.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", dir)
-	t.Setenv(fakeClaude, stdout)
-	return bin
 }
 
 func setHome(t *testing.T) string {

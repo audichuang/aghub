@@ -199,7 +199,10 @@ func realProfile(t *testing.T) (string, func()) {
 	}
 	wipe := func() {
 		for _, path := range leftovers() {
-			os.RemoveAll(path)
+			if os.RemoveAll(path) != nil { // what testhome.Restrict denied
+				testhome.Unrestrict(path)
+				os.RemoveAll(path)
+			}
 		}
 	}
 	t.Cleanup(wipe)

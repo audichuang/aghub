@@ -6,6 +6,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -61,7 +62,9 @@ func TestDiskNames(t *testing.T) {
 
 // A directory that cannot be proven empty stops the prune.
 func TestPruneAbortsOnAnInaccessibleDir(t *testing.T) {
-	unixOnly(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("a path through a file is only \"not found\" on Windows")
+	}
 	home, lockPath := globalWorld(t)
 	before := content(t, lockPath)
 	write(t, filepath.Join(home, ".cursor"), "not a directory")

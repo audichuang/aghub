@@ -2,11 +2,11 @@ package parity
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // files writes fixtures: keys starting with "~/" go under HOME, the rest under
@@ -244,10 +244,7 @@ func TestResources(t *testing.T) {
 
 // Permission failures need unix modes.
 func TestUnreadable(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("unix permissions")
-	}
-	// deny removes every permission and gives it back, so cleanup can delete.
+	// deny removes every permission.
 	deny := func(path, content string) func(*sandbox) {
 		return func(s *sandbox) {
 			full := filepath.Join(s.Home, path)
@@ -256,10 +253,7 @@ func TestUnreadable(t *testing.T) {
 			} else {
 				s.write(full, content)
 			}
-			if err := os.Chmod(full, 0); err != nil {
-				s.t.Fatal(err)
-			}
-			s.t.Cleanup(func() { os.Chmod(full, 0o755) })
+			testhome.Restrict(s.t, full, 0)
 		}
 	}
 	fixtures := map[string]func(*sandbox){

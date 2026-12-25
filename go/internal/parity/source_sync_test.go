@@ -160,15 +160,15 @@ func TestSourceSync(t *testing.T) {
 			run("source accept-rename older beta -g --yes"),
 		}},
 		// The write after the swap fails: everything goes back.
-		{name: "unwritable lock", unixOnly: true, fixture: with(behind, skillReadOnly("state/skills", 0o500)), steps: []skillStep{
+		{name: "unwritable lock", fixture: with(behind, skillReadOnly("state/skills", 0o500)), steps: []skillStep{
 			run("source sync o/r -g --update --yes --json"),
 			run("apply-update skills alpha -g --yes --json"),
 			run("source sync o/r -g --install-missing --yes --json"),
 		}},
-		{name: "unwritable lock rename", unixOnly: true, fixture: with(renamed, skillReadOnly("state/skills", 0o500)), steps: []skillStep{
+		{name: "unwritable lock rename", fixture: with(renamed, skillReadOnly("state/skills", 0o500)), steps: []skillStep{
 			run("source accept-rename older newer -g --yes --json"),
 		}},
-		{name: "unwritable master", unixOnly: true, fixture: with(behind, func(s *sandbox) {
+		{name: "unwritable master", fixture: with(behind, func(s *sandbox) {
 			path := filepath.Join(s.Home, ".aghub")
 			if err := os.Chmod(path, 0o500); err != nil {
 				s.t.Fatal(err)

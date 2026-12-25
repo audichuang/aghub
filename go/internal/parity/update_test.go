@@ -20,6 +20,7 @@ import (
 
 	aghubskill "github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // The oracle has no test hook, but both binaries honour git's
@@ -581,19 +582,13 @@ func TestUpdateOffline(t *testing.T) {
 
 // TestUpdateSidecarReadOnly: the error names the temp file it could not create.
 func TestUpdateSidecarReadOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("unix permissions")
-	}
 	if oracleBin == "" {
 		unavailable(t, "AGHUB_ORACLE is not set")
 	}
 	readOnly := func(s *sandbox) {
 		dir := filepath.Join(s.Project, "ro")
 		s.mkdir(dir)
-		if err := os.Chmod(dir, 0o500); err != nil {
-			s.t.Fatal(err)
-		}
-		s.t.Cleanup(func() { os.Chmod(dir, 0o700) })
+		testhome.Restrict(s.t, dir, 0o500)
 		s.Dir = s.Project
 	}
 	for _, args := range []string{"check skills --write-result=ro/out.json", "check skills --write-result=ro/../ro/out.json --json"} {
