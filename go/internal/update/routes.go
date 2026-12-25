@@ -5,6 +5,7 @@ package update
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
