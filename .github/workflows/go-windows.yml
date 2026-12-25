@@ -96,10 +96,10 @@ jobs:
               if: matrix.env != 'windows-11-arm'
               shell: pwsh
               run: ./go/ci/windows-defender.ps1
-            # With the Go toolchain scanned as well the arm64 runner stops
-            # answering until the job times out (3 of 4 probe machines). With
-            # only the toolchain excluded everything the tests run and write is
-            # scanned.
+            # Real-time protection over everything the tests run and write, the
+            # toolchain excluded and the other protections as the image has
+            # them: with more than that the arm64 runner stops answering until
+            # the job times out.
             - name: Defender on, the Go toolchain excluded
               if: matrix.env == 'windows-11-arm'
               shell: pwsh

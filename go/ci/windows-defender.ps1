@@ -1,7 +1,11 @@
 # Turns Microsoft Defender back on, as on a user's machine: the runner images
 # switch real-time protection off and exclude C:\ and D:\. Fails unless a test
-# virus file is then actually blocked. -Keep lists folders to leave excluded (the
-# arm64 image stops answering when its Go toolchain is scanned too).
+# virus file is then actually blocked.
+#
+# -Keep lists folders to leave excluded, and then only real-time protection is
+# switched: the arm64 image stops answering once its Go toolchain is scanned, or
+# the other protections are switched on, and the tests are still running when the
+# job times out.
 param([string[]]$Keep = @())
 $ErrorActionPreference = 'Stop'
 if ($Keep) { Add-MpPreference -ExclusionPath $Keep }
@@ -10,11 +14,14 @@ foreach ($name in 'ExclusionPath', 'ExclusionProcess', 'ExclusionExtension') {
     $drop = @($p.$name | Where-Object { $_ -and $_ -notin $Keep })
     if ($drop) { $remove = @{ $name = $drop }; Remove-MpPreference @remove }
 }
-Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false `
-    -DisableIOAVProtection $false -DisableScriptScanning $false -DisableArchiveScanning $false
+Set-MpPreference -DisableRealtimeMonitoring $false
+if (-not $Keep) {
+    Set-MpPreference -DisableBehaviorMonitoring $false -DisableIOAVProtection $false `
+        -DisableScriptScanning $false -DisableArchiveScanning $false
+}
 Start-Sleep 5
 $status = Get-MpComputerStatus
-$status | Format-List AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, AntivirusSignatureLastUpdated
+$status | Format-List AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IoavProtectionEnabled, AntivirusSignatureLastUpdated
 "exclusions: $((Get-MpPreference).ExclusionPath -join ', ')"
 
 # The EICAR test string, in two halves so that this file is not flagged.
