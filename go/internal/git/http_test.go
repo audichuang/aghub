@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const testToken = "s3cr3t-tok:@/%x"
@@ -218,6 +219,24 @@ func TestCredentialFill(t *testing.T) {
 	}
 	if _, ok := CredentialFillPassword("https://h/\nhost=evil"); ok {
 		t.Error("control characters")
+	}
+}
+
+// A helper that hangs, with a child holding the pipes, is given up on and then
+// not asked again.
+func TestCredentialFillGivesUp(t *testing.T) {
+	old := HelperTimeout
+	t.Cleanup(func() { HelperTimeout = old; helpersHung.Store(nil) })
+	helperConfig(t, "sleep 60")
+	HelperTimeout = time.Second
+	start := time.Now()
+	for range 3 {
+		if _, ok := CredentialFillPassword("https://example.test/o/r.git"); ok {
+			t.Error("a password from a hung helper")
+		}
+	}
+	if took := time.Since(start); took > PipeWait {
+		t.Error(took)
 	}
 }
 

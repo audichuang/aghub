@@ -243,7 +243,8 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 	refresh := func(name string, markets map[string]market, why error) {
 		got, err := in.viaZip(cli, Request{Op: OpRefresh, Target: name, Args: []string{name}, Scope: ScopeGlobal}, name, markets, why)
 		out.Notes = append(out.Notes, got.Notes...)
-		if err != nil && first == nil {
+		// errNotHere: no copy can stand in for it, so claude's answer counts.
+		if err != nil && !errors.Is(err, errNotHere) && first == nil {
 			first = err
 		}
 	}
