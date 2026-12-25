@@ -21,12 +21,12 @@ func TestRetries(t *testing.T) {
 		reach func(pagetest.Page)
 		after string // shown once it is read
 	}{
-		"agents": {func(e *page.Env) { skillimport.CreatePanel(e, skillimport.CreateOptions{}) }, "agents", func(pagetest.Page) {}, "Cursor"},
+		"agents": {func(e *page.Env) { skillimport.CreatePanel(e, skillimport.CreateOptions{}) }, "agents", func(pagetest.Page) {}, "Gemini CLI"},
 		"coverage": {gitPanel(new(int)), "skills/coverage", func(p pagetest.Page) {
 			fill(t, p, "倉庫網址", repoURL)
 			click(t, p, "掃描")
 			wait(t, p, "the scan", func() bool { return p.HasText("release-checklist") })
-		}, "Cursor + OpenCode"},
+		}, "Gemini CLI + OpenCode"},
 		"credentials": {syncDialog(&shown), "credentials", func(p pagetest.Page) { click(t, p, "私有倉庫？") }, "憑證"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestGitImportCardClick(t *testing.T) {
 	wait(t, p, "the scan", func() bool { return p.HasText("release-checklist") })
 	click(t, p, "取消全選", "Fill PDF forms from a JSON file.", "安裝已選")
 	wait(t, p, "the install", func() bool { return len(rec.sent("POST", "skills/git/install")) == 1 })
-	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools-extra"],"agents":["claude","codex","cursor","opencode"],"scope":"global","project_root":null}`)
+	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools-extra"],"agents":["claude","codex","gemini","opencode","pi","acme-internal"],"scope":"global","project_root":null}`)
 }
 
 func TestSyncDialogNewToken(t *testing.T) {
@@ -94,5 +94,5 @@ func TestSyncDialogNewToken(t *testing.T) {
 	click(t, p, "掃描")
 	wait(t, p, "the scan", func() bool { return len(rec.sent("POST", "skills/git/scan")) == 1 })
 	// The new credential is the one picked.
-	same(t, body(rec.sent("POST", "skills/git/scan")[0]), `{"url":"https://github.com/acme/agent-skills","credential_id":"c3","branch":null,"session_id":null}`)
+	same(t, body(rec.sent("POST", "skills/git/scan")[0]), `{"url":"https://github.com/acme/agent-skills","credential_id":"cred-new","branch":null,"session_id":null}`)
 }

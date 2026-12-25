@@ -218,7 +218,7 @@ func TestSourceBinding(t *testing.T) {
 	wait(t, p, "the binding", func() bool { return p.HasText("憑證已綁定到來源") })
 	// The host of the source is offered as the name.
 	same(t, body(rec.sent("POST", "credentials")[0]), `{"name":"github.com","token":"ghp_topsecret123"}`)
-	same(t, body(rec.sent("PUT", "credentials/source-bindings")[0]), `{"source":"https://github.com/acme/agent-skills","credentialId":"c3"}`)
+	same(t, body(rec.sent("PUT", "credentials/source-bindings")[0]), `{"source":"https://github.com/acme/agent-skills","credentialId":"cred-new"}`)
 	hides(t, p, "將憑證綁定到來源")
 }
 
@@ -248,10 +248,10 @@ func TestSourceInstall(t *testing.T) {
 	if n := len(rec.sent("POST", "skills/git/scan")); n != 0 {
 		t.Fatalf("installed without an agent: %d scans", n)
 	}
-	click(t, p, "Claude Code", "Cursor / OpenCode", "確認安裝")
+	click(t, p, "Claude Code", "Gemini CLI / OpenCode", "確認安裝")
 	wait(t, p, "the install", func() bool { return p.HasText("codex") })
 	same(t, body(rec.sent("POST", "skills/git/scan")[0]), `{"url":"https://github.com/acme/agent-skills","credential_id":null,"branch":"main","session_id":null}`)
-	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools-extra","skills/繁體中文技術寫作指引"],"agents":["claude","cursor","opencode"],"scope":"global","project_root":null}`)
+	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools-extra","skills/繁體中文技術寫作指引"],"agents":["claude","gemini","opencode"],"scope":"global","project_root":null}`)
 	shows(t, p, "有 1 個安裝目標失敗。", "pdf-tools-extra (codex): already exists")
 }
 

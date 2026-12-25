@@ -50,7 +50,7 @@ func init() {
 
 	for i, name := range []string{"resources", "search", "add", "detail", "bulk"} {
 		scenes = append(scenes, scene{
-			name: "onboarding-tour-project-" + name, at: "/skills", stub: stub.Options{Page: "project"},
+			name: "onboarding-tour-project-" + name, at: "/skills", stub: stub.Options{},
 			prefs: func(prefs *store.Store) error {
 				_, err := prefs.AddProject(logic.LocalConnectionID, "demo-app", "/Users/demo/demo-app")
 				return err

@@ -24,7 +24,7 @@ import (
 // skillsshAnswering stands behind the stub and answers where answer says so: a
 // write held for ever (status 0), or what the recordings do not have.
 func skillsshAnswering(answer func(*http.Request) (status int, body string, ok bool)) stub.Options {
-	recorded := stub.New(stub.Options{Page: "skillssh"})
+	recorded := stub.New(stub.Options{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		status, body, ok := answer(r)
 		switch {

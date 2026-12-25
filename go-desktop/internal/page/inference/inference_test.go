@@ -304,7 +304,7 @@ func TestListFailure(t *testing.T) {
 	if s.HasText(tr("noInferenceProviders")) {
 		t.Errorf("a failure shows as empty: %q", s.Texts())
 	}
-	s.Stub.Set(stub.Options{Page: "inference"})
+	s.Stub.Set(stub.Options{})
 	s.press(tr("retry"))
 	s.shows("sk-pro**************************Qx9f")
 	s.gone(tr("errorBoundaryTitle"))
@@ -583,7 +583,7 @@ func TestAgentPanelFailure(t *testing.T) {
 				t.Errorf("%s: a failure shows as %s: %q", agent, key, s.Texts())
 			}
 		}
-		s.Stub.Set(stub.Options{Page: "inference"})
+		s.Stub.Set(stub.Options{})
 		s.press(tr("retry"))
 		s.gone(tr("errorBoundaryTitle"))
 	}

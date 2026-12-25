@@ -249,7 +249,7 @@ func TestErrorAndRetry(t *testing.T) {
 	s.shows(t9n.T("errorBoundaryTitle"))
 	s.click(t9n.T("errorBoundaryDetailsToggle"))
 	s.shows("500 Internal Server Error")
-	s.Stub.Set(stub.Options{Page: "subagents"})
+	s.Stub.Set(stub.Options{})
 	s.press(t9n.T("retry"))
 	s.shows("test-writer")
 

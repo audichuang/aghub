@@ -42,7 +42,7 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		stub.New(stub.Options{Page: "mcp"}).ServeHTTP(w, r)
+		stub.New(stub.Options{}).ServeHTTP(w, r)
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
@@ -286,7 +286,7 @@ func TestStates(t *testing.T) {
 	}
 	failing.click(failing.tr("errorBoundaryDetailsToggle"))
 	failing.has("status code 500")
-	failing.Stub.Set(stub.Options{Page: "mcp"})
+	failing.Stub.Set(stub.Options{})
 	failing.click(failing.tr("retry"))
 	failing.Settle(t)
 	failing.has("filesystem")
@@ -691,7 +691,7 @@ func TestBulk(t *testing.T) {
 	h.click(h.tr("multiSelect"))
 	h.click("github")
 	h.click("filesystem")
-	h.has("2/6")
+	h.has("2/8")
 
 	h.click(h.tr("manageAgents"))
 	h.has(h.tr("bulkManageMcpAgentsHint", "count", 2), "2/2", "1/2")
@@ -742,7 +742,7 @@ func TestBulk(t *testing.T) {
 		"DELETE agents/codex/mcps/github-mcp?agents=codex%2Cclaude&confirm=true&scope=global")
 	b.script(nil)
 	h.button(h.tr("deleteSelected"))
-	h.until("the bar to close", func() bool { return !h.HasText("2/6") })
+	h.until("the bar to close", func() bool { return !h.HasText("2/8") })
 	if len(b.sent()) != 3 {
 		t.Errorf("sent %q", b.sent())
 	}

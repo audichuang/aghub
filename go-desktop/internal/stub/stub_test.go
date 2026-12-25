@@ -31,27 +31,22 @@ func TestPageRoute(t *testing.T) {
 	}
 }
 
-// A page may record a route its own way, a built-in one too, which Fail and
-// Delay then reach; every other page gets the owner's. The fixtures stand for
-// pages "disabled" and "usage".
-func TestPagesShareARoute(t *testing.T) {
-	serve("GET test/shared", "disabled")
-	override("GET test/shared", "usage")
-	override("GET agents", "usage")
-	for name, twice := range map[string]func(){
-		"a second owner":      func() { serve("GET test/shared", "usage") },
-		"a built-in's second": func() { serve("GET agents", "usage") },
-		"a second override":   func() { override("GET agents", "usage") },
-	} {
+// A route has one owner, whichever file records it.
+func TestSecondOwnerPanics(t *testing.T) {
+	for _, pattern := range []string{"GET agents", "POST skills/git/scan", "GET credentials", "GET agents/all/mcps"} {
 		func() {
 			defer func() {
 				if recover() == nil {
-					t.Errorf("%s was recorded without a word", name)
+					t.Errorf("%s was recorded twice without a word", pattern)
 				}
 			}()
-			twice()
+			serve(pattern, "usage")
 		}()
 	}
+}
+
+// Page says what Fail and Delay reach, and changes no answer.
+func TestPageChangesNoAnswer(t *testing.T) {
 	s := New(Options{})
 	get := func(o Options, path string) (int, string) {
 		s.Set(o)
@@ -59,31 +54,47 @@ func TestPagesShareARoute(t *testing.T) {
 		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/"+path, nil))
 		return w.Code, w.Body.String()
 	}
-	fixture := func(name string) string {
-		b, err := fixtures.ReadFile("fixtures/" + name + ".json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
+	pages, err := fixtures.ReadDir("fixtures")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range []struct{ page, path, want string }{
-		{"disabled", "test/shared", "disabled"},
-		{"usage", "test/shared", "usage"},
-		{"", "test/shared", "disabled"},
-		{"usage", "agents", "usage"},
-		{"disabled", "agents", "agents"},
-	} {
-		if _, body := get(Options{Page: c.page}, c.path); body != fixture(c.want) {
-			t.Errorf("page %q, %s: not %s.json: %.60s", c.page, c.path, c.want, body)
+	for _, path := range []string{"agents", "agents/availability", "agents/disabled", "agents/all/skills", "agents/all/mcps", "skills/coverage", "credentials", "integrations/code-editors"} {
+		_, want := get(Options{}, path)
+		for _, page := range pages {
+			if _, got := get(Options{Page: page.Name()}, path); page.IsDir() && got != want {
+				t.Errorf("%s answers page %s otherwise", path, page.Name())
+			}
 		}
 	}
-	if code, _ := get(Options{Page: "usage", Fail: true}, "test/shared"); code != http.StatusInternalServerError {
+	if code, _ := get(Options{Page: "settings", Fail: true}, "credentials"); code != http.StatusInternalServerError {
 		t.Errorf("Fail on a page's route = %d", code)
 	}
+	if code, _ := get(Options{Page: "mcp", Fail: true}, "credentials"); code != http.StatusOK {
+		t.Errorf("Fail on another page's route = %d", code)
+	}
 	start := time.Now()
-	get(Options{Page: "usage", Delay: 50 * time.Millisecond}, "test/shared")
+	get(Options{Page: "settings", Delay: 50 * time.Millisecond}, "credentials")
 	if time.Since(start) < 50*time.Millisecond {
 		t.Error("Delay did not hold a page's route back")
+	}
+}
+
+// Repositories and sessions are told apart by what the request says.
+func TestAnswersFollowTheRequest(t *testing.T) {
+	for _, c := range []struct{ method, path, body, want string }{
+		{"POST", "skills/git/scan", `{"url":"https://github.com/acme/agent-skills"}`, "session-1"},
+		{"POST", "skills/git/scan", `{"url":"https://github.com/anthropics/skills"}`, "scan-1"},
+		{"POST", "skills/git/install", `{"session_id":"session-1"}`, "release-checklist"},
+		{"POST", "skills/git/install", `{"session_id":"scan-1"}`, "docx"},
+		{"POST", "skills/apply-updates", `{"source":"https://github.com/acme/agent-skills"}`, "pdf-tools"},
+		{"POST", "skills/install", `{"source":"anthropics/skills"}`, `"success": true,`},
+		{"POST", "skills/install", `{"source":"github/anthropics/skills"}`, "could not resolve host"},
+	} {
+		w := httptest.NewRecorder()
+		New(Options{}).ServeHTTP(w, httptest.NewRequest(c.method, "/api/v1/"+c.path, strings.NewReader(c.body)))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), c.want) {
+			t.Errorf("%s %s: %d %.90s, want %s", c.path, c.body, w.Code, w.Body.String(), c.want)
+		}
 	}
 }
 

@@ -4,11 +4,6 @@ package stub
 // routes/credentials.rs and routes/integrations.rs. The answers to the writes
 // do not change what a later read returns.
 func init() {
-	override("GET agents", "settings/agents")
-	override("GET agents/availability", "settings/availability")
-	override("GET agents/disabled", "settings/disabled")
 	serve("PUT agents/disabled", "settings/disabled")
-	override("GET credentials", "settings/credentials")
 	serve("DELETE credentials/{id}", "skills/credential-created")
-	override("GET integrations/code-editors", "settings/code-editors")
 }

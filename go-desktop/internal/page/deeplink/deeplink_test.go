@@ -78,7 +78,7 @@ func open(t *testing.T, links ...string) *harness {
 		}
 		Deliver(*intent)
 	}
-	h := &harness{b: &writes{inner: stub.New(stub.Options{Page: "deeplink"})}}
+	h := &harness{b: &writes{inner: stub.New(stub.Options{})}}
 	server := httptest.NewServer(h.b)
 	t.Cleanup(server.Close)
 	view := func(e *page.Env, _ *ui.Route) {

@@ -1,7 +1,7 @@
 package stub
 
 func init() {
-	serve("GET agents/all/mcps", "mcp/list")
+	serve("GET agents/all/mcps", "mcp/list", inProject("project/mcps"))
 	serve("POST mcps/batch", "mcp/batch")
 }
 

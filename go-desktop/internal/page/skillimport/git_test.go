@@ -46,16 +46,16 @@ func TestGitImportFlow(t *testing.T) {
 	same(t, body(scans[0]), `{"url":"https://github.com/acme/agent-skills","credential_id":null,"branch":null,"session_id":null}`)
 	shows(t, p, "繁體中文技術寫作指引", "奧迪", "v0.3.0",
 		// pdf-tools is installed for two agents as plain copies.
-		"/Users/demo/.claude/skills/pdf-tools/SKILL.md", "Cursor + OpenCode")
+		"/Users/demo/.claude/skills/pdf-tools/SKILL.md", "Gemini CLI + OpenCode")
 
 	click(t, p, "取消全選")
 	click(t, p, "release-checklist")
 	// Unchecking one agent of a shared directory takes the other with it.
-	click(t, p, "Cursor")
+	click(t, p, "Gemini CLI")
 	click(t, p, "安裝已選")
 	wait(t, p, "the results", func() bool { return p.HasText("再次匯入") })
 	installs := rec.sent("POST", "skills/git/install")
-	same(t, body(installs[0]), `{"session_id":"session-1","skill_paths":["skills/release-checklist"],"agents":["claude","codex"],"scope":"global","project_root":null}`)
+	same(t, body(installs[0]), `{"session_id":"session-1","skill_paths":["skills/release-checklist"],"agents":["claude","codex","pi","acme-internal"],"scope":"global","project_root":null}`)
 	shows(t, p, "3 已安裝, 1 失敗", "codex: a skill named release-checklist already exists")
 
 	click(t, p, "再次匯入")
@@ -95,7 +95,7 @@ func TestGitImportRowClicks(t *testing.T) {
 	p.Settle(t)
 	click(t, p, "安裝已選")
 	wait(t, p, "the install", func() bool { return len(rec.sent("POST", "skills/git/install")) == 1 })
-	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/release-checklist"],"agents":["claude","codex","cursor","opencode"],"scope":"global","project_root":null}`)
+	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/release-checklist"],"agents":["claude","codex","gemini","opencode","pi","acme-internal"],"scope":"global","project_root":null}`)
 }
 
 func TestGitImportFailures(t *testing.T) {
@@ -186,5 +186,5 @@ func TestGitImportNewToken(t *testing.T) {
 	fill(t, p, "倉庫網址", "https://gitlab.example.com/team/skills")
 	click(t, p, "掃描")
 	wait(t, p, "the scan", func() bool { return len(rec.sent("POST", "skills/git/scan")) == 1 })
-	same(t, body(rec.sent("POST", "skills/git/scan")[0]), `{"url":"https://gitlab.example.com/team/skills","credential_id":"c3","branch":null,"session_id":null}`)
+	same(t, body(rec.sent("POST", "skills/git/scan")[0]), `{"url":"https://gitlab.example.com/team/skills","credential_id":"cred-new","branch":null,"session_id":null}`)
 }

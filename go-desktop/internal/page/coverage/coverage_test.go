@@ -77,8 +77,12 @@ func open(t *testing.T, o stub.Options, prepare func(*store.Store) error) (paget
 
 func click(t *testing.T, p pagetest.Page, label string) {
 	t.Helper()
-	if err := p.Click(label); err != nil {
-		t.Fatalf("%v: %q", err, p.Texts())
+	if p.Click(label) != nil { // below the fold
+		p.Wheel(ui.Point{X: 600, Y: 500}, 0, 2000, true, 0)
+		p.Advance(50 * time.Millisecond)
+		if err := p.Click(label); err != nil {
+			t.Fatalf("%v: %q", err, p.Texts())
+		}
 	}
 	p.Advance(100 * time.Millisecond)
 }
@@ -124,7 +128,7 @@ func has(p pagetest.Page, label string) bool {
 func TestMatrix(t *testing.T) {
 	p, _ := open(t, stub.Options{}, nil)
 	shows(t, p, "覆蓋", "技能", "MCP 伺服器", "Claude Code", "OpenCode", "pdf", long, "會議紀錄整理與行動項目追蹤", "內部知識庫搜尋伺服器")
-	for _, label := range []string{cell("pdf", "Claude Code", true), cell("pdf", "Cursor", false), cell("github", "Cursor", true)} {
+	for _, label := range []string{cell("pdf", "Claude Code", true), cell("pdf", "Gemini CLI", false), cell("playwright", "Gemini CLI", true)} {
 		if !has(p, label) {
 			t.Errorf("no cell %q", label)
 		}
@@ -137,16 +141,16 @@ func TestMatrix(t *testing.T) {
 
 func TestAddAndRemove(t *testing.T) {
 	p, s := open(t, stub.Options{}, nil)
-	click(t, p, cell("pdf", "Cursor", false))
+	click(t, p, cell("pdf", "Gemini CLI", false))
 	until(t, p, func() bool { return len(s.lines("GET agents/all/skills")) > 0 })
-	want := `POST skills/reconcile {"source":{"agent":"claude","scope":"global","project_root":null,"name":"pdf"},"added":["cursor"],"removed":null,"confirm":true}`
+	want := `POST skills/reconcile {"source":{"agent":"claude","scope":"global","project_root":null,"name":"pdf"},"added":["gemini"],"removed":null,"confirm":true}`
 	if got := s.lines("POST"); !slices.Equal(got, []string{want}) {
 		t.Errorf("sent %q", got)
 	}
 	p.Settle(t)
-	click(t, p, cell("github", "Cursor", true))
+	click(t, p, cell("playwright", "Gemini CLI", true))
 	until(t, p, func() bool { return len(s.lines("GET agents/all/mcps")) > 0 })
-	want = `POST mcps/reconcile {"source":{"agent":"claude","scope":"global","project_root":null,"name":"github"},"added":null,"removed":["cursor"],"confirm":true}`
+	want = `POST mcps/reconcile {"source":{"agent":"claude","scope":"global","project_root":null,"name":"playwright"},"added":null,"removed":["gemini"],"confirm":true}`
 	if got := s.lines("POST mcps"); !slices.Equal(got, []string{want}) {
 		t.Errorf("sent %q", got)
 	}
@@ -168,7 +172,7 @@ func TestLastInstallStays(t *testing.T) {
 func TestPendingCellBlocksTheRest(t *testing.T) {
 	p, s := open(t, stub.Options{}, nil)
 	s.hold = make(chan struct{})
-	click(t, p, cell("pdf", "Cursor", false))
+	click(t, p, cell("pdf", "Gemini CLI", false))
 	shows(t, p, "Loading")
 	click(t, p, cell("docx", "Codex", false))
 	p.Advance(time.Second)
@@ -204,7 +208,7 @@ func TestWritingCellLooksBusy(t *testing.T) {
 		}
 		return at(b.X, b.Y+b.H/2), at(b.X+3, b.Y+3)
 	}
-	idle, other := cell("pdf", "Cursor", false), cell("docx", "Codex", false)
+	idle, other := cell("pdf", "Gemini CLI", false), cell("docx", "Codex", false)
 	if frame, fill := blue(idle); frame > 10 || fill > 5 {
 		t.Fatalf("a resting cell is tinted: frame %d fill %d", frame, fill)
 	}
@@ -227,9 +231,9 @@ func TestWritingCellLooksBusy(t *testing.T) {
 
 func TestPartialFailureAndError(t *testing.T) {
 	p, s := open(t, stub.Options{}, nil)
-	s.status, s.answer = 200, `{"success_count":0,"failed_count":1,"results":[{"agent":"cursor","scope":"global","project_root":null,"action":"copy","success":false,"ok":false,"already_present":false,"error":"cursor reads the shared copy"}]}`
-	click(t, p, cell("pdf", "Cursor", false))
-	until(t, p, func() bool { return p.HasText("更新覆蓋失敗,請再試一次。: cursor reads the shared copy") })
+	s.status, s.answer = 200, `{"success_count":0,"failed_count":1,"results":[{"agent":"gemini","scope":"global","project_root":null,"action":"copy","success":false,"ok":false,"already_present":false,"error":"gemini reads the shared copy"}]}`
+	click(t, p, cell("pdf", "Gemini CLI", false))
+	until(t, p, func() bool { return p.HasText("更新覆蓋失敗,請再試一次。: gemini reads the shared copy") })
 	p.Settle(t)
 	reads := len(s.lines("GET agents/all/mcps"))
 	s.mu.Lock()
@@ -268,7 +272,7 @@ func TestLoadingAndEmpty(t *testing.T) {
 
 // The table waits for the servers too; React draws it without their section.
 func TestWaitsForServers(t *testing.T) {
-	recorded := stub.New(stub.Options{Page: "coverage"})
+	recorded := stub.New(stub.Options{})
 	held := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/agents/all/mcps" {
 			<-r.Context().Done()
@@ -299,7 +303,7 @@ func TestReadFailureAndRetry(t *testing.T) {
 	if p.HasText("目前沒有技能") {
 		t.Error("a failed read shows as empty")
 	}
-	p.Stub.Set(stub.Options{Page: "coverage"})
+	p.Stub.Set(stub.Options{})
 	click(t, p, "重試")
 	until(t, p, func() bool { return p.HasText("skill-creator") })
 	if len(s.lines("GET agents/all/skills")) == 0 {
@@ -310,7 +314,7 @@ func TestReadFailureAndRetry(t *testing.T) {
 func TestServersFailureKeepsSkills(t *testing.T) {
 	p, _ := open(t, stub.Options{Broken: "agents/all/mcps"}, nil)
 	shows(t, p, "skill-creator", "發生錯誤", "重試")
-	p.Stub.Set(stub.Options{Page: "coverage"})
+	p.Stub.Set(stub.Options{})
 	click(t, p, "重試")
 	until(t, p, func() bool { return p.HasText("playwright") && !p.HasText("發生錯誤") })
 }
@@ -330,7 +334,7 @@ func TestProjectScope(t *testing.T) {
 	if p.HasExactText("MCP 伺服器") || p.HasExactText("github") {
 		t.Errorf("a project shows servers: %q", p.Texts())
 	}
-	click(t, p, cell("pdf", "Cursor", false))
+	click(t, p, cell("pdf", "Gemini CLI", false))
 	until(t, p, func() bool { return len(s.lines("POST")) == 1 })
 	if got := s.lines("POST")[0]; !strings.Contains(got, `"scope":"project","project_root":"/Users/demo/demo-app"`) {
 		t.Errorf("sent %q", got)

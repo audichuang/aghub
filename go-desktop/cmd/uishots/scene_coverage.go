@@ -26,7 +26,7 @@ const coverageHold = ""
 // coverageAnswering stands behind the stub and answers some routes otherwise: a
 // write held for ever, or bodies the recordings do not have.
 func coverageAnswering(routes map[string]string) stub.Options {
-	recorded := stub.New(stub.Options{Page: "coverage"})
+	recorded := stub.New(stub.Options{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := routes[strings.TrimPrefix(r.URL.Path, "/api/v1/")]
 		switch {
@@ -48,7 +48,7 @@ func coverageAnswering(routes map[string]string) stub.Options {
 	return stub.Options{Upstream: u}
 }
 
-const coverageRefused = `{"success_count":0,"failed_count":1,"results":[{"agent":"cursor","scope":"global","project_root":null,"action":"copy","success":false,"ok":false,"already_present":false,"error":"cursor reads the shared copy in ~/.agents/skills, so it cannot be unlinked for that agent alone"}]}`
+const coverageRefused = `{"success_count":0,"failed_count":1,"results":[{"agent":"gemini","scope":"global","project_root":null,"action":"copy","success":false,"ok":false,"already_present":false,"error":"gemini reads the shared copy in ~/.agents/skills, so it cannot be unlinked for that agent alone"}]}`
 
 // coverageManyAgents are more columns than the window holds.
 func coverageManyAgents() map[string]string {
@@ -112,8 +112,8 @@ func init() {
 		scene{name: "coverage-error", at: at, stub: stub.Options{Broken: "agents/all/skills"}},
 		scene{name: "coverage-mcperror", at: at, stub: stub.Options{Broken: "agents/all/mcps"}},
 		scene{name: "coverage-blocked", at: at, act: coverageClick("docx — Claude Code：已安裝")},
-		scene{name: "coverage-pending", at: at, stub: coverageAnswering(map[string]string{"skills/reconcile": coverageHold}), act: coverageClick("pdf — Cursor：可新增")},
-		scene{name: "coverage-refused", at: at, stub: coverageAnswering(map[string]string{"skills/reconcile": coverageRefused}), act: coverageClick("pdf — Cursor：可新增")},
+		scene{name: "coverage-pending", at: at, stub: coverageAnswering(map[string]string{"skills/reconcile": coverageHold}), act: coverageClick("pdf — Gemini CLI：可新增")},
+		scene{name: "coverage-refused", at: at, stub: coverageAnswering(map[string]string{"skills/reconcile": coverageRefused}), act: coverageClick("pdf — Gemini CLI：可新增")},
 		scene{name: "coverage-project", at: at, prefs: func(p *store.Store) error {
 			_, err := p.AddProject(logic.LocalConnectionID, "demo-app", "/Users/demo/demo-app")
 			return err

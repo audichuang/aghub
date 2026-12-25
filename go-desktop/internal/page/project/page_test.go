@@ -174,7 +174,7 @@ func TestLoadingFailureAndEmpty(t *testing.T) {
 	h = open(t, "", stub.Options{Fail: true})
 	h.shows(h.tr("errorBoundaryTitle"), "status code 500")
 	h.hides(h.tr("noProjectResources"))
-	h.Stub.Set(stub.Options{Page: "project"})
+	h.Stub.Set(stub.Options{})
 	h.button(h.tr("retry"))
 	h.shows("postgres", "deploy")
 

@@ -157,7 +157,7 @@ func init() {
 	add("panel-seam", nil, nil, first(t.T("addSkill")), press(t.T("createCustomSkill")))
 	add("credential-badge", nil, with(needsCredential))
 	add("credential", nil, with(needsCredential, bindings, answer("GET", "/credentials", "credentials")), first(t.T("skillNeedsCredential")))
-	add("credential-invalid", nil, with(needsCredential, bindings), first(t.T("skillNeedsCredential")), press(t.T("createCredentialAndBind")), press(t.T("create")))
+	add("credential-invalid", nil, with(needsCredential, bindings, rule("GET", "/credentials", "[]")), first(t.T("skillNeedsCredential")), press(t.T("createCredentialAndBind")), press(t.T("create")))
 	add("sync", nil, nil, press(t.T("syncFromSource")))
 	// The pointer stays where the button was, which is now over the result.
 	away := func(_ *app.Model, tt *ui.Tester) error {

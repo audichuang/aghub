@@ -19,5 +19,40 @@
 		"needs_link": true,
 		"supported": true,
 		"shared_with": []
+	},
+	{
+		"id": "gemini",
+		"scope": "project",
+		"needs_link": true,
+		"supported": true,
+		"shared_with": ["opencode"]
+	},
+	{
+		"id": "opencode",
+		"scope": "project",
+		"needs_link": true,
+		"supported": true,
+		"shared_with": ["gemini"]
+	},
+	{
+		"id": "pi",
+		"scope": "project",
+		"needs_link": true,
+		"supported": true,
+		"shared_with": []
+	},
+	{
+		"id": "windsurf",
+		"scope": "project",
+		"needs_link": true,
+		"supported": true,
+		"shared_with": []
+	},
+	{
+		"id": "acme-internal",
+		"scope": "project",
+		"needs_link": true,
+		"supported": true,
+		"shared_with": []
 	}
 ]

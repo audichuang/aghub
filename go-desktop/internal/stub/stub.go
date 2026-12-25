@@ -26,9 +26,11 @@ type Options struct {
 	Empty bool          // no skill is installed
 	Fail  bool          // reading the skill list and Page's routes answers 500
 	Delay time.Duration // held back: reading the skill list, the locks and Page's routes
-	// Page is the page whose recordings win where two pages, or a page and the
-	// built-in ones, record the same route.
+	// Page is the page whose routes, those with a fixture in its directory, Fail
+	// and Delay reach. It changes no answer.
 	Page string
+	// Undetected leaves no agent detected on the machine.
+	Undetected bool
 	// Broken is a route, as "skills/lock/global", that answers 500.
 	Broken string
 	// OpenError is why skills/open fails. It answers 200 with it, as the Rust
@@ -59,101 +61,79 @@ func (s *Server) Set(o Options) {
 	s.opts = o
 }
 
-// owners holds the one recording of each route, and projects the one of each
-// that answers otherwise about a project. overrides is what a page's tests and
-// screenshots need of another machine: its agents and what they hold. A route
-// recorded twice in any of them panics as the program starts.
-var (
-	owners    = http.NewServeMux()
-	projects  = http.NewServeMux()
-	overrides = map[string]*http.ServeMux{}
-)
+// owners holds the one recording of each route: a second one panics as the
+// program starts, whichever file it is in. All of them describe one machine.
+var owners = http.NewServeMux()
 
-// recording is a fixture name, kept in a ServeMux as if it were a handler.
-type recording string
+// recording is what a route answers with, kept in a ServeMux as if it were a
+// handler.
+type recording struct {
+	fixture string
+	about   []about
+}
+
+// about is the answer to the requests that say something in particular, as the
+// real server's would differ: what they send holds sent, or, with none, they
+// name a project.
+type about struct{ sent, fixture string }
 
 func (recording) ServeHTTP(http.ResponseWriter, *http.Request) {}
 
-func record(mux *http.ServeMux, pattern, fixture string) {
-	method, route, _ := strings.Cut(pattern, " ")
-	mux.Handle(method+" /api/v1/"+route, recording(fixture))
-}
-
 // serve answers pattern, as "GET agents/{agent}/sub-agents", with the fixture
 // of that name: fixtures/<page>/<name>.json, and <name>.empty.json is what
-// Options.Empty answers, where there is one.
-func serve(pattern, fixture string) { record(owners, pattern, fixture) }
+// Options.Empty answers, where there is one. The first of others that the
+// request is about answers instead.
+func serve(pattern, fixture string, others ...about) {
+	method, route, _ := strings.Cut(pattern, " ")
+	owners.Handle(method+" /api/v1/"+route, recording{fixture, others})
+}
 
-// serveProject is serve for the requests that name a project.
-func serveProject(pattern, fixture string) { record(projects, pattern, fixture) }
+// inProject is the answer to a request whose query or body names a project.
+func inProject(fixture string) about { return about{fixture: fixture} }
 
-// aboutProject reports that the query or the body names a project.
-func aboutProject(r *http.Request) bool {
-	if q := r.URL.Query(); q.Get("project_root") != "" || q.Get("scope") == "project" {
-		return true
+// lookup names the fixture answering r.
+func lookup(r *http.Request) (name string, ok bool) {
+	h, _ := owners.Handler(r)
+	found, ok := h.(recording)
+	if !ok || len(found.about) == 0 {
+		return found.fixture, ok
 	}
-	if r.Method == http.MethodGet || r.Body == nil {
-		return false
+	var raw []byte
+	if r.Body != nil {
+		raw, _ = io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
 	}
-	raw, _ := io.ReadAll(r.Body)
-	r.Body = io.NopCloser(bytes.NewReader(raw))
 	var body struct {
 		Scope       string `json:"scope"`
 		ProjectRoot string `json:"project_root"`
 	}
 	_ = json.Unmarshal(raw, &body) // an empty body names none
-	return body.ProjectRoot != "" || body.Scope == "project"
-}
-
-// override answers pattern with the fixture instead of its owner's, only while
-// Options.Page is the fixture's directory.
-func override(pattern, fixture string) {
-	page, _, _ := strings.Cut(fixture, "/")
-	if overrides[page] == nil {
-		overrides[page] = http.NewServeMux()
-	}
-	record(overrides[page], pattern, fixture)
-}
-
-// lookup names the recording answering r. own reports one of page's.
-func lookup(page string, r *http.Request) (name string, own, ok bool) {
-	of := projects
-	if !aboutProject(r) {
-		of = nil
-	}
-	for _, mux := range []*http.ServeMux{overrides[page], of, owners} {
-		if mux == nil {
-			continue
-		}
-		h, _ := mux.Handler(r)
-		if found, is := h.(recording); is {
-			dir, _, _ := strings.Cut(string(found), "/")
-			return string(found), dir == page, true
+	q := r.URL.Query()
+	project := q.Get("project_root") != "" || q.Get("scope") == "project" || body.ProjectRoot != "" || body.Scope == "project"
+	for _, a := range found.about {
+		if a.sent == "" && project || a.sent != "" && bytes.Contains(raw, []byte(a.sent)) {
+			return a.fixture, true
 		}
 	}
-	return "", false, false
+	return found.fixture, true
 }
 
 func init() {
-	for pattern, name := range map[string]string{
-		"GET agents":                    "agents",
-		"GET agents/availability":       "availability",
-		"GET agents/disabled":           "disabled",
-		"GET agents/all/skills":         "skills",
-		"GET skills/lock/global":        "lock-global",
-		"GET skills/check-updates":      "check-updates",
-		"GET skills/usage":              "usage",
-		"GET skills/content":            "content",
-		"GET skills/tree":               "tree",
-		"GET skills/sources":            "sources",
-		"POST skills/repair":            "repair",
-		"GET skills/withheld":           "withheld",
-		"GET skills/coverage":           "coverage",
-		"GET credentials":               "none",
-		"GET integrations/code-editors": "none",
-	} {
-		serve(pattern, name)
-	}
+	serve("GET agents", "agents")
+	serve("GET agents/availability", "availability")
+	serve("GET agents/disabled", "settings/disabled")
+	serve("GET agents/all/skills", "skills", inProject("project/skills"))
+	serve("GET skills/lock/global", "lock-global")
+	serve("GET skills/check-updates", "check-updates")
+	serve("GET skills/usage", "usage")
+	serve("GET skills/content", "content")
+	serve("GET skills/tree", "tree")
+	serve("GET skills/sources", "sources", inProject("project/sources"))
+	serve("POST skills/repair", "repair", inProject("project/repair"))
+	serve("GET skills/withheld", "withheld")
+	serve("GET skills/coverage", "coverage", inProject("project/coverage"))
+	serve("GET credentials", "settings/credentials")
+	serve("GET integrations/code-editors", "settings/code-editors")
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +156,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
-	name, own, ok := lookup(o.Page, r)
+	name, ok := lookup(r)
+	own := o.Page != "" && strings.HasPrefix(name, o.Page+"/")
 	if path == "skills/open" && r.Method == http.MethodPost && o.Upstream == nil {
 		io.WriteString(w, o.OpenError)
 		return
@@ -204,6 +185,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if o.Undetected && name == "availability" {
+		name = "availability.undetected"
+	}
 	if o.Empty {
 		switch name {
 		case "skills", "usage":

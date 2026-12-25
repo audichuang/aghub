@@ -122,13 +122,13 @@ func TestBulkDelete(t *testing.T) {
 	a.quiet()
 	a.press(zh.T("multiSelect"))
 	a.press("docx")
-	a.sees("2/7")
+	a.sees("2/10")
 	a.button(zh.T("deleteSelected"))
 	a.sees(zh.T("bulkDeleteSkillConfirm", "count", 2))
 	a.button(zh.T("deleteSelected"))
 	a.wrote("DELETE /skills/by-name", `"name":"pdf"`)
 	a.wrote("DELETE /skills/by-name", `"name":"docx"`)
-	a.until("the end of the selection", func() bool { return !a.HasText("2/7") })
+	a.until("the end of the selection", func() bool { return !a.HasText("2/10") })
 }
 
 func TestBulkDeleteFailureKeepsTheSelection(t *testing.T) {
@@ -137,7 +137,7 @@ func TestBulkDeleteFailureKeepsTheSelection(t *testing.T) {
 	a.press(zh.T("multiSelect"))
 	a.button(zh.T("deleteSelected"))
 	a.button(zh.T("deleteSelected"))
-	a.sees("boom", "1/7", zh.T("bulkDeleteSkillConfirm", "count", 1))
+	a.sees("boom", "1/10", zh.T("bulkDeleteSkillConfirm", "count", 1))
 }
 
 func TestBulkTags(t *testing.T) {
@@ -264,8 +264,10 @@ func TestImportFromARepository(t *testing.T) {
 			a.fill(zh.T("githubRepoUrl"), "https://github.com/anthropics/skills")
 			a.press(zh.T("scanRepo"))
 			a.sees("Word documents.")
+			a.Wheel(ui.Point{X: 900, Y: 500}, 0, 2000, true, 0) // the button is below the fold
+			a.Advance(time.Second)
 			a.press(zh.T("installSelected"))
-			a.wrote("POST /skills/git/install", `"agents":["claude","codex"]`, `"skill_paths":["skills/pdf","skills/docx"]`, `"scope":"`+scope+`"`)
+			a.wrote("POST /skills/git/install", `"agents":["claude","codex","gemini","opencode","pi","acme-internal"]`, `"skill_paths":["skills/pdf","skills/docx"]`, `"scope":"`+scope+`"`)
 			a.sees("docx", zh.T("importAnother"))
 		})
 	}
@@ -341,6 +343,7 @@ func TestCreateCredentialAndBind(t *testing.T) {
 	a := openActions(t, nil,
 		answer("GET", "skills/check-updates", needsCredential),
 		answer("GET", "credentials/source-bindings", `[]`),
+		answer("GET", "/credentials", `[]`),
 		answer("PUT", "credentials/source-bindings", `{"source":"x","credentialId":"cred-new","credentialName":"github.com"}`),
 		ok("POST", "/credentials", "credential-created"),
 	)

@@ -43,7 +43,7 @@ func (h *harness) settle() {
 // Like the frame, it stays while the location changes.
 func open(t *testing.T, seen bool, absent ...string) *harness {
 	t.Helper()
-	server := httptest.NewServer(stub.New(stub.Options{Page: "onboarding"}))
+	server := httptest.NewServer(stub.New(stub.Options{}))
 	t.Cleanup(server.Close)
 	prefs := store.Open(filepath.Join(t.TempDir(), "store.json"))
 	if err := prefs.Migrate(); err != nil {

@@ -33,7 +33,7 @@ type harness struct {
 // API is a second stub.
 func open(t *testing.T, fake *Fake, extra func(*page.Env, *ui.Route)) *harness {
 	t.Helper()
-	remote := httptest.NewServer(stub.New(stub.Options{Page: "connections"}))
+	remote := httptest.NewServer(stub.New(stub.Options{}))
 	t.Cleanup(remote.Close)
 	u, err := url.Parse(remote.URL)
 	if err != nil {

@@ -20,5 +20,4 @@ func init() {
 	} {
 		serve(pattern, "plugins/"+name)
 	}
-	override("GET integrations/code-editors", "plugins/editors")
 }

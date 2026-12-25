@@ -105,7 +105,7 @@ func (settingsHost) Picture(url string) func() ui.ImageSource {
 
 // settingsUpstream answers with the recordings what handle does not take.
 func settingsUpstream(handle func(*http.Request) http.HandlerFunc) *url.URL {
-	recordings := stub.New(stub.Options{Page: "settings"})
+	recordings := stub.New(stub.Options{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h := handle(r); h != nil {
 			h(w, r)
@@ -246,7 +246,7 @@ func init() {
 	add("agents", "agents", scene{})
 	add("agents-disabled", "agents", scene{act: settingsClicks("已停用")})
 	add("agents-none", "agents", scene{act: settingsFill("搜尋代理...", "zzz")})
-	add("agents-empty", "agents", scene{stub: stub.Options{Empty: true}})
+	add("agents-empty", "agents", scene{stub: stub.Options{Undetected: true}})
 	// The window waits for the agents, so these two are of the whole of it.
 	add("agents-loading", "agents", scene{stub: holding("agents/availability"), loading: true, gated: true})
 	// The reads are tried again before they give up.

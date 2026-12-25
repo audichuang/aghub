@@ -4,7 +4,7 @@ package stub
 // that needs another answer puts SubagentsNet in front.
 
 func init() {
-	serve("GET agents/all/sub-agents", "subagents/list")
+	serve("GET agents/all/sub-agents", "subagents/list", inProject("project/sub-agents"))
 	serve("POST agents/{agent}/sub-agents", "subagents/created")
 	serve("PUT agents/{agent}/sub-agents/{name}", "subagents/updated")
 	serve("DELETE agents/{agent}/sub-agents/{name}", "subagents/deleted")

@@ -148,7 +148,7 @@ func init() {
 // those holding fail in their path or body answer 400, as JSON like aghub-api,
 // where stub.Options.Fail and Broken answer text, which shows no reason.
 func pluginsBackend(hold, fail string) stub.Options {
-	inner := stub.PluginDetails(stub.New(stub.Options{Page: "plugins"}))
+	inner := stub.PluginDetails(stub.New(stub.Options{}))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		line := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v1/") + " " + string(body)

@@ -28,7 +28,7 @@ const (
 
 // linkServer is the stub with an install that answer answers.
 func linkServer(answer http.HandlerFunc) *url.URL {
-	recorded := stub.New(stub.Options{Page: "deeplink"})
+	recorded := stub.New(stub.Options{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/skills/install") {
 			answer(w, r)

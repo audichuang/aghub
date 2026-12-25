@@ -93,6 +93,9 @@ MyGo 沒有的，與因此和現在不同的地方：
 
 - **不會自己啟動 aghub-api**：位址用 `-api` 旗標給（預設 `127.0.0.1:8899`）。也沒有對真的 aghub-api 跑過這一輪的各頁，
   資料全是照 `crates/api` DTO 寫的 stub。
+  stub 描述同一台機器：每條路由只登記一次（再登記就 panic），各頁拿到同一份代理、技能與伺服器；要不同的回答只能靠請求內容分
+  （`inProject`、`about`）。`Options.Page` 只決定 `Fail`／`Delay` 影響哪頁的路由。測試要別種機器或失敗時，自己在前面放
+  `SubagentsNet`。接線票以前的 React 基準是各頁自己的資料，要比對請用現在的 stub 重拍。
 - **SSH 遠端連線**：畫面移植了，但 `connections.Backend` 只有 `Unavailable`。缺的是 Go 版的 `Backend`（`crates/remote` 的連線、
   部署、通道、`list_remote_directories`、斷線通知）。所以專案頁的遠端資料夾「瀏覽」按鈕隱藏
   （`project.ListRemoteDirectories` 是 nil），git 憑證轉送（`Forward`）也是 nil：更新檢查、套用、掃描送出的轉送 token 是空的。

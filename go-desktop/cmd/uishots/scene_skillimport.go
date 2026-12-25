@@ -260,7 +260,7 @@ func init() {
 		skillimportScene("source-binding", none, needs, source, binding),
 		skillimportScene("source-confirm", none, nil, source, skillimportClick("全選", "安裝已選取 (2)")),
 		skillimportScene("source-confirm-picked", none, nil, source, skillimportClick("全選", "安裝已選取 (2)"),
-			skillimportPick(ui.RoleCheckBox, "Claude Code"), skillimportPick(ui.RoleCheckBox, "Cursor / OpenCode")),
+			skillimportPick(ui.RoleCheckBox, "Claude Code"), skillimportPick(ui.RoleCheckBox, "Gemini CLI / OpenCode")),
 		skillimportScene("sync", none, nil, syncDialog),
 		skillimportScene("sync-matched", none, nil, syncDialog, skillimportClick("掃描")),
 		skillimportScene("sync-preview", none, nil, syncDialog, skillimportClick("掃描"), skillimportPick(ui.RoleButton, "pdf-tools")),

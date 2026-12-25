@@ -448,7 +448,7 @@ func TestInstallRequestFails(t *testing.T) {
 // An agent picked before the project scope hid it is not installed to, which
 // React does.
 func TestHiddenPickIsNotInstalledTo(t *testing.T) {
-	recorded := stub.New(stub.Options{Page: "skillssh"})
+	recorded := stub.New(stub.Options{})
 	globalOnly := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/agents" {
 			recorded.ServeHTTP(w, r)
@@ -509,7 +509,7 @@ func TestLockFailure(t *testing.T) {
 	p, _ := open(t, "/skills-sh", stub.Options{Broken: "skills/lock/global"}, nil)
 	until(t, p, has(p, "status code 500"))
 	hides(t, p, "已安裝")
-	p.Stub.Set(stub.Options{Page: "skillssh"})
+	p.Stub.Set(stub.Options{})
 	click(t, p, "重試")
 	until(t, p, func() bool { return count(p, "已安裝") == 3 })
 	hides(t, p, "status code 500")

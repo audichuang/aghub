@@ -143,7 +143,7 @@ func TestFilterCollapseAndAccordion(t *testing.T) {
 		tt.Advance(time.Second)
 	}
 	do(tt.Click(m.t.T("filterByAgent")))
-	do(tt.Click("Codex (4)"))
+	do(tt.Click("Codex (6)"))
 	if tt.HasText("dataviz") || !tt.HasText("release-checklist") {
 		t.Error("the list is not Codex's")
 	}

@@ -396,7 +396,7 @@ func TestAgentsThatCannotBeReadSayWhy(t *testing.T) {
 	if s.HasText("沒有可用的代理") || s.HasText("Claude Code") {
 		t.Errorf("a failure reads as an answer: %q", s.Texts())
 	}
-	s.Stub.Set(stub.Options{Page: "settings"})
+	s.Stub.Set(stub.Options{})
 	s.click("重試")
 	s.shows("Claude Code")
 }
@@ -417,7 +417,7 @@ func TestAgentSearchAndFilter(t *testing.T) {
 }
 
 func TestNoDetectedAgents(t *testing.T) {
-	s := open(t, "agents", stub.Options{Empty: true}, nil, nil)
+	s := open(t, "agents", stub.Options{Undetected: true}, nil, nil)
 	s.shows("沒有可用的代理")
 }
 
@@ -501,7 +501,7 @@ func TestCredentialsThatCannotBeReadSayWhy(t *testing.T) {
 	if s.HasText("尚無憑證") {
 		t.Errorf("a failure reads as empty: %q", s.Texts())
 	}
-	s.Stub.Set(stub.Options{Page: "settings"})
+	s.Stub.Set(stub.Options{})
 	s.click("重試")
 	s.shows("personal")
 }
@@ -539,7 +539,7 @@ func TestNoEditorsShowsAPlaceholder(t *testing.T) {
 // React draws nothing under the table's header while they are read, which
 // looks like a table with no rows.
 func TestCredentialsBeingReadSpin(t *testing.T) {
-	recorded := stub.New(stub.Options{Page: "settings"})
+	recorded := stub.New(stub.Options{})
 	held := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/credentials" {
 			<-r.Context().Done()

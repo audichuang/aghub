@@ -17,8 +17,10 @@ func TestCredentialSpeedHint(t *testing.T) {
 		t.Error("said after the check had ended")
 	}
 
-	a := openActions(t, nil)
-	a.net.Set(stub.SubagentsRule{Method: "GET", Path: "skills/check-updates", Hold: true})
+	// Only a machine with no credential is told to add one.
+	none := answer("GET", "/credentials", `[]`)
+	a := openActions(t, nil, none)
+	a.net.Set(none, stub.SubagentsRule{Method: "GET", Path: "skills/check-updates", Hold: true})
 	if err := a.Click(zh.T("refreshSkills")); err != nil {
 		t.Fatal(err)
 	}

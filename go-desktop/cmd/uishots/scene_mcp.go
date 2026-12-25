@@ -129,7 +129,7 @@ func init() {
 // mcpWrites answers the reads of the recordings, and a write with fixture or,
 // for a submit still under way, never. It lives as long as the run.
 func mcpWrites(fixture string) *url.URL {
-	reads := stub.New(stub.Options{Page: "mcp"})
+	reads := stub.New(stub.Options{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodOptions {
 			if fixture != "" {

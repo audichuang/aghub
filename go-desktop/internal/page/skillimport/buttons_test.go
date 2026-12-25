@@ -68,7 +68,7 @@ func TestGitImportButtons(t *testing.T) {
 
 	click(t, p, "取消全選", "全選", "安裝已選")
 	wait(t, p, "the results", func() bool { return p.HasText("再次匯入") })
-	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools","skills/release-checklist","skills/繁體中文技術寫作指引","skills/long","skills/pdf-tools-extra"],"agents":["claude","codex","cursor","opencode"],"scope":"global","project_root":null}`)
+	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools","skills/release-checklist","skills/繁體中文技術寫作指引","skills/long","skills/pdf-tools-extra"],"agents":["claude","codex","gemini","opencode","pi","acme-internal"],"scope":"global","project_root":null}`)
 	click(t, p, "完成")
 	if done != 1 {
 		t.Error("done did not leave")

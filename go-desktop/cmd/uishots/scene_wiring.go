@@ -1,9 +1,6 @@
 package main
 
-// The panels of internal/page/skillimport where the skills page holds them. The
-// React baselines are the skillimport scenes of the same state, whose harness
-// shot the panel alone, so only the right-hand side compares: copy them as
-// wired-<state>-<theme>.png.
+// The panels of internal/page/skillimport where the skills page holds them.
 
 import (
 	"net/http"
@@ -35,7 +32,7 @@ func init() {
 		return nil
 	}
 	add := func(name, at string, keys ...string) {
-		sc := scene{name: "wired-" + name, at: at, stub: stub.Options{Page: "skillimport"}, prefs: seed}
+		sc := scene{name: "wired-" + name, at: at, stub: stub.Options{}, prefs: seed}
 		if len(keys) > 0 {
 			sc.act = func(_ *app.Model, tt *ui.Tester) error {
 				for _, key := range keys {

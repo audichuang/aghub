@@ -246,8 +246,11 @@ func TestCancelWritesNothing(t *testing.T) {
 				dismiss = "menu.close"
 			}
 			a.button(zh.T(dismiss))
+			// The button lay over a badge of the page, which now shows its hint.
+			a.MoveTo(ui.Point{X: 1, Y: 1})
+			a.settle()
 			if now := strings.Join(a.Texts(), "\n"); now != before {
-				t.Errorf("still shows %q", now)
+				t.Errorf("shows %q, before %q", now, before)
 			}
 			a.wroteNothing("on cancel")
 		})

@@ -18,7 +18,7 @@ func refuse(method, path string) stub.SubagentsRule {
 func (s screen) retried() {
 	s.t.Helper()
 	s.net.Set()
-	s.Stub.Set(stub.Options{Page: "inference"})
+	s.Stub.Set(stub.Options{})
 	s.press(tr("retry"))
 }
 
