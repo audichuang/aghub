@@ -98,6 +98,8 @@ Scenario 'my-page-does-x' {
 - 「在編輯器中編輯」對 PATH 上的 `code.cmd`（VS Code 的裝法）沒有任何反應：路由回 200、原因放在內文，這個 app 與
   React app 都丟掉（`crates/api/src/routes/integrations.rs`）。
 
+- 另一個 aghub 程序正在寫同一個檔時，存檔偶爾回 `Access is denied. (os error 5)`：畫面有說、沒有資料遺失、重存成功。
+
 app 本身的：正式 exe 收到 `aghub://` 匯入連結後沒有交給匯入對話框（`main.go`），該情境跑在 `aghub-wired.exe`；從 git
 匯入完成後，標題的無障礙名稱仍是舊的（`internal/page/skillimport/git.go`）。
 
@@ -108,3 +110,5 @@ app 本身的：正式 exe 收到 `aghub://` 匯入連結後沒有交給匯入�
 
 MyGo v1.0.0-beta.15 的原生 arm64 版在 UI Automation 回報空的元素座標，滑鼠沒有地方可點。`run.ps1` 開頭先開原生版檢查：
 座標是空的就改用同一份原始碼編出的 amd64 版跑情境，並在 summary 寫明原生版只驗到能啟動、元素讀得到名稱。MyGo 修好後自動改回原生版。
+
+記憶體：切 150 次頁面，x64 上 75 次後大致持平（2026-12-25 量到約 100 MB 升到 145 MB），檢查的是後 75 次不超過 20 MB。

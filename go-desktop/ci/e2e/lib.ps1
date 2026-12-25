@@ -215,8 +215,8 @@ function Get-Checked($node) {
 function Set-Check([string]$Text, [bool]$Want) {
     $names = @(L $Text)
     $null = Find $names
-    $node = @(Find-Now $names | Where-Object { $null -ne (Get-Checked $_) })[-1]
-    if (-not $node) { throw "'$Text' has no checked state" }
+    # The name can be on screen before the control that carries the state is.
+    $node = Wait-For { @(Find-Now $names | Where-Object { $null -ne (Get-Checked $_) })[-1] } "'$Text' to have a checked state"
     if ((Get-Checked $node) -ne $Want) {
         if (-not $node.Enabled) { # a dialog still reading what it offers
             $node = Wait-For { @(Find-Now $names | Where-Object { $null -ne (Get-Checked $_) -and $_.Enabled })[-1] } "'$Text' to be enabled"

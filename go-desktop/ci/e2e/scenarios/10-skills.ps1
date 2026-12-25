@@ -52,7 +52,7 @@ Scenario 'skills-browse' {
                 $said = $one.FindAll([Windows.Automation.TreeScope]::Descendants, $everything) | ForEach-Object { $_.Current.Name }
                 if ($said -like '*\.claude\skills\alpha-notes is unavailable*') { return $one }
             }
-        } 'Explorer to be asked for the skill folder' 30
+        } 'Explorer to be asked for the skill folder' 60 # slow on the arm runner
         Shot 'open-folder' (ScreenRect)
         $ok = $window.FindFirst([Windows.Automation.TreeScope]::Descendants,
             [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'OK'))

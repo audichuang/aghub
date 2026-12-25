@@ -123,7 +123,7 @@ finally {
     }
     if ($arch -eq 'Arm64') { $summary += '- A native arm64 backend and CLI: both are x64 under emulation.' }
     if ($script:ArmEmulated) { $summary += '- **Driving the native arm64 app**: its elements have no UI Automation rectangle. Every scenario of this job ran on the amd64 build under emulation; the native build was only started and its elements read by name.'
-        $summary += '- The 200 MB memory budget on this job: an emulated process, so the numbers are recorded and not judged.' }
+        $summary += '- The 200 MB memory budget and memory growth on this job: an emulated process, so the numbers are recorded and not judged.' }
     if ($env:GITHUB_STEP_SUMMARY) { $summary | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
 }
 if ($script:failed.Count) { Say "$($script:failed.Count) scenario(s) failed"; exit 1 }

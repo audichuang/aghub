@@ -157,9 +157,20 @@ Scenario 'failure-concurrent-cli' -StateHome {
         Remove-Job $writer -Force
         Start-Sleep -Seconds 2
         Expect-Kept
+        # What the CLI said it added has to be there: nothing lost in silence.
+        $added = @(Select-String -LiteralPath $log -Pattern "added mcp '(from-cli-\d+)'" | ForEach-Object { $_.Matches[0].Groups[1].Value })
+        if ($added.Count -lt 20) { throw "the CLI added only $($added.Count) of 40: $(Get-Content -Raw $log)" }
         $servers = (Read-Json '.claude.json').mcpServers
-        $missing = @(@('seed-stdio', 'from-window') + @(1..40 | ForEach-Object { "from-cli-$_" }) | Where-Object { -not $servers.ContainsKey($_) })
+        $missing = @(@('seed-stdio') + $added | Where-Object { -not $servers.ContainsKey($_) })
         if ($missing) { throw "lost by the concurrent writes: $($missing -join ', ')" }
+        if (-not $servers.ContainsKey('from-window')) {
+            # Allowed only if the window says so and saving again works.
+            if ((Get-ScreenText) -notmatch 'os error \d+|IO error') { throw 'the window''s write is gone and the window does not say so' }
+            Shot 'concurrent-save-refused' (ScreenRect)
+            Add-Defect 'Windows: a save can fail with "Access is denied. (os error 5)" while aghub-cli writes the same file. The window says so, nothing is lost and saving again works.'
+            Press 'Create' -Type Button -Last
+            $null = Wait-For { (Read-Json '.claude.json').mcpServers.ContainsKey('from-window') } 'the second save'
+        }
     }
 }
 

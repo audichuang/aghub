@@ -89,7 +89,8 @@ Scenario 'memory-page-switches' {
             Press $pages[$i % $pages.Count] -Type Button
             if ($i % 25 -eq 0) { $at[$i] = Get-Memory; Say "     after $i switches: $($at[$i]) MB" }
         }
-        if ($at[150] - $at[75] -gt 20) { throw "working set grows: $($at[75]) MB after 75 switches, $($at[150]) MB after 150" }
+        # Emulated, the number also counts the translator's cache: not judged.
+        if ($at[150] - $at[75] -gt 20 -and -not $script:ArmEmulated) { throw "working set grows: $($at[75]) MB after 75 switches, $($at[150]) MB after 150" }
         Assert-Budget $at[150]
     }
 }
