@@ -182,8 +182,10 @@ func AcquireTimeout(op string, timeout time.Duration, scopes ...Scope) (*Guard, 
 		ranks[i] = s.rank()
 	}
 	slices.SortFunc(ranks, rank.compare)
-	for _, r := range slices.Compact(ranks) {
-		if state.held[r.path] != nil {
+	for _, r := range ranks {
+		// One file can be two scopes: only a project's path is resolved, and it can be $HOME.
+		key := Verbatim(ResolveExisting(r.path))
+		if state.held[key] != nil {
 			continue
 		}
 		err := checkOrder(r, op)
@@ -195,7 +197,7 @@ func AcquireTimeout(op string, timeout time.Duration, scopes ...Scope) (*Guard, 
 			release()
 			return nil, err
 		}
-		state.held[r.path] = file
+		state.held[key] = file
 		state.highest = &r
 	}
 	return &Guard{}, nil

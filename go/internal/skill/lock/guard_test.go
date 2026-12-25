@@ -314,3 +314,25 @@ func interop(t *testing.T, oracle string, global bool) {
 		t.Fatalf("%v\n%s", err, output.String())
 	}
 }
+
+// $HOME is the global scope and a project at once, and may be spelled through a link.
+func TestConfigLockOnALinkedHome(t *testing.T) {
+	home := t.TempDir()
+	link := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(home, link); err != nil {
+		if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
+		link = home // no right to make links; the two scopes still differ in spelling
+	}
+	t.Setenv("HOME", link)
+	t.Setenv("USERPROFILE", link)
+	t.Setenv("XDG_STATE_HOME", "") // restored afterwards
+	os.Unsetenv("XDG_STATE_HOME")
+	outer, err := AcquireTimeout("outer", 0, Global, Project(link), Project(home))
+	must(t, err)
+	defer outer.Release()
+	if len(state.held) != 1 {
+		t.Errorf("one file is locked as %d", len(state.held))
+	}
+}
