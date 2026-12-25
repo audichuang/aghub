@@ -152,6 +152,17 @@ func gitSandbox(s *sandbox, rewrite map[string]string) {
 	s.write(config, content.String())
 	s.Vars["GIT_CONFIG_GLOBAL"], s.Vars["GIT_CONFIG_NOSYSTEM"] = config, "1"
 	addGit(s)
+	if value := os.Getenv("AGHUB_PARITY_AUTOCRLF"); value != "" {
+		// The log's proof of what git takes to be in effect.
+		cmd := exec.Command("git", "config", "--get", "core.autocrlf")
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+config, "GIT_CONFIG_NOSYSTEM=1")
+		cmd.Dir = s.Root
+		out, err := cmd.Output()
+		if got := strings.TrimSpace(string(out)); err != nil || got != value {
+			s.t.Fatalf("git config --get core.autocrlf: %q, %v; want %q", got, err, value)
+		}
+		s.t.Logf("git config --get core.autocrlf: %s", value)
+	}
 }
 
 // addGit puts git on the sandbox PATH, which on Windows holds only System32.

@@ -1,10 +1,14 @@
 # Turns Microsoft Defender back on, as on a user's machine: the runner images
 # switch real-time protection off and exclude C:\ and D:\. Fails unless a test
-# virus file is then actually blocked.
+# virus file is then actually blocked. -Keep lists folders to leave excluded (the
+# arm64 image stops answering when its Go toolchain is scanned too).
+param([string[]]$Keep = @())
 $ErrorActionPreference = 'Stop'
+if ($Keep) { Add-MpPreference -ExclusionPath $Keep }
 $p = Get-MpPreference
 foreach ($name in 'ExclusionPath', 'ExclusionProcess', 'ExclusionExtension') {
-    if ($p.$name) { $remove = @{ $name = $p.$name }; Remove-MpPreference @remove }
+    $drop = @($p.$name | Where-Object { $_ -and $_ -notin $Keep })
+    if ($drop) { $remove = @{ $name = $drop }; Remove-MpPreference @remove }
 }
 Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false `
     -DisableIOAVProtection $false -DisableScriptScanning $false -DisableArchiveScanning $false
@@ -29,6 +33,6 @@ if (-not $status.RealTimeProtectionEnabled -or -not $blocked) {
 }
 'Defender real-time protection is on and blocked the test file.'
 if ($env:GITHUB_STEP_SUMMARY) {
-    "Defender: real-time protection on ($($status.AMRunningMode)), no exclusions, test virus file blocked." |
+    "Defender: real-time protection on ($($status.AMRunningMode)), exclusions: $((Get-MpPreference).ExclusionPath -join ', '), test virus file blocked." |
         Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 }

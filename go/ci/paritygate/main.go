@@ -157,14 +157,15 @@ func judge(results map[string]string, allowed map[string]bool, needParity bool) 
 // weights are rough seconds on a Windows runner, to even out the shards; only
 // the balance depends on them.
 var weights = map[string]int{
-	"TestCases": 70, "TestHelp": 40, "TestInference": 40, "TestPlugins": 100, "TestPluginUsageErrors": 25,
-	"TestPluginWrites": 60, "TestResources": 70, "TestSkillCases": 70, "TestSkillWrites": 80,
-	"TestSkillWritesLockHeld": 65, "TestWriteScenarios": 100, "TestWriteLockBusy": 25, "TestUpdateOnline": 40,
-	"TestUpdateOffline": 30, "TestUpdateHealBusyLock": 25, "TestInferenceLooseColumns": 30,
-	"TestInferenceUsageErrors": 20, "TestInferenceLocked": 20, "TestUpdateUsageErrors": 12,
-	"TestInferenceMaskedWords": 12, "TestWindowsNames": 20,
-	"internal/git": 90, "internal/inference": 40, "internal/plugins": 30, "internal/skills": 30,
-	"internal/skill/lock": 20, "internal/skill": 20,
+	"TestWriteScenarios": 170, "TestPlugins": 140, "TestSourceSyncBrokenState": 105, "TestUpdateOnline": 100,
+	"TestSourceSync": 80, "TestSkillWritesLockHeld": 60, "TestSkillRemovals": 60, "TestPluginWrites": 55,
+	"TestSkillCases": 50, "TestResources": 45, "TestCases": 45, "TestUpdateTransport": 40, "TestInference": 35,
+	"TestSkillMoves": 35, "TestSkillWrites": 30, "TestInferenceLooseColumns": 30, "TestHelp": 25, "TestRepair": 25,
+	"TestRepairLockHeld": 20, "TestUpdateOffline": 20, "TestUpdateHealBusyLock": 20, "TestWriteLockBusy": 20,
+	"TestPluginUsageErrors": 15, "TestInferenceLocked": 15, "TestWindowsNames": 15, "TestInferenceDelete": 10,
+	"TestInferenceUsageErrors": 10,
+	"internal/skill":           210, "internal/git": 155, "internal/testhome": 45, "internal/skill/lock": 30,
+	"internal/cli": 15, "internal/skills": 12, "internal/inference": 12, "internal/update": 12,
 }
 
 func weight(unit string) int {

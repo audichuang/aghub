@@ -41,6 +41,7 @@ $commands = @(
 Set-Content -Encoding ascii "$work\run.cmd" -Value @'
 @echo off
 chcp %CLI_CP% >nul
+chcp >"%CLI_CHCP%"
 if "%CLI_SINK%"=="file" "%CLI_BIN%" %CLI_ARGS% > "%CLI_OUT%" 2> "%CLI_ERR%"
 if "%CLI_SINK%"=="pipe" "%CLI_BIN%" %CLI_ARGS% 2> "%CLI_ERR%" | findstr "^" > "%CLI_OUT%"
 if "%CLI_SINK%"=="console" "%CLI_BIN%" %CLI_ARGS%
@@ -48,6 +49,7 @@ exit /b %errorlevel%
 '@
 Set-Content -Encoding ascii "$work\run.ps1" -Value @'
 chcp.com $env:CLI_CP > $null
+chcp.com > $env:CLI_CHCP
 [Console]::OutputEncoding = [Text.Encoding]::GetEncoding([int]$env:CLI_CP)
 $argv = -split $env:CLI_ARGS
 if ($env:CLI_SINK -eq 'file') { & $env:CLI_BIN @argv > $env:CLI_OUT 2> $env:CLI_ERR }
@@ -57,6 +59,7 @@ exit $LASTEXITCODE
 '@
 [IO.File]::WriteAllText("$work\run.sh", (@'
 chcp.com "$CLI_CP" >/dev/null
+chcp.com >"$CLI_CHCP"
 case "$CLI_SINK" in
 file) "$CLI_BIN" $CLI_ARGS >"$CLI_OUT" 2>"$CLI_ERR" ;;
 pipe) "$CLI_BIN" $CLI_ARGS 2>"$CLI_ERR" | cat >"$CLI_OUT"; exit "${PIPESTATUS[0]}" ;;
@@ -99,7 +102,9 @@ function Invoke-Case([string]$build, [string]$shell, [string]$sink) {
     $env:CLI_BIN = "$($bins[$build])\aghub-cli.exe"
     $out = "$work\$build.out"
     $err = "$work\$build.err"
-    Remove-Item $out, $err -ErrorAction SilentlyContinue
+    $chcp = "$work\$build.chcp"
+    Remove-Item $out, $err, $chcp -ErrorAction SilentlyContinue
+    $env:CLI_CHCP = $chcp
     $env:CLI_OUT = $out
     $env:CLI_ERR = $err
     $env:CLI_SHELL = $shell
@@ -113,7 +118,10 @@ function Invoke-Case([string]$build, [string]$shell, [string]$sink) {
         & "$work\shell.ps1" | Out-Host
         $code = $LASTEXITCODE
     }
-    $result = @{ Code = $code; Text = ''; Raw = '' }
+    # What chcp reports inside the shell that ran the build, after the run's own
+    # switch: the number ends the line in every language.
+    $active = if (Test-Path $chcp) { [regex]::Match([string](Get-Content -Raw $chcp), '\d+(?=\D*$)').Value }
+    $result = @{ Code = $code; Text = ''; Raw = ''; CodePage = [string]$active }
     foreach ($file in $out, $err) {
         if (-not (Test-Path $file)) { continue }
         $bytes = [IO.File]::ReadAllBytes($file)
@@ -137,11 +145,13 @@ foreach ($cp in 65001, 950, 437) {
         foreach ($sink in 'file', 'pipe', 'console') {
             $env:CLI_CP = "$cp"
             $chinese = 0
+            $pages = @{}
             foreach ($command in $commands) {
                 $name, $env:CLI_ARGS, $must = $command
                 $case = "cp$cp | $shell | $sink | $name"
                 $rust = Invoke-Case rust $shell $sink
                 $go = Invoke-Case go $shell $sink
+                foreach ($active in $rust.CodePage, $go.CodePage) { $pages[$active] = $true }
                 if ($rust.Text.Contains($must)) { $chinese++ }
                 if (-not $rust.Text) { $failed += "$case (the oracle printed nothing)"; continue }
                 if ($go.Code -eq $rust.Code -and $go.Raw -ceq $rust.Raw) { $passed++; continue }
@@ -149,7 +159,9 @@ foreach ($cp in 65001, 950, 437) {
                 Write-Host "--- $case`n--- rust exit $($rust.Code)`n$($rust.Text)`n--- go exit $($go.Code)`n$($go.Text)"
             }
             $readable["cp$cp $shell $sink"] = "$chinese/$($commands.Count)"
-            Write-Host "cp$cp $shell $sink done: oracle text intact in $chinese of $($commands.Count)"
+            $seen = $pages.Keys -join ','
+            if ($seen -ne "$cp") { $failed += "cp$cp $shell ${sink}: chcp reported '$seen' inside the shell" }
+            Write-Host "cp$cp $shell $sink done: chcp reported $seen, oracle text intact in $chinese of $($commands.Count)"
         }
     }
 }
