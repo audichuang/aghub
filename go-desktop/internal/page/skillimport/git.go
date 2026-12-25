@@ -498,7 +498,7 @@ func (g *gitPanel) skillRow(skill api.GitScanSkillEntry) {
 		s.Hover(s.Background(kit.SurfaceSecondary)), s.Cursor(s.CursorPointer),
 		s.When(on, s.BorderColor(kit.Accent.Alpha(.3)), s.Background(kit.Accent.Alpha(.05))),
 		s.When(locked, s.Opacity(.6)),
-	).OnClick(toggle)
+	).OnClick(toggle).Role(ui.RoleNone) // the box inside is what VoiceOver reads and presses
 	row.Children(func() {
 		kit.Checkbox(checked, "", kit.CheckOptions{}).Label(skill.Name).Disabled(locked)
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
