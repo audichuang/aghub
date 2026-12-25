@@ -180,7 +180,10 @@ func (r attrRule) mayDrop(folder string) bool {
 // above the selected folders and in every folder the ZIP shows inside them.
 //
 // shortcut: a folder left out as a whole, .gitattributes included, is missed;
-// listing those needs the tree, which only the API or git have.
+// listing those needs the tree, which only the API or git have. Of a whole
+// repository only the root is asked: github.com slows down whoever asks for one
+// file per folder (a minute for 60 folders), and one below it is left out only by
+// a rule in the root's, or by its own.
 func (r *zipRepo) hidden(folders []string) (map[string][]byte, error) {
 	found := map[string][]byte{}
 	if r.raw == nil {
@@ -205,6 +208,9 @@ func (r *zipRepo) hidden(folders []string) (map[string][]byte, error) {
 	}
 	for _, f := range folders {
 		parents(f)
+		if f == "" {
+			continue
+		}
 		for _, e := range r.tree.Entries {
 			if pathIsInRoot(e.Path, f) {
 				parents(e.Path)
@@ -308,7 +314,7 @@ func (r *zipRepo) checkAttributes(folders []string) error {
 		for _, rule := range rules {
 			if rule.attr == "export-ignore" {
 				// hidden has already asked for each of these.
-				asked := r.raw != nil && !rule.rooted && rule.pattern[0] == ".gitattributes"
+				asked := r.raw != nil && folder != "" && !rule.rooted && rule.pattern[0] == ".gitattributes"
 				if !asked && rule.mayDrop(folder) {
 					return refuse(folder, rule)
 				}
