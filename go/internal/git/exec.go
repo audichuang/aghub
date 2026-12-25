@@ -95,14 +95,22 @@ func cleanEnv() []string {
 	})
 }
 
+// PipeWait bounds the wait for a child of git that still holds its pipes.
+var PipeWait = 5 * time.Second
+
 func command(ctx context.Context, config, env, args []string) *exec.Cmd {
 	var argv []string
 	for _, c := range config {
 		argv = append(argv, "-c", c)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
-	cmd.Env = append(cleanEnv(), env...)
-	cmd.WaitDelay = 5 * time.Second
+	cmd.Env = append(append(cleanEnv(), GitProxyEnv()...), env...)
+	// Killing git on a timeout leaves git-remote-https behind; this ends it too
+	// when nothing arrives at all.
+	if os.Getenv("GIT_HTTP_LOW_SPEED_LIMIT") == "" && os.Getenv("GIT_HTTP_LOW_SPEED_TIME") == "" {
+		cmd.Env = append(cmd.Env, "GIT_HTTP_LOW_SPEED_LIMIT=1", "GIT_HTTP_LOW_SPEED_TIME=60")
+	}
+	cmd.WaitDelay = PipeWait
 	hideWindow(cmd)
 	return cmd
 }

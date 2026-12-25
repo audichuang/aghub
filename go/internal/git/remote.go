@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Ref is one advertised ref. Object is the peeled commit ("" for an unborn
@@ -41,7 +42,15 @@ func discoverRemoteRefs(url string, creds *Credentials) ([]Ref, error) {
 	return advertisedRefs(remoteFor(full))
 }
 
+// LsRemoteTimeout: nothing else bounds a remote that never answers.
+var LsRemoteTimeout = 30 * time.Second
+
 func lsRemote(ctx context.Context, r remote, env ...string) ([]Ref, error) {
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, LsRemoteTimeout)
+		defer cancel()
+	}
 	cmd := plumbing(ctx, r, "ls-remote", "--symref", "--", r.url)
 	// Keeps a surrounding project's .git/config out of the lookup.
 	cmd.Dir = os.TempDir()

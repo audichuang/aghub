@@ -56,6 +56,8 @@ func (a *app) sourceCmd() *cobra.Command {
 	f.Bool("universal", false, "Deprecated no-op")
 	hidden(sync, "universal")
 	f.Bool("yes", false, "Actually install/update. Without it sync only previews")
+	f.String("archive", "", "Read the source from a repository ZIP downloaded with a browser instead of fetching it: no network at all. <SOURCE> and --ref say what it is recorded as, so a later run updates it")
+	valued(sync, "archive", "<ZIP>")
 
 	rename := leaf("accept-rename <OLD_NAME> <NEW_NAME>", "Accept an upstream rename: install the new name and remove the old one as a single transaction (rolls back on any failure)", 2)
 	argHelp(rename, "<OLD_NAME>", "Locked name of the skill that was renamed upstream — the `previousName` of a `renamed` row in `source diff --json`")

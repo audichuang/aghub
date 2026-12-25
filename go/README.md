@@ -89,6 +89,45 @@ Change a rule only after measuring it on real skills (mattpocock/skills, anthrop
 vercel-labs/agent-skills, mvanhorn/last30days-skill): a block on an honest skill teaches people to
 ignore it. Test fixtures put risky strings together at run time, for Windows antivirus.
 
+## Networks that block git (#120)
+
+Not in the Rust build. `update.Repository` tries GitHub REST, then git, then the web ZIP download
+(`internal/git/archive.go`), the last only for failures a plain download gets around: never for a
+refused credential or a missing ref. The ZIP's comment is the commit that gets pinned.
+
+A ZIP is not always what git fetches (`.gitattributes` `export-ignore`, `export-subst`, line
+endings, LFS). With a REST tree every blob is verified against it; without one, a rule that could
+reach a selected skill (also `.gitignore export-ignore`), a `.gitattributes` missing from its
+folder, or one that is not in the ZIP and cannot be read, refuses the fetch. One case gets past
+it: a subfolder left out as a whole together with the `.gitattributes` that says so. `source sync
+<source> --archive <file.zip>` imports a ZIP downloaded in a browser with no network at all; it
+refuses on the rules it finds in the ZIP, but a `.gitattributes` that leaves itself out hides its
+rules, and refusing every ZIP without one would refuse nearly all. So it warns; `check` cannot
+tell later either, because the commit matches. The ZIP's top folder must be named after
+`<source>`, and after `--ref` when one is given.
+
+The default branch's name, which the lock records, is what the server states (GitHub's
+`commits.atom` feed, the GitLab and Gitea APIs); when it states none, the lock holds no ref and
+later runs follow HEAD. A ref GitHub serves only because the branch was renamed counts as missing.
+
+Run against the real services: github.com with public repositories (install, check, diff). For
+gitlab.com, codeberg.org and gitea.com only the download, its commit and the default branch;
+installing from them is untested, and so is Gitea's or Forgejo's behaviour elsewhere. For private
+repositories only `curl` showed that GitHub's ZIP address accepts a token; aghub has not been run
+against one. Other hosts get an error naming the manual import.
+
+Proxy: the environment, else Windows' Internet Settings or `scutil --proxy`. PAC scripts and NTLM
+are not supported and `doctor --network` says when they are in the way. Its `--json` is
+
+    {"proxy": {"source": "environment|system|none", "url": "…", "pacUrl": "…", "authSchemes": ["NTLM"]},
+     "routes": [{"route": "github-api|git-https|zip-download|release-download", "ok": true, "url": "…", "detail": "…"}],
+     "advice": ["…"]}
+
+`url`, `pacUrl` and `authSchemes` are absent when empty; `detail` and `advice` are prose.
+
+`bash ci/real-github.sh` runs install, check and diff against the real github.com with a git that
+always fails; CI runs it and `ci/system-proxy.sh` by hand (workflow_dispatch).
+
 ## Parity
 
     AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli go test ./...
@@ -106,8 +145,9 @@ the profile.
 
     AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli go run ./ci/memory
 
-Peak RSS of `check --online` and `source diff` against 13 local sources, next to Rust's; it
-fails above 64 MB, and CI runs it on every OS.
+Peak RSS of `check --online` and `source diff` against 13 local sources, next to Rust's, and of
+the update commands against a 100 MB repository ZIP; it fails above 64 MB, and CI runs it on every
+OS.
 
 ## Adding a case
 
