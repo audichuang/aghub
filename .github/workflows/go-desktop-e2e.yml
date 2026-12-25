@@ -6,7 +6,7 @@ name: go-desktop-e2e
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "go-win-ui"]
         paths: ["go-desktop/**", ".github/workflows/go-desktop-e2e.yml"]
     pull_request:
         branches: ["main"]
@@ -24,6 +24,37 @@ env:
     CLI_RELEASE: v2.44.3
 
 jobs:
+    probe-arm:
+        name: probe arm64 rectangles
+        runs-on: windows-11-arm
+        timeout-minutes: 15
+        defaults:
+            run:
+                working-directory: go-desktop
+        steps:
+            - name: Keep LF line endings
+              working-directory: .
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version-file: go-desktop/go.mod
+                  cache-dependency-path: go-desktop/go.sum
+            - name: Build
+              shell: bash
+              run: |
+                  go mod download github.com/egoist/mygo
+                  dir="$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)/internal/windows"
+                  sed 's|\*(\*uiaRect)(native(p)) = e.screenRect()|r := e.screenRect(); println("rect", e.n.Name, int(e.n.Bounds.X), int(e.n.Bounds.W), int(r.Left), int(r.Width), e.tree.s.dpi(), p); *(*uiaRect)(native(p)) = r|' "$dir/surface_access.go" > "$RUNNER_TEMP/surface_access.go"
+                  grep -c 'println("rect"' "$RUNNER_TEMP/surface_access.go"
+                  printf '{"Replace":{"%s":"%s"}}' "$(cygpath -m "$dir/surface_access.go")" "$(cygpath -m "$RUNNER_TEMP/surface_access.go")" > "$RUNNER_TEMP/overlay.json"
+                  go build -overlay "$(cygpath -m "$RUNNER_TEMP/overlay.json")" -ldflags "-H=windowsgui" -o bin/probe.exe .
+                  go build -o bin/stubapi.exe ./cmd/stubapi
+                  mkdir -p out
+            - name: Read the rectangles
+              shell: pwsh
+              run: ./ci/probe-arm.ps1
+
     backend:
         name: Backend and CLI
         runs-on: windows-2025
@@ -80,29 +111,56 @@ jobs:
                   retention-days: 14
 
     e2e:
-        name: ${{ matrix.os }} ${{ matrix.lang }} ${{ matrix.theme }} (${{ matrix.shard }}/2)
+        name: ${{ matrix.os }} ${{ matrix.lang }} ${{ matrix.theme }} (${{ matrix.shard }}/4)
         needs: backend
         runs-on: ${{ matrix.os }}
         timeout-minutes: 28
         strategy:
             fail-fast: false
-            # Every scenario runs once on each system; language and theme take
-            # turns so that all four pairs run on two systems.
+            # A scenario is in one of 4 shards, and the four sets of shards give
+            # that shard each of the 4 language and theme pairs once: every
+            # scenario runs in every pair, every system runs all four pairs,
+            # and windows-2025 runs two sets to make the fourth.
             matrix:
                 include:
                     - { os: windows-2025, shard: 1, lang: en, theme: light }
                     - { os: windows-2025, shard: 2, lang: zh-Hant, theme: dark }
                     - {
+                          os: windows-2025,
+                          shard: 3,
+                          lang: zh-Hant,
+                          theme: light,
+                      }
+                    - { os: windows-2025, shard: 4, lang: en, theme: dark }
+                    - { os: windows-2022, shard: 1, lang: zh-Hant, theme: dark }
+                    - {
                           os: windows-2022,
+                          shard: 2,
+                          lang: zh-Hant,
+                          theme: light,
+                      }
+                    - { os: windows-2022, shard: 3, lang: en, theme: dark }
+                    - { os: windows-2022, shard: 4, lang: en, theme: light }
+                    - {
+                          os: windows-11-arm,
                           shard: 1,
                           lang: zh-Hant,
                           theme: light,
                       }
-                    - { os: windows-2022, shard: 2, lang: en, theme: dark }
-                    - { os: windows-11-arm, shard: 1, lang: en, theme: dark }
+                    - { os: windows-11-arm, shard: 2, lang: en, theme: dark }
+                    - { os: windows-11-arm, shard: 3, lang: en, theme: light }
                     - {
                           os: windows-11-arm,
-                          shard: 2,
+                          shard: 4,
+                          lang: zh-Hant,
+                          theme: dark,
+                      }
+                    - { os: windows-2025, shard: 1, lang: en, theme: dark }
+                    - { os: windows-2025, shard: 2, lang: en, theme: light }
+                    - { os: windows-2025, shard: 3, lang: zh-Hant, theme: dark }
+                    - {
+                          os: windows-2025,
+                          shard: 4,
                           lang: zh-Hant,
                           theme: light,
                       }
@@ -123,6 +181,7 @@ jobs:
               run: |
                   go build -ldflags "-H=windowsgui" -o bin/aghub.exe .
                   go build -o bin/gitserver.exe ./ci/e2e/gitserver
+                  go build -o bin/fakecode.exe ./ci/e2e/fakecode
                   # Pages this branch does not mount yet; exit 3 once it does.
                   if ./ci/e2e/wiring/overlay.sh "$RUNNER_TEMP/wired" "$RUNNER_TEMP/overlay.json"; then
                       go build -overlay "$(cygpath -m "$RUNNER_TEMP/overlay.json")" -ldflags "-H=windowsgui" -o bin/aghub-wired.exe .
@@ -147,12 +206,12 @@ jobs:
               run: |
                   $env:AGHUB_E2E_API = (Resolve-Path backend/aghub-api.exe).Path
                   $env:AGHUB_E2E_CLI = (Resolve-Path backend/aghub-cli.exe).Path
-                  ./ci/e2e/run.ps1 -Bin bin -Out out -Lang ${{ matrix.lang }} -ThemeName ${{ matrix.theme }} -Shard ${{ matrix.shard }} -Shards 2
+                  ./ci/e2e/run.ps1 -Bin bin -Out out -Lang ${{ matrix.lang }} -ThemeName ${{ matrix.theme }} -Shard ${{ matrix.shard }} -Shards 4
             - name: Upload screenshots and logs
               if: ${{ !cancelled() }}
               uses: actions/upload-artifact@v7
               with:
-                  name: go-desktop-e2e-${{ matrix.os }}-${{ matrix.shard }}
+                  name: go-desktop-e2e-${{ matrix.os }}-${{ matrix.lang }}-${{ matrix.theme }}
                   path: go-desktop/out
                   if-no-files-found: error
                   retention-days: 14
