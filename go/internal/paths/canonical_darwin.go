@@ -12,7 +12,7 @@ import (
 // each name as stored, so on a case-insensitive volume two spellings of one
 // directory agree.
 func Canonicalize(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := filepath.EvalSymlinks(absolute(path))
 	if err != nil {
 		return "", err
 	}

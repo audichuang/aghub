@@ -75,6 +75,8 @@ func TestRelativeRootResolvesThroughCwd(t *testing.T) {
 	must(t, os.Mkdir(filepath.Join(cwd, "sub"), 0o755))
 	t.Chdir(filepath.Join(cwd, "sub"))
 	for path, want := range map[string]string{"..": cwd, ".": filepath.Join(cwd, "sub")} {
+		want, err := paths.Canonicalize(want) // on Windows with its \\?\ prefix
+		must(t, err)
 		if got := paths.ResolveExisting(path); got != want {
 			t.Errorf("%q resolved to %q, want %q", path, got, want)
 		}
