@@ -315,3 +315,20 @@ MyGo 的坑（改元件前看）：
 外掛市集的篩選、分類、排序（`internal/logic/pluginmarket.go`）沒有 lib 函式可呼叫：`gen/plugin-market-cases.mjs`
 用假的 React／HeroUI 直接執行原元件，從元素樹讀結果。照抄的疑似問題：標頭的 GitHub 網址比對沒錨定主機名
 （`notgithub.com/o/r` 也算 GitHub）；頁尾「已安裝」數看 `installed_scopes`，各列是否已安裝看外掛清單，兩者可能不一致。
+
+## macOS 桌面實跑（`scripts/macos-e2e.sh`）
+
+只放真視窗才看得到的事；頁面行為在 `internal/e2e`。打包成自己的 bundle id `com.akrc.aghub.go-e2e`（不宣告 URL scheme，跑完
+`lsregister -u` 並刪掉），內建伺服器、`-no-keyring`、每個情境一個暫存 HOME。需要登入中的桌面、輔助使用與螢幕錄製權限、
+`swiftc`、已啟用的注音輸入法。執行中會搶前景並送按鍵；別的 app 一到最前面就整個停止（`STOP`），這條沒有實際觸發過。
+
+2026-12-25 在 Mac mini（2x）整套跑兩次：第二次 14 ok、1 OPEN。涵蓋：launchd 的最小 PATH 下用登入 shell 找到 claude、選單與
+快捷鍵、剪貼簿、原生資料夾與存檔面板、Cmd+W（直接結束程式）與 Cmd+Q、拖曳／最小尺寸／記位置、第二次啟動、VoiceOver 名稱
+（無障礙樹）、注音組字、寫入中 `kill -9`、歡迎影片與 20 輪換頁記憶體、深淺色、1x、睡眠喚醒（後三項由
+`scripts/macos-sysevents.m` 模擬，沒有動系統設定）。macOS 沒有系統匣與開機啟動（Tauri 版也只有 Windows 有），沒得測。
+深層連結的系統派送沒測：測試用的 bundle 不宣告 `aghub`。
+
+記憶體（`footprint`，兩次）：歡迎影片播放中 136–137 MB，關閉後 71–73 MB；換頁 1 輪 97–100 MB，5–20 輪 80–82 MB。
+
+**OPEN（`../go`，`crates/core` 照讀碼也是直接寫進 Master，沒實跑）**：匯入大技能時 `kill -9`，`~/.aghub/<名稱>` 留下半份、
+沒有 `SKILL.md`，代理看不到它，但之後每次匯入都回 `the master at '…' does not parse`，要手動刪掉那個資料夾。
