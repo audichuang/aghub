@@ -65,7 +65,7 @@ func (w *walker) fail(path, message string) {
 
 // absent is a definite "nothing there": missing, or under a non-directory.
 func absent(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+	return errors.Is(err, fs.ErrNotExist) || paths.NotADirectory(err)
 }
 
 func (w *walker) dir(dir string) {

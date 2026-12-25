@@ -10,11 +10,13 @@ import (
 // Errno is the system error the Rust build reports; Go invents none here.
 func Errno(errno syscall.Errno) syscall.Errno { return errno }
 
-// Device names are a Windows matter.
 // A junction exists only on Windows.
 func isJunction(string) bool { return false }
 
+// Device names are a Windows matter.
 func isDevice(string) bool { return false }
+
+func listError(_ string, err error) error { return err }
 
 // Known folders exist on Windows only; callers check runtime.GOOS first.
 func knownFolder(folder) string { return "" }

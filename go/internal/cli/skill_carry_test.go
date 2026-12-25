@@ -12,6 +12,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/manage"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/update"
@@ -160,7 +161,7 @@ func TestCarryUntrackedRecordsTheMasterNotTheReferrer(t *testing.T) {
 	s := carryEnv(t)
 	master := s.held(t, "", "loose", nil)
 	mustCarry(t, "loose", "", s.a, model.Cursor)
-	want, err := filepath.EvalSymlinks(master)
+	want, err := paths.Canonicalize(master) // Rust's canonicalize: \\?\ on Windows
 	if err != nil {
 		t.Fatal(err)
 	}

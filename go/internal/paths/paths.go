@@ -194,11 +194,24 @@ func Getwd() (string, error) {
 func ReadDir(dir string) ([]os.DirEntry, error) {
 	f, err := os.Open(dir)
 	if err != nil {
-		return nil, err
+		return nil, listError(dir, err)
 	}
 	defer f.Close()
-	return f.ReadDir(-1)
+	entries, err := f.ReadDir(-1)
+	if err != nil {
+		err = listError(dir, err)
+	}
+	return entries, err
 }
+
+// NotADirectory is std's ErrorKind::NotADirectory: ENOTDIR, or on Windows
+// ERROR_DIRECTORY.
+func NotADirectory(err error) bool {
+	return errors.Is(err, syscall.ENOTDIR) || runtime.GOOS == "windows" && errors.Is(err, errDirectory)
+}
+
+// "The directory name is invalid".
+const errDirectory = syscall.Errno(267)
 
 // FindProjectRoot walks up from start to the first directory holding a skills
 // lock or one of the agents' project markers. "" when there is none.
