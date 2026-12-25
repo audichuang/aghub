@@ -120,8 +120,12 @@ later runs follow HEAD. A ref GitHub serves only because the branch was renamed 
 its front page through aghub's own HTTP client. git gets 6 s or six times what the web answer took,
 whichever is longer, at most 30 s; while the web does not answer either, git gets the full 30 s. So a
 slow network is not taken for a blocked one: there both are slow. A git that is slow by itself (a
-virus scanner, a busy machine) looks like one that hangs, and then a
-skill is fetched as a ZIP. A plugin marketplace would stay a copy, so for plugins the check is patient: a second
+virus scanner, a busy machine) looks like one that hangs. A skill is then fetched as a ZIP, and where that
+fails or is refused, git runs once more with all its time (30 s for a listing, 30 s for a fetch); if it
+gets there, the host is remembered as slow and git is not cut short again for 10 minutes. Only a list of
+branches stays short: the ZIP route knows just the default one, and says so. So a git that hangs costs
+seconds where the ZIP works, and one full wait per command where nothing does. A plugin marketplace
+would stay a copy, so for plugins and `doctor --network` the check is patient: a second
 `ls-remote` starts beside the first, and both get 14 s more (20 s on a normal network). git commands of the skill routes
 run as before; only one still running after 2 s is watched this way and ended when git does not get
 through, so a git that works costs no extra request. A hang is remembered for 10 minutes, per host,
