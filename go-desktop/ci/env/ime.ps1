@@ -138,6 +138,25 @@ function CheckCandidates($hwnd, $before, $line, $skip, [string]$what) {
     Check ($near -and ($below -or $above)) "$what - the candidate window is next to the caret"
 }
 
+# Last of all: Windows 11's Bopomofo learns the chosen candidate and offers it
+# first from then on.
+function ChooseCase($ime, [string]$approach, [string]$id) {
+    Scenario "$id search: choosing a candidate" {
+        $app = ImeApp $ime "$id-choose" $approach
+        TypeKeys $ime.one
+        KeyTap $ime.commit 800
+        $first = Value
+        ClearField
+        TypeKeys $ime.one
+        foreach ($k in $ime.open) { KeyTap $k 500 }
+        WindowShot "$id-choose-open" $app.hwnd
+        TypeKeys $ime.pick
+        foreach ($k in $ime.pickEnd) { KeyTap $k 800 }
+        $second = Value
+        Check ((HasHan $first) -and (HasHan $second) -and $second -cne $first -and $second.Length -eq 1) "$id choose - candidate $($ime.pick) gives '$second', the first is '$first'"
+    }
+}
+
 function SearchCases($ime, [string]$approach, [string]$id) {
     Scenario "$id search: composition inline, candidates, commit" {
         $app = ImeApp $ime "$id-search" $approach
@@ -166,20 +185,6 @@ function SearchCases($ime, [string]$approach, [string]$id) {
         Check ($got -ceq $ime.word) "$id search - committed text is '$got', want '$($ime.word)'"
         Check (Until { -not (TryFind $app.hwnd 'dataviz') } 5) "$id search - the committed text filters the list"
         WindowShot "$id-search-committed" $app.hwnd
-    }
-    Scenario "$id search: choosing a candidate" {
-        $app = ImeApp $ime "$id-choose" $approach
-        TypeKeys $ime.one
-        KeyTap $ime.commit 800
-        $first = Value
-        ClearField
-        TypeKeys $ime.one
-        foreach ($k in $ime.open) { KeyTap $k 500 }
-        WindowShot "$id-choose-open" $app.hwnd
-        TypeKeys $ime.pick
-        foreach ($k in $ime.pickEnd) { KeyTap $k 800 }
-        $second = Value
-        Check ((HasHan $first) -and (HasHan $second) -and $second -cne $first -and $second.Length -eq 1) "$id choose - candidate $($ime.pick) gives '$second', the first is '$first'"
     }
     Scenario "$id search: Backspace" {
         $null = ImeApp $ime "$id-backspace" $approach
@@ -344,6 +349,10 @@ foreach ($ime in $imes) {
         SearchCases $ime $working $id
         DialogCases $ime $working $id
         MultiLineCases $ime $working $id
+    }
+    foreach ($scale in 100, 150) {
+        $id = "$($ime.name)-$scale"
+        if (SetScale $scale) { ChooseCase $ime $working $id }
     }
     [void](SetScale 100)
 }
