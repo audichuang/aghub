@@ -2,6 +2,7 @@ package skillimport
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -185,6 +186,10 @@ func (v *sourceView) state(k diffKey) {
 	if k.failed != "" {
 		// React shows a failed read as a source with nothing in it.
 		loadError(v.e, k.failed, v.diff.Refetch)
+		var failed *api.HTTPError
+		if errors.As(st.Err, &failed) && len(failed.Blocked) > 0 {
+			v.zipWays(failed.Blocked[0])
+		}
 		if !st.HasData {
 			return
 		}
@@ -481,6 +486,23 @@ func (v *sourceView) sectionActions(data api.SourceDiffResponse, g states) {
 	}
 }
 
+// zipWays offers the source's ZIP where its comparison could not be fetched.
+func (v *sourceView) zipWays(b api.Blocked) {
+	e := v.e
+	e.Blocked(b, func(path string) {
+		client, diff := e.API, v.diff
+		async(e, func(ctx context.Context) (string, error) {
+			return client.UseZIP(ctx, b.Source, path)
+		}, func(_ string, err error) {
+			if err != nil {
+				v.fail(reason(err), "")
+				return
+			}
+			diff.Refetch()
+		})
+	})
+}
+
 // toast and fail are the two kinds of message the actions end with.
 func (v *sourceView) toast(title string) {
 	v.e.Toast(kit.ToastOptions{Status: kit.StatusSuccess, Title: title})
@@ -506,12 +528,13 @@ func (v *sourceView) update(skill api.SourceSkillDiff) {
 	yes := true
 	body := api.ApplySkillUpdateRequest{Name: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes}
 	v.updating.Set(append(slices.Clone(v.updating.Peek()), skill.Name))
+	var via api.ZIPNote
 	async(e, func(ctx context.Context) (api.ApplySkillUpdateResponse, error) {
 		header, err := v.o.Forward.header(ctx, v.coordinate)
 		if err != nil {
 			return api.ApplySkillUpdateResponse{}, err
 		}
-		return e.API.ApplySkillUpdate(ctx, body, header)
+		return e.API.ApplySkillUpdate(via.Context(ctx), body, header)
 	}, func(res api.ApplySkillUpdateResponse, err error) {
 		v.updating.Set(without(v.updating.Peek(), skill.Name))
 		e.Queries.SkillFilesRewritten()
@@ -525,7 +548,7 @@ func (v *sourceView) update(skill api.SourceSkillDiff) {
 		case !res.Success:
 			v.fail(t.T("skillUpdateApplyError"), "")
 		default:
-			v.toast(t.T("skillSyncedSuccessfully"))
+			v.toast(page.ViaZIP(t, t.T("skillSyncedSuccessfully"), &via))
 		}
 	})
 }
@@ -544,8 +567,9 @@ func (v *sourceView) updateAll(skills []api.SourceSkillDiff) {
 		batch.Names = append(batch.Names, skill.Name)
 	}
 	v.applyingAll.Set(true)
+	var via api.ZIPNote
 	async(e, func(ctx context.Context) (logic.ApplyAllOutcome, error) {
-		outcome, _ := logic.ApplyAll(ctx, []logic.SourceUpdateBatch{batch}, func(ctx context.Context, body api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
+		outcome, _ := logic.ApplyAll(via.Context(ctx), []logic.SourceUpdateBatch{batch}, func(ctx context.Context, body api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
 			header, err := v.o.Forward.header(ctx, body.Source)
 			if err != nil {
 				return api.ApplySkillUpdatesResponse{}, err
@@ -570,6 +594,8 @@ func (v *sourceView) updateAll(skills []api.SourceSkillDiff) {
 		status := kit.StatusSuccess
 		if toast.Kind == "danger" {
 			status = kit.StatusDanger
+		} else {
+			toast.Title = page.ViaZIP(e.T, toast.Title, &via)
 		}
 		e.Toast(kit.ToastOptions{Status: status, Title: toast.Title, Description: said(toast.Description), Persist: toast.Persistent})
 	})
@@ -593,12 +619,13 @@ func (v *sourceView) rename(skill api.SourceSkillDiff) {
 	yes := true
 	body := api.AcceptRenameRequest{OldName: *skill.PreviousName, NewName: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes}
 	v.renaming.Set(skill.Name)
+	var via api.ZIPNote
 	async(e, func(ctx context.Context) (api.AcceptRenameResponse, error) {
 		header, err := v.o.Forward.header(ctx, v.coordinate)
 		if err != nil {
 			return api.AcceptRenameResponse{}, err
 		}
-		return e.API.AcceptSkillRename(ctx, body, header)
+		return e.API.AcceptSkillRename(via.Context(ctx), body, header)
 	}, func(res api.AcceptRenameResponse, err error) {
 		v.renaming.Set("")
 		e.Queries.SkillFilesRewritten()
@@ -612,7 +639,7 @@ func (v *sourceView) rename(skill api.SourceSkillDiff) {
 		case !res.Success:
 			v.fail(t.T("sourceRenamedAcceptFailed", "oldName", body.OldName), "")
 		default:
-			v.toast(t.T("sourceRenamedAccepted", "oldName", body.OldName, "newName", body.NewName))
+			v.toast(page.ViaZIP(t, t.T("sourceRenamedAccepted", "oldName", body.OldName, "newName", body.NewName), &via))
 		}
 	})
 }
@@ -946,11 +973,13 @@ func (v *sourceView) install(p *pendingInstall, agents []string) {
 		count   int
 		written bool
 	}
+	var via api.ZIPNote
 	async(e, func(ctx context.Context) (outcome, error) {
 		header, err := v.o.Forward.header(ctx, address)
 		if err != nil {
 			return outcome{}, err
 		}
+		ctx = via.Context(ctx)
 		scan, err := e.API.GitScan(ctx, api.GitScanRequest{URL: address, Branch: p.gitRef}, header)
 		if err != nil {
 			return outcome{}, err
@@ -995,7 +1024,7 @@ func (v *sourceView) install(p *pendingInstall, agents []string) {
 		switch len(failed) {
 		case 0:
 			v.picked.Set(nil)
-			v.toast(t.T("sourceInstalled", "count", o.count))
+			v.toast(page.ViaZIP(t, t.T("sourceInstalled", "count", o.count), &via))
 		case 1:
 			v.fail(t.T("sourceInstallSomeFailedOne", "count", 1), items)
 		default:

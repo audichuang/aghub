@@ -76,6 +76,7 @@ type review struct {
 	consent, toProject *ui.Signal[bool]
 	project            *ui.Signal[string]
 	results            *ui.Signal[[]logic.InstallResult]
+	via                api.ZIPNote // the web's ZIP stood in for git
 }
 
 type dialog struct {
@@ -226,7 +227,7 @@ func (d *dialog) install() {
 			if root != "" {
 				body.ProjectPath = &root
 			}
-			response, err := client.InstallSkill(ctx, body)
+			response, err := client.InstallSkill(x.via.Context(ctx), body)
 			finish(logic.SettleInstalls(pending, response, err, failed))
 			return
 		}
@@ -476,7 +477,7 @@ func (d *dialog) outcomes(x *review) {
 				case "pending":
 					status = t.T("installing")
 				case "success":
-					status = t.T("installSuccess")
+					status = page.ViaZIP(t, t.T("installSuccess"), &x.via)
 				}
 				result(r.DisplayName, r.Status, status, r.Error)
 			}

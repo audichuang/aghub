@@ -39,6 +39,7 @@ type syncDialog struct {
 	syncing, previewing  *ui.Signal[bool]
 	scanError, syncError *ui.Signal[string]
 	token                *credentialDialog
+	via                  api.ZIPNote // the web's ZIP stood in for git
 	// closed drops the answers of an opening that is over.
 	closed bool
 }
@@ -100,7 +101,7 @@ func (d *syncDialog) scanRepo(branch string) {
 		if err != nil {
 			return api.GitScanResponse{}, err
 		}
-		return d.e.API.GitScan(ctx, body, header)
+		return d.e.API.GitScan(d.via.Context(ctx), body, header)
 	}, func(res api.GitScanResponse, err error) {
 		if d.closed {
 			return
@@ -141,7 +142,7 @@ func (d *syncDialog) sync() {
 	d.syncing.Set(true)
 	d.syncError.Set("")
 	async(e, func(ctx context.Context) (api.GitSyncResponse, error) {
-		return e.API.GitSync(ctx, body)
+		return e.API.GitSync(d.via.Context(ctx), body)
 	}, func(res api.GitSyncResponse, err error) {
 		// A request that failed may still have written something.
 		e.Queries.SkillFilesRewritten()
@@ -157,7 +158,7 @@ func (d *syncDialog) sync() {
 		}
 		d.syncing.Set(false)
 		if problem == "" {
-			e.Toast(kit.ToastOptions{Status: kit.StatusSuccess, Title: e.T.T("skillSyncedSuccessfully")})
+			e.Toast(kit.ToastOptions{Status: kit.StatusSuccess, Title: page.ViaZIP(e.T, e.T.T("skillSyncedSuccessfully"), &d.via)})
 			d.open.Set(false)
 			return
 		}

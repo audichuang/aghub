@@ -33,6 +33,7 @@ type Env struct {
 
 	window  *ui.Context
 	version *ui.Signal[int]
+	asking  *zipAsk       // the open question of ZIPDialog
 	open    []func() bool // whether each open query is fetching
 
 	roster      *Query[[]api.AgentInfo]
@@ -47,6 +48,7 @@ type Env struct {
 // language of t, keeping preferences in prefs.
 func NewEnv(t i18n.Table, client *api.Client, prefs *store.Store) *Env {
 	e := &Env{T: t, API: client, Store: prefs, Router: ui.NewRouter("/"), Connection: logic.LocalConnectionID, version: ui.NewSignal(0)}
+	client.AskZIP = e.askZIP
 	// As the React app: pages show at once and are made anew each time.
 	e.Router.Transition, e.Router.MaxKeepAlive = ui.PageNone, -1
 	e.Queries = query.New(func() { e.Post(nil) })

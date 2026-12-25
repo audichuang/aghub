@@ -223,7 +223,8 @@ func (v *view) addMarketplace() {
 	m.adding = true
 	v.e.Changed()
 	go func() {
-		answer, err := v.e.API.AddMarketplace(context.Background(),
+		var via api.ZIPNote
+		answer, err := v.e.API.AddMarketplace(via.Context(context.Background()),
 			api.CCMarketplaceAddRequest{Source: source, Scope: scope, Sparse: []string{}})
 		if err == nil {
 			v.e.Queries.MarketplacesChanged()
@@ -239,7 +240,7 @@ func (v *view) addMarketplace() {
 			if answer.Marketplace != nil {
 				name = answer.Marketplace.Name
 			}
-			v.success(t.T("marketplaceAdded", "name", name), "")
+			v.success(page.ViaZIP(t, t.T("marketplaceAdded", "name", name), &via), "")
 		})
 	}()
 }
@@ -269,16 +270,17 @@ func (v *view) removeMarketplace(name string) {
 
 // refresh asks the server to update, keeps the marks up for refreshFloor and
 // calls done on the UI thread.
-func (v *view) refresh(name string, done func(error)) {
+func (v *view) refresh(name string, done func(error, *api.ZIPNote)) {
 	v.e.Changed()
 	go func() {
 		start := time.Now()
-		_, err := v.e.API.UpdateMarketplace(context.Background(), name)
+		var via api.ZIPNote
+		_, err := v.e.API.UpdateMarketplace(via.Context(context.Background()), name)
 		if err == nil {
 			v.e.Queries.MarketplacesChanged()
 		}
 		time.Sleep(refreshFloor - time.Since(start))
-		v.e.Post(func() { done(err) })
+		v.e.Post(func() { done(err, &via) })
 	}()
 }
 
@@ -288,13 +290,13 @@ func (v *view) refreshOne(name string) {
 		return
 	}
 	m.updating[name] = true
-	v.refresh(name, func(err error) {
+	v.refresh(name, func(err error, via *api.ZIPNote) {
 		delete(m.updating, name)
 		if err != nil {
 			v.danger(t.T("marketplaceUpdateFailed"), name+": "+err.Error())
 			return
 		}
-		v.success(t.T("marketplaceUpdatedOne", "name", name), "")
+		v.success(page.ViaZIP(t, t.T("marketplaceUpdatedOne", "name", name), via), "")
 	})
 }
 
@@ -310,13 +312,13 @@ func (v *view) refreshAll(listed []api.CCMarketplaceEntryResponse) {
 	for _, row := range rows {
 		m.updating[row.Name] = true
 	}
-	v.refresh(rows[0].Name, func(err error) {
+	v.refresh(rows[0].Name, func(err error, via *api.ZIPNote) {
 		clear(m.updating)
 		m.updatingAll = false
 		if err != nil {
 			v.danger(t.T("marketplaceUpdateFailed"), err.Error())
 			return
 		}
-		v.success(t.T("marketplaceUpdated"), t.T("marketplaceUpdatedCount", "count", len(rows)))
+		v.success(page.ViaZIP(t, t.T("marketplaceUpdated"), via), t.T("marketplaceUpdatedCount", "count", len(rows)))
 	})
 }

@@ -240,7 +240,8 @@ func (m *Model) updateAll() {
 	m.changed()
 	queries, client, t := m.env.Queries, m.api, m.t
 	go func() {
-		out, _ := logic.ApplyAll(context.Background(), pending.Batches, func(ctx context.Context, req api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
+		var via api.ZIPNote
+		out, _ := logic.ApplyAll(via.Context(context.Background()), pending.Batches, func(ctx context.Context, req api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
 			res, err := client.ApplySkillUpdates(ctx, req, "")
 			queries.SkillBatchApplied()
 			return res, err
@@ -257,6 +258,8 @@ func (m *Model) updateAll() {
 			status := kit.StatusSuccess
 			if view.Kind == "danger" {
 				status = kit.StatusDanger
+			} else {
+				view.Title = page.ViaZIP(t, view.Title, &via)
 			}
 			m.env.Toast(kit.ToastOptions{Status: status, Title: view.Title, Description: view.Description, Persist: view.Persistent})
 			if out.Unconfirmed {

@@ -37,8 +37,9 @@ const (
 )
 
 type gitPanel struct {
-	e *page.Env
-	o GitOptions
+	e   *page.Env
+	o   GitOptions
+	via api.ZIPNote // the web's ZIP stood in for git
 
 	url, credential, probe  *ui.Signal[string]
 	private, urlTried       *ui.Signal[bool]
@@ -230,7 +231,7 @@ func (g *gitPanel) scanRequest(body api.GitScanRequest, done func(api.GitScanRes
 		if err != nil {
 			return api.GitScanResponse{}, err
 		}
-		return g.e.API.GitScan(ctx, body, header)
+		return g.e.API.GitScan(g.via.Context(ctx), body, header)
 	}, func(res api.GitScanResponse, err error) {
 		if generation == g.generation {
 			done(res, err)
@@ -722,7 +723,7 @@ func (g *gitPanel) install(coverage *page.Query[[]api.AgentSkillCoverageDto]) {
 	g.open[2].Set(true)
 	g.step.Set(stepInstalling)
 	async(e, func(ctx context.Context) (api.GitInstallResponse, error) {
-		return e.API.GitInstall(ctx, body)
+		return e.API.GitInstall(g.via.Context(ctx), body)
 	}, func(res api.GitInstallResponse, err error) {
 		// A request that failed may still have written something.
 		e.Queries.SkillsWritten()
@@ -778,7 +779,7 @@ func (g *gitPanel) summary() string {
 	if failed > 0 {
 		text += ", " + strconv.Itoa(failed) + " " + t.T("skillsFailed")
 	}
-	return text
+	return page.ViaZIP(t, text, &g.via)
 }
 
 func (g *gitPanel) installCard() {

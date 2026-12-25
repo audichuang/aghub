@@ -322,7 +322,8 @@ func (v *view) install(listed []api.CCPluginMarketResponse, ids []string) {
 		m.installs.MarkInstalling(p, m.now())
 		v.e.Changed()
 		go func() {
-			_, err := v.e.API.InstallPlugin(context.Background(), api.CCPluginInstallRequest{PluginID: p.ID, Scope: scope})
+			var via api.ZIPNote
+			_, err := v.e.API.InstallPlugin(via.Context(context.Background()), api.CCPluginInstallRequest{PluginID: p.ID, Scope: scope})
 			if err == nil {
 				v.e.Queries.PluginsWritten()
 			}
@@ -331,7 +332,7 @@ func (v *view) install(listed []api.CCPluginMarketResponse, ids []string) {
 					m.installs.Clear(p.ID)
 					v.danger(err.Error(), "")
 				} else {
-					v.success(t.T("pluginInstalled", "id", p.ID), "")
+					v.success(page.ViaZIP(t, t.T("pluginInstalled", "id", p.ID), &via), "")
 					done := m.now()
 					wait := m.installs.MarkInstalled(p.ID, done)
 					v.window.After(wait, func() {

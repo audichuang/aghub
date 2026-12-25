@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -15,12 +16,18 @@ type Client struct {
 	Base string // as http://127.0.0.1:8899/api/v1
 	HTTP *http.Client
 
+	// AskZIP offers the two ways past a blocked source and returns the ZIP the
+	// user chose, "" for none. It is called off the UI thread and waits for the
+	// answer; nil never asks.
+	AskZIP func(context.Context, Blocked) (path string)
+
+	zips       *zipState     // shared by the copies of a client
 	retryDelay time.Duration // tests shorten it
 }
 
 func New(base string) *Client {
 	// The update check clones each source, so it has no short deadline.
-	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 5 * time.Minute}}
+	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 5 * time.Minute}, zips: &zipState{}}
 }
 
 // Unreachable reports an error that no server answered.

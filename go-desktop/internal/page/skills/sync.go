@@ -53,6 +53,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 
 	d.show(func(open *ui.Signal[bool]) {
 		credentials := page.Use(e, query.Credentials(e.API))
+		var via api.ZIPNote // the web's ZIP stood in for git
 		// scan reads the repository, again on another branch in the same session.
 		scan := func(on string) {
 			if scanning.Peek() {
@@ -65,7 +66,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 			scanning.Set(true)
 			failure.Set("")
 			go func() {
-				res, err := e.API.GitScan(context.Background(), req, "")
+				res, err := e.API.GitScan(via.Context(context.Background()), req, "")
 				e.Post(func() {
 					scanning.Set(false)
 					if err != nil {
@@ -91,7 +92,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 			syncing.Set(true)
 			failure.Set("")
 			go func() {
-				out, err := e.API.GitSync(context.Background(), req)
+				out, err := e.API.GitSync(via.Context(context.Background()), req)
 				// React reports a success it was told did not happen.
 				if err == nil && !out.Success {
 					why := deref(out.Error)
@@ -107,7 +108,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 						failure.Set(err.Error())
 						return
 					}
-					d.toast(kit.StatusSuccess, t.T("skillSyncedSuccessfully"))
+					d.toast(kit.StatusSuccess, page.ViaZIP(t, t.T("skillSyncedSuccessfully"), &via))
 					open.Set(false)
 				})
 			}()

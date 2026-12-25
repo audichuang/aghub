@@ -1,0 +1,8 @@
+{
+	"blockedTitle": "無法連到 {{source}}",
+	"blockedHint": "在瀏覽器下載儲存庫的 ZIP，再到這裡選擇它。",
+	"openDownloadPage": "打開下載頁",
+	"chooseDownloadedZip": "選擇下載好的 ZIP",
+	"routeZipDownload": "ZIP 下載",
+	"viaZipDownload": "{{message}}（經由 ZIP 下載）"
+}

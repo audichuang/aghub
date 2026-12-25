@@ -491,7 +491,8 @@ func (d *detail) applyUpdate(update api.SkillUpdateResponse) {
 	}
 	queries, client, t := d.e.Queries, d.e.API, d.e.T
 	go func() {
-		res, err := client.ApplySkillUpdate(context.Background(), req, "")
+		var via api.ZIPNote
+		res, err := client.ApplySkillUpdate(via.Context(context.Background()), req, "")
 		queries.SkillFilesRewritten()
 		d.update(func() {
 			d.applying = ""
@@ -504,7 +505,7 @@ func (d *detail) applyUpdate(update api.SkillUpdateResponse) {
 					toast.Title = why
 				}
 			default:
-				toast = kit.ToastOptions{Status: kit.StatusSuccess, Title: t.T("skillSyncedSuccessfully")}
+				toast = kit.ToastOptions{Status: kit.StatusSuccess, Title: page.ViaZIP(t, t.T("skillSyncedSuccessfully"), &via)}
 			}
 			d.e.Toast(toast)
 		})

@@ -30,6 +30,7 @@ type install struct {
 	all, toProject *ui.Signal[bool]
 	project        *ui.Signal[string]
 	results        *ui.Signal[[]logic.InstallResult]
+	via            api.ZIPNote // the web's ZIP stood in for git
 }
 
 func newInstaller(e *page.Env) *installer {
@@ -83,7 +84,7 @@ func (in *installer) submit(x *install) {
 	x.results.Set(pending)
 	failed := e.T.T("skillInstallFailed")
 	go func() {
-		response, err := e.API.InstallSkill(context.Background(), body)
+		response, err := e.API.InstallSkill(x.via.Context(context.Background()), body)
 		e.Post(func() {
 			// A request that failed may still have written something.
 			e.Queries.SkillsWritten()
@@ -213,7 +214,7 @@ func (in *installer) results(x *install) {
 				case "pending":
 					said = t.T("installing")
 				case "success":
-					said = t.T("installSuccess")
+					said = page.ViaZIP(t, t.T("installSuccess"), &x.via)
 				}
 				resultStatus(r.DisplayName, r.Status, said, r.Error)
 			}

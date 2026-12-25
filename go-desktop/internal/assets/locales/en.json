@@ -1246,5 +1246,11 @@
 	"skillRepairOutcome_done_relinked": "relinked",
 	"skillRepairOutcome_done_reconciled": "reconciled",
 	"skillRepairOutcome_done_refused": "needs your attention",
-	"skillRepairOutcome_done_tidied": "detached stale link"
+	"skillRepairOutcome_done_tidied": "detached stale link",
+	"blockedTitle": "Cannot reach {{source}}",
+	"blockedHint": "Download the repository's ZIP in a browser, then choose it here.",
+	"openDownloadPage": "Open download page",
+	"chooseDownloadedZip": "Choose the downloaded ZIP",
+	"routeZipDownload": "ZIP download",
+	"viaZipDownload": "{{message}} (via ZIP download)"
 }

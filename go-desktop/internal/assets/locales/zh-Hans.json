@@ -1246,5 +1246,11 @@
 	"skillRepairOutcome_done_relinked": "已重新链接",
 	"skillRepairOutcome_done_reconciled": "已协调",
 	"skillRepairOutcome_done_refused": "需要你处理",
-	"skillRepairOutcome_done_tidied": "已移除失效链接"
+	"skillRepairOutcome_done_tidied": "已移除失效链接",
+	"blockedTitle": "无法连接到 {{source}}",
+	"blockedHint": "在浏览器下载仓库的 ZIP，再在这里选择它。",
+	"openDownloadPage": "打开下载页",
+	"chooseDownloadedZip": "选择下载好的 ZIP",
+	"routeZipDownload": "ZIP 下载",
+	"viaZipDownload": "{{message}}（经由 ZIP 下载）"
 }

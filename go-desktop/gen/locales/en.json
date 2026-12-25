@@ -1,0 +1,8 @@
+{
+	"blockedTitle": "Cannot reach {{source}}",
+	"blockedHint": "Download the repository's ZIP in a browser, then choose it here.",
+	"openDownloadPage": "Open download page",
+	"chooseDownloadedZip": "Choose the downloaded ZIP",
+	"routeZipDownload": "ZIP download",
+	"viaZipDownload": "{{message}} (via ZIP download)"
+}

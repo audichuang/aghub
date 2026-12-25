@@ -13,6 +13,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
 func (v *view) success(title, description string) {
@@ -85,8 +86,9 @@ func (v *view) update(p api.CCPluginResponse, scope string) {
 		}
 	}
 	var answer api.CCPluginUpdateResponse
+	var via api.ZIPNote
 	v.run("update "+p.ID, func(ctx context.Context) (err error) {
-		answer, err = v.e.API.UpdatePlugin(ctx, api.CCPluginUpdateRequest{PluginID: p.ID, Scope: scope})
+		answer, err = v.e.API.UpdatePlugin(via.Context(ctx), api.CCPluginUpdateRequest{PluginID: p.ID, Scope: scope})
 		if err == nil {
 			v.e.Queries.PluginsWritten()
 		}
@@ -100,15 +102,16 @@ func (v *view) update(p api.CCPluginResponse, scope string) {
 		if answer.RestartRequired {
 			hint = v.e.T.T("pluginUpdateRestartHint")
 		}
-		v.success(v.updatedTitle(answer, installed), hint)
+		v.success(page.ViaZIP(v.e.T, v.updatedTitle(answer, installed), &via), hint)
 	})
 }
 
 // reinstall uninstalls, keeping the data, and installs. Either half may have
 // happened when it fails, so what is shown goes stale either way.
 func (v *view) reinstall(p api.CCPluginResponse, scope string) {
+	var via api.ZIPNote
 	v.run("reinstall "+p.ID, func(ctx context.Context) error {
-		_, err := v.e.API.ReinstallPlugin(ctx, p.ID, scope, true)
+		_, err := v.e.API.ReinstallPlugin(via.Context(ctx), p.ID, scope, true)
 		v.e.Queries.PluginsRemoved()
 		return err
 	}, func(err error) {
@@ -116,7 +119,7 @@ func (v *view) reinstall(p api.CCPluginResponse, scope string) {
 			v.danger(err.Error(), "")
 			return
 		}
-		v.success(v.e.T.T("pluginReinstalled"), "")
+		v.success(page.ViaZIP(v.e.T, v.e.T.T("pluginReinstalled"), &via), "")
 	})
 }
 

@@ -23,9 +23,14 @@ const load = (file) => import(pathToFileURL(path.join(desktop, file)).href);
 mkdirSync(path.join(out, "locales"), { recursive: true });
 for (const lang of ["en", "zh-Hans", "zh-Hant"]) {
 	const { default: table } = await load(`src/lib/locales/${lang}.ts`);
+	// The strings of what only the native app has.
+	const own = readFileSync(
+		new URL(`locales/${lang}.json`, import.meta.url),
+		"utf8",
+	);
 	writeFileSync(
 		path.join(out, "locales", `${lang}.json`),
-		JSON.stringify(table, null, "\t") + "\n",
+		JSON.stringify({ ...table, ...JSON.parse(own) }, null, "\t") + "\n",
 	);
 }
 

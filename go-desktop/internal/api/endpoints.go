@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -276,8 +277,24 @@ func (c *Client) CheckSkillUpdates(ctx context.Context, scope, root string, offl
 	if offline {
 		q.Set("offline", "true")
 	}
-	out, err := fetch[updateList](ctx, c, request{method: "GET", path: "skills/check-updates", query: q, timeout: fetchBudget, forward: forward})
-	return out, err
+	r := request{method: "GET", path: checkPath, query: q, timeout: fetchBudget, forward: forward}
+	var out updateList
+	reply := answer{out: &out}
+	if err := c.call(ctx, r, &reply); err != nil {
+		return nil, err
+	}
+	if offline {
+		return out, nil
+	}
+	return c.checkFromZIP(ctx, r, reply.header, out)
+}
+
+const checkPath = "skills/check-updates"
+
+func cloneValues(v url.Values) url.Values {
+	out := url.Values{}
+	maps.Copy(out, v)
+	return out
 }
 
 func (c *Client) ApplySkillUpdate(ctx context.Context, body ApplySkillUpdateRequest, forward string) (ApplySkillUpdateResponse, error) {

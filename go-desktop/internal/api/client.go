@@ -61,6 +61,8 @@ type HTTPError struct {
 	Method, URL string
 	Status      int
 	Body        *ErrorBody
+	// Blocked names the sources no route got through to.
+	Blocked []Blocked
 }
 
 func (e *HTTPError) Error() string {
@@ -133,6 +135,7 @@ type request struct {
 	body         any
 	timeout      time.Duration // per attempt; 0 is defaultTimeout
 	forward      string        // ForwardTokensHeader, "" sends none
+	archive      string        // archiveHeader, "" sends none
 }
 
 // MarshalBody writes a request body as JSON.stringify would: empty lists as [],
@@ -154,21 +157,47 @@ func (c *Client) call(ctx context.Context, r request, out any) error {
 	if len(r.query) > 0 {
 		target += "?" + r.query.Encode()
 	}
+	data, header, err := c.retrying(ctx, r, target, payload)
+	// A check is judged source by source, see CheckSkillUpdates.
+	if r.archive == "" && r.path != checkPath {
+		data, header, err = c.orFromZIP(ctx, r, target, payload, data, header, err)
+	}
+	if header.Get(viaZipHeader) != "" {
+		noteZIP(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if seen, ok := out.(*answer); ok {
+		seen.header, out = header, seen.out
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(data, out, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+}
+
+// answer is an out of call that also wants the reply's headers.
+type answer struct {
+	out    any
+	header http.Header
+}
+
+// retrying sends r, again as ky does where the method allows it.
+func (c *Client) retrying(ctx context.Context, r request, target string, payload []byte) ([]byte, http.Header, error) {
 	retriable := slices.Contains([]string{http.MethodGet, http.MethodPut, http.MethodDelete}, r.method)
 	for attempt := 0; ; attempt++ {
-		data, retryAfter, err := c.attempt(ctx, r, target, payload)
+		data, header, err := c.attempt(ctx, r, target, payload)
 		if err == nil {
-			if out == nil {
-				return nil
-			}
-			return json.Unmarshal(data, out, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+			return data, header, nil
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, header, ctx.Err()
 		}
 		if !retriable || attempt >= retryLimit {
-			return err
+			return nil, header, err
 		}
+		retryAfter := header.Get("Retry-After")
 		wait := c.backoff() << attempt
 		var answered *HTTPError
 		var unreached *NetworkError
@@ -180,23 +209,23 @@ func (c *Client) call(ctx context.Context, r request, out any) error {
 				if after, ok := parseRetryAfter(retryAfter); ok {
 					wait = after
 				} else if answered.Status == 413 {
-					return err
+					return nil, header, err
 				}
 			default:
-				return err
+				return nil, header, err
 			}
 		case !errors.As(err, &unreached):
-			return err
+			return nil, header, err
 		}
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, header, ctx.Err()
 		}
 	}
 }
 
-func (c *Client) attempt(ctx context.Context, r request, target string, payload []byte) (data []byte, retryAfter string, err error) {
+func (c *Client) attempt(ctx context.Context, r request, target string, payload []byte) (data []byte, header http.Header, err error) {
 	budget := r.timeout
 	if budget == 0 {
 		budget = defaultTimeout
@@ -209,9 +238,12 @@ func (c *Client) attempt(ctx context.Context, r request, target string, payload 
 	}
 	req, err := http.NewRequestWithContext(ctx, r.method, target, body)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
+	if r.archive != "" {
+		req.Header.Set(archiveHeader, r.archive)
+	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -225,22 +257,23 @@ func (c *Client) attempt(ctx context.Context, r request, target string, payload 
 	res, err := h.Do(req)
 	if err == nil {
 		defer res.Body.Close()
+		header = res.Header
 		data, err = io.ReadAll(res.Body)
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, "", &TimeoutError{r.method, target, err}
+		return nil, header, &TimeoutError{r.method, target, err}
 	case err != nil:
-		return nil, "", &NetworkError{r.method, target, err}
+		return nil, header, &NetworkError{r.method, target, err}
 	case res.StatusCode < 200 || res.StatusCode > 299:
-		failed := &HTTPError{Method: r.method, URL: target, Status: res.StatusCode}
+		failed := &HTTPError{Method: r.method, URL: target, Status: res.StatusCode, Blocked: blockedOf(res.Header)}
 		var parsed ErrorBody
 		if strings.Contains(res.Header.Get("Content-Type"), "json") && json.Unmarshal(data, &parsed) == nil {
 			failed.Body = &parsed
 		}
-		return nil, res.Header.Get("Retry-After"), failed
+		return nil, header, failed
 	}
-	return data, "", nil
+	return data, header, nil
 }
 
 func (c *Client) backoff() time.Duration {
