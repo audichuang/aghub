@@ -236,6 +236,13 @@ Go 版伺服器在 Windows 實機上的缺陷（**這個分支還有**）：沒�
 （沒在 Windows 實跑 Rust 版）。`go-cli` 分支的 `f2d3373f` 用解析後的路徑當 key，併進來就修掉；併之前 `ci/env/flows.ps1`
 靠 `XDG_STATE_HOME` 繞過。
 
+Windows 實機另外看到兩個照 Rust 行為、要在伺服器修的：
+
+- `open-with-editor` 在 Windows 只啟動 `<指令>.exe`，PATH 上的 VS Code 是 `code.cmd`，按「用編輯器開啟」得到
+  `Failed to open editor: program not found`（編輯器清單卻顯示已安裝）。原生版現在會顯示這句（Tauri 版當成功）。
+- 設定檔被別的程式開著時，訊息是 `claude: IO error: The process cannot access the file … (os error 32)`，
+  **沒說是哪個檔**。檔案內容不變，放開後重試成功。
+
 Go 版伺服器照 Rust 行為、app 裡看得到的兩個：
 
 - 沒有 claude CLI 時 `GET /plugins` 回 500「Failed to initialize plugin manager」，原因只進 log。原生版另外問

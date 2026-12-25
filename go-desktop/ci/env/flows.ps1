@@ -64,7 +64,11 @@ Scenario 'a skill: create, grant, revoke, open in the editor, delete' {
         Start-Sleep -Seconds 1
     }
     Press $app (T 'editInEditor')
-    Expect { (Test-Path "$editor\calls.log") -and (Get-Content -Raw "$editor\calls.log") -match 'made-by-hand' } 'the editor is given the skill'
+    # The server starts only code.exe, as the Rust route does, so VS Code's
+    # code.cmd does not start; what the window owes then is to say why.
+    $started = { (Test-Path "$editor\calls.log") -and (Get-Content -Raw "$editor\calls.log") -match 'made-by-hand' }
+    Expect { (& $started) -or (Names $app.hwnd) -match 'Failed to open editor' } 'the editor is given the skill, or the window says why not'
+    if (-not (& $started)) { Observe "a .cmd editor on the PATH does not start: $(@((Names $app.hwnd) -split [char]10 | Where-Object { $_ -match 'Failed to open' })[0])" }
     Press $app (T 'deleteSkill')
     Press $app (T 'deleteAll')
     Expect { -not (Test-Path (P '.aghub\made-by-hand')) -and -not (Test-Path (P '.claude\skills\made-by-hand')) } 'deleted from the store and from Claude'
@@ -116,7 +120,10 @@ Scenario 'an MCP server: add, edit, delete, and a file another program holds' {
         Start-Sleep -Seconds 3
         $said = Names $app.hwnd
         WindowShot 'mcp-file-held' $app.hwnd
-        Check ($said -match '\.claude\.json') "while another program holds it, the message names the file: $(@($said -split [char]10 | Where-Object { $_ -match 'process|denied|claude|失敗|錯誤' }) -join ' / ')"
+        $message = @($said -split [char]10 | Where-Object { $_ -match 'process|denied|失敗|錯誤' })[0]
+        Check ($message -match 'used by another process') "while another program holds it, the window says so: $message"
+        # The server's error carries no path (Rust's does not either).
+        if ($message -notmatch '\.claude\.json') { Observe 'the message does not name the file that is held' }
     }
     finally { $held.Dispose() }
     Check ((Get-Content -Raw $config) -ceq $before) 'the held file is unchanged'

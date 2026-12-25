@@ -339,7 +339,8 @@ function CheckOverlap($hwnd, [string]$where) {
             if ($w -gt 3 -and $h -gt 3 -and $texts[$i].name -cne $texts[$j].name) { $bad.Add("'$($texts[$i].name)' on '$($texts[$j].name)'") }
         }
     }
-    Check ($texts.Count -gt 5 -and $bad.Count -eq 0) "$where - $($texts.Count) texts, none on another$(if ($bad.Count) { ': ' + ($bad -join ', ') })"
+    # Four is what a settings page shows at 200%.
+    Check ($texts.Count -gt 3 -and $bad.Count -eq 0) "$where - $($texts.Count) texts, none on another$(if ($bad.Count) { ': ' + ($bad -join ', ') })"
 }
 
 $shown = 'skills', 'mcp', 'settings-appearance', 'settings-logs'
