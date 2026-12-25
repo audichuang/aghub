@@ -11,7 +11,9 @@ import (
 )
 
 func TestAPIBlockedNetworks(t *testing.T) {
-	_, version := apiOracle(t)
+	if oracleBin == "" {
+		unavailable(t, "AGHUB_ORACLE is not set")
+	}
 	g := newFakeGithub(t)
 	first := g.commit("r", skillFiles("v1"))
 	second := g.commit("r", map[string]string{"skills/alpha/SKILL.md": skillMD("alpha", "v2"), "skills/alpha/added.txt": "new\n"})
@@ -23,7 +25,7 @@ func TestAPIBlockedNetworks(t *testing.T) {
 		defer s.wipe()
 		// No keyring, and so no stored token, on any machine.
 		s.Vars["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/nonexistent/aghub-parity-bus"
-		url, server := startAPI(t, s, goBin, version)
+		url, server := startAPI(t, s, goBin, "dev")
 		defer func() { server.Process.Kill(); server.Wait() }()
 		forward := tokens()
 		call := func(request, body string, wants ...string) {

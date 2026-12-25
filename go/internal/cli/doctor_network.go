@@ -113,8 +113,9 @@ func diagnoseNetwork() networkReport {
 	}
 	wg.Wait()
 
+	// Git's own refusal does not count: it cannot sign in where aghub can.
 	refused := slices.ContainsFunc(routes, func(r networkRoute) bool {
-		return !r.OK && (strings.Contains(r.Detail, "407") || strings.Contains(r.Detail, "Proxy Authentication"))
+		return !r.OK && r.Route != "git-https" && (strings.Contains(r.Detail, "407") || strings.Contains(r.Detail, "Proxy Authentication"))
 	})
 	if address != nil {
 		proxy.AuthSchemes = git.ProxyAuthSchemes(address, "github.com:443")

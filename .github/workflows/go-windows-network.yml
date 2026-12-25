@@ -32,6 +32,7 @@ env:
     ORACLE_VERSION: v2.44.3
     ORACLE_SHA256_LINUX: 775dbf297010b5b2d8742b74060f810449cd1cb3066474a8cc58492d05f401e1
     ORACLE_SHA256_MACOS: 7cfb5968a76cb0dad6c42c12327228a7dada504aa8702aa4e775a9a153257033
+    ORACLE_SHA256_WINDOWS: cb735ff4f9ec8146e75504053f67220dfcd3741c90f97403f9716f9401f8a78b
 
 jobs:
     windows:
@@ -47,6 +48,17 @@ jobs:
             - name: Windows' HTTP stack and PAC scripts
               working-directory: go
               run: go test -count=1 -v -run 'TestWinHTTP|TestPACScript|TestProxyRefusal|TestSystemProxy' ./internal/git
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            # Before the lab, which leaves files in the real profile.
+            - name: Fake github.com behind a blocking proxy
+              working-directory: go
+              shell: bash
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli.exe
+                  AGHUB_PARITY_REAL_HOME: "1"
+              run: go test -count=1 -v -run 'BlockedNetworks|TestHelp/source|TestHelp/doctor' ./internal/parity
             - name: Install, check and update behind a firewall and a proxy
               if: "!cancelled()"
               shell: pwsh
@@ -72,7 +84,7 @@ jobs:
               working-directory: go
               env:
                   AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli
-              run: go test -count=1 -v -run 'TestBlockedNetworks|TestHelp/source|TestHelp/doctor' ./internal/parity
+              run: go test -count=1 -v -run 'BlockedNetworks|TestHelp/source|TestHelp/doctor' ./internal/parity
             - name: The real github.com with a failing git
               run: bash go/ci/real-github.sh
             - name: The system's proxy settings
