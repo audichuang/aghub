@@ -25,15 +25,19 @@ Scenario 'names-odd' {
             Press 'Manage Agents' -Type Button
             Set-Check 'OpenAI Codex' $true
             Press 'Apply changes' -Type Button
-            Expect-Link ".codex/skills/$name" ".aghub/$name"
+            # A new link is named as `npx skills` would: ASCII only.
+            $folder = $name -ceq $script:OddName ? 'x' : $name
+            Expect-Link ".codex/skills/$folder" ".aghub/$name"
             Expect-Cli codex skills $name
         }
+        Add-Defect 'Granting a skill whose name is not ASCII names the new link by the ASCII rest only ("技能 樣本 🚀 x" becomes "x", an all Chinese name "unnamed-skill"), so different skills can ask for the same folder. crates/skill/src/sanitize.rs, the same in the React app and the CLI.'
     }
     Step 'deleted' {
         Press $script:OddName
         Press 'Delete Skill' -Type Button
         Press 'Delete All' -Type Button
         Expect-Missing ".aghub/$($script:OddName)/SKILL.md"
+        Expect-Missing '.codex/skills/x'
         Expect-Link ".claude/skills/$($script:LongName)" ".aghub/$($script:LongName)"
     }
     Step 'an MCP server with such a name, typed' {

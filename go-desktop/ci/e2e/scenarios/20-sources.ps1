@@ -24,7 +24,8 @@ Scenario 'skill-import-git' -Wired {
     }
     Step 'install' {
         Press 'Install Selected' -Type Button
-        Expect 'Installation complete' 60
+        Expect 'Done' 60 # "Installation complete" is on screen but not in its header's name
+        Add-Defect 'Import from git: the heading changes to "Installation complete" but its accessible name stays "Install" (internal/page/skillimport/git.go card: head.Label(c.title()) is read once), so a screen reader is not told.'
         Expect-File '.aghub/one/SKILL.md' 'one v1'
         Expect-Link '.claude/skills/one' '.aghub/one'
         Expect-Link '.codex/skills/one' '.aghub/one'

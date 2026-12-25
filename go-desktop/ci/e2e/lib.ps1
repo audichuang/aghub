@@ -161,12 +161,19 @@ function Press {
 }
 
 # The wheel over a node until what is wanted shows.
-function Scroll-To([string]$Text, [string]$Over, [string]$Type) {
+function Add-Defect([string]$What) {
+    if (-not $script:Defects.Contains($What)) { $script:Defects.Add($What) }
+}
+
+# -Above: a button under the scrolled area, so that what the area still cuts off
+# does not count as shown.
+function Scroll-To([string]$Text, [string]$Over, [string]$Type, [string]$Above) {
     $names = @(L $Text)
     $area = Find @(L $Over) -Seconds 5 # once: it may scroll away
     foreach ($try in 1..25) {
         $node = Find $names -Type $Type -Seconds 1 -Optional
-        if ($node) { return $node }
+        $floor = $Above ? (Find @(L $Above) -Type Button -Last).Box.Y - 16 : [double]::MaxValue
+        if ($node -and ($node.Box.Y + $node.Box.Height) -le $floor) { return $node }
         [void][Win.Api]::SetCursorPos([int]($area.Box.X + $area.Box.Width / 2), [int]($area.Box.Y + $area.Box.Height / 2))
         [Win.Api]::mouse_event(0x0800, 0, 0, -360, [IntPtr]::Zero)
         Start-Sleep -Milliseconds 400
@@ -413,7 +420,7 @@ function Start-App([string]$Until = 'Skills') {
     # Above the runner's console, and tall enough that little needs scrolling.
     [void][Win.Api]::SetWindowPos($script:Hwnd, [IntPtr](-1), 0, 0, 1400, 960, 0x40)
     [void][Win.Api]::SetForegroundWindow($script:Hwnd)
-    $null = Find @(L $Until) -Seconds 40
+    if ($Until) { $null = Find @(L $Until) -Seconds 40 }
     Start-Sleep -Seconds 1
     $script:App.Refresh()
     $script:MemoryStart = [int]($script:App.WorkingSet64 / 1MB)
@@ -424,6 +431,40 @@ function Stop-App {
 function Boot {
     Start-Backend
     Start-App
+}
+
+# The native arm64 app is started first. Where UI Automation gives its elements
+# no rectangle a mouse has nowhere to click, so the scenarios then run on the
+# amd64 build under emulation, and the run says so.
+function Select-ArmBuild {
+    $script:Current = 'arm64-native'
+    $script:Wired = $false
+    $script:BackendNo = 0
+    try {
+        Set-Home (Join-Path $script:Root $script:Current)
+        Set-Prefs
+        Start-Backend
+        Start-App ''
+        $names = @(L 'Skills')
+        $skills = Wait-For {
+            Get-Nodes | Where-Object { $_.Type -eq 'Button' -and $_.Name -cin $names } | Select-Object -First 1
+        } 'the native arm64 app to name its Skills entry' 40
+        Shot 'arm64-native' (ScreenRect)
+        Stop-App
+        if ($skills.Box.Width -gt 0) { Say 'ok arm64-native: the elements have rectangles'; return }
+        Say "     arm64-native: 'Skills' is at $($skills.Box)"
+        Add-Defect 'Native arm64 build: UI Automation gives the elements of the window empty rectangles (MyGo v1.0.0-beta.15), so a screen reader or UI tool cannot locate them. Screenshot arm64-native.png.'
+        $script:ArmEmulated = $true
+        foreach ($exe in 'aghub', 'aghub-wired') {
+            $x64 = Join-Path $script:Bin "$exe-x64.exe"
+            if (Test-Path $x64) { Copy-Item $x64 (Join-Path $script:Bin "$exe.exe") -Force }
+        }
+    }
+    finally {
+        Stop-App
+        Stop-Backend
+        Restore-Account
+    }
 }
 
 # ---- what a failure leaves behind ---------------------------------------------

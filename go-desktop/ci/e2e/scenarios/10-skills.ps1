@@ -34,8 +34,12 @@ Scenario 'skills-browse' {
             [Windows.Automation.AutomationElement]::ClassNameProperty, 'CabinetWClass')
         $window = Wait-For {
             [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $isFolder) |
-                Where-Object { $_.Current.Name -like '*alpha-notes*' } | Select-Object -First 1
-        } 'an Explorer window on the skill folder' 30
+                Select-Object -First 1
+        } 'an Explorer window' 30
+        if ($window.Current.Name -notlike '*alpha-notes*') {
+            $where = @((New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.LocationURL }) -join ', '
+            throw "Explorer opened '$($window.Current.Name)' ($where), not the skill folder"
+        }
         [void][Win.Api]::PostMessage([IntPtr]$window.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
         [void][Win.Api]::SetForegroundWindow($script:Hwnd)
     }
@@ -182,7 +186,7 @@ Scenario 'skill-grant-revoke' {
     Step 'a skill no agent reads is granted' {
         Expect-Match (Pattern '{{count}} skill(s) granted to no agent')
         Press 'Review' -Type Button
-        Set-Check 'Claude Code' $true
+        Set-Check 'held-back Claude Code' $true
         Press 'Grant' -Type Button
         Expect-Link '.claude/skills/held-back' '.aghub/held-back'
         Expect-Cli claude skills 'held-back'

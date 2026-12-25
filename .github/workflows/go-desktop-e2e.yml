@@ -129,6 +129,14 @@ jobs:
                   else
                       test $? = 3
                   fi
+                  # For run.ps1, where the native build cannot be clicked.
+                  if [ "$RUNNER_ARCH" = ARM64 ]; then
+                      export GOARCH=amd64
+                      go build -ldflags "-H=windowsgui" -o bin/aghub-x64.exe .
+                      if [ -f bin/aghub-wired.exe ]; then
+                          go build -overlay "$(cygpath -m "$RUNNER_TEMP/overlay.json")" -ldflags "-H=windowsgui" -o bin/aghub-wired-x64.exe .
+                      fi
+                  fi
             - uses: actions/download-artifact@v8
               with:
                   name: go-desktop-e2e-backend

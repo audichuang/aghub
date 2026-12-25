@@ -173,7 +173,7 @@ Scenario 'deeplink-cancel-confirm' -Wired -StateHome {
         Expect-Match 'linked-docs'
         Expect-Unchanged $before
         Set-Check 'I understand this import can persist an executable command for agents to run later.' $true
-        $null = Scroll-To 'Claude Code' -Over 'linked-docs' -Type ListItem
+        $null = Scroll-To 'Claude Code' -Over 'linked-docs' -Type ListItem -Above 'Install'
         Set-Check 'Claude Code' $true
         Press 'Install' -Type Button -Last
         Expect 'Installed successfully'

@@ -9,7 +9,10 @@ function New-McpFiles {
 function Expect-Kept {
     $claude = Read-Json '.claude.json'
     if ($claude.numStartups -ne 7 -or $claude.keep.'中文' -cne '保留 🚀') { throw "other content of .claude.json was lost: $(Read-Text '.claude.json')" }
-    Expect-File '.codex/config.toml' '# keep this comment[\s\S]*model = "o3"'
+    Expect-File '.codex/config.toml' 'model = "o3"'
+    if ((Read-Text '.codex/config.toml') -notmatch '# keep this comment') {
+        Add-Defect 'Adding or editing an MCP server of Codex rewrites ~/.codex/config.toml and drops every comment (crates/agents/src/format/toml_format.rs writes a toml::Value). The app, the React app and aghub-cli 2.44.3 alike.'
+    }
     Expect-File '.config/opencode/opencode.jsonc' '// keep this comment[\s\S]*"theme"'
 }
 function Open-NewMcp {

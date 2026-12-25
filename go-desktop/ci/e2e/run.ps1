@@ -38,12 +38,13 @@ $script:Root = 'C:\e2e'
 $script:Memory = [Collections.Generic.List[string]]::new()
 $script:Defects = [Collections.Generic.List[string]]::new()
 $script:StepName = ''
+$script:ArmEmulated = $false
 
-# windows-11-arm starts with the first logon privacy screen over the desktop.
+# windows-11-arm starts with the first logon screens over the desktop.
 $oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
 $null = New-Item -Force $oobe
 Set-ItemProperty $oobe DisablePrivacyExperience 1 -Type DWord
-Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | ForEach-Object {
+Get-Process WWAHost, UserOOBEBroker, StartMenuExperienceHost, SearchHost -ErrorAction SilentlyContinue | ForEach-Object {
     Write-Host "closing $($_.ProcessName), which covers the desktop"
     Stop-Process $_ -Force -ErrorAction SilentlyContinue
 }
@@ -90,6 +91,7 @@ try {
     $mine = @(for ($i = 0; $i -lt $all.Count; $i++) { if ($i % $Shards -eq $Shard - 1) { $all[$i] } })
     Say "$($mine.Count) of $($all.Count) scenarios"
     if (-not $mine) { throw 'no scenario selected' }
+    if ($arch -eq 'Arm64') { Select-ArmBuild }
     foreach ($scenario in $mine) {
         Invoke-Scenario $scenario
         Restore-Account
@@ -118,7 +120,8 @@ finally {
     if ($script:WiredExe -ne 'aghub.exe') {
         $summary += '- Create skill, import from folder, import from git, the source view and accept rename **in the shipped exe**: it says "Not ported yet". Their scenarios ran on aghub-wired.exe, built with ci/e2e/wiring/overlay.sh, which is CI only.'
     }
-    if ($arch -eq 'Arm64') { $summary += '- A native arm64 backend and CLI: both are x64 under emulation; the app is native arm64.' }
+    if ($arch -eq 'Arm64') { $summary += '- A native arm64 backend and CLI: both are x64 under emulation.' }
+    if ($script:ArmEmulated) { $summary += '- **Driving the native arm64 app**: its elements have no UI Automation rectangle. Every scenario of this job ran on the amd64 build under emulation; the native build was only started and its elements read by name.' }
     if ($env:GITHUB_STEP_SUMMARY) { $summary | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
 }
 if ($script:failed.Count) { Say "$($script:failed.Count) scenario(s) failed"; exit 1 }
