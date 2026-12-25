@@ -38,20 +38,9 @@ func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbo
 	} {
 		s.Vars[key] = value
 	}
-	bin := filepath.Join(s.Root, "bin")
-	stub := func(sh, bat string) {
-		file, content := filepath.Join(bin, "git"), "#!/bin/sh\n"+sh+"\n"
-		if runtime.GOOS == "windows" {
-			file, content = file+".bat", "@echo off\r\n"+bat+"\r\n"
-		}
-		s.write(file, content)
-		if err := os.Chmod(file, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
 	switch n.git {
 	case "fails":
-		stub(`echo "git: blocked by policy" >&2; exit 1`, "echo git: blocked by policy 1>&2\r\nexit /b 1")
+		stubGit(s, "git: blocked by policy")
 	case "works":
 		path, err := exec.LookPath("git")
 		if err != nil {
@@ -63,10 +52,21 @@ func (g *fakeGithub) sandbox(t *testing.T, base, name string, n network) *sandbo
 		s.write(config, "[http]\n\tsslBackend = openssl\n")
 		s.Vars["GIT_CONFIG_GLOBAL"] = config
 	}
+	return s
+}
+
+// stubGit puts a git first on PATH that only fails with message.
+func stubGit(s *sandbox, message string) {
+	bin := filepath.Join(s.Root, "bin")
+	file, content := filepath.Join(bin, "git"), "#!/bin/sh\necho \""+message+"\" >&2\nexit 1\n"
 	if runtime.GOOS == "windows" {
+		file, content = file+".bat", "@echo off\r\necho "+message+" 1>&2\r\nexit /b 1\r\n"
 		s.Vars["PATH"] = bin + string(os.PathListSeparator) + s.Vars["PATH"]
 	}
-	return s
+	s.write(file, content)
+	if err := os.Chmod(file, 0o755); err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 // succeed runs the Go build and expects success.

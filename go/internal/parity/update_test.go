@@ -530,9 +530,12 @@ func TestUpdateOffline(t *testing.T) {
 		"source list", "source list --json", "source list -g --json", "source list -p",
 		"source diff x/y -g -p", "source diff /abs/e -g --json", "source diff grp/d -g",
 		"source diff ftp://example.invalid/g -g --json", "source diff file:///tmp/r -g", "source diff ssh://git@example.invalid/o/r --json -g")
-	// This one reaches the fetch, which here needs git on PATH (gix did not).
-	// gitSandbox also keeps the machine's own credential helpers out.
-	add(func(s *sandbox) { forms(s); gitSandbox(s, nil) }, "forms", "source diff git@github.com:o/r.git -p")
+	// This one reaches the fetch. git gives GitHub's usual answer for a missing
+	// repository; the real one sometimes throttles git with a 403 instead.
+	add(func(s *sandbox) {
+		forms(s)
+		stubGit(s, "fatal: Authentication failed for 'https://github.com/o/r.git/'")
+	}, "forms", "source diff git@github.com:o/r.git -p")
 	add(two, "ambiguous", "source diff x", "source diff x --json", "source list")
 	add(corrupt, "corrupt", "check skills", "check skills --json", "check skills -p", "source list --json", "source diff o/r --json")
 	add(corruptProject, "corrupt project", "check skills --json", "check skills -g", "source list", "source diff o/r -p")
