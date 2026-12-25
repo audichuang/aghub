@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // fakeClaude, when set, makes this test binary run as claude and print it.
@@ -36,23 +38,12 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	// Nothing here may reach the real home or the real claude.
-	home, err := os.MkdirTemp("", "plugins-home")
-	if err != nil {
-		panic(err)
-	}
-	for _, key := range []string{"HOME", "USERPROFILE"} {
-		os.Setenv(key, home)
-	}
-	if runtime.GOOS == "windows" {
-		userHome = func() string { return os.Getenv("USERPROFILE") }
-	}
 	gitBin, _ = exec.LookPath("git")
-	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	os.Setenv("PATH", home)
-	code := m.Run()
-	os.RemoveAll(home)
-	os.Exit(code)
+	testhome.Main(m, func(home string) {
+		os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+		os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+		os.Setenv("PATH", home)
+	})
 }
 
 // installClaude puts a claude that prints stdout first on PATH.

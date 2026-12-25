@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -71,19 +70,10 @@ func GlobalPath() string {
 	return join(join(homeDir(), ".agents"), globalLockFile)
 }
 
-// homeDir follows the Rust dirs crate, "." when there is none.
+// homeDir is paths.Home, "." when there is none.
 func homeDir() string {
-	if runtime.GOOS == "windows" {
-		if home := profileDir(); home != "" {
-			return home
-		}
-		return "."
-	}
-	if home := os.Getenv("HOME"); home != "" {
+	if home := paths.Home(); home != "" {
 		return home
-	}
-	if u, err := user.Current(); err == nil && u.HomeDir != "" {
-		return u.HomeDir
 	}
 	return "."
 }

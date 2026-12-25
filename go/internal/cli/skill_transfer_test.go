@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -503,9 +504,6 @@ func TestReconcileSkillUnlinksTheReferrerAndKeepsTheMaster(t *testing.T) {
 }
 
 func TestReconcileSkillRefusesAnOnlyCopyTheTargetMasterDiffersFrom(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the home comes from the Known Folder API")
-	}
 	home, _ := transferEnv(t)
 	master := skillAt(t, filepath.Join(home, ".aghub", "collide"), "collide", "MASTER")
 	symlink(t, master, filepath.Join(home, ".gemini", "skills", "collide"))
@@ -520,9 +518,6 @@ func TestReconcileSkillRefusesAnOnlyCopyTheTargetMasterDiffersFrom(t *testing.T)
 }
 
 func TestReconcileSkillRefusesACopyThatRestoresAnAbsentTarget(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the home comes from the Known Folder API")
-	}
 	t.Run("shared slot", func(t *testing.T) {
 		home, _ := transferEnv(t)
 		skillAt(t, filepath.Join(home, ".claude", "skills", "solo"), "solo", "private")
@@ -700,8 +695,17 @@ func TestReconcileSkillGoneSource(t *testing.T) {
 // windsurfOnClaude makes windsurf's skills dir a link to claude's.
 func windsurfOnClaude(t *testing.T, root string) string {
 	t.Helper()
-	claude := slot(model.Claude, root)
-	symlink(t, claude, slot(model.Windsurf, root))
+	claude, windsurf := slot(model.Claude, root), slot(model.Windsurf, root)
+	if runtime.GOOS != "windows" {
+		symlink(t, claude, windsurf)
+		return claude
+	}
+	// claude's folder may not exist yet, and os.Symlink then makes a file link,
+	// which never leads anywhere. A junction does once the folder is there.
+	mkdir(t, filepath.Dir(windsurf))
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", windsurf, claude).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, out)
+	}
 	return claude
 }
 

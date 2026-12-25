@@ -56,6 +56,21 @@ func every(args string) []skillStep {
 	}
 }
 
+// whileOpen runs steps with a handle on rel. Windows can then neither delete the
+// file nor rename over it; elsewhere the steps simply succeed, in both builds.
+func whileOpen(rel string, steps ...skillStep) []skillStep {
+	var f *os.File
+	open := change(func(s *sandbox) {
+		var err error
+		if f, err = os.Open(s.at(rel)); err != nil {
+			s.t.Fatal(err)
+		}
+		s.t.Cleanup(func() { f.Close() })
+	})
+	// Closed before the Windows profile is wiped for the next binary.
+	return append(append([]skillStep{open}, steps...), change(func(*sandbox) { f.Close() }))
+}
+
 func TestSkillRemovals(t *testing.T) {
 	broken := "<<<<<<< HEAD\n"
 	cases := []skillWriteCase{
@@ -151,6 +166,17 @@ func TestSkillRemovals(t *testing.T) {
 			change(skillReadOnly("state/skills", 0o755)),
 		}},
 
+		// The same failures on Windows, which has no mode bits to provoke them with.
+		{name: "master file held open", fixture: onlyClaude, steps: whileOpen("home/.aghub/a/SKILL.md",
+			run("delete skills a --yes --json"), run("delete skills a --all-agents --yes"))},
+		{name: "master file held open from a list", fixture: held, steps: whileOpen("home/.aghub/a/SKILL.md",
+			run("-a claude,cursor delete skills a --yes --json"))},
+		{name: "master half held open", fixture: all(onlyClaude, put("home/.aghub/a/sub/f", "x")), steps: append(whileOpen("home/.aghub/a/sub/f",
+			run("delete skills a --yes --json")), run("delete skills a --all-agents --yes --json"))},
+		{name: "lock held open", fixture: onlyClaude, steps: whileOpen("state/skills/.skill-lock.json", run("delete skills a --yes --json"))},
+		{name: "lock held open in text", fixture: held, steps: whileOpen("state/skills/.skill-lock.json",
+			run("delete skills a --all-agents --yes"))},
+
 		{name: "project", fixture: all(inProjectDir, put("proj/.aghub/a/SKILL.md", manifest("a")), link("proj/.aghub/a", "proj/.claude/skills/a"),
 			put("proj/skills-lock.json", `{"version":1,"skills":{"a":{"source":"o/r","sourceType":"github","computedHash":"x"},"gone":{"source":"o/r","sourceType":"github","computedHash":"y"}}}`)),
 			steps: every("-p delete skills a")},
@@ -171,6 +197,9 @@ func TestSkillRemovals(t *testing.T) {
 		{name: "prune lock outside a project", fixture: held, steps: []skillStep{
 			run("prune-lock -p --json"), run("-v prune-lock --all --json"), run("-v prune-lock --all --yes --json"),
 		}},
+		{name: "prune lock with the project lock held open", fixture: all(held, inProjectDir,
+			put("proj/skills-lock.json", `{"version":1,"skills":{"gone":{"source":"o/r","sourceType":"github","computedHash":"y"}}}`)),
+			steps: whileOpen("proj/skills-lock.json", run("prune-lock --all --yes --json"))},
 		{name: "prune lock empty", steps: []skillStep{run("prune-lock --json"), run("prune-lock --yes"), run("prune-lock -y --json")}},
 		{name: "prune lock broken", fixture: func(s *sandbox) { globalLock(s, broken) }, steps: []skillStep{
 			run("prune-lock --json"), run("prune-lock --yes --json"), run("-v prune-lock --yes"),
@@ -212,6 +241,13 @@ func TestSkillRemovals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })
 	}
+}
+
+// coincide is a project whose codex and opencode link one Master, with linking
+// making windsurf's skills folder lead to claude's, which does not exist yet.
+func coincide(linking func(target, at string) func(*sandbox)) func(*sandbox) {
+	return all(inProjectDir, put("proj/.aghub/a/SKILL.md", manifest("a")), link("proj/.aghub/a", "proj/.codex/skills/a"),
+		link("proj/.aghub/a", "proj/.opencode/skills/a"), linking("proj/.claude/skills", "proj/.windsurf/skills"))
 }
 
 func TestSkillMoves(t *testing.T) {
@@ -319,6 +355,15 @@ func TestSkillMoves(t *testing.T) {
 
 		{name: "move with unreadable settings", fixture: all(held, settings("{")), steps: append(append(reconcile(from+"--remove cursor"),
 			reconcile(from+"--add codex --remove claude,cursor")...), reconcile("--from-agent gemini --name a --add kiro")...)},
+
+		// windsurf's folder is claude's, which only the copy creates. The second
+		// is what Go's os.Symlink makes of that on Windows: a file link, which
+		// leads nowhere even once the folder exists.
+		{name: "a copy makes a later delete coincide", fixture: coincide(link), steps: reconcile(
+			"-p --from-agent codex --name a --add claude --remove opencode,windsurf")},
+		{name: "a copy behind a mistyped link", fixture: coincide(func(target, at string) func(*sandbox) {
+			return func(s *sandbox) { s.symlink(s.at(target), s.at(at)) }
+		}), steps: reconcile("-p --from-agent codex --name a --add claude --remove opencode,windsurf")},
 
 		{name: "add to a list", fixture: source, steps: []skillStep{
 			run("-a claude,cursor add skills --name n --json"),

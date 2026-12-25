@@ -18,7 +18,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/cli"
-	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 var (
@@ -47,7 +47,8 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	os.Exit(m.Run()) // without an oracle every test skips, or fails under CI
+	check := testhome.Guard()
+	os.Exit(check(m.Run())) // without an oracle every test skips, or fails under CI
 }
 
 var oracleVersion string
@@ -162,19 +163,6 @@ func tempBase(t *testing.T) string {
 // run, nil where no run uses it.
 var profileBefore map[string]bool
 
-// agentState is every place under home where an agent keeps its own state.
-func agentState(home string) []string {
-	var out []string
-	for _, dir := range []string{".aghub", ".agents", ".clawdbot", ".moltbot"} {
-		out = append(out, filepath.Join(home, dir))
-	}
-	for _, d := range agents.All {
-		out = append(out, d.DataDir(), d.MCPPath("", model.GlobalOnly), d.SubAgentDir("", model.GlobalOnly))
-		out = append(out, d.SkillReadPaths("", model.GlobalOnly)...)
-	}
-	return slices.DeleteFunc(out, func(p string) bool { return !strings.HasPrefix(p, home) })
-}
-
 // leftovers lists what runs have put into the real profile: agent state, and
 // every new top-level entry (project files written at home, fixtures). It is
 // empty where the home is inside the sandbox.
@@ -190,7 +178,7 @@ func leftovers() []string {
 			out = append(out, filepath.Join(home, e.Name()))
 		}
 	}
-	for _, path := range agentState(home) {
+	for _, path := range testhome.AgentState(home) {
 		if _, err := os.Lstat(path); err == nil {
 			out = append(out, path)
 		}
@@ -211,7 +199,7 @@ func realProfile(t *testing.T) (string, func()) {
 		os.Unsetenv(key)
 	}
 	home := os.Getenv("USERPROFILE")
-	for _, path := range agentState(home) {
+	for _, path := range testhome.AgentState(home) {
 		if _, err := os.Lstat(path); err == nil {
 			t.Fatalf("refusing to use the real profile: %s already exists", path)
 		}

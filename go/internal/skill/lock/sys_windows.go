@@ -22,12 +22,3 @@ func tryLock(f *os.File) (bool, error) {
 	}
 	return false, err
 }
-
-// profileDir is the known folder the dirs crate asks for, not %USERPROFILE%.
-func profileDir() string {
-	dir, err := windows.KnownFolderPath(windows.FOLDERID_Profile, 0)
-	if err != nil {
-		return ""
-	}
-	return dir
-}

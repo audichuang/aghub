@@ -42,10 +42,29 @@ const (
 	folderLocalAppData
 )
 
+// FoldersFromEnv makes the Windows known folders follow USERPROFILE. Only tests
+// set it: the Known Folder API ignores every variable, so nothing else keeps
+// them out of the real profile.
+var FoldersFromEnv bool
+
+func windowsFolder(f folder) string {
+	if !FoldersFromEnv {
+		return knownFolder(f)
+	}
+	home := os.Getenv("USERPROFILE")
+	switch f {
+	case folderRoamingAppData:
+		return Join(home, `AppData\Roaming`)
+	case folderLocalAppData:
+		return Join(home, `AppData\Local`)
+	}
+	return home
+}
+
 // Home is the user's home directory, "" when there is none.
 func Home() string {
 	if runtime.GOOS == "windows" {
-		return knownFolder(folderProfile)
+		return windowsFolder(folderProfile)
 	}
 	if h := os.Getenv("HOME"); h != "" {
 		return h
@@ -60,7 +79,7 @@ func Home() string {
 func ConfigDir() string {
 	switch runtime.GOOS {
 	case "windows":
-		return knownFolder(folderRoamingAppData)
+		return windowsFolder(folderRoamingAppData)
 	case "darwin":
 		return underHome("Library/Application Support")
 	}
@@ -79,7 +98,7 @@ func DataDir() string {
 // DataLocalDir is dirs::data_local_dir.
 func DataLocalDir() string {
 	if runtime.GOOS == "windows" {
-		return knownFolder(folderLocalAppData)
+		return windowsFolder(folderLocalAppData)
 	}
 	return DataDir()
 }
