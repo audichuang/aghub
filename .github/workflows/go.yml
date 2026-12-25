@@ -52,7 +52,12 @@ jobs:
     test:
         name: Test (${{ matrix.os }})
         runs-on: ${{ matrix.os }}
-        timeout-minutes: 30
+        timeout-minutes: 45
+        # The values ci.yml builds with: rust-cache hashes them into its key.
+        env:
+            CARGO_TERM_COLOR: always
+            RUST_BACKTRACE: short
+            CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         strategy:
             fail-fast: false
             matrix:
@@ -82,12 +87,28 @@ jobs:
             - name: Fetch the Rust oracle
               shell: bash
               run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            # The HTTP oracle is built from this checkout, over the cache ci.yml
+            # saves on main; this job only restores it.
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: ${{ runner.os }}-test
+                  save-if: false
+            - name: Cargo index cache
+              uses: actions/cache/restore@v6
+              with:
+                  path: ~/.cargo/registry/index
+                  key: cargo-index-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+                  restore-keys: cargo-index-${{ runner.os }}-
+            - name: Build the Rust aghub-api
+              run: cargo build -p aghub-api
             # Every OS runs the same set. On Windows parity needs the real
             # profile, which this throwaway runner can give it.
             - name: Tests, including parity
               working-directory: go
               env:
                   AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli${{ runner.os == 'Windows' && '.exe' || '' }}
+                  AGHUB_API_ORACLE: ${{ github.workspace }}/target/debug/aghub-api${{ runner.os == 'Windows' && '.exe' || '' }}
                   AGHUB_PARITY_REAL_HOME: ${{ runner.os == 'Windows' && '1' || '' }}
               run: go run ./ci/paritygate
             # The only place the native keyring backends run.

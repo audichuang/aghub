@@ -61,3 +61,27 @@ Add a row to the table in `internal/parity/cases_test.go`:
 A fixture is a `func(*sandbox)`; write files with `s.write` under `s.Home` or
 `s.Project`, set `s.Vars` and `s.Dir`. Porting a command: replace its `stub` and
 drop its row from `TestUnportedCommandsFail`.
+
+## HTTP API
+
+`cmd/aghub-api` is `server.Main`; the desktop app embeds the same server with
+`server.Start`. Everything else is `internal/api`, whose handlers stay thin
+adapters over the packages above.
+
+To add a surface, write one file in `internal/api` whose `init` binds routes of
+the table in `routes.go`: `handle("POST /x/{id}", serve)`. A handler returns a
+value to send as JSON (`created`, `noContent`, `plainText` for the other
+shapes) or an error (`errors.go`); the guard, CORS, `{agent}` and the body limit
+are applied before it. Every bound route but a GET runs one at a time behind the
+mutation gate (the skill lock is reentrant within a process, so it cannot keep
+two requests apart): a GET that writes must take `lockGate` itself, and
+`handleUngated` is for a route with its own lock or no write. A route nobody
+bound answers 501.
+
+Its parity cases go in the table of `internal/parity/api_cases_test.go`, or a new
+`api_<surface>_test.go` with a `Test` calling `runAPICase`:
+
+    AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli AGHUB_API_ORACLE=$HOME/.local/bin/aghub-api go test ./internal/parity -run TestAPI
+
+CI builds that oracle from the checkout (`cargo build -p aghub-api`). Rust writes
+maps in random order, so give a seeded env or header map one key.

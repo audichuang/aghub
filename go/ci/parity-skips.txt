@@ -17,6 +17,13 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 #
 # TestInference's "no keyring" cases are not skips: they are only generated on
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
+#
+# HTTP parity.
+darwin internal/parity TestAPI/no_keychain # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPI/no_keychain # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPI/an_editor_on_PATH # the fake editor is a shell script
+windows internal/parity TestAPI/a_project_root_ending_in_a_space # Windows drops the space
+windows internal/parity TestAPIShutdownAndBind # Windows has no SIGTERM to send
 windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
 #
 # Windows arguments are UTF-16, so none of them can hold a stray byte.
