@@ -47,7 +47,7 @@ var (
 	shownSkill    = regexp.MustCompile("~/[^'\"\x60\\n]*?SKILL\\.md")
 	// A local source as typed, and a table cell that goes on with a path of more
 	// than one line.
-	loosePath = regexp.MustCompile("'local:[^']*'|│ /[^│]*")
+	loosePath = regexp.MustCompile("'local:[^']*'|^│ +│ +│ /[^│]*")
 	canonical = regexp.MustCompile("(?m)^(canonical_path:?\\s+)(\\S.*)$")
 )
 
@@ -171,7 +171,9 @@ func TestForPeople(t *testing.T) {
 		"at C:\\Users\\al\\.claude/skills\\x, see ~/x": "at C:\\Users\\al\\.claude\\skills\\x, see ~/x",
 		"in \"\\\\\\\\?\\\\D:\\\\p\\\\.a/b\"":          "in \"D:\\\\p\\\\.a\\\\b\"",
 		"see D:\\a b\\.x/y or {D:\\\\a b\\\\.x/y}":     "see D:\\a b\\.x\\y or {D:\\\\a b\\\\.x\\\\y}",
-		"'local:./a' │ /z\\s │ a/b":                    "'local:.\\a' │ \\z\\s │ a/b",
+		"│ /abs │ a/b │":                               "│ /abs │ a/b │",
+		"│    │   │ /z\\s │ a/b │":                     "│    │   │ \\z\\s │ a/b │",
+		"'local:./a' or a/b":                           "'local:.\\a' or a/b",
 		"no /a?root=D:/x/y&b=1":                        "no /a?root=D:/x/y&b=1",
 		"https://h/a/b and -a/-b":                      "https://h/a/b and -a/-b",
 		"source_path     ~/.claude/skills/a\\SKILL.md\ncanonical_path  \\\\?\\C:\\Users\\al\\.aghub\\a\\SKILL.md": "source_path     ~\\.claude\\skills\\a\\SKILL.md\ncanonical_path  ~\\.aghub\\a\\SKILL.md",
