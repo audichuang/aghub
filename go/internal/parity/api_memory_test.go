@@ -89,6 +89,8 @@ func TestAPIMemory(t *testing.T) {
 					do("DELETE", "/agents/claude/mcps/"+name+"?confirm=true", "")
 				}
 				do("PUT", "/agents/disabled", big)
+				// Unknown members nested as deep as the body limit allows.
+				do("POST", "/agents/claude/mcps", `{"zz":`+strings.Repeat("[", 1<<20-10))
 			})
 		}
 		wg.Wait()

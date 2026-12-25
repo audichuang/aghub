@@ -119,6 +119,8 @@ type apiCall struct {
 	request string
 	body    string
 	header  []string // "Name: value"; a body is sent as JSON unless one says else
+	// asIs sends the whole path as the request target, unprefixed and unescaped.
+	asIs bool
 }
 
 type apiCase struct {
@@ -163,16 +165,23 @@ func ask(t *testing.T, s *sandbox, base string, c apiCall) apiAnswer {
 	places := strings.NewReplacer("{HOME}", strings.ReplaceAll(s.Home, `\`, "/"),
 		"{PROJ}", strings.ReplaceAll(s.Project, `\`, "/"))
 	method, path, _ := strings.Cut(places.Replace(c.request), " ")
-	if !strings.HasPrefix(path, "//") {
+	if !c.asIs && !strings.HasPrefix(path, "//") {
 		path = "/api/v1" + path
 	}
 	var body io.Reader
 	if c.body != "" {
 		body = strings.NewReader(places.Replace(c.body))
 	}
-	req, err := http.NewRequest(method, base+path, body)
+	target := base + path
+	if c.asIs {
+		target = base
+	}
+	req, err := http.NewRequest(method, target, body)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c.asIs {
+		req.URL.Opaque = path
 	}
 	if c.body != "" {
 		req.Header.Set("Content-Type", "application/json")

@@ -3,6 +3,7 @@ package parity
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -305,7 +306,118 @@ func apiCases() []apiCase {
 			send("PUT /agents/claude/mcps/a", "{}"), send("DELETE /agents/claude/mcps/a?confirm=true", ""),
 		}},
 	}
-	return cases
+	return append(cases, apiEdgeCases(agents, stdio)...)
+}
+
+// asIs is a request whose target reaches the server byte for byte.
+func asIs(request string, header ...string) apiCall {
+	return apiCall{request: request, header: header, asIs: true}
+}
+
+// apiEdgeCases are what Rocket, hyper and serde decide before a handler runs:
+// no client of ours sends them, but each once differed.
+func apiEdgeCases(agents func(*sandbox), stdio string) []apiCase {
+	var types []apiCall
+	for _, value := range []string{
+		"application/json;", "application/json;;", "application/json;a", "application/json;a=",
+		"application/json ;a=b", "application/json;a =b", "application/json;=x", "application/json; a=b c",
+		"application/json;a=b;", `application/json;a="`, "application /json", "application/*", "text/plain",
+		"APPLICATION/JSON", "application/json;a=b;c=d", `application/json; a=";,\";"; b=c`, "application/json\t;\ta=b",
+		"application/json; charset=utf-8",
+	} {
+		types = append(types, send("PUT /agents/disabled", `{"agents":["codex"]}`, "Content-Type: "+value))
+	}
+
+	var targets []apiCall
+	for _, line := range []string{
+		"GET /api/v1/agents#frag", "GET /api/v1/nope#frag", "GET /api/v1#", "GET /api/v1/agents/claude/mcps#/nope",
+		"GET /api/v1/agents/claude/mcps/a#b", "GET /api/v1/agents/claude/mcps?scope=all#x",
+		"GET /api/v1/agents/claude/mcps/a<b", "GET /api/v1/agents/claude/mcps/a>b", "GET /api/v1/agents/claude/mcps/a`b",
+		`GET /api/v1/agents/claude/mcps/a"{|}b`, `GET /api/v1/agents/claude/mcps?scope=a"b`, "GET /api/v1/agents?<",
+		"GET /api/v1/agents/claude/mcps?scope=a`{|}b", "OPTIONS /api/v1/agents<b", "FOO /api/v1/agents<b",
+		"get /api/v1/agents", "FOO /api/v1/agents", "PROPFIND /api/v1/nope", "PATCH /api/v1/agents",
+		"OPTIONS *", "GET http://127.0.0.1/api/v1/nope", "GET http://127.0.0.1/api/v1/agents/disabled",
+	} {
+		targets = append(targets, asIs(line), asIs(line, "Origin: http://evil.example"))
+	}
+
+	var origins []apiCall
+	for _, origin := range []string{
+		"http://%6cocalhost:1420", "http://tauri%2elocalhost", "http://%zz", "http://%2f", "http://%00", "http://%ff",
+		"http://loc%20alhost", "http://1.2.3.4.5", "http://999.999.999.999", "http://127.1", "http://0x7f.1",
+		"http://a.09", "http://localhost.",
+	} {
+		origins = append(origins, get("/agents/disabled", "Origin: "+origin),
+			send("OPTIONS /agents/disabled", "", "Origin: "+origin, "Access-Control-Request-Method: GET"))
+	}
+
+	// {"nova":null} is the only known editor here: the others may be installed.
+	var editors []apiCall
+	for _, v := range []string{
+		"null", "1", "true", "[]", "{}", `""`, `"nope"`, `{"nova":null}`, `{"nope":null}`, `{"nova":1}`,
+		`{"nova":[]}`, `{"nova"}`, `{"nova" null}`, "{1:null}", `{"nova":null,"zed":null}`, `{"nova":null`,
+	} {
+		editors = append(editors, send("POST /integrations/open-with-editor", `{"path":"x","editor":`+v+`}`))
+	}
+	editors = append(editors, bodies("POST /integrations/open-with-editor",
+		`["x","nova"]`, `["x"]`, `["x","nova",1]`)...)
+
+	const from, to = `{"agent":"claude","scope":"global","name":"files"}`, `[{"agent":"codex","scope":"global"}]`
+	var shapes []apiCall
+	for _, path := range []string{"/mcps", "/sub-agents"} {
+		for _, scope := range []string{"null", "1", "[]", `{}`, `"all"`, `{"nope":null}`, `{"global":1}`} {
+			shapes = append(shapes, send("POST "+path+"/transfer",
+				`{"source":{"agent":"claude","scope":`+scope+`,"name":"files"},"destinations":`+to+`}`))
+		}
+		shapes = append(shapes, bodies("POST "+path+"/reconcile",
+			`[["claude","global",null,"files"],["codex"]]`, `{"source":["claude","global","files"]}`)...)
+	}
+	shapes = append(shapes, send("POST /mcps/transfer", `{"source":`+from+`,"destinations":[["codex",{"global":null}]]}`),
+		send("POST /mcps/transfer", `{"source":`+from+`,"destinations":[["codex",{"global":null},null]]}`))
+	for _, transport := range []string{
+		`["stdio","c"]`, `["stdio"]`, "[]", "[1]", `["nope"]`, `["sse","u",null,null,1]`,
+		`["stdio","c",[],null,null]`, `["sse","u",null,null]`, `["streamable_http","u",{"A":"1"},5]`,
+		`{"type":"stdio","command":"c","command":"d"}`, `{"type":"stdio","type":"stdio","command":"c"}`,
+		`{"type":"stdio","command":"c","x":1,"x":2}`, `{"type":"stdio","command":"c","x":"\ud800"}`,
+		`{"type":"q"},"timeout":1,`,
+	} {
+		name := "t" + strconv.Itoa(len(shapes))
+		shapes = append(shapes, send("POST /agents/claude/mcps", `{"name":"`+name+`","transport":`+transport+`}`))
+	}
+	shapes = append(shapes, bodies("POST /agents/claude/mcps", `["a",{"type":"stdio","command":"c"}]`,
+		`["a",{"type":"stdio","command":"c"},null]`)...)
+	shapes = append(shapes, bodies("PUT /agents/claude/mcps/files", "[]", "[null]", "[null,null,null,null]")...)
+	shapes = append(shapes, bodies("POST /mcps/batch", `[["claude"]]`,
+		`[["claude"],["b",{"type":"stdio","command":"c"}]]`, `[["claude"],["b",{"type":"stdio","command":"c"},null]]`)...)
+	shapes = append(shapes, bodies("POST /agents/claude/sub-agents", `["s","d"]`, `["s","d","i"]`)...)
+	shapes = append(shapes, bodies("PUT /agents/disabled", "[]", `[["codex"]]`)...)
+	shapes = append(shapes, send("PUT /credentials/source-bindings", `["a/b"]`), send("POST /credentials", `["n"]`))
+	var nested []apiCall
+	for _, v := range []string{"[1,]", "[,1]", "[1 2]", `{"a":1,}`, `{"a" 1}`, "{1:2}", "[}", `[{"a":1]`, "[[[]]]", "01", "-"} {
+		nested = append(nested, send("POST /agents/claude/sub-agents", `{"zz":`+v+`,"name":"n"}`))
+	}
+
+	// An empty project_root reads MCP files from the working directory and no
+	// project sub-agents.
+	var bare []apiCall
+	for _, path := range []string{
+		"/agents/claude/mcps", "/agents/all/mcps", "/agents/claude/mcps/local", "/agents/claude/sub-agents",
+		"/agents/all/sub-agents", "/agents/claude/sub-agents/proj", "/agents/claude/sub-agents/reviewer",
+	} {
+		for _, root := range []string{"&project_root=", "&project_root", "&project_root=.", "&project_root=nope"} {
+			bare = append(bare, get(path+"?scope=all"+root))
+		}
+	}
+
+	return []apiCase{
+		{name: "content types", calls: types},
+		{name: "request targets and methods", seed: agents, calls: targets},
+		{name: "origins the url crate rewrites", calls: origins},
+		{name: "editor values", calls: editors},
+		{name: "bodies in other shapes", seed: agents, calls: append(shapes, send("POST /agents/claude/mcps", stdio))},
+		{name: "unknown members", seed: agents, calls: nested},
+		{name: "an empty project root", seed: agents, calls: bare},
+	}
 }
 
 func bodies(request string, list ...string) []apiCall {
