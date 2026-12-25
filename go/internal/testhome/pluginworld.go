@@ -31,8 +31,8 @@ type PluginWorld struct {
 }
 
 // NewPluginWorld puts the two programs alone on PATH. git is "ok", "fail",
-// "hang", "slow once" (hangs the first time it is asked about a repository) or
-// "none" (not installed).
+// "hang", "slow" (answers late), "slow once" (hangs the first time it is asked
+// about a repository) or "none" (not installed).
 func NewPluginWorld(t *testing.T, git string) *PluginWorld {
 	t.Helper()
 	dir := t.TempDir()
@@ -237,6 +237,8 @@ func fakeGit(dir, mode string) {
 	switch mode {
 	case "hang":
 		time.Sleep(time.Minute)
+	case "slow":
+		time.Sleep(3 * time.Second)
 	case "slow once":
 		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
 		appendLine(filepath.Join(dir, "asked"), line)
@@ -270,7 +272,7 @@ func fakeClaudeCLI(dir, git string, args []string) {
 	if _, err := exec.LookPath("git"); err != nil {
 		git = "none"
 	}
-	if git == "slow once" {
+	if strings.HasPrefix(git, "slow") {
 		time.Sleep(4 * time.Second)
 		git = "ok"
 	}

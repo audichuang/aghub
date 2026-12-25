@@ -39,12 +39,12 @@ func reachServer(t *testing.T, delay time.Duration, dead func() bool) string {
 	// aghub's own client trusts it too.
 	trusted := sharedClient.Transport
 	sharedClient.Transport = srv.Client().Transport
-	least, after := ReachTimeout, WatchAfter
-	ReachTimeout, WatchAfter = 1500*time.Millisecond, 200*time.Millisecond
+	least, after, patience := ReachTimeout, WatchAfter, Patience
+	ReachTimeout, WatchAfter, Patience = 1500*time.Millisecond, 200*time.Millisecond, 3*time.Second
 	t.Cleanup(func() {
 		srv.CloseClientConnections()
 		srv.Close()
-		sharedClient.Transport, ReachTimeout, WatchAfter = trusted, least, after
+		sharedClient.Transport, ReachTimeout, WatchAfter, Patience = trusted, least, after, patience
 	})
 	t.Setenv("GIT_SSL_NO_VERIFY", "1")
 	t.Setenv("AGHUB_DATA_DIR", t.TempDir())
@@ -55,7 +55,7 @@ func reachServer(t *testing.T, delay time.Duration, dead func() bool) string {
 func TestSlowIsNotBlocked(t *testing.T) {
 	address := reachServer(t, 900*time.Millisecond, func() bool { return false })
 	start := time.Now()
-	if err := Reach(context.Background(), address); err != nil {
+	if err := Reach(context.Background(), false, address); err != nil {
 		t.Fatal(err)
 	}
 	if took := time.Since(start); took < ReachTimeout {
@@ -66,8 +66,8 @@ func TestSlowIsNotBlocked(t *testing.T) {
 	if _, err := g.Resolve(SourceRef{URL: address}, nil); err != nil {
 		t.Error(err)
 	}
-	if _, checks := Hangs(address); checks != 0 {
-		t.Error(checks)
+	if hang, _ := Hangs(address); hang.After != 0 {
+		t.Error(hang)
 	}
 }
 
@@ -93,37 +93,43 @@ func TestHangingGit(t *testing.T) {
 			t.Errorf("%s took %s", name, took)
 		}
 	}
-	if err := Reach(context.Background(), address); !errors.As(err, new(Hang)) {
+	if err := Reach(context.Background(), false, address); !errors.As(err, new(Hang)) {
 		t.Error(err)
 	}
 	hangs.hosts = nil // another process
-	if hang, checks := Hangs(strings.Replace(address, "r.git", "other.git", 1)); checks != 2 || hang.After != ReachTimeout {
-		t.Error(hang, checks)
+	if hang, sure := Hangs(strings.Replace(address, "r.git", "other.git", 1)); sure || hang.After != ReachTimeout {
+		t.Error(hang, sure)
 	}
-	if _, checks := Hangs("https://elsewhere.example/r.git"); checks != 0 {
+	if err := Reach(context.Background(), true, address); !errors.As(err, new(Hang)) {
+		t.Error(err)
+	}
+	if hang, sure := Hangs(address); !sure || hang.After != ReachTimeout+Patience {
+		t.Error(hang, sure)
+	}
+	if hang, _ := Hangs("https://elsewhere.example/r.git"); hang.After != 0 {
 		t.Error("another host")
 	}
 	dead = false
-	if err := Reach(context.Background(), address); err != nil {
+	if err := Reach(context.Background(), false, address); err != nil {
 		t.Error(err)
 	}
 	hangs.hosts = nil
-	if _, checks := Hangs(address); checks != 0 {
+	if hang, _ := Hangs(address); hang.After != 0 {
 		t.Error("not forgotten")
 	}
 	// The file is only a hint.
 	file := filepath.Join(os.Getenv("AGHUB_DATA_DIR"), "cache", "git-hangs.json")
-	for _, content := range []string{"{", "null", `{"127.0.0.1":1}`, `{"x.example":{"checks":2,"at":"2001-01-01T00:00:00Z"}}`} {
+	for _, content := range []string{"{", "null", `{"127.0.0.1":1}`, `{"x.example":{"after":1,"at":"2001-01-01T00:00:00Z"}}`} {
 		writeT(t, file, content)
-		if _, checks := Hangs("https://x.example/r"); checks != 0 {
+		if hang, _ := Hangs("https://x.example/r"); hang.After != 0 {
 			t.Error(content)
 		}
 	}
-	rememberHang("https://x.example/r", time.Second)
-	if _, checks := Hangs("https://x.example/other"); checks != 1 {
+	rememberHang("x.example", time.Second, false)
+	if hang, _ := Hangs("https://x.example/other"); hang.After != time.Second {
 		t.Error("not remembered over a broken file")
 	}
-	if Reach(func() context.Context { ctx, cancel := context.WithCancel(context.Background()); cancel(); return ctx }(), address) != nil {
+	if Reach(func() context.Context { ctx, cancel := context.WithCancel(context.Background()); cancel(); return ctx }(), false, address) != nil {
 		t.Error("an ended command is no answer")
 	}
 }

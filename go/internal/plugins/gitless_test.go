@@ -30,9 +30,9 @@ func newBlockedWorld(t *testing.T, gitMode string) *blockedWorld {
 	t.Setenv("AGHUB_DATA_DIR", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	w := &blockedWorld{PluginWorld: testhome.NewPluginWorld(t, gitMode), t: t, zips: map[string]string{}}
-	open, web, least, after, hung := OpenArchive, git.WebAnswers, git.ReachTimeout, git.WatchAfter, knownHangTimeout
+	open, web, least, after, hung, patience := OpenArchive, git.WebAnswers, git.ReachTimeout, git.WatchAfter, knownHangTimeout, git.Patience
 	git.WebAnswers = func(string) bool { return true }
-	git.ReachTimeout, git.WatchAfter = time.Second, 500*time.Millisecond
+	git.ReachTimeout, git.WatchAfter, git.Patience = time.Second, 500*time.Millisecond, 3*time.Second
 	OpenArchive = func(source git.SourceRef) *git.Archive {
 		if file, ok := w.zips[source.URL]; ok {
 			return git.NewFileArchive(file)
@@ -40,7 +40,7 @@ func newBlockedWorld(t *testing.T, gitMode string) *blockedWorld {
 		return git.NewFileArchive(filepath.Join(w.Dir, "blocked.zip"))
 	}
 	t.Cleanup(func() {
-		OpenArchive, git.WebAnswers, git.ReachTimeout, git.WatchAfter, knownHangTimeout = open, web, least, after, hung
+		OpenArchive, git.WebAnswers, git.ReachTimeout, git.WatchAfter, knownHangTimeout, git.Patience = open, web, least, after, hung, patience
 		git.ForgetHang(marketURL)
 	})
 	var err error
@@ -106,9 +106,9 @@ func TestBlockedGitStillInstallsAndUpdates(t *testing.T) {
 				t.Fatalf("%+v", added)
 			}
 			if mode == "hang" {
-				// claude, which waits for a minute, was cut short, after two checks.
-				if _, checks := git.Hangs(marketURL); checks != 2 || time.Since(start) > 30*time.Second {
-					t.Fatal(checks, w.Calls(), time.Since(start))
+				// claude, which waits for a minute, was cut short.
+				if _, sure := git.Hangs(marketURL); !sure || time.Since(start) > 30*time.Second {
+					t.Fatal(sure, w.Calls(), time.Since(start))
 				}
 			}
 			copied := w.Marketplaces()["acme"]
@@ -223,7 +223,7 @@ func TestHangingGitWithoutAZipFailsSoon(t *testing.T) {
 		start := time.Now()
 		_, err := w.in.Apply(req)
 		var said *ZipError
-		if !errors.As(err, &said) || !strings.Contains(err.Error(), "git got no answer within 1s") || !strings.Contains(err.Error(), "Anthropic") {
+		if !errors.As(err, &said) || !strings.Contains(err.Error(), "git got no answer within ") || !strings.Contains(err.Error(), "Anthropic") {
 			t.Fatalf("%+v: %v", req, err)
 		}
 		if took := time.Since(start); took > 20*time.Second {
@@ -277,16 +277,23 @@ func TestAHangIsRemembered(t *testing.T) {
 	}
 }
 
-// One answer that took too long is not worth turning a marketplace into a copy,
-// which cannot be undone.
-func TestOneSlowAnswerChangesNothing(t *testing.T) {
-	w := newBlockedWorld(t, "slow once")
+// A git that got stuck once, or takes its time each time, is not worth turning a
+// marketplace into a copy, which cannot be undone.
+func TestSlowGitChangesNothing(t *testing.T) {
+	for _, mode := range []string{"slow once", "slow"} {
+		t.Run(mode, func(t *testing.T) { slowGitChangesNothing(t, mode) })
+	}
+}
+
+func slowGitChangesNothing(t *testing.T, mode string) {
+	w := newBlockedWorld(t, mode)
+	git.Patience = 10 * time.Second
 	w.Cloned("acme", "acme/market", repoFiles("1.0.0"))
 	OpenArchive = func(git.SourceRef) *git.Archive { t.Error("downloaded a ZIP"); return git.NewFileArchive("x") }
 	for _, req := range []Request{{Op: OpRefresh}, {Op: OpRefresh, Target: "acme", Args: []string{"acme"}}, {Op: OpInstall, ID: id("far"), Scope: ScopeGlobal}} {
 		w.apply(req)
 		git.ForgetHang(marketURL)
-		w.Git("slow once")
+		w.Git(mode)
 	}
 	if got := w.Marketplaces()["acme"]; got == copyPathOf("acme") || len(testhome.Tree(copiesRoot())) != 0 {
 		t.Error(got)

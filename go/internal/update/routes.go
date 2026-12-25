@@ -37,7 +37,7 @@ func (r *Repository) blockedBy(route string, source git.SourceRef) error {
 		return b.(blockedRoute).why
 	}
 	if route == "git" {
-		if hang, checks := git.Hangs(source.URL); checks > 0 {
+		if hang, _ := git.Hangs(source.URL); hang.After > 0 {
 			return hang
 		}
 	}

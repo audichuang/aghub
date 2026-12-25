@@ -59,6 +59,8 @@ func (h Hang) Error() string { return "no answer within " + h.After.Round(time.S
 var (
 	// ReachTimeout is the least git gets to list the refs of a repository.
 	ReachTimeout = 6 * time.Second
+	// Patience is what a patient Reach adds, for a second try beside the first.
+	Patience = 14 * time.Second
 	// WatchAfter is how long a git command runs before Reach is asked about it.
 	WatchAfter = 2 * time.Second
 )
@@ -70,7 +72,11 @@ var (
 // asked beside it: git, which makes two or three requests, gets six times what
 // that one took, and LsRemoteTimeout as long as the web does not answer either.
 // Past that the error is a Hang, which Hangs remembers if the web did answer.
-func Reach(ctx context.Context, addresses ...string) error {
+//
+// That still takes a git that is slow by itself (a virus scanner, a busy machine)
+// for one that hangs. patient is for a caller who cannot undo what follows: a
+// second try starts then, in case the first got stuck, and both get Patience.
+func Reach(ctx context.Context, patient bool, addresses ...string) error {
 	if _, err := exec.LookPath("git"); err != nil && !errors.Is(err, exec.ErrDot) {
 		return ErrNoGit
 	}
@@ -83,18 +89,19 @@ func Reach(ctx context.Context, addresses ...string) error {
 		err error
 	}
 	answers, left := make(chan answer), len(addresses)
-	ctx, cancel := context.WithCancel(context.WithValue(ctx, ownGroup{}, true))
+	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
 		for range left { // or this program could end before they do
 			<-answers
 		}
 	}()
-	for i, address := range addresses {
-		go func() {
-			_, err := lsRemote(ctx, remoteFor(address), env...)
-			answers <- answer{i, err}
-		}()
+	ask := func(i int) {
+		_, err := lsRemote(ctx, remoteFor(addresses[i]), env...)
+		answers <- answer{i, err}
+	}
+	for i := range addresses {
+		go ask(i)
 	}
 	start, limit, onWeb := time.Now(), LsRemoteTimeout, false
 	web := make(chan bool, 1)
@@ -102,6 +109,7 @@ func Reach(ctx context.Context, addresses ...string) error {
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	var why error // the first address's
+	again := false
 	for left > 0 {
 		select {
 		case a := <-answers:
@@ -114,13 +122,21 @@ func Reach(ctx context.Context, addresses ...string) error {
 				why = a.err
 			}
 		case onWeb = <-web:
-			if onWeb {
+			if onWeb && !again {
 				limit = min(limit, max(ReachTimeout, 6*time.Since(start)))
 				timer.Reset(limit - time.Since(start))
 			}
 		case <-timer.C:
+			if patient && !again {
+				again = true
+				left++
+				go ask(0)
+				limit += Patience
+				timer.Reset(Patience)
+				continue
+			}
 			if onWeb {
-				rememberHang(addresses[0], limit)
+				rememberHang(hostOf(addresses[0]), limit, patient)
 			}
 			return Hang{limit}
 		}
@@ -158,7 +174,7 @@ func watch(ctx context.Context, address string) (context.Context, context.Cancel
 			case <-time.After(WatchAfter):
 			}
 			var hang Hang
-			if errors.As(Reach(ctx, address), &hang) {
+			if errors.As(Reach(ctx, false, address), &hang) {
 				cancel(hang)
 			}
 		}()
@@ -173,10 +189,13 @@ func watch(ctx context.Context, address string) (context.Context, context.Cancel
 const hangsFor = 10 * time.Minute
 
 type hostHang struct {
-	After  time.Duration `json:"after"`
-	Checks int           `json:"checks"` // how many in a row found it
-	At     time.Time     `json:"at"`
+	After time.Duration `json:"after"`
+	Sure  bool          `json:"sure"` // a patient Reach found it
+	At    time.Time     `json:"at"`
 }
+
+// helpersKey is where git's credential helpers have their hang, beside the hosts.
+const helpersKey = "credential helpers"
 
 // hangs is by host. It is also on disk, for the next command. That file is only a
 // hint, so nothing that goes wrong with it is an error.
@@ -224,25 +243,30 @@ func hostOf(address string) string {
 	return strings.ToLower(u.Host)
 }
 
-// Hangs is the Hang lately found at the host of address, and how many checks in a
-// row found it: 0 for none.
-func Hangs(address string) (Hang, int) {
-	hangs.Lock()
-	defer hangs.Unlock()
-	h := recentHangs()[hostOf(address)]
-	return Hang{h.After}, h.Checks
+// Hangs is the Hang lately found at the host of address, zero for none, and
+// whether a patient Reach found it.
+func Hangs(address string) (hang Hang, sure bool) {
+	return hangOf(hostOf(address))
 }
 
-func rememberHang(address string, after time.Duration) {
+func hangOf(key string) (Hang, bool) {
+	hangs.Lock()
+	defer hangs.Unlock()
+	h := recentHangs()[key]
+	return Hang{h.After}, h.Sure
+}
+
+func rememberHang(key string, after time.Duration, sure bool) {
 	changeHangs(func(all map[string]hostHang) {
-		host := hostOf(address)
-		all[host] = hostHang{after, all[host].Checks + 1, time.Now()}
+		all[key] = hostHang{after, sure || all[key].Sure, time.Now()}
 	})
 }
 
 // ForgetHang makes the next command ask git again at the host of address.
-func ForgetHang(address string) {
-	if _, checks := Hangs(address); checks > 0 {
-		changeHangs(func(all map[string]hostHang) { delete(all, hostOf(address)) })
+func ForgetHang(address string) { forgetHang(hostOf(address)) }
+
+func forgetHang(key string) {
+	if hang, _ := hangOf(key); hang.After > 0 {
+		changeHangs(func(all map[string]hostHang) { delete(all, key) })
 	}
 }

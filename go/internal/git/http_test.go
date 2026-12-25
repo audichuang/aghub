@@ -223,20 +223,42 @@ func TestCredentialFill(t *testing.T) {
 }
 
 // A helper that hangs, with a child holding the pipes, is given up on and then
-// not asked again.
+// not asked again. The next process gives it little time, but enough for one that
+// works again.
 func TestCredentialFillGivesUp(t *testing.T) {
-	old := HelperTimeout
-	t.Cleanup(func() { HelperTimeout = old; helpersHung.Store(nil) })
+	old, short := HelperTimeout, HungHelperTimeout
+	t.Setenv("AGHUB_DATA_DIR", t.TempDir())
+	t.Cleanup(func() {
+		HelperTimeout, HungHelperTimeout = old, short
+		helpersHung.Store(nil)
+		hangs.hosts = nil
+	})
 	helperConfig(t, "sleep 60")
-	HelperTimeout = time.Second
+	HelperTimeout, HungHelperTimeout = 4*time.Second, time.Second
 	start := time.Now()
 	for range 3 {
 		if _, ok := CredentialFillPassword("https://example.test/o/r.git"); ok {
 			t.Error("a password from a hung helper")
 		}
 	}
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 8*time.Second {
 		t.Error(took)
+	}
+	anotherProcess := func() { hangs.hosts = nil; helpersHung.Store(nil) }
+	anotherProcess()
+	start = time.Now()
+	CredentialFillPassword("https://example.test/o/r.git")
+	if took := time.Since(start); took > 3500*time.Millisecond {
+		t.Error("the full time again: ", took)
+	}
+	anotherProcess()
+	HungHelperTimeout = 4 * time.Second // for a busy test machine
+	helperConfig(t, "echo username=u; echo password=tok")
+	if _, ok := CredentialFillPassword("https://example.test/o/r.git"); !ok {
+		t.Error("not asked again")
+	}
+	if hang, _ := hangOf(helpersKey); hang.After != 0 {
+		t.Error("not forgotten")
 	}
 }
 

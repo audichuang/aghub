@@ -1041,7 +1041,6 @@ func updateMarketplace(r *request) (any, error) {
 		return nil, err
 	}
 	// claude is given no name, so all are refreshed, as the Rust build does.
-	installer.KillTree = true
 	out, err := r.applyPlugins(installer, plugins.Request{Op: plugins.OpRefresh, Target: name})
 	if err != nil {
 		return nil, r.pluginFailure(http.StatusBadGateway, "PLUGIN_MARKETPLACE_UPDATE_FAILED",

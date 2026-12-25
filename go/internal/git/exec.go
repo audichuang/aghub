@@ -114,15 +114,9 @@ func command(ctx context.Context, config, env, args []string) *exec.Cmd {
 	}
 	cmd.WaitDelay = PipeWait
 	hideWindow(cmd)
-	if ctx.Value(ownGroup{}) != nil {
-		KillDescendants(cmd)
-	}
+	KillDescendants(cmd)
 	return cmd
 }
-
-// ownGroup marks a context whose cancel must also end what git started, such as
-// git-remote-https. Not every command: a group of its own would miss Ctrl-C.
-type ownGroup struct{}
 
 // plumbing builds a command standing in for gix: no prompts, no OS credential
 // helpers, no hooks, no eol conversion, only the protocols gix speaks.
