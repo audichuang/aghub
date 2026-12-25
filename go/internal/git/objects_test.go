@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -102,7 +103,7 @@ func TestMissingObjectErrors(t *testing.T) {
 func TestEmptyRemoteStillNamesItsBranch(t *testing.T) {
 	bare := filepath.Join(t.TempDir(), "empty.git")
 	gitT(t, t.TempDir(), "init", "-q", "--bare", "-b", "trunk", bare)
-	refs := must(advertisedRefs(remote{url: fileURL(bare)}))
+	refs := must(advertisedRefs(context.Background(), remote{url: fileURL(bare)}))
 	if got := branchesFromRemoteRefs(refs); !slices.Equal(got, []string{"trunk"}) {
 		t.Error(got, refs)
 	}

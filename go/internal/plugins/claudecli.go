@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -285,17 +286,20 @@ const spawnTimeout = 300 * time.Second
 type CLI struct {
 	Binary string
 	Log    output.Log
+	// KillTree also ends what claude started, such as a hanging git, when it
+	// times out. For a server: a terminal's Ctrl-C then misses claude.
+	KillTree bool
 }
 
 // NewCLI finds claude on PATH or in the usual install locations.
 func NewCLI(log output.Log) (*CLI, error) {
 	// A relative PATH entry is accepted, as the Rust `which` does.
 	if path, err := exec.LookPath("claude"); err == nil || errors.Is(err, exec.ErrDot) {
-		return &CLI{path, log}, nil
+		return &CLI{Binary: path, Log: log}, nil
 	}
 	for _, path := range claudeCandidates() {
 		if isExecutableFile(path) {
-			return &CLI{path, log}, nil
+			return &CLI{Binary: path, Log: log}, nil
 		}
 	}
 	return nil, errors.New("claude CLI not found in PATH or common install locations. " +
@@ -337,6 +341,9 @@ func (c *CLI) spawn(args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, c.Binary, args...)
 	// Do not wait forever on a grandchild that kept the pipes.
 	cmd.WaitDelay = time.Second
+	if c.KillTree {
+		git.KillDescendants(cmd)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

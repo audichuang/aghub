@@ -51,6 +51,9 @@ type Archive struct {
 	file  string     // a ZIP the user downloaded; no network at all
 	etags *ETagStore // URL -> commit, for conditional tip checks
 
+	// Deadline, when set, ends every download still running at it.
+	Deadline time.Time
+
 	mu     sync.Mutex
 	zips   map[string]*zipRepo // by commit
 	byURL  map[string]*zipRepo
@@ -205,8 +208,12 @@ func (s stalled) Close() error {
 
 // webDo sends one request. With stopAtSHA a redirect to a commit's own URL is
 // returned, not followed: it already says which commit the ref is at.
-func webDo(method, address string, auth *Credentials, etag string, stopAtSHA bool) (*http.Response, error) {
+// A zero deadline is none.
+func webDo(deadline time.Time, method, address string, auth *Credentials, etag string, stopAtSHA bool) (*http.Response, error) {
 	ctx, cancel := context.WithCancel(context.Background())
+	if !deadline.IsZero() {
+		ctx, cancel = context.WithDeadline(context.Background(), deadline)
+	}
 	req, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {
 		cancel()
@@ -374,7 +381,7 @@ func (a *Archive) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot, er
 	repo := a.byURL[address]
 	a.mu.Unlock()
 	if repo == nil {
-		res, err := webDo(http.MethodGet, address, auth, "", false)
+		res, err := webDo(a.Deadline, http.MethodGet, address, auth, "", false)
 		if err != nil {
 			return none, err
 		}
@@ -416,7 +423,7 @@ func (a *Archive) AdvertiseTip(source SourceRef, auth *Credentials) (string, err
 			etag, known = tag, string(body)
 		}
 	}
-	res, err := webDo(http.MethodGet, address, auth, etag, true)
+	res, err := webDo(a.Deadline, http.MethodGet, address, auth, etag, true)
 	if err != nil {
 		return "", err
 	}
@@ -497,7 +504,7 @@ func (a *Archive) DefaultBranch(source SourceRef, auth *Credentials) (string, er
 	if err != nil {
 		return "", err
 	}
-	res, err := webDo(http.MethodGet, w.branchURL(), auth, "", false)
+	res, err := webDo(a.Deadline, http.MethodGet, w.branchURL(), auth, "", false)
 	if err != nil {
 		return "", err
 	}

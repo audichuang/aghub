@@ -109,6 +109,7 @@ func (in *Installer) UpdateMarketplaces() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	cli.KillTree = true // only the server refreshes through here
 	if err := cli.MarketplaceUpdate(); err != nil {
 		return nil, err
 	}

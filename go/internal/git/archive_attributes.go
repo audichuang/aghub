@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type attrRule struct {
@@ -247,7 +248,7 @@ func (r *zipRepo) hidden(folders []string) (map[string][]byte, error) {
 }
 
 func (r *zipRepo) fetchRaw(file string) (content []byte, exists bool, err error) {
-	res, err := webDo(http.MethodGet, r.raw(file), r.auth, "", false)
+	res, err := webDo(time.Time{}, http.MethodGet, r.raw(file), r.auth, "", false)
 	if err != nil {
 		return nil, false, err
 	}

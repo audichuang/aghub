@@ -12,15 +12,15 @@ import (
 
 // systemCommand runs git with the user's own credential helpers, for hosts gix
 // could not authenticate to (Git Credential Manager, TFS).
-func systemCommand(env []string, args ...string) *exec.Cmd {
+func systemCommand(ctx context.Context, env []string, args ...string) *exec.Cmd {
 	// The full repo path goes into the helper query: TFS stores credentials per
 	// collection. Terminal prompts are off so a headless run fails fast.
-	return command(context.Background(), []string{"credential.useHttpPath=true"},
+	return command(ctx, []string{"credential.useHttpPath=true"},
 		append([]string{"GIT_TERMINAL_PROMPT=0"}, env...), args)
 }
 
 // systemRemote is systemCommand for a URL that may carry userinfo.
-func systemRemote(r remote, args ...string) *exec.Cmd {
+func systemRemote(ctx context.Context, r remote, args ...string) *exec.Cmd {
 	env := r.env
 	if r.username != "" {
 		// Through the environment: the name may be a token.
@@ -31,7 +31,7 @@ func systemRemote(r remote, args ...string) *exec.Cmd {
 			"GIT_CONFIG_VALUE_"+i+"="+r.username,
 			"GIT_CONFIG_COUNT="+strconv.Itoa(n+1))
 	}
-	cmd := systemCommand(env, args...)
+	cmd := systemCommand(ctx, env, args...)
 	for _, c := range slices.Backward(r.config) {
 		cmd.Args = slices.Insert(cmd.Args, 1, "-c", c)
 	}
@@ -52,7 +52,7 @@ func CredentialFillPassword(url string) (string, bool) {
 	if strings.IndexFunc(url, unicode.IsControl) >= 0 {
 		return "", false
 	}
-	cmd := systemCommand([]string{"GCM_INTERACTIVE=Never"},
+	cmd := systemCommand(context.Background(), []string{"GCM_INTERACTIVE=Never"},
 		"-c", "credential.interactive=false", "credential", "fill")
 	out, err := run(cmd, strings.NewReader("url="+url+"\n\n"))
 	if err != nil {
@@ -68,13 +68,17 @@ func CredentialFillPassword(url string) (string, bool) {
 
 // SystemGitAvailable reports whether git is on PATH and runs.
 func SystemGitAvailable() bool {
-	_, err := run(systemCommand(nil, "--version"), nil)
+	_, err := run(systemCommand(context.Background(), nil, "--version"), nil)
 	return err == nil
 }
 
 // CloneToTempSystemGit makes a depth-1 clone with the system helpers (branch nil =
 // default). The caller removes the directory.
 func CloneToTempSystemGit(url string, branch *string) (string, error) {
+	return cloneToTempSystemGit(context.Background(), url, branch)
+}
+
+func cloneToTempSystemGit(ctx context.Context, url string, branch *string) (string, error) {
 	dir, err := tempDir()
 	if err != nil {
 		return "", err
@@ -84,7 +88,7 @@ func CloneToTempSystemGit(url string, branch *string) (string, error) {
 		args = append(args, "--branch", *branch)
 	}
 	r := remoteFor(url)
-	if _, err := run(systemRemote(r, append(args, "--", r.url, dir)...), nil); err != nil {
+	if _, err := run(systemRemote(ctx, r, append(args, "--", r.url, dir)...), nil); err != nil {
 		os.RemoveAll(dir)
 		return "", systemFailure(err)
 	}
@@ -101,7 +105,7 @@ func systemFailure(err error) error {
 // ListRemoteBranchesSystemGit lists branches with the system helpers.
 func ListRemoteBranchesSystemGit(url string) ([]string, error) {
 	r := remoteFor(url)
-	out, err := run(systemRemote(r, "ls-remote", "--heads", "--", r.url), nil)
+	out, err := run(systemRemote(context.Background(), r, "ls-remote", "--heads", "--", r.url), nil)
 	if err != nil {
 		return nil, systemFailure(err)
 	}

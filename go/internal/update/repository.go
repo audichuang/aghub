@@ -184,6 +184,20 @@ func NewRepository(cacheDir string, log output.Log) *Repository {
 	return &Repository{REST: rest, Git: git.NewGitShallow(FetchTimeout), Archive: archive, Blobs: blobs, Log: log}
 }
 
+// Until ends the requests and git processes of what follows at deadline, on top
+// of their own timeouts; zero takes that away.
+func (r *Repository) Until(deadline time.Time) {
+	if rest, ok := r.REST.(*git.GithubRest); ok {
+		rest.Deadline = deadline
+	}
+	if shallow, ok := r.Git.(*git.GitShallow); ok {
+		shallow.Deadline = deadline
+	}
+	if r.Archive != nil {
+		r.Archive.Deadline = deadline
+	}
+}
+
 // Close removes the clones and downloads of this repository.
 func (r *Repository) Close() {
 	if c, ok := r.Git.(io.Closer); ok {

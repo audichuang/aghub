@@ -291,9 +291,12 @@ func installScanned(r *request) (any, error) {
 		case err != nil:
 			return nil, fail(http.StatusBadRequest, "INVALID_SKILL_SOURCE", git.RedactSourceCredentials(err.Error()))
 		}
+		deadline := time.Now().Add(installTimeout)
+		s.repo.Until(deadline)
+		defer s.repo.Until(time.Time{})
 		tree, err := s.repo.FetchSkills(s.pinned, plan.Folders())
 		if err != nil {
-			return nil, repoFailure(err)
+			return nil, late(deadline, "Skills installation", repoFailure(err))
 		}
 		defer tree.Remove()
 		plan.Tree = tree
@@ -328,9 +331,12 @@ func syncScanned(r *request) (any, error) {
 		// Read before the fetch: an entry that appears or moves meanwhile is
 		// refused.
 		expected := update.CaptureCoordinates(name, scope)
+		deadline := time.Now().Add(installTimeout)
+		s.repo.Until(deadline)
+		defer s.repo.Until(time.Time{})
 		tree, err := s.repo.FetchSkills(s.pinned, []update.Folder{{Path: folder}})
 		if err != nil {
-			return nil, repoFailure(err)
+			return nil, late(deadline, "Skills sync", repoFailure(err))
 		}
 		defer tree.Remove()
 		missing := fail(http.StatusNotFound, codePathNotFound,
@@ -416,6 +422,13 @@ func installFromSource(r *request) (any, error) {
 	}
 	all := boolPtr(body, "install_all")
 	deps := r.updateDeps(func(string) string { return token }, nil)
+	deadline := time.Now().Add(installTimeout)
+	open := deps.NewRepository
+	deps.NewRepository = func() *update.Repository {
+		repo := open()
+		repo.Until(deadline)
+		return repo
+	}
 	plan, err := deps.FetchCatalogInstall(source, scope, strList(body, "skills"), all != nil && *all)
 	var missing *skill.SkillsNotFoundError
 	switch {
@@ -424,7 +437,7 @@ func installFromSource(r *request) (any, error) {
 	case errors.Is(err, skill.ErrNoSkillsFound):
 		return nil, fail(http.StatusNotFound, "SKILLS_NOT_FOUND", "No skills found in source repository")
 	case err != nil:
-		return nil, repoFailure(err)
+		return nil, late(deadline, "Skills installation", repoFailure(err))
 	}
 	defer plan.Tree.Remove()
 	m, _ := r.writer(scope)

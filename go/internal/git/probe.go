@@ -29,7 +29,7 @@ func Probe(method, address, token string) (Answer, error) {
 	if token != "" {
 		auth = &Credentials{Username: "x-access-token", Password: token}
 	}
-	res, err := webDo(method, address, auth, "", false)
+	res, err := webDo(time.Time{}, method, address, auth, "", false)
 	if err != nil {
 		return Answer{}, err
 	}
