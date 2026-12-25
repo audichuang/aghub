@@ -1,9 +1,9 @@
 package skill
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
@@ -42,7 +42,7 @@ func ParseSkillMD(content string) (Skill, error) {
 // findSkillMD prefers SKILL.md and accepts skill.md; "" if neither exists.
 func findSkillMD(dir string) string {
 	for _, name := range []string{"SKILL.md", "skill.md"} {
-		if path := join(dir, name); exists(path) {
+		if path := join(dir, name); paths.Exists(path) {
 			return path
 		}
 	}
@@ -50,22 +50,22 @@ func findSkillMD(dir string) string {
 }
 
 func readText(path string) (string, error) {
-	data, err := paths.ReadFile(path)
-	if err != nil {
+	text, err := paths.ReadText(path)
+	switch {
+	case errors.Is(err, paths.ErrNotUTF8):
+		return "", failf(ErrIO, "%s", err)
+	case err != nil:
 		return "", ioError(err)
 	}
-	if !utf8.Valid(data) {
-		return "", failf(ErrIO, "stream did not contain valid UTF-8")
-	}
-	return string(data), nil
+	return text, nil
 }
 
 // ParseSkillDir parses a skill directory, listing its resource files.
 func ParseSkillDir(path string) (Skill, error) {
-	if !exists(path) {
+	if !paths.Exists(path) {
 		return Skill{}, failf(ErrNotFound, "Skill directory not found: %s", path)
 	}
-	if !isDir(path) {
+	if !paths.IsDir(path) {
 		return Skill{}, failf(ErrInvalidFormat, "Not a directory: %s", path)
 	}
 	md := findSkillMD(path)
@@ -98,12 +98,12 @@ func ParseSkillDir(path string) (Skill, error) {
 // Parse detects the format of path: a skill directory, a .skill/.zip package or
 // a single markdown file.
 func Parse(path string) (Skill, error) {
-	if !exists(path) {
+	if !paths.Exists(path) {
 		return Skill{}, failf(ErrNotFound, "Path not found: %s", path)
 	}
 	lower := unidata.Lower(lossy(path))
 	switch {
-	case isDir(path):
+	case paths.IsDir(path):
 		return ParseSkillDir(path)
 	case strings.HasSuffix(lower, ".skill") || strings.HasSuffix(lower, ".zip"):
 		return ParseSkillFile(path)

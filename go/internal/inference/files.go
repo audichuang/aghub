@@ -12,23 +12,20 @@ import (
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 func ioError(err error) error { return fmt.Errorf("IO error: %s", model.IOMessage(err)) }
 
 // readText is fs::read_to_string; a missing file is not an error.
 func readText(path string) (content string, found bool, err error) {
-	data, err := paths.ReadFile(path)
+	content, err = paths.ReadText(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "", false, nil
 	case err != nil:
 		return "", false, ioError(err)
-	case !utf8.Valid(data):
-		return "", false, errors.New("IO error: stream did not contain valid UTF-8")
 	}
-	return string(data), true, nil
+	return content, true, nil
 }
 
 // makeParent is create_dir_all(path.parent()). The parent is cut off as
@@ -38,7 +35,7 @@ func makeParent(path string) error {
 	if trimmed := strings.TrimRight(parent, string(os.PathSeparator)); trimmed != "" {
 		parent = trimmed
 	}
-	if err := lock.MkdirAll(parent); err != nil {
+	if err := paths.MkdirAll(parent); err != nil {
 		return ioError(err)
 	}
 	return nil

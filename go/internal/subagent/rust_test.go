@@ -179,7 +179,7 @@ func TestSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	link(filepath.Join(dir, "outside-dir"), filepath.Join(project, ".claude"))
-	if within(filepath.Join(project, ".claude", "agents"), project) {
+	if ensureWithin(filepath.Join(project, ".claude", "agents"), project) == nil {
 		t.Error("an escaping .claude was accepted")
 	}
 	real := filepath.Join(dir, "real")
@@ -189,7 +189,7 @@ func TestSymlinks(t *testing.T) {
 	linked := filepath.Join(dir, "linked")
 	link(real, linked)
 	for _, root := range []string{real, linked} {
-		if !within(filepath.Join(root, ".claude", "agents"), root) {
+		if ensureWithin(filepath.Join(root, ".claude", "agents"), root) != nil {
 			t.Error(root)
 		}
 	}

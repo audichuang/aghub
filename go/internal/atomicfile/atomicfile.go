@@ -15,7 +15,6 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // ErrHeld is in WriteFile's error when another program has the file open in a
@@ -107,7 +106,7 @@ func randomSuffix() string {
 // Where a rename cannot do that (the folder takes no new file, another owner,
 // hard links, not a regular file) it writes in place, as before.
 func WriteFile(path string, content []byte, perm fs.FileMode) error {
-	target, err := lock.Canonicalize(path)
+	target, err := paths.Canonicalize(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		// A dangling link is written through; there is no old content to lose.
 		if _, lstat := os.Lstat(path); errors.Is(lstat, fs.ErrNotExist) {
@@ -132,7 +131,7 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 	if HardLinked(target, info) {
 		return inPlace(target, content)
 	}
-	err = swapIn(lock.Verbatim(target), info, content)
+	err = swapIn(target, info, content)
 	var refused *os.LinkError
 	switch {
 	// The folder is held, not the file, so nobody reads a half-written one.
@@ -156,7 +155,7 @@ func WriteTarget(path string, content []byte, perm fs.FileMode) error {
 	if !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	target, gone := lock.Canonicalize(path)
+	target, gone := paths.Canonicalize(path)
 	if gone != nil {
 		return err
 	}

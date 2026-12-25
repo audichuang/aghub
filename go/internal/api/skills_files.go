@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
@@ -61,14 +60,11 @@ func skillContent(r *request) (any, error) {
 	unreadable := func(why string) error {
 		return fail(http.StatusNotFound, "SKILL_FILE_NOT_FOUND", "Failed to read skill file: "+why)
 	}
-	text, err := paths.ReadFile(path)
+	text, err := paths.ReadText(path)
 	if err != nil {
 		return nil, unreadable(model.IOMessage(err))
 	}
-	if !utf8.Valid(text) {
-		return nil, unreadable(errBadUTF8.Error())
-	}
-	parsed, err := skill.ParseSkillMD(string(text))
+	parsed, err := skill.ParseSkillMD(text)
 	if err != nil {
 		return nil, fail(http.StatusBadRequest, "INVALID_SKILL_FORMAT", "Invalid skill format: "+err.Error())
 	}
@@ -115,7 +111,7 @@ func skillNode(path, real string, above, roots []string) (treeNode, error) {
 		}
 		target, ok := skills.Contained(child, roots)
 		targets[e.Name()] = target
-		return !ok || slices.ContainsFunc(above, func(dir string) bool { return skills.Within(dir, target) })
+		return !ok || slices.ContainsFunc(above, func(dir string) bool { return paths.Within(dir, target) })
 	})
 	// Folders first, by the entry itself (a link is a file here), then by name.
 	rank := func(e os.DirEntry) int {

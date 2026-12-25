@@ -43,73 +43,9 @@ func Project(root string) Scope { return Scope{project: root, local: true} }
 // LockPath is the file whose OS lock guards the scope, and the scope's one identity.
 func (s Scope) LockPath() string {
 	if !s.local {
-		return join(parent(GlobalPath()), mutationLockFile)
+		return join(paths.Parent(GlobalPath()), mutationLockFile)
 	}
-	return join(join(Verbatim(ResolveExisting(s.project)), ".agents"), mutationLockFile)
-}
-
-// Verbatim spells a canonical path as std::fs::canonicalize returns it on
-// Windows, which is what the Rust build prints and works on.
-func Verbatim(path string) string {
-	if runtime.GOOS != "windows" || !filepath.IsAbs(path) || strings.HasPrefix(path, `\\?\`) {
-		return path
-	}
-	if share, ok := strings.CutPrefix(path, `\\`); ok {
-		return `\\?\UNC\` + share
-	}
-	return `\\?\` + path
-}
-
-// ResolveExisting canonicalizes the longest existing prefix of path, so the
-// filesystem answers ".." after a symlink, and treats only the rest lexically.
-func ResolveExisting(path string) string {
-	if path == "" {
-		return ""
-	}
-	root, parts := components(path)
-	apply := func(base string, tail []string) string {
-		for _, part := range tail {
-			if part == ".." {
-				base = filepath.Dir(base)
-			} else {
-				base = join(base, part)
-			}
-		}
-		return base
-	}
-	for split := len(parts); split >= 0; split-- {
-		prefix := root + strings.Join(parts[:split], string(os.PathSeparator))
-		if resolved, err := canonicalize(prefix); err == nil {
-			return apply(resolved, parts[split:])
-		}
-	}
-	return apply(root, parts)
-}
-
-// components splits path, made absolute, into its root and names. Unix keeps
-// ".." (std::path::absolute does); Windows resolves it lexically, likewise.
-func components(path string) (root string, parts []string) {
-	if runtime.GOOS == "windows" {
-		if abs, err := filepath.Abs(path); err == nil {
-			path = abs
-		}
-	} else if !strings.HasPrefix(path, "/") {
-		if wd, err := os.Getwd(); err == nil {
-			path = wd + "/" + path
-		}
-	}
-	volume := filepath.VolumeName(path)
-	rest := path[len(volume):]
-	root = volume
-	if rest != "" && os.IsPathSeparator(rest[0]) {
-		root += string(os.PathSeparator)
-	}
-	for _, part := range strings.FieldsFunc(rest, func(r rune) bool { return r < 128 && os.IsPathSeparator(byte(r)) }) {
-		if part != "." {
-			parts = append(parts, part)
-		}
-	}
-	return root, parts
+	return join(join(paths.ResolveExisting(s.project), ".agents"), mutationLockFile)
 }
 
 type rank struct {
@@ -230,7 +166,7 @@ func acquire(op string, timeout time.Duration, warnf func(string, ...any), scope
 	slices.SortFunc(ranks, rank.compare)
 	for _, r := range ranks {
 		// One file can be two scopes: only a project's path is resolved, and it can be $HOME.
-		key := Verbatim(ResolveExisting(r.path))
+		key := paths.ResolveExisting(r.path)
 		if state.held[key] != nil {
 			continue
 		}
@@ -288,7 +224,7 @@ func lockFile(path, op string, deadline time.Time, warnf func(string, ...any)) (
 			"so '%s' was refused rather than run without protecting concurrent aghub processes; "+
 			"check that aghub's state directory is writable and supports file locking", op)}
 	}
-	if err := MkdirAll(parent(path)); err != nil {
+	if err := paths.MkdirAll(paths.Parent(path)); err != nil {
 		return nil, unavailable("cannot create its directory", err)
 	}
 	// Read+write, never truncated: the file stays empty and may be locked by another process.

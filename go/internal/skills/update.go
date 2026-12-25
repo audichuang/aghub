@@ -11,7 +11,6 @@ import (
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
 	"github.com/audichuang/aghub/go/internal/skill"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Patch is what an update changes; nil keeps the current value. Tools that are
@@ -113,8 +112,8 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 		failed, path = undo, moved
 	}
 	content := formatSkill(next, body, preserved)
-	if parent, _ := splitLeaf(path); parent != "" {
-		if err := lock.MkdirAll(parent); err != nil {
+	if parent := paths.Parent(path); parent != "" {
+		if err := paths.MkdirAll(parent); err != nil {
 			failed()
 			return none, ioFailure(err)
 		}

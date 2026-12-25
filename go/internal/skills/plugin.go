@@ -20,15 +20,9 @@ type PluginRoots func() []PluginRoot
 func RefuseOwned(roots []PluginRoot, path, skill, action string) error {
 	identity := entryIdentity(path)
 	for _, root := range roots {
-		if within(path, root.Path) || within(identity, paths.ResolveExisting(root.Path)) {
+		if paths.Within(path, root.Path) || paths.Within(identity, paths.ResolveExisting(root.Path)) {
 			return model.ManagedResource("Cannot " + action + " skill '" + skill + "' managed by plugin '" + root.Plugin + "'")
 		}
 	}
 	return nil
-}
-
-// within is Path::starts_with: whole components.
-func within(path, root string) bool {
-	_, ok := stripPrefix(path, root)
-	return ok
 }

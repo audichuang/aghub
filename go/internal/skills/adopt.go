@@ -155,7 +155,7 @@ func (a Adoption) check() (owner Owner, tracked, adopts bool, err error) {
 		master = paths.Join(store, sanitize.Name(a.Name))
 	}
 	owner, tracked = LockOwner(a.Name, a.Scope)
-	regrant := !a.Fetched && master != "" && samePath(master, a.SourceRoot)
+	regrant := !a.Fetched && master != "" && paths.Same(master, a.SourceRoot)
 	if tracked && !a.KeepOwner && !regrant && !sameOwner(owner, a.Source) {
 		return owner, tracked, false, model.ValidationFailed("Skill '" + a.Name + "' is already owned by source '" + owner.SourceType + ":" +
 			git.RedactSourceCredentials(owner.Source) + "'; its canonical source owner differs from requested source '" +

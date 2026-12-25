@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
@@ -80,7 +79,7 @@ func write(managed func(model.AgentType) bool) error {
 		return err
 	}
 	dir := paths.AppDataDir()
-	if err := lock.MkdirAll(dir); err != nil {
+	if err := paths.MkdirAll(dir); err != nil {
 		return errors.New(model.IOMessage(err))
 	}
 	path := paths.Join(dir, "agents.json")
@@ -107,17 +106,14 @@ func write(managed func(model.AgentType) bool) error {
 // v2.34.0 file stored the complement ("disabled").
 func ReadDisabled() (disabled []model.AgentType, configured bool, err error) {
 	path := paths.Join(paths.AppDataDir(), "agents.json")
-	text, err := paths.ReadFile(path)
+	text, err := paths.ReadText(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, errors.New(model.IOMessage(err))
 	}
-	if !utf8.Valid(text) {
-		return nil, false, errors.New("stream did not contain valid UTF-8")
-	}
-	v, err := jsonc.Decode(text, agentFile)
+	v, err := jsonc.Decode([]byte(text), agentFile)
 	if err != nil {
 		return nil, false, err
 	}

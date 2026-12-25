@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // Lock takes the mutation lock of the scope until release.
@@ -30,8 +31,8 @@ func (r Remover) Managed(agent model.AgentType) bool { return !slices.Contains(r
 // there serves the skill to it.
 func (r Remover) ReadsAny(agent model.AgentType, dirs []string) bool {
 	return slices.ContainsFunc(readPaths(agent, r.root(), r.resources()), func(read string) bool {
-		read = resolved(read)
-		return slices.ContainsFunc(dirs, func(dir string) bool { return within(resolved(dir), read) })
+		read = paths.ResolveExisting(read)
+		return slices.ContainsFunc(dirs, func(dir string) bool { return paths.Within(paths.ResolveExisting(dir), read) })
 	})
 }
 

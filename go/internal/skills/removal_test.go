@@ -12,6 +12,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
@@ -136,7 +137,7 @@ func TestExternalReferrerIsFoundByWhatItPointsAt(t *testing.T) {
 	referrer := filepath.Join(peer, "team", "legacy")
 	link(t, master, referrer)
 	got, ok := externalReferrer(master, []string{peer}, "demo", func(string) bool { return false }, nil)
-	if !ok || !samePath(got, referrer) {
+	if !ok || !paths.Same(got, referrer) {
 		t.Errorf("got %q, %t", got, ok)
 	}
 }

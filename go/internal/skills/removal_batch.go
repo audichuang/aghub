@@ -229,8 +229,8 @@ func (r Remover) holders(name string, deleting []string) (holders, unreadable []
 			if len(deleting) == 0 || !ok {
 				return true
 			}
-			id, real := entryIdentity(entry), resolved(entry)
-			return !slices.ContainsFunc(doomed, func(d string) bool { return within(id, d) || within(real, d) })
+			id, real := entryIdentity(entry), paths.ResolveExisting(entry)
+			return !slices.ContainsFunc(doomed, func(d string) bool { return paths.Within(id, d) || paths.Within(real, d) })
 		}) {
 			holders = append(holders, d.ID)
 		}

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
@@ -38,14 +37,11 @@ func SettingsPath() (string, error) {
 
 // readText is fs::read_to_string.
 func readText(path string) ([]byte, error) {
-	data, err := paths.ReadFile(path)
+	text, err := paths.ReadText(path)
 	if err != nil {
 		return nil, osError(err)
 	}
-	if !utf8.Valid(data) {
-		return nil, errors.New("stream did not contain valid UTF-8")
-	}
-	return data, nil
+	return []byte(text), nil
 }
 
 // LoadSettings reads path; a missing file or an unusable pluginConfig is empty.

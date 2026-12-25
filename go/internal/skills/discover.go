@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -165,7 +163,7 @@ func convert(parsed skill.Skill, path string) model.Skill {
 		}
 	}
 	if isLink(path) {
-		if resolved, err := canonical(path); err == nil {
+		if resolved, err := paths.Canonicalize(path); err == nil {
 			out.CanonicalPath = tilde(paths.Join(resolved, "SKILL.md"))
 		}
 	}
@@ -181,7 +179,7 @@ func tilde(path string) *string {
 		return nil
 	}
 	out := path
-	if rest, ok := stripPrefix(path, home); ok {
+	if rest, ok := paths.StripPrefix(path, home); ok {
 		out = "~/" + rest
 	}
 	out = strings.ToValidUTF8(out, "\uFFFD")
@@ -203,51 +201,4 @@ func Root(s model.Skill) string {
 		path = paths.Join(paths.Home(), rest)
 	}
 	return strings.TrimSuffix(path, string(os.PathSeparator)+"SKILL.md")
-}
-
-func stripPrefix(path, base string) (string, bool) {
-	p, b := components(path), components(base)
-	if len(b) > len(p) {
-		return "", false
-	}
-	for i, want := range b {
-		got := p[i].name
-		// The drive letter compares without case.
-		if got != want.name && !(i == 0 && runtime.GOOS == "windows" && strings.EqualFold(got, want.name)) {
-			return "", false
-		}
-	}
-	if len(b) == len(p) {
-		return "", true
-	}
-	return strings.TrimRight(path[p[len(b)].start:], string(os.PathSeparator)+"/"), true
-}
-
-type component struct {
-	name  string
-	start int
-}
-
-// components splits path as Path::components: separators collapse and "."
-// disappears.
-func components(path string) []component {
-	var out []component
-	volume := len(filepath.VolumeName(path))
-	if volume > 0 {
-		out = append(out, component{path[:volume], 0})
-	}
-	if volume < len(path) && os.IsPathSeparator(path[volume]) {
-		out = append(out, component{"/", volume})
-	}
-	start := volume
-	for i := volume; i <= len(path); i++ {
-		if i < len(path) && !os.IsPathSeparator(path[i]) {
-			continue
-		}
-		if part := path[start:i]; part != "" && part != "." {
-			out = append(out, component{part, start})
-		}
-		start = i + 1
-	}
-	return out
 }

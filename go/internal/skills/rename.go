@@ -286,8 +286,7 @@ func copyKeepingLinks(from, to string, info fs.FileInfo) error {
 		}
 		absolute := target
 		if !filepath.IsAbs(target) {
-			parent, _ := splitLeaf(to)
-			absolute = paths.Join(parent, target)
+			absolute = paths.Join(paths.Parent(to), target)
 		}
 		return createLink(target, absolute, to)
 	}

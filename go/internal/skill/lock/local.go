@@ -5,6 +5,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // LocalVersion is the schema version of the project lock.
@@ -99,7 +100,7 @@ func decodeLocal(data []byte) (*LocalFile, error) {
 // working directory, here and below.
 func ReadLocal(root string) *LocalFile {
 	path := LocalPath(root)
-	content, err := readText(path)
+	content, err := paths.ReadText(path)
 	if err != nil {
 		return NewLocalFile()
 	}

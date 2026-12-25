@@ -11,8 +11,6 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
-
-	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // isLink reports whether path is a symlink, a junction or another reparse point.
@@ -64,7 +62,3 @@ func Unlink(path string) error {
 	}
 	return err
 }
-
-// canonical is std::fs::canonicalize, \\?\ prefix included: it is what Rust
-// prints, and why such a path never shows as "~/…".
-func canonical(path string) (string, error) { return paths.Canonicalize(path) }

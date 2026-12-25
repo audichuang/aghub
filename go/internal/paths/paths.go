@@ -250,11 +250,12 @@ func Exists(path string) bool {
 // (so ".." after a symlink means what the OS says) and treats only the rest
 // lexically. Use it, never filepath.Clean, to compare two paths.
 func ResolveExisting(path string) string {
+	if path == "" {
+		return ""
+	}
 	abs := absolute(path)
 	volume := filepath.VolumeName(abs)
-	parts := strings.FieldsFunc(abs[len(volume):], func(r rune) bool {
-		return r < 0x80 && os.IsPathSeparator(byte(r))
-	})
+	parts := strings.FieldsFunc(abs[len(volume):], isSeparator)
 	root := volume
 	if len(abs) > len(volume) && os.IsPathSeparator(abs[len(volume)]) {
 		root += string(os.PathSeparator)

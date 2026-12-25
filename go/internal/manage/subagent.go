@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/serdeyaml"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/subagent"
@@ -280,7 +281,7 @@ func samePath(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return lock.ResolveExisting(*a) == lock.ResolveExisting(*b)
+	return paths.ResolveExisting(*a) == paths.ResolveExisting(*b)
 }
 
 func equalText(a, b *string) bool {

@@ -2,7 +2,6 @@ package plugins
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -32,50 +31,14 @@ type Info struct {
 	Scopes                           []ScopeInfo
 }
 
-// components splits a path the way Rust compares paths: repeated and trailing
-// separators and "." do not count.
-func components(path string) []string {
-	volume := filepath.VolumeName(path)
-	rest := path[len(volume):]
-	out := []string{volume}
-	if rest != "" && os.IsPathSeparator(rest[0]) {
-		out = append(out, string(os.PathSeparator))
-	}
-	for _, part := range strings.FieldsFunc(rest, func(r rune) bool { return r < 0x80 && os.IsPathSeparator(byte(r)) }) {
-		if part != "." {
-			out = append(out, part)
-		}
-	}
-	return out
-}
-
-// parentDir is Path::parent: it never cleans "..". "" means none.
-func parentDir(path string) string {
-	separator := func(r rune) bool { return r < 0x80 && os.IsPathSeparator(byte(r)) }
-	trimmed := strings.TrimRightFunc(path, separator)
-	i := strings.LastIndexFunc(trimmed, separator)
-	if i < 0 {
-		return ""
-	}
-	if parent := strings.TrimRightFunc(trimmed[:i], separator); parent != "" {
-		return parent
-	}
-	return trimmed[:i+1]
-}
-
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
-}
-
 // AllInstallPaths lists every directory that holds this plugin, the sibling
 // versions in the plugin cache included.
 func (p *Info) AllInstallPaths() []string {
 	var out []string
 	seen := map[string]bool{}
 	push := func(path string) {
-		key := strings.Join(components(path), "\x00")
-		if isDir(path) && !seen[key] {
+		key := strings.Join(paths.Components(path), "\x00")
+		if paths.IsDir(path) && !seen[key] {
 			seen[key] = true
 			out = append(out, path)
 		}
@@ -84,7 +47,7 @@ func (p *Info) AllInstallPaths() []string {
 	for _, scope := range p.Scopes {
 		push(scope.InstallPath)
 	}
-	if parent := parentDir(p.InstallPath); parent != "" && strings.Contains(p.InstallPath, ".claude/plugins/cache") {
+	if parent := paths.Parent(p.InstallPath); parent != "" && strings.Contains(p.InstallPath, ".claude/plugins/cache") {
 		entries, _ := os.ReadDir(parent)
 		for _, e := range entries {
 			push(paths.Join(parent, e.Name()))
@@ -95,7 +58,7 @@ func (p *Info) AllInstallPaths() []string {
 
 func (p *Info) hasDir(names ...string) bool {
 	return slices.ContainsFunc(p.AllInstallPaths(), func(root string) bool {
-		return slices.ContainsFunc(names, func(name string) bool { return isDir(paths.Join(root, name)) })
+		return slices.ContainsFunc(names, func(name string) bool { return paths.IsDir(paths.Join(root, name)) })
 	})
 }
 
@@ -157,11 +120,7 @@ func (p *Info) ReadMCPConfig(log output.Log) (map[string]McpServer, error) {
 
 // OwnsPath reports that target lies inside one of the plugin's directories.
 func (p *Info) OwnsPath(target string) bool {
-	want := components(target)
-	return slices.ContainsFunc(p.AllInstallPaths(), func(root string) bool {
-		have := components(root)
-		return len(have) <= len(want) && slices.Equal(have, want[:len(have)])
-	})
+	return slices.ContainsFunc(p.AllInstallPaths(), func(root string) bool { return paths.Within(target, root) })
 }
 
 // AllSkillsDirs lists where the plugin's skills may be, existing or not.

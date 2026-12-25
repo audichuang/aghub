@@ -26,7 +26,7 @@ var (
 )
 
 func hasParentDir(path string) bool {
-	return slices.ContainsFunc(components(path), func(c component) bool { return c.name == ".." })
+	return slices.Contains(paths.Components(path), "..")
 }
 
 // skillDirAt is the skill directory source names: itself, or the parent of a
@@ -40,8 +40,8 @@ func skillDirAt(source string) (string, error) {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return "", errUnresolvable
 	}
-	if parts := components(source); len(parts) > 0 && parts[len(parts)-1].name == "SKILL.md" {
-		return trimSeparators(source[:parts[len(parts)-1].start]), nil
+	if paths.FileName(source) == "SKILL.md" {
+		return paths.Parent(source), nil
 	}
 	return "", errNotSkillRoot
 }
@@ -61,8 +61,7 @@ func skillNameAt(dir string) (string, error) {
 	if err != nil {
 		return "", errNotSkillRoot
 	}
-	parts := components(dir)
-	if len(parts) == 0 || parts[len(parts)-1].name != sanitize.Name(parsed.Name) {
+	if paths.FileName(dir) != sanitize.Name(parsed.Name) {
 		return "", errNotSkillRoot
 	}
 	return parsed.Name, nil
@@ -74,9 +73,9 @@ func (r Remover) readDirOf(at string, s model.Skill, name string, requested []mo
 	entry, best, found := entryIdentity(at), "", false
 	for _, agent := range requested {
 		for _, dir := range readPaths(agent, r.root(), r.resources()) {
-			root := resolved(dir)
-			if !samePath(entry, root) && within(entry, root) && containedIn(dir, roots, false) &&
-				(!found || len(components(dir)) >= len(components(best))) {
+			root := paths.ResolveExisting(dir)
+			if !paths.Same(entry, root) && paths.Within(entry, root) && containedIn(dir, roots, false) &&
+				(!found || len(paths.Components(dir)) >= len(paths.Components(best))) {
 				best, found = dir, true
 			}
 		}
@@ -91,13 +90,13 @@ func (r Remover) readDirOf(at string, s model.Skill, name string, requested []mo
 	var masters []string
 	for _, other := range listed {
 		if root := Root(other); other.Name == name && root != "" {
-			masters = addPath(masters, resolved(root))
+			masters = addPath(masters, paths.ResolveExisting(root))
 		}
 	}
 	if len(masters) > 1 {
 		return "", model.InvalidConfig("requested skill location is ambiguous: multiple Masters have this name")
 	}
-	if root := Root(s); root == "" || !samePath(resolved(root), resolved(at)) {
+	if root := Root(s); root == "" || !paths.Same(paths.ResolveExisting(root), paths.ResolveExisting(at)) {
 		return "", model.InvalidConfig("requested skill location does not match the loaded Master")
 	}
 	return best, nil
@@ -137,7 +136,7 @@ func (r Remover) RemoveAt(source string, request RemovalRequest) (RemovalRespons
 
 	// A ".." is accepted only as part of a skills directory's own spelling.
 	if hasParentDir(source) && !slices.ContainsFunc(agentDirs, func(dir string) bool {
-		rest, ok := stripPrefix(source, dir)
+		rest, ok := paths.StripPrefix(source, dir)
 		return ok && !hasParentDir(rest)
 	}) {
 		return none, refuse("Refusing to delete: source_path must not contain '..' under the agent skills directories")
@@ -164,7 +163,7 @@ func (r Remover) RemoveAt(source string, request RemovalRequest) (RemovalRespons
 	}
 	for _, agent := range request.Agents {
 		read := readPaths(agent, r.root(), r.resources())
-		if !slices.ContainsFunc(read, func(p string) bool { return within(dir, p) }) {
+		if !slices.ContainsFunc(read, func(p string) bool { return paths.Within(dir, p) }) {
 			return none, model.InvalidConfig("Path '" + dir + "' is not in agent's skills directories: " + strings.Join(read, ", "))
 		}
 	}
