@@ -6,7 +6,7 @@ name: Go, blocked networks
 
 on:
     push:
-        branches: ["go-cli", "go-winnet"]
+        branches: ["go-cli"]
     pull_request:
         paths:
             - "go/internal/git/**"
