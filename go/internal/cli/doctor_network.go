@@ -91,7 +91,7 @@ func diagnoseNetwork() networkReport {
 		},
 		func() networkRoute {
 			row := networkRoute{Route: "git-https", URL: probeRepository + ".git", OK: true, Detail: "git ls-remote works"}
-			if err := git.Reach(context.Background(), false, row.URL); err != nil {
+			if err := git.Reach(context.Background(), true, row.URL); err != nil {
 				row.OK, row.Detail = false, git.RedactURLUserinfo(err.Error())
 			}
 			return row

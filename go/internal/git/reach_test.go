@@ -126,6 +126,15 @@ func TestHangingGit(t *testing.T) {
 		}
 	}
 	rememberHang("x.example", time.Second, false)
+	hung := errors.New("Fetch failed: " + Hang{time.Second}.Error())
+	if !CutShort("https://x.example/r", hung) || CutShort("https://x.example/r", errors.New("refused")) {
+		t.Error("CutShort")
+	}
+	// Given all its time and still no answer: a hang after all.
+	Unhurried("https://x.example/r", func() error { return errors.New("operation timed out") })
+	if isSlow("https://x.example/r") || !CutShort("https://x.example/r", hung) {
+		t.Error("the hang was lost")
+	}
 	if hang, _ := Hangs("https://x.example/other"); hang.After != time.Second {
 		t.Error("not remembered over a broken file")
 	}

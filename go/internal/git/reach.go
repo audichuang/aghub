@@ -163,7 +163,8 @@ var WebAnswers = func(address string) bool {
 }
 
 // watch is the context for a git command to address. It ends with a Hang when git
-// turns out not to get through; a command that ends soon costs nothing extra.
+// turns out not to get through; a command that ends soon costs nothing extra. The
+// caller then has another way to fetch, or comes back with Unhurried.
 func watch(ctx context.Context, address string) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	if strings.HasPrefix(address, "https://") {
@@ -172,6 +173,9 @@ func watch(ctx context.Context, address string) (context.Context, context.Cancel
 			case <-ctx.Done():
 				return
 			case <-time.After(WatchAfter):
+			}
+			if isSlow(address) {
+				return
 			}
 			var hang Hang
 			if errors.As(Reach(ctx, false, address), &hang) {
@@ -191,7 +195,9 @@ const hangsFor = 10 * time.Minute
 type hostHang struct {
 	After time.Duration `json:"after"`
 	Sure  bool          `json:"sure"` // a patient Reach found it
-	At    time.Time     `json:"at"`
+	// Slow is no hang but the opposite: git takes long and gets there.
+	Slow bool      `json:"slow,omitempty"`
+	At   time.Time `json:"at"`
 }
 
 // helpersKey is where git's credential helpers have their hang, beside the hosts.
@@ -258,8 +264,34 @@ func hangOf(key string) (Hang, bool) {
 
 func rememberHang(key string, after time.Duration, sure bool) {
 	changeHangs(func(all map[string]hostHang) {
-		all[key] = hostHang{after, sure || all[key].Sure, time.Now()}
+		all[key] = hostHang{After: after, Sure: sure || all[key].Sure, At: time.Now()}
 	})
+}
+
+// CutShort reports that err is watch's: git was ended before the time it normally
+// gets, so it may just be slow.
+func CutShort(address string, err error) bool {
+	hang, _ := Hangs(address)
+	return hang.After > 0 && hang.After < LsRemoteTimeout && strings.Contains(err.Error(), hang.Error())
+}
+
+// Unhurried runs ask with git given all its time at the host of address. When git
+// gets there, later commands do not cut it short either.
+func Unhurried(address string, ask func() error) error {
+	key := hostOf(address)
+	hang, sure := hangOf(key)
+	changeHangs(func(all map[string]hostHang) { all[key] = hostHang{Slow: true, At: time.Now()} })
+	err := ask()
+	if err != nil && Obstructed(address, err, nil) {
+		rememberHang(key, hang.After, sure)
+	}
+	return err
+}
+
+func isSlow(address string) bool {
+	hangs.Lock()
+	defer hangs.Unlock()
+	return recentHangs()[hostOf(address)].Slow
 }
 
 // ForgetHang makes the next command ask git again at the host of address.
