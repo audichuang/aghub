@@ -197,6 +197,8 @@ foreach ($d in $dialogs) {
         $opener.SetFocus()
         Start-Sleep -Milliseconds 500
         KeyTap 0x0D 800
+        # A tooltip under a resting pointer would take the first Esc.
+        [Env.Win]::Move(2, 2)
         Settle $app.hwnd
         $new = @(UiaAll $app.hwnd | Where-Object { -not $before[(Id $_)] })
         if ($new.Count -lt 2) { throw "Enter on '$name' opened nothing" }
