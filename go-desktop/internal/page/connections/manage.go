@@ -377,7 +377,7 @@ func (d *dialog) save() {
 	d.reset()
 }
 
-// remove tears the active remote's tunnel down before forgetting it.
+// remove tears the remote's tunnel down before forgetting it.
 func (d *dialog) remove(id string) {
 	m := d.m
 	if d.busy() {
@@ -387,10 +387,8 @@ func (d *dialog) remove(id string) {
 	d.removing = true
 	m.e.Changed()
 	go func() {
-		var err error
-		if active {
-			err = m.backend.Disconnect(context.Background(), id)
-		}
+		// Also one left while it connected, or that stayed up in the background.
+		err := m.backend.Disconnect(context.Background(), id)
 		m.e.Post(func() {
 			d.removing = false
 			if err == nil {

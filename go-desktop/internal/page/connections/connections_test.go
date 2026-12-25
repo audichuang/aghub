@@ -322,8 +322,8 @@ func TestManageAddEditRemove(t *testing.T) {
 		t.Errorf("after removing: %+v", list)
 	}
 	h.see(t, "已移除連線。")
-	if count(fake.Calls(), "disconnect_remote") != 0 {
-		t.Error("disconnected a connection that was not active")
+	if count(fake.Calls(), "disconnect_remote") != 1 {
+		t.Error("a tunnel still up in the background would outlive its connection")
 	}
 }
 
