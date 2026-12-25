@@ -30,10 +30,197 @@ env:
     AGHUB_PARITY_REAL_HOME: "1"
 
 jobs:
-    memprobe:
-        name: Memory probe
+    # Parity and every package's tests, four machines per environment. Defender
+    # is on; on x64 nothing is excluded.
+    suite:
+        name: Suite ${{ matrix.env }} ${{ matrix.shard }}/4
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                env:
+                    - windows-2022
+                    - windows-2025
+                    - windows-11-arm
+                    - standard-user
+                    - standard-user-devmode
+                shard: [1, 2, 3, 4]
+                include:
+                    - {
+                          env: windows-2022,
+                          os: windows-2022,
+                          user: admin,
+                          devmode: 0,
+                      }
+                    - {
+                          env: windows-2025,
+                          os: windows-2025,
+                          user: admin,
+                          devmode: 0,
+                      }
+                    - {
+                          env: windows-11-arm,
+                          os: windows-11-arm,
+                          user: admin,
+                          devmode: 0,
+                      }
+                    - {
+                          env: standard-user,
+                          os: windows-2025,
+                          user: standard,
+                          devmode: 0,
+                      }
+                    - {
+                          env: standard-user-devmode,
+                          os: windows-2025,
+                          user: standard,
+                          devmode: 1,
+                      }
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Machine
+              shell: pwsh
+              run: |
+                  go version
+                  git --version
+                  "arch: $(go env GOARCH), processor: $env:PROCESSOR_ARCHITECTURE, drives: $((Get-PSDrive -PSProvider FileSystem).Root -join ' ')"
+                  if ('${{ matrix.env }}' -eq 'windows-11-arm' -and (go env GOARCH) -ne 'arm64') { throw 'not a native arm64 Go' }
+            - name: Defender on
+              if: matrix.env != 'windows-11-arm'
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            # With the Go toolchain scanned as well the arm64 runner stops
+            # answering until the job times out (3 of 4 probe machines). With
+            # only the toolchain excluded everything the tests run and write is
+            # scanned.
+            - name: Defender on, the Go toolchain excluded
+              if: matrix.env == 'windows-11-arm'
+              shell: pwsh
+              timeout-minutes: 5
+              run: ./go/ci/windows-defender.ps1 -Keep (go env GOROOT), (go env GOCACHE), (go env GOMODCACHE)
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: Tests, including parity
+              shell: pwsh
+              timeout-minutes: 35
+              env:
+                  AGHUB_CI_ENV: ${{ matrix.env }}
+              run: >
+                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
+                  -Command 'go run ./ci/paritygate -shard ${{ matrix.shard }}/4 -out "$env:AGHUB_CI_OUT\results-${{ matrix.env }}-${{ matrix.shard }}.json"'
+            - uses: actions/upload-artifact@v7
+              if: ${{ !cancelled() }}
+              with:
+                  name: results-${{ matrix.env }}-${{ matrix.shard }}
+                  path: ${{ runner.temp }}/out/results-*.json
+                  if-no-files-found: error
+                  retention-days: 7
+
+    # The 64 MB limit, for the build as it ships, with the image's Defender
+    # settings and with Defender fully on. Defender reads the memory of a program
+    # it has not seen before, so the first run of a command is the large one.
+    memory:
+        name: Memory, ${{ matrix.user }} user, Defender ${{ matrix.defender }}
         runs-on: windows-2025
-        timeout-minutes: 30
+        timeout-minutes: 25
+        strategy:
+            fail-fast: false
+            matrix:
+                user: [admin, standard]
+                defender: [as the image has it, fully on]
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on
+              if: matrix.defender == 'fully on'
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: Measure
+              shell: pwsh
+              timeout-minutes: 18
+              run: >
+                  ./go/ci/windows-run.ps1 -User ${{ matrix.user }}
+                  -Command 'go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory.txt"'
+            - name: In the summary
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: |
+                  '### Peak memory, ${{ matrix.user }} user, Defender ${{ matrix.defender }}', '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+                  Get-Content "$env:RUNNER_TEMP\out\memory.txt" -ErrorAction Ignore | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+                  '```' | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+    # Proves that the machines of each environment ran everything once.
+    shards:
+        name: Shards add up
+        needs: suite
+        if: ${{ !cancelled() }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: results-*
+                  merge-multiple: true
+                  path: results
+            - name: Every test ran exactly once
+              working-directory: go
+              run: >
+                  go run ./ci/paritygate -merge ../results
+                  -envs windows-2022,windows-2025,windows-11-arm,standard-user,standard-user-devmode
+
+    paths:
+        name: Paths ${{ matrix.name }}
+        runs-on: windows-2025
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - {
+                          name: "long, LongPathsEnabled 0, standard",
+                          cases: "long0:standard",
+                      }
+                    - {
+                          name: "long, LongPathsEnabled 0, admin",
+                          cases: "long0:admin",
+                      }
+                    - {
+                          name: "long, LongPathsEnabled 1, standard",
+                          cases: "long1:standard",
+                      }
+                    - {
+                          name: "long, LongPathsEnabled 1, admin",
+                          cases: "long1:admin",
+                      }
+                    - { name: "junction, standard", cases: "junction:standard" }
+                    - { name: "subst drive, standard", cases: "subst:standard" }
+                    - { name: "UNC, standard", cases: "unc:standard" }
+                    - { name: "other drive, standard", cases: "drive:standard" }
         steps:
             - name: Check out with LF
               run: git config --global core.autocrlf false
@@ -45,7 +232,72 @@ jobs:
             - name: Defender on
               shell: pwsh
               run: ./go/ci/windows-defender.ps1
-            - name: Probe
-              working-directory: go
+            - name: Fetch the Rust oracle
               shell: bash
-              run: CI= AGHUB_MEMORY_PROBE=1 go run ./ci/memory || true
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: Parity with the project elsewhere
+              shell: pwsh
+              run: ./go/ci/windows-paths.ps1 -Cases '${{ matrix.cases }}'
+
+    git:
+        name: Git ${{ matrix.name }}
+        runs-on: windows-2025
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { name: core.autocrlf true, args: "-AutoCrlf true" }
+                    - { name: core.autocrlf false, args: "-AutoCrlf false" }
+                    - { name: core.autocrlf input, args: "-AutoCrlf input" }
+                    - { name: "2.7.0", args: "" }
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: The fetching commands
+              shell: pwsh
+              run: ./go/ci/windows-git.ps1 ${{ matrix.args }}
+
+    console:
+        name: Code pages, shells, sinks, ${{ matrix.user }}
+        runs-on: windows-2025
+        timeout-minutes: 30
+        strategy:
+            fail-fast: false
+            matrix:
+                user: [admin, standard]
+        steps:
+            - name: Check out with LF
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            # The standard user also has a Traditional Chinese user locale.
+            - name: Compare the builds
+              shell: pwsh
+              run: ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -Command './ci/windows-console.ps1'

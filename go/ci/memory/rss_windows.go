@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"os/exec"
 	"syscall"
 	"unsafe"
@@ -23,9 +22,6 @@ type memoryCounters struct {
 // measure runs cmd and returns its own peak working set. The git processes it
 // starts are not counted: tree is 0.
 func measure(cmd *exec.Cmd) (process, tree int64, err error) {
-	if os.Getenv("AGHUB_MEMORY_PROBE") != "" {
-		return probe(cmd)
-	}
 	if err := cmd.Start(); err != nil {
 		return 0, 0, err
 	}

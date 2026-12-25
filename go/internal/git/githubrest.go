@@ -25,9 +25,12 @@ const (
 	// BulkHandoff marks that deliberate handoff; it is not a failure.
 	BulkHandoff = "bulk download handed to git"
 	// maxBlobsInFlight bounds the listed size of the blobs being downloaded at
-	// once, across every repository of a backend: net/http buffers up to 4 MiB of
-	// each HTTP/2 response ahead of its reader.
+	// once, across every repository of a backend.
 	maxBlobsInFlight = 32 << 20
+	// streamBuffer is how far net/http reads ahead of an HTTP/2 response. Its
+	// default, 4 MiB, put 32 MB on the heap where the disk is slower than the
+	// network (Windows with Defender on).
+	streamBuffer = 1 << 20
 
 	acceptJSON = "application/vnd.github+json"
 	acceptRaw  = "application/vnd.github.raw"
@@ -75,6 +78,7 @@ var sharedClient = &http.Client{Transport: pooledTransport(), CheckRedirect: fun
 func pooledTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = DefaultConcurrency
+	t.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: streamBuffer}
 	return t
 }
 
