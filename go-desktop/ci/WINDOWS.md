@@ -95,7 +95,14 @@ Scenario 'my-page-does-x' {
   只有 Project 那支做 canonicalize，同一把鎖被同一個程序用兩個路徑鎖兩次。
 - 寫入 Codex 的 MCP 會刪掉 `config.toml` 的所有註解（`crates/agents/src/format/toml_format.rs`）。
 
-app 本身的：正式 exe 收到 `aghub://` 匯入連結後沒有交給匯入對話框（`main.go`），該情境跑在 `aghub-wired.exe`。
+- 「在編輯器中編輯」對 PATH 上的 `code.cmd`（VS Code 的裝法）沒有任何反應：路由回 200、原因放在內文，這個 app 與
+  React app 都丟掉（`crates/api/src/routes/integrations.rs`）。
+
+app 本身的：正式 exe 收到 `aghub://` 匯入連結後沒有交給匯入對話框（`main.go`），該情境跑在 `aghub-wired.exe`；從 git
+匯入完成後，標題的無障礙名稱仍是舊的（`internal/page/skillimport/git.go`）。
+
+「開啟資料夾」只驗到 Explorer 被要求開 `...\.claude\skills\alpha-notes`：它跑在 runner 的真實帳號下，把換掉的家目錄
+當成自己的，看不到內容。
 
 ### arm64
 

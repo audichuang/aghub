@@ -5,7 +5,7 @@ name: Go desktop
 
 on:
     push:
-        branches: ["main", "go-win-ui"] # go-win-ui: only while the e2e suite is built
+        branches: ["main"]
         paths: ["go-desktop/**", ".github/workflows/go-desktop.yml"]
     pull_request:
         branches: ["main"]
