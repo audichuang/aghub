@@ -22,6 +22,9 @@ func Claim(t testing.TB) {
 		}
 		t.Skip(why)
 	}
+	// This process must ask the Known Folder API too, or the two builds differ.
+	fromEnv := paths.FoldersFromEnv
+	paths.FoldersFromEnv = false
 	var claimed []string
 	for _, name := range []string{".aghub", ".agents", ".claude", ".claude.json"} {
 		path := filepath.Join(paths.Home(), name)
@@ -34,5 +37,6 @@ func Claim(t testing.TB) {
 		for _, path := range claimed {
 			os.RemoveAll(path)
 		}
+		paths.FoldersFromEnv = fromEnv
 	})
 }

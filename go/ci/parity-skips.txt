@@ -160,31 +160,13 @@ windows internal/parity TestSkillMoves/unreadable_holder_blocks_the_master # the
 windows internal/parity TestSkillMoves/link_that_cannot_be_unlinked # the fixture takes away unix file modes
 #
 # Unit tests of the skill removal, transfer and reconcile.
-windows internal/skills TestPruneEntries # the Windows home ignores the environment
-windows internal/skills TestProjectPruneLeavesTheGlobalLock # the Windows home ignores the environment
-windows internal/skills TestPreviewPruneForRemoval # the Windows home ignores the environment
-windows internal/skills TestPrune # the Windows home ignores the environment
-windows internal/skills TestPruneDiskSet # the Windows home ignores the environment
-windows internal/skills TestPruneScope # the Windows home ignores the environment
-windows internal/skills TestOrphanMasterGoesOnlyWithAllAgents # the Windows home ignores the environment
-windows internal/skills TestPlannedKeptSharedMaster # the Windows home ignores the environment
-windows internal/skills TestPlannedRefusedSharedSlot # the Windows home ignores the environment
-windows internal/skills TestPlannedRefusedForADisabledHolder # the Windows home ignores the environment
-windows internal/skills TestSparedMasterPreviewsAndDoesNotPrune # the Windows home ignores the environment
-windows internal/skills TestRemoveAtRefusesDotDotAndTheSkillsRoot/global_trailing # the Windows home ignores the environment
-windows internal/skills TestRemoveAtRefusesDotDotAndTheSkillsRoot/global_root # the Windows home ignores the environment
 windows internal/skills TestPruneAbortsOnAnInaccessibleDir # mode bits do not exist on Windows
 windows internal/skills TestPruneAbortsOnAnUnreadableDir # mode bits do not exist on Windows
 windows internal/skills TestPlannedPartial # mode bits do not exist on Windows
 windows internal/skills TestRemoveAtReportsAFailedDelete # mode bits do not exist on Windows
 windows internal/skills TestExecuteRemovalContinuesAfterAFailure # mode bits do not exist on Windows
 windows internal/skills TestInstallLocalRollsBackAfterTheCopy # mode bits do not exist on Windows
-windows internal/skills TestCommitRefusesWhenAHolderBecomesUnreadable # a junction cannot loop on itself
-windows internal/skills TestKeepsMasterSkipsTheUnreadableHolderRefusal # a junction cannot loop on itself
-windows internal/skills TestSkillDirAtRefusesALoop # a junction cannot loop on itself
 windows internal/skills TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected # a junction cannot point through a file
 windows internal/cli TestReconcileSkillRefusesAPluginOwnedRemoval # the fake claude is a shell script
 windows internal/cli TestReconcileSkillFailedMasterDeleteCreditsNoSibling # mode bits do not exist on Windows
-windows internal/cli TestReconcileSkillRefusesAnOnlyCopyTheTargetMasterDiffersFrom # the Windows home ignores the environment
-windows internal/cli TestReconcileSkillRefusesACopyThatRestoresAnAbsentTarget # the Windows home ignores the environment
 windows internal/cli TestReconcileSkillGoneSource/a_link_that_cannot_be_unlinked_keeps_the_Master # mode bits do not exist on Windows

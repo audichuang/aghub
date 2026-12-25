@@ -6,22 +6,16 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // TestMain keeps the global lock and git's global config inside a temp home.
 func TestMain(m *testing.M) {
-	home, err := os.MkdirTemp("", "skill-home")
-	if err != nil {
-		panic(err)
-	}
-	os.Setenv("HOME", home)
-	os.Setenv("USERPROFILE", home)
-	os.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
-	os.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
 	lock.Warnf = func(string, ...any) {}
-	code := m.Run()
-	os.RemoveAll(home)
-	os.Exit(code)
+	testhome.Main(m, func(home string) {
+		os.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+		os.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	})
 }
 
 func must(t testing.TB, err error) {

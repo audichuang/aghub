@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -268,9 +267,6 @@ func TestCommitSweepsAHolderThatAppeared(t *testing.T) {
 // windsurfLoop makes windsurf's skills dir unreadable.
 func windsurfLoop(t *testing.T, root string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("a junction cannot loop on itself")
-	}
 	if err := os.MkdirAll(filepath.Join(root, ".windsurf"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +353,6 @@ func TestMasterReclaimedInPreviewAndCommit(t *testing.T) {
 }
 
 func TestOrphanMasterGoesOnlyWithAllAgents(t *testing.T) {
-	windowsHomeIgnoresEnv(t)
 	home := isolate(t)
 	r := removerFor("")
 	master := writeSkill(t, filepath.Join(home, ".aghub", "orphan"), "orphan")
@@ -406,7 +401,6 @@ func TestShadowingCopy(t *testing.T) {
 // globalEntry is a global world holding dir under the home and its lock entry.
 func globalEntry(t *testing.T, name, dir string) (Remover, string, string) {
 	t.Helper()
-	windowsHomeIgnoresEnv(t)
 	home := isolate(t)
 	path := writeSkill(t, filepath.Join(home, filepath.FromSlash(dir), name), name)
 	lockPath := filepath.Join(home, "state", "skills", ".skill-lock.json")
