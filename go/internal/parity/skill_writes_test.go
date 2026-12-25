@@ -607,8 +607,9 @@ func TestSkillWritesDiskFull(t *testing.T) {
 		{name: "nothing fits", fixture: source, steps: []skillStep{
 			limited("0", from), limited("0", from+" --json"), limited("0", from+" --name other"), limited("0", from+" --name other --json"),
 		}},
-		// Rust leaves an empty SKILL.md here; TestAddOnAFullDisk pins that Go does not.
-		{name: "add manually", outputOnly: true, steps: []skillStep{limited("0", "add skills --name manual"), limited("0", "add skills --name manual --json")}},
+		// Rust leaves an empty SKILL.md here, which refuses the next add; TestAddOnAFullDisk pins that Go does not.
+		{name: "add manually", outputOnly: true, steps: []skillStep{limited("0", "add skills --name manual")}},
+		{name: "add manually json", outputOnly: true, steps: []skillStep{limited("0", "add skills --name manual --json")}},
 		{name: "lock does not fit", fixture: all(source, longLock), steps: []skillStep{
 			limited("2", from), limited("2", "-v "+from), limited("2", from+" --json"), limited("2", from+" --name other --json"),
 			limited("2", "add skills --name manual --json"), run(from + " --json"),
@@ -640,9 +641,11 @@ func TestAddOnAFullDisk(t *testing.T) {
 	if r.code != 1 {
 		t.Errorf("%+v", r)
 	}
-	left, err := os.ReadDir(filepath.Join(s.Home, ".aghub", "manual"))
-	if err != nil || len(left) != 0 {
+	if left, err := os.ReadDir(filepath.Join(s.Home, ".aghub")); err != nil || len(left) != 0 {
 		t.Errorf("left behind: %v %v", left, err)
+	}
+	if r := s.exec(goBin, line("add skills --name manual")...); r.code != 0 {
+		t.Errorf("the retry: %+v", r)
 	}
 }
 

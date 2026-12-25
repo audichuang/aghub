@@ -19,7 +19,8 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 # TestAPIBusyLock hold that writes of providers, plugin settings and agents.json
 # take the mutation lock. While another aghub process has it for longer than 10 s
 # they answer SKILL_MUTATION_LOCK_BUSY (409, exit 1) and change nothing; Rust
-# writes and may lose the other change.
+# writes and may lose the other change. Where $HOME is reached through a link,
+# Rust's MCP and sub-agent writes answer busy because of their own lock; Go's do not.
 #
 # TestInference's "no keyring" cases are not skips: they are only generated on
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
