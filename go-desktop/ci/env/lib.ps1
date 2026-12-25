@@ -291,7 +291,11 @@ function Drag([int]$x, [int]$y, [int]$toX, [int]$toY) {
 # ---- UI Automation ----
 function UiaRoot($hwnd) { [Windows.Automation.AutomationElement]::FromHandle($hwnd) }
 function UiaAll($hwnd) {
-    (UiaRoot $hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    # A walk fails now and then with "Unrecognized error" while the tree changes under it.
+    foreach ($try in 1..3) {
+        try { return (UiaRoot $hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) }
+        catch { if ($try -eq 3) { throw }; Start-Sleep -Milliseconds 500 }
+    }
 }
 function TypeOf($e) { $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '' }
 function Id($e) { $e.GetRuntimeId() -join '.' }
@@ -312,6 +316,8 @@ function Find($hwnd, [string]$name, [string]$type, [int]$seconds = 10) {
 }
 function Box($e) {
     $b = $e.Current.BoundingRectangle
+    # What is scrolled out of sight has the empty rectangle, at infinity.
+    if ($b.IsEmpty) { return Rect 0 0 0 0 }
     Rect ([int]$b.X) ([int]$b.Y) ([int]($b.X + $b.Width)) ([int]($b.Y + $b.Height))
 }
 # On Windows 11 ARM64 the arm64 build's elements come back with an empty

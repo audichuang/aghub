@@ -298,6 +298,9 @@ function CheckContrast($hwnd, [string]$where) {
         $c = $e.Current
         if ((TypeOf $e) -ne 'Text' -or $c.IsOffscreen -or -not $c.IsEnabled -or -not $c.Name.Trim()) { continue }
         $b = Box $e
+        # A line the scroll area cuts has too little of its glyphs to measure.
+        $s = Shown $e
+        if ($s.Bottom - $s.Top -lt $b.Bottom - $b.Top) { continue }
         $area = [Drawing.Rectangle]::Intersect([Drawing.Rectangle]::new($b.Left - $frame.Left, $b.Top - $frame.Top, $b.Right - $b.Left, $b.Bottom - $b.Top), [Drawing.Rectangle]::new(0, 0, $picture.Width, $picture.Height))
         if ($area.Width -lt 4 -or $area.Height -lt 4) { continue }
         $crop = $picture.Clone($area, $picture.PixelFormat)
