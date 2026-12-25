@@ -55,6 +55,8 @@ var shared = []struct {
 }{
 	{regexp.MustCompile(`^skill add( from| project)? \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): (torn: \S*\.aghub/pk|the next run does not work)`),
 		"skill add copies straight into the Master: a kill leaves part of it, and later adds refuse it"},
+	{regexp.MustCompile(`^skill add( from| project)? \| disk full[^|]*\| \$D: broken in both builds: (\S*\.aghub/|the next run does not work)`),
+		"skill add copies straight into the Master: a full disk leaves part of it, and later adds refuse it"},
 	{regexp.MustCompile(`^inference update \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): torn: \$D/inference_providers\.db`),
 		"inference update writes the provider row and its models separately"},
 	{regexp.MustCompile(`^inference add \| (TerminateProcess|Ctrl\+C|Ctrl\+Break|console closed): (torn: \$D/inference_providers\.db|the next run does not work)`),

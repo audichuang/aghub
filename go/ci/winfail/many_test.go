@@ -344,7 +344,7 @@ func sameLine(t *testing.T, r *report, c command) (race, bool) {
 			}
 			for _, res := range results {
 				if res.res.code != 0 && !slices.ContainsFunc(second, func(s result) bool { return signature(s) == signature(res.res) }) && !partial(res.res) {
-					out = append(out, problem{"failed " + signature(res.res), res.bin + ": " + res.res.String()})
+					out = append(out, problem{"failed " + signature(res.res), "by " + res.bin + ": " + res.res.String()})
 				}
 			}
 			return out
@@ -531,9 +531,12 @@ func kind(key string) string {
 	return word
 }
 
-// extraRounds bounds how long the Rust build is given to show a problem the
-// others did: most are a matter of timing.
-const extraRounds = 80
+// How long the Rust build is given to show a problem the others did: most are a
+// matter of timing. A round without a lock takes a fraction of a second.
+const (
+	lockedRounds, unlockedRounds = 80, 1000
+	extraTime                    = 4 * time.Minute
+)
 
 func concurrent(t *testing.T, r *report, rc race, rounds int) {
 	t.Helper()
@@ -594,6 +597,10 @@ func concurrent(t *testing.T, r *report, rc race, rounds int) {
 				// Skills are listed before the lock, as in Rust.
 				case strings.HasPrefix(rc.name, "skill add") && strings.Contains(p.detail, `skills\k`) && strings.Contains(p.detail, "(os error 32)"):
 					r.note("an add failed reading a link another process was creating, before it took the lock: "+rc.name, where)
+				// The binding goes before config.toml is written, as in Rust,
+				// so a second delete of the same provider can see neither.
+				case rc.name == "same command: inference delete" && strings.Contains(p.detail, "is defined in config.toml, cannot delete via aghub"):
+					r.note("shared with Rust by its code (RemoveProvider unbinds, then writes): a concurrent delete of the same provider is told it is unmanaged", where)
 				default:
 					pending = append(pending, found{p, where})
 				}
@@ -606,8 +613,11 @@ func concurrent(t *testing.T, r *report, rc race, rounds int) {
 		}
 	}
 	unmatched := func() bool { return slices.ContainsFunc(pending, func(f found) bool { return !rust[f.key] }) }
-	extra := 0
-	for ; extra < extraRounds && unmatched(); extra++ {
+	extra, rounds, began := 0, lockedRounds, time.Now()
+	if len(lockPaths) == 0 {
+		rounds = unlockedRounds
+	}
+	for ; extra < rounds && time.Since(began) < extraTime && unmatched(); extra++ {
 		rustRound(fmt.Sprintf("%s | rust | extra round %d", rc.name, extra))
 	}
 	if extra > 0 {

@@ -25,10 +25,12 @@ func volume(t *testing.T, letter, fsName string, megabytes int) string {
 	image := filepath.Join(base, letter+".vhdx")
 	os.Remove(image)
 	diskpart := func(lines ...string) {
+		t.Helper()
 		script := filepath.Join(base, letter+".txt")
 		check(os.WriteFile(script, []byte(strings.Join(lines, "\r\n")+"\r\n"), 0o644))
 		out, err := exec.Command("diskpart", "/s", script).CombinedOutput()
-		if err != nil {
+		// diskpart itself can crash on the way out, after it did the work.
+		if err != nil && !strings.Contains(string(out), "successfully detached") {
 			t.Fatalf("diskpart %v: %v: %s", lines, err, out)
 		}
 	}
@@ -179,7 +181,7 @@ func TestDiskFull(t *testing.T) {
 	r := newReport(t, "full disk (NTFS virtual disk)")
 	root := volume(t, "Q", "ntfs", 64)
 	table := []string{"", "| command | runs per build | Go refused for space | Rust refused for space | exit codes go/rust by spare | Go's words |", "|---|---|---|---|---|---|"}
-	spares := []int{0, 4096, 8192, 12288, 16384, 24576, 32768, 65536, 131072, 512 << 10, 1 << 20, 3 << 19}
+	spares := []int{0, 4096, 8192, 12288, 16384, 24576, 32768, 65536, 131072, 512 << 10, 1 << 20, 3 << 19, 4 << 20}
 	for _, c := range commands {
 		t.Run(c.name, func(t *testing.T) {
 			r.t = t
@@ -189,7 +191,7 @@ func TestDiskFull(t *testing.T) {
 				return
 			}
 			var refused, rustRefused int
-			var said string
+			var said, other string
 			var codes []string
 			for _, spare := range spares {
 				ours, rust := scenario(t, r, c, ref, full(root, spare), "$D", allOn(root))
@@ -197,6 +199,9 @@ func TestDiskFull(t *testing.T) {
 				if ours.res.code != 0 && noSpace.MatchString(ours.res.stderr+ours.res.stdout) {
 					refused++
 					said, _, _ = strings.Cut(strings.TrimSpace(ours.res.stderr+ours.res.stdout), "\n")
+				} else if ours.res.code != 0 && other == "" {
+					other = ours.res.String()
+					t.Log("refused for another reason: " + other)
 				}
 				if rust.res.code != 0 && noSpace.MatchString(rust.res.stderr+rust.res.stdout) {
 					rustRefused++
