@@ -378,7 +378,8 @@ $Temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $Source = 'https://fixture.invalid/o/r'
 $env:GIT_CONFIG_NOSYSTEM = '1'
 $env:GIT_CONFIG_GLOBAL = Join-Path $Temp 'fixture-gitconfig'
-function Git { git @args; if ($LASTEXITCODE) { throw "git $args failed" } }
+# Not 'Git': function names ignore case, so it would call itself.
+function FixtureGit { git.exe @args; if ($LASTEXITCODE) { throw "git $args failed" } }
 function SetSkill([string]$repo, [string]$name, [string]$text) {
     $dir = Join-Path $repo "skills\$name"
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -390,11 +391,11 @@ function NewSource {
     $url = 'file:///' + (Join-Path $Temp 'fixture').Replace('\', '/') + '/'
     Set-Content $env:GIT_CONFIG_GLOBAL "[user]`n`tname = ci`n`temail = ci@example.invalid`n[url `"$url`"]`n`tinsteadOf = https://fixture.invalid/"
     New-Item -ItemType Directory -Force $repo | Out-Null
-    Git -C $repo init -q -b main
+    FixtureGit -C $repo init -q -b main
     SetSkill $repo 'dataviz' 'First.'; SetSkill $repo 'pdf' 'First.'
-    Git -C $repo add -A; Git -C $repo commit -qm one; Git -C $repo tag one
+    FixtureGit -C $repo add -A; FixtureGit -C $repo commit -qm one; FixtureGit -C $repo tag one
     SetSkill $repo 'dataviz' 'Second.'
-    Git -C $repo commit -qam two; Git -C $repo tag two
+    FixtureGit -C $repo commit -qam two; FixtureGit -C $repo tag two
     $repo
 }
 function SeedHome {
@@ -403,10 +404,10 @@ function SeedHome {
     $mine = '.aghub', '.claude', '.agents', '.codex', '.claude.json' | ForEach-Object { Join-Path $env:USERPROFILE $_ }
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue ($mine + (Join-Path $env:APPDATA 'aghub'))
     'claude\agents', 'codex' | ForEach-Object { New-Item -ItemType Directory -Force (Join-Path $env:USERPROFILE ".$_") | Out-Null }
-    Git -C $repo reset -q --hard one
+    FixtureGit -C $repo reset -q --hard one
     & (Join-Path $Bin 'aghub-cli.exe') source sync $Source --install-missing --yes -g -a claude | Out-Null
     if ($LASTEXITCODE) { throw 'the skills of the fixture were not installed' }
-    Git -C $repo reset -q --hard two
+    FixtureGit -C $repo reset -q --hard two
     Set-Content (Join-Path $env:USERPROFILE '.claude.json') '{"mcpServers":{"github":{"type":"stdio","command":"cmd"}}}'
     Set-Content (Join-Path $env:USERPROFILE '.claude\agents\code-reviewer.md') "---`nname: code-reviewer`ndescription: Reviews.`n---`n`nReview.`n"
 }

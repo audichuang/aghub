@@ -69,9 +69,9 @@ Scenario 'a git source: update, then import' {
     $second = Join-Path $Temp 'fixture\o\s'
     if (-not (Test-Path (Join-Path $second '.git'))) {
         New-Item -ItemType Directory -Force $second | Out-Null
-        Git -C $second init -q -b main
+        FixtureGit -C $second init -q -b main
         SetSkill $second 'from-git' 'Imported.'
-        Git -C $second add -A; Git -C $second commit -qm one
+        FixtureGit -C $second add -A; FixtureGit -C $second commit -qm one
     }
     $app = StartApp 'git'
     Check (Holds '.aghub\dataviz\SKILL.md' 'First\.') 'the installed skill is the old one'
