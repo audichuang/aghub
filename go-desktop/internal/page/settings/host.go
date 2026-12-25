@@ -25,8 +25,7 @@ type Schedule struct {
 }
 
 // Host is what the page asks of the desktop beyond the API and the preferences
-// file. The onboarding replay has nothing behind it yet and is not here: its
-// buttons are disabled.
+// file.
 type Host interface {
 	Name() string
 	Version() string

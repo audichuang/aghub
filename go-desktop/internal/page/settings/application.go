@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/page"
+	"github.com/audichuang/aghub/go-desktop/internal/page/onboarding"
 )
 
 var team = []struct{ name, role, avatar, url string }{
@@ -17,22 +19,20 @@ var team = []struct{ name, role, avatar, url string }{
 
 func (v *view) application() {
 	t := v.e.T
-	// The onboarding has no implementation here yet.
-	missing := t.T("notAvailable")
-	later := func(label string) {
-		kit.Button(kit.Secondary, kit.ButtonSm, "", label, func() {}).Disabled(true).Tooltip(missing)
+	replay := func(label string, start func(*page.Env)) {
+		kit.Button(kit.Secondary, kit.ButtonSm, "", label, func() { start(v.e) })
 	}
 	card().Children(func() {
 		setting(t.T("appName"), cmp.Or(v.h.Name(), "aghub"), nil)
-		setting(t.T("version"), cmp.Or(v.h.Version(), missing), nil)
+		setting(t.T("version"), cmp.Or(v.h.Version(), t.T("notAvailable")), nil)
 		v.updates()
 		v.autostart()
 		v.schedule()
-		setting(t.T("onboarding"), t.T("onboardingDescription")+"\n"+missing, func() {
+		setting(t.T("onboarding"), t.T("onboardingDescription"), func() {
 			ui.Row().Style(s.Gap(kit.Space2)).Children(func() {
-				later(t.T("showWelcome"))
-				later(t.T("replayAppTour"))
-				later(t.T("replayProjectTour"))
+				replay(t.T("showWelcome"), onboarding.ShowWelcome)
+				replay(t.T("replayAppTour"), onboarding.StartProductTour)
+				replay(t.T("replayProjectTour"), onboarding.StartProjectTour)
 			})
 		})
 	})

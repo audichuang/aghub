@@ -1,6 +1,7 @@
 package platform_test
 
 import (
+	"errors"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page/deeplink"
+	"github.com/audichuang/aghub/go-desktop/internal/page/onboarding"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
@@ -91,6 +93,24 @@ func TestEveryEntryShowsItsPage(t *testing.T) {
 	}
 	press(table.T("settings"))
 	shows("settings", "/settings", appearance)
+	// The panel's replay reaches the welcome the window holds. Its clips are on
+	// a CDN.
+	open := onboarding.OpenVideo
+	t.Cleanup(func() { onboarding.OpenVideo = open })
+	onboarding.OpenVideo = func(string) (*ui.VideoPlayer, error) { return nil, errors.New("offline") }
+	m.Navigate("/settings?tab=application")
+	shows("application tab", "/settings?tab=application", "AkaraChen")
+	welcome := table.T("onboardingWizardTitle")
+	if err := tt.Click(table.T("showWelcome")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Settle(tt, nil); err != nil || !tt.HasText(welcome) {
+		t.Fatalf("showWelcome: %v %q", err, tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if err := m.Settle(tt, nil); err != nil || tt.HasText(welcome) {
+		t.Fatalf("welcome stayed: %v", err)
+	}
 	press(project.Name)
 	shows("project", "/projects/"+project.ID, projectPage)
 
