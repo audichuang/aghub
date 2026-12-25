@@ -164,6 +164,7 @@ namespace Env {
 # Per monitor v2, so that every coordinate below is a physical pixel.
 [void][Env.Win]::SetProcessDpiAwarenessContext([IntPtr](-4))
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName WindowsBase
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -478,7 +479,7 @@ function StartSuite([string]$name) {
     foreach ($try in 1..3) {
         Start-Sleep -Seconds 2
         $screen = ScreenRect
-        $there = [Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($screen.Right / 2, $screen.Bottom / 2))
+        $there = [Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($screen.Right / 2, $screen.Bottom / 2))
         $p = Get-Process -Id $there.Current.ProcessId
         Say "     in the middle of the screen: $($p.Name) '$($there.Current.Name)'"
         if ($p.Name -in 'explorer', 'WindowsTerminal', 'conhost', 'OpenConsole', 'cmd', 'pwsh') { break }
