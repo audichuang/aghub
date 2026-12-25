@@ -54,8 +54,8 @@ func main() {
 	run(".", "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", restBin, "./ci/memory/restcli")
 	// Experiment: the first launch of a new binary is scanned by Defender.
 	if os.Getenv("AGHUB_MEMORY_WARMUP") != "" {
-		run(".", goBin, "--version")
-		run(".", restBin, "--version")
+		exec.Command(goBin, "--version").Run()
+		exec.Command(restBin, "--version").Run() // exits early, but is loaded
 	}
 	type build struct{ label, path string }
 	bins, restBins := []build{{"go", goBin}}, []build{{"go", restBin}}
