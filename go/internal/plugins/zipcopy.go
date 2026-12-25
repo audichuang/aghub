@@ -145,6 +145,7 @@ func safeName(name string) bool {
 
 func copyDirOf(name string) string  { return paths.Join(copiesRoot(), name) }
 func copyPathOf(name string) string { return paths.Join(copyDirOf(name), "marketplace") }
+func movedAside(name string) string { return paths.Join(copiesRoot(), ".old-"+name) }
 
 func readOrigin(name string) (origin, bool) {
 	var o origin
@@ -194,7 +195,7 @@ func recoverCopy(name string) error {
 	if !safeName(name) || paths.Exists(copyDirOf(name)) {
 		return nil
 	}
-	old := paths.Join(copiesRoot(), ".old-"+name)
+	old := movedAside(name)
 	if !paths.Exists(old) {
 		return nil
 	}
@@ -760,22 +761,9 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 		return Result{}, err
 	}
 
-	// Swap.
-	dir, old := copyDirOf(name), paths.Join(root, ".old-"+name)
-	if err := os.RemoveAll(old); err != nil {
-		return Result{}, osError(err)
-	}
-	had := paths.Exists(dir)
-	if had {
-		if err := os.Rename(dir, old); err != nil {
-			return Result{}, osError(err)
-		}
-	}
-	if err := os.Rename(next, dir); err != nil {
-		if had {
-			err = errors.Join(err, os.Rename(old, dir))
-		}
-		return Result{}, osError(err)
+	had, undo, err := swapIn(name, next)
+	if err != nil {
+		return Result{}, err
 	}
 	fresh.root = copyPathOf(name)
 	out, err := in.fromCopy(cli, req, name, registered, installed, fresh)
@@ -783,26 +771,50 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 		// Put the previous copy back, so that the next run starts over. A first
 		// copy claude already points at has to stay: there is nothing to return to.
 		if had || !managed(name, claudeMarkets(in.log)) {
-			undo := os.Rename(dir, paths.Join(stage, "refused"))
-			if undo == nil && had {
-				undo = os.Rename(old, dir)
-			}
-			if undo != nil {
-				in.log.Warnf("Failed to restore the previous copy of %s: %s", name, undo)
+			if err := undo(); err != nil {
+				in.log.Warnf("Failed to restore the previous copy of %s: %s", name, err)
 			}
 		}
 		if registered {
-			if undo := cli.MarketplaceUpdate(name); undo != nil {
-				in.log.Warnf("Failed to reload the previous copy of %s: %s", name, undo)
+			if err := cli.MarketplaceUpdate(name); err != nil {
+				in.log.Warnf("Failed to reload the previous copy of %s: %s", name, err)
 			}
 		}
 		return Result{}, err
 	}
-	if err := os.RemoveAll(old); err != nil {
+	if err := os.RemoveAll(movedAside(name)); err != nil {
 		in.log.Warnf("Failed to remove the replaced copy of %s: %s", name, err)
 	}
 	out.Notes = append(append([]string{f.note()}, jumps...), notes...)
 	return out, nil
+}
+
+// swapIn puts next in place of the copy; undo goes back to what was there.
+func swapIn(name, next string) (had bool, undo func() error, _ error) {
+	dir, old := copyDirOf(name), movedAside(name)
+	if err := os.RemoveAll(old); err != nil {
+		return false, nil, osError(err)
+	}
+	if had = paths.Exists(dir); had {
+		if err := os.Rename(dir, old); err != nil {
+			return had, nil, osError(err)
+		}
+	}
+	back := func() error {
+		if !had {
+			return nil
+		}
+		return os.Rename(old, dir)
+	}
+	if err := os.Rename(next, dir); err != nil {
+		return had, nil, osError(errors.Join(err, back()))
+	}
+	return had, func() error {
+		if err := os.Rename(dir, next); err != nil {
+			return err
+		}
+		return back()
+	}, nil
 }
 
 // fromCopy lets claude work from the copy that is now in place.
