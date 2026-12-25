@@ -11,10 +11,16 @@ on:
         paths:
             ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
     pull_request:
-        branches: ["main"]
+        branches: ["main", "go-cli"]
         paths:
             ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
     workflow_dispatch:
+    # go-desktop-chinese.yml runs its suites through here.
+    workflow_call:
+        inputs:
+            matrix:
+                type: string
+                required: true
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
@@ -63,21 +69,22 @@ jobs:
         name: ${{ matrix.suite }} (${{ matrix.os }}${{ matrix.exe == 'amd64' && ', x64 exe' || '' }})
         needs: build
         runs-on: ${{ matrix.os }}
-        # ime and locale install Chinese: on Server 2025 the input methods alone
-        # take half an hour, a display language up to 45 minutes.
+        # Installing Chinese takes most of an hour (go-desktop-chinese.yml).
         timeout-minutes: ${{ (matrix.suite == 'ime' || matrix.suite == 'locale') && 90 || 40 }}
         strategy:
             fail-fast: false
+            # The arm64 build gives UI Automation no rectangles, so what needs
+            # positions runs on that image with the x64 build too.
             matrix:
-                os: [windows-2025]
-                suite: [flows, a11y, ime, locale, display, lifecycle]
-                exe: [native]
-                include:
-                    # The arm64 build gives UI Automation no rectangles, so what
-                    # needs positions runs on that image with the x64 build too.
-                    - { os: windows-11-arm, suite: a11y, exe: native }
-                    - { os: windows-11-arm, suite: a11y, exe: amd64 }
-                    - { os: windows-11-arm, suite: lifecycle, exe: native }
+                include: >-
+                    ${{ fromJSON(inputs.matrix || '[
+                    {"os":"windows-2025","suite":"flows","exe":"native"},
+                    {"os":"windows-2025","suite":"a11y","exe":"native"},
+                    {"os":"windows-2025","suite":"display","exe":"native"},
+                    {"os":"windows-2025","suite":"lifecycle","exe":"native"},
+                    {"os":"windows-11-arm","suite":"a11y","exe":"native"},
+                    {"os":"windows-11-arm","suite":"a11y","exe":"amd64"},
+                    {"os":"windows-11-arm","suite":"lifecycle","exe":"native"}]') }}
         defaults:
             run:
                 working-directory: go-desktop

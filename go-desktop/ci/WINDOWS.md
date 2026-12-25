@@ -5,7 +5,7 @@
 `go test` 裡的 `internal/e2e` 在兩個 runner 上用內建伺服器跑整個 app（無頭）。內建伺服器接上後的這兩項還沒在 runner 上跑過。同一個 workflow 的 macos-latest 跑格式、vet、測試、
 編譯，並檢查打包出的 `Info.plist` 有 `aghub`。
 artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL）、`probe.txt`（字型）、各次啟動的 stderr、螢幕截圖、
-`headless-100`／`headless-150`（頁面無頭渲染）、`kit/`（元件庫淺深色無頭渲染）。
+`headless-1`／`headless-1.5`（頁面無頭渲染，在 `go-desktop-renders-*`）、`kit/`（元件庫淺深色無頭渲染）。
 
 ## 真的 exe 上驗過（`windows-smoke.ps1`）
 

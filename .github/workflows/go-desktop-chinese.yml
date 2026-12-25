@@ -1,0 +1,33 @@
+name: Go desktop, Chinese Windows
+
+# Chinese input and a Traditional Chinese system. Windows downloads its Chinese
+# for most of an hour before a test starts, so these run when a push touches what
+# they test, not on every push. Touch this file to run them, as before a release.
+
+on:
+    push:
+        branches: ["main", "go-app"]
+        paths:
+            - "go-desktop/main.go"
+            - "go-desktop/go.mod"
+            - "go-desktop/internal/platform/**"
+            - "go-desktop/internal/kit/**"
+            - "go-desktop/internal/i18n/**"
+            - "go-desktop/ci/env/ime*.ps1"
+            - "go-desktop/ci/env/locale.ps1"
+            - "go-desktop/ci/env/lib.ps1"
+            - ".github/workflows/go-desktop-chinese.yml"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+# No concurrency group here: the called workflow's has this workflow's name.
+jobs:
+    chinese:
+        name: Chinese
+        uses: ./.github/workflows/go-desktop-e2e.yml
+        with:
+            matrix: >-
+                [{"os":"windows-2025","suite":"ime","exe":"native"},
+                {"os":"windows-2025","suite":"locale","exe":"native"}]

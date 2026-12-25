@@ -9,7 +9,7 @@ on:
         branches: ["main"]
         paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop.yml"]
     pull_request:
-        branches: ["main"]
+        branches: ["main", "go-cli"]
         paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop.yml"]
     workflow_dispatch:
 
@@ -29,7 +29,6 @@ jobs:
     test:
         name: Go (${{ matrix.os }})
         runs-on: ${{ matrix.os }}
-        # The headless renders alone take a Windows runner a quarter of an hour.
         timeout-minutes: 45
         strategy:
             fail-fast: false
@@ -82,12 +81,6 @@ jobs:
             - name: Fonts and language
               if: runner.os == 'Windows' && !cancelled()
               run: mkdir -p out && go run ./ci/probe 2>&1 | tee out/probe.txt
-            - name: Headless renders
-              if: runner.os == 'Windows' && !cancelled()
-              run: |
-                  go run ./cmd/uishots -out out/headless-100 -locale zh-Hant
-                  go run ./cmd/uishots -out out/headless-150 -locale zh-Hant -scale 1.5
-                  go run ./cmd/kitgallery -out out/kit
             - name: Run the window
               if: runner.os == 'Windows' && !cancelled()
               shell: pwsh
@@ -98,6 +91,36 @@ jobs:
               uses: actions/upload-artifact@v7
               with:
                   name: go-desktop-windows
+                  path: go-desktop/out
+                  if-no-files-found: error
+                  retention-days: 14
+
+    # A quarter of an hour in one job, so each scale has its own.
+    renders:
+        name: Headless renders (${{ matrix.scale }})
+        runs-on: windows-latest
+        timeout-minutes: 30
+        strategy:
+            fail-fast: false
+            matrix:
+                scale: ["1", "1.5"]
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version-file: go-desktop/go.mod
+                  cache-dependency-path: |
+                      go-desktop/go.sum
+                      go/go.sum
+            - name: Every scene
+              run: go run ./cmd/uishots -out out/headless-${{ matrix.scale }} -locale zh-Hant -scale ${{ matrix.scale }}
+            - name: Every control
+              if: matrix.scale == '1'
+              run: go run ./cmd/kitgallery -out out/kit
+            - uses: actions/upload-artifact@v7
+              if: "!cancelled()"
+              with:
+                  name: go-desktop-renders-${{ matrix.scale }}
                   path: go-desktop/out
                   if-no-files-found: error
                   retention-days: 14
