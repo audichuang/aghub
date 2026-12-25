@@ -3,6 +3,8 @@ package inference
 import (
 	"slices"
 	"strings"
+
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Deleting a provider first detaches every agent from it, so no config keeps
@@ -109,6 +111,11 @@ func unreadable(path, key string, err error) error {
 
 // DeleteProviderCascade removes the references, then the row and its key.
 func DeleteProviderCascade(store Store, provider Provider) (Provider, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return Provider{}, err
+	}
+	defer held.Release()
 	// First of all: an unreachable keyring must leave everything as it was.
 	if _, _, err := store.APIKey(provider.ID); err != nil {
 		return Provider{}, err

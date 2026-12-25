@@ -61,6 +61,9 @@ func (r *request) inventory() inference.Store {
 // inferenceFailure is the answer to a failure of the inference package. A file
 // that does not parse is named by its agent, never by its path.
 func (r *request) inferenceFailure(err error) error {
+	if errors.As(err, new(*model.Error)) {
+		return err // the mutation lock
+	}
 	var file *inference.FileError
 	if errors.As(err, &file) {
 		return fail(http.StatusBadRequest, "INVALID_PARAM", "invalid "+file.Agent+" "+file.What+": "+file.Message)
@@ -473,11 +476,8 @@ func createCodex(r *request) (any, error) {
 		return nil, err
 	}
 	return r.codex(func(adapter inference.Codex, store inference.Store) (any, error) {
-		b, err := adapter.AddInventoryProvider(store, p, key)
+		b, err := adapter.BindAndActivate(store, p, key)
 		if err != nil {
-			return nil, r.inferenceFailure(err)
-		}
-		if _, err := adapter.SetActiveProvider(store, b.ID); err != nil {
 			return nil, r.inferenceFailure(err)
 		}
 		return created{view(b, &p)}, nil

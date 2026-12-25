@@ -1,4 +1,4 @@
-package skills
+package atomicfile
 
 import (
 	"errors"
@@ -7,9 +7,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// copyFile is std::fs::copy, which on macOS clones: extended attributes and
+// Copy is std::fs::copy, which on macOS clones: extended attributes and
 // times come along, and no data is written.
-func copyFile(from, to string) error {
+func Copy(from, to string) error {
 	in, err := os.Open(from)
 	if err != nil {
 		return err
@@ -28,7 +28,7 @@ func copyFile(from, to string) error {
 	if err := copyBytes(from, to); err != nil {
 		return err
 	}
-	_ = copyOwner(from, to) // fcopyfile tries and ignores a refusal too
-	copyXattrs(from, to)
+	_ = giveOwner(info, to) // fcopyfile tries and ignores a refusal too
+	copyAttributes(from, info, to)
 	return os.Chtimes(to, info.ModTime(), info.ModTime())
 }

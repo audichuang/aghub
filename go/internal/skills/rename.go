@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
@@ -290,7 +291,7 @@ func copyKeepingLinks(from, to string, info fs.FileInfo) error {
 		return createLink(target, absolute, to)
 	}
 	if !info.IsDir() {
-		return copyFile(from, to)
+		return atomicfile.Copy(from, to)
 	}
 	if err := os.MkdirAll(to, 0o777); err != nil {
 		return err

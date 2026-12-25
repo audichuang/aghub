@@ -185,8 +185,10 @@ func setDisabledAgents(r *request) (any, error) {
 			return nil, fail(http.StatusBadRequest, "BAD_REQUEST", "unknown agent '"+id+"'")
 		}
 	}
-	if err := settings.WriteDisabled(ids); err != nil {
-		return nil, internal("agent settings: " + model.IOMessage(err))
+	if err := settings.SetDisabled(ids); errors.As(err, new(*model.Error)) {
+		return nil, err // the mutation lock is busy
+	} else if err != nil {
+		return nil, internal("agent settings: " + err.Error())
 	}
 	return disabledAgents(r)
 }

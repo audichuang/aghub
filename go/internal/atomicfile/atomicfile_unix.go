@@ -3,6 +3,8 @@
 package atomicfile
 
 import (
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
@@ -11,7 +13,33 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func hardLinked(_ string, info fs.FileInfo) bool { return info.Sys().(*syscall.Stat_t).Nlink > 1 }
+// HardLinked reports whether the file at path, described by info, has another name.
+func HardLinked(_ string, info fs.FileInfo) bool { return info.Sys().(*syscall.Stat_t).Nlink > 1 }
+
+// copyBytes copies a regular file's content and permissions.
+func copyBytes(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	if _, err := io.Copy(out, in); err != nil {
+		return err
+	}
+	if err := out.Chmod(info.Mode().Perm()); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return err
+	}
+	return out.Close()
+}
 
 // giveOwner makes temp belong to the owner and group of info.
 func giveOwner(info fs.FileInfo, temp string) error {
@@ -28,7 +56,7 @@ func giveOwner(info fs.FileInfo, temp string) error {
 
 // copyAttributes carries extended attributes over, as far as the target takes
 // them.
-func copyAttributes(from, to string) {
+func copyAttributes(from string, _ fs.FileInfo, to string) {
 	size, err := unix.Listxattr(from, nil)
 	if err != nil || size == 0 {
 		return

@@ -11,6 +11,9 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
   (clap's parsing order and usage errors; cobra only runs what it accepted), one file per command
 - `internal/model` shared types, agent roster and `--agent` parsing, wire error codes
 - `internal/paths` app data root, home/config dirs, project root, path resolution
+- `internal/atomicfile` the one way to replace a file that belongs to the user; hold the
+  mutation lock (`internal/skill/lock`, `AcquireConfig` for an agent's config) from before the
+  read until after the write
 - `internal/agents` one descriptor per agent (paths, skill dirs, capabilities, dialects)
 - `internal/output` serde_json-style JSON, tabled-style tables, the stderr logger
 - `internal/jsonc` the one JSON package: ordered objects, plain JSON like serde_json

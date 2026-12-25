@@ -8,13 +8,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Settings is the plugin part of Claude Code's settings.json.
@@ -110,19 +110,17 @@ func (s Settings) save(path string) error {
 	if err := atomicfile.Replace(path, text, info, 0o666, nil); err != nil {
 		return wrap(osError(err), "Failed to replace settings at %s", path)
 	}
-	if info != nil {
-		// On Windows Replace copied the attributes of the link, not the target.
-		os.Chmod(path, info.Mode().Perm())
-	}
 	return nil
 }
 
-var settingsLock sync.Mutex
-
-// UpdateSettings rewrites pluginConfig atomically, serialized in-process.
+// UpdateSettings rewrites pluginConfig atomically, under the mutation lock: the
+// providers of Claude Code are in the same file.
 func UpdateSettings(path string, log output.Log, mutate func(config *jsonc.Object)) error {
-	settingsLock.Lock()
-	defer settingsLock.Unlock()
+	held, err := lock.AcquireConfig("plugin config write", "")
+	if err != nil {
+		return err
+	}
+	defer held.Release()
 	s, err := LoadSettings(path, log)
 	if err != nil {
 		return err

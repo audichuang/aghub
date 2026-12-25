@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -367,7 +368,7 @@ func materialize(git Git, p MarketplacePlugin, sourceDir, target string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), text, 0o666); err != nil {
+	if err := atomicfile.WriteFile(filepath.Join(dir, "plugin.json"), text, 0o666); err != nil {
 		return osError(err)
 	}
 	return nil

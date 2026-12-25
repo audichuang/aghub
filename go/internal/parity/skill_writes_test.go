@@ -606,8 +606,10 @@ func TestSkillWritesDiskFull(t *testing.T) {
 		{name: "file larger than the limit", fixture: big, steps: []skillStep{limited("50", from), limited("50", from+" --name other --json")}},
 		{name: "nothing fits", fixture: source, steps: []skillStep{
 			limited("0", from), limited("0", from+" --json"), limited("0", from+" --name other"), limited("0", from+" --name other --json"),
-			limited("0", "add skills --name manual"), run("add skills --name manual --json"),
 		}},
+		// Rust leaves an empty SKILL.md here, which refuses the next add; TestAddOnAFullDisk pins that Go does not.
+		{name: "add manually", outputOnly: true, steps: []skillStep{limited("0", "add skills --name manual")}},
+		{name: "add manually json", outputOnly: true, steps: []skillStep{limited("0", "add skills --name manual --json")}},
 		{name: "lock does not fit", fixture: all(source, longLock), steps: []skillStep{
 			limited("2", from), limited("2", "-v "+from), limited("2", from+" --json"), limited("2", from+" --name other --json"),
 			limited("2", "add skills --name manual --json"), run(from + " --json"),
@@ -617,14 +619,33 @@ func TestSkillWritesDiskFull(t *testing.T) {
 			limited("0", "prune-lock --yes --json"), limited("0", "prune-lock --yes"), limited("0", "delete skills a --all-agents --yes --json"),
 		}},
 		// The lock file of the Go build's agents.json writes is there on both sides.
-		{name: "agents", fixture: put("state/skills/.aghub-mutation.lock", ""), steps: []skillStep{limited("0", "agents disable zed --json"), limited("0", "agents enable zed")}},
-		// Rust truncates the manifest here; TestReplaceFileOnAFullDisk pins that Go does not.
+		{name: "agents", fixture: put("state/skills/.aghub-mutation.lock", ""), outputOnly: true, steps: []skillStep{limited("0", "agents disable zed --json"), limited("0", "agents enable zed")}}, // Rust leaves agents.json.tmp
+		// Rust truncates the manifest here; atomicfile's TestFullDiskLeavesTheOldFile pins that Go does not.
 		{name: "update", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []skillStep{limited("2", long)}},
 		{name: "update json", outputOnly: true, fixture: put("home/.claude/skills/a/SKILL.md", manifest("a")), steps: []skillStep{limited("2", long+" --json")}},
 	}
 	for _, c := range cases {
 		c.unixOnly = true
 		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })
+	}
+}
+
+func TestAddOnAFullDisk(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix only")
+	}
+	s := newSandbox(t, tempBase(t), "g")
+	defer s.wipe()
+	s.Vars[asCLI] = oracleVersion
+	r := s.exec("/bin/sh", append([]string{"-c", `trap "" XFSZ; ulimit -f 0; exec "$0" "$@"`, goBin}, line("add skills --name manual")...)...)
+	if r.code != 1 {
+		t.Errorf("%+v", r)
+	}
+	if left, err := os.ReadDir(filepath.Join(s.Home, ".aghub")); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v %v", left, err)
+	}
+	if r := s.exec(goBin, line("add skills --name manual")...); r.code != 0 {
+		t.Errorf("the retry: %+v", r)
 	}
 }
 
@@ -725,7 +746,6 @@ func TestAgentToggles(t *testing.T) {
 		{name: "allow-list", fixture: stored(`{"enabled":["codex","future-agent"],"other":1}`), steps: []skillStep{run("agents enable zed --json")}},
 		{name: "corrupt file is kept", fixture: stored("{not json"), steps: []skillStep{run("agents disable zed --json"), run("agents enable zed")}},
 		{name: "unwritable data dir", fixture: all(stored(`{}`), skillReadOnly("app", 0o555)), steps: []skillStep{run("agents disable zed --json")}},
-		{name: "temp name taken", fixture: all(stored(`{}`), put("app/agents.json.tmp/x", "")), steps: []skillStep{run("agents disable zed --json")}},
 	}
 	for _, c := range cases {
 		// The Go build writes agents.json under the mutation lock, so its file is

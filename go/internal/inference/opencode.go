@@ -12,6 +12,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // OpenCode keeps providers in opencode.json and /connect keys in auth.json: the
@@ -440,6 +441,11 @@ func (a OpenCode) setAuth(providerID, apiKey string) error {
 
 // AddProvider writes the definition to opencode.json and the key to auth.json.
 func (a OpenCode) AddProvider(providerID string, provider Provider, apiKey string) (AgentBinding, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	defer held.Release()
 	var none AgentBinding
 	if err := ensureAPIKey(apiKey); err != nil {
 		return none, err
@@ -477,6 +483,11 @@ func (a OpenCode) AddInventoryProvider(provider Provider, apiKey string) (AgentB
 
 // UpdateProvider changes a provider's display name and key.
 func (a OpenCode) UpdateProvider(providerID string, name, apiKey *string) (AgentBinding, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	defer held.Release()
 	var none AgentBinding
 	id, err := cleanRouteID(providerID)
 	if err != nil {
@@ -592,6 +603,11 @@ func (a OpenCode) keyFile(path string) (string, bool, error) {
 
 // RemoveProvider takes a provider out of opencode.json and auth.json.
 func (a OpenCode) RemoveProvider(providerID string) (AgentBinding, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	defer held.Release()
 	var none AgentBinding
 	id, err := cleanRouteID(providerID)
 	if err != nil {

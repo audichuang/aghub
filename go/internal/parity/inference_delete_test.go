@@ -310,6 +310,9 @@ func inferenceTree(s *sandbox, modes bool) string {
 				}
 				return nil
 			}
+			if d.Name() == ".aghub-mutation.lock" { // Rust takes no lock here
+				return nil
+			}
 			name, _ := filepath.Rel(s.Root, path)
 			if rest, err := filepath.Rel(s.Home, path); err == nil && !strings.HasPrefix(rest, "..") {
 				name = filepath.Join("home", rest)

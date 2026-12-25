@@ -244,11 +244,3 @@ func (s AgentState) Validate(agentID string, caps Capabilities) error {
 	}
 	return nil
 }
-
-// AgentAdapter reads and writes one agent's provider config.
-type AgentAdapter interface {
-	AgentID() string
-	Capabilities() Capabilities
-	LoadProviders() (AgentState, error)
-	SaveProviders(AgentState) error
-}

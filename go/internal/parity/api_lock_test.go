@@ -80,6 +80,12 @@ func TestAPIBusyLock(t *testing.T) {
 		run(o, g)
 		o.tree, g.tree = o.s.writeTree(), g.s.writeTree()
 	}
+	// Intentional: with Go the selection of agents waits for the lock too, here
+	// behind the requests of the same server.
+	if g.answers[5].atOnce {
+		t.Error("PUT /agents/disabled did not wait for the mutation lock")
+	}
+	g.answers[5].atOnce = true
 	for i, c := range calls {
 		if g.answers[i] != o.answers[i] {
 			t.Errorf("%s:\n--- oracle %+v\n--- go %+v", c.request, o.answers[i], g.answers[i])

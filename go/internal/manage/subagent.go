@@ -44,7 +44,7 @@ func (m *Manager) lockSubAgents() (*lock.Guard, error) {
 	if !m.SupportsSubAgents() {
 		return nil, m.unsupported("mutate", "sub-agent")
 	}
-	guard, err := m.lock("sub-agent write")
+	guard, err := lock.AcquireConfig("sub-agent write", m.Root)
 	if err != nil {
 		return nil, err
 	}

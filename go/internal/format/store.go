@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"unicode/utf8"
 
@@ -65,9 +66,8 @@ func Save(d *agents.Dialect, path string, servers []model.McpServer) error {
 		info = nil
 	case err != nil:
 		return model.IOError(err)
-	case hardLinked(info):
-		// A rename would split the link, so this rewrites in place. Not crash
-		// safe, but the caller holds the mutation lock.
+	case runtime.GOOS != "windows" && atomicfile.HardLinked(backing, info): // Rust checks on unix only
+		// A rename would split the link, so this rewrites in place.
 		if err := atomicfile.WriteFile(backing, []byte(content), 0o666); err != nil {
 			return model.IOError(err)
 		}

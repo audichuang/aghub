@@ -96,10 +96,6 @@ func TestCodexCanonicalizesExplicitOpenAI(t *testing.T) {
 	if p := providerByID(t, state.Providers, "openai"); *p.APIBaseURL != "https://legacy-openai.example/v1" {
 		t.Fatalf("url = %q", *p.APIBaseURL)
 	}
-	noError(t, a.SaveProviders(state))
-	wantNoTOML(t, a.ConfigPath, "model_provider")
-	wantTOML(t, a.ConfigPath, "gpt-5.4", "model")
-	wantTOML(t, a.ConfigPath, "https://legacy-openai.example/v1", "base_url")
 }
 
 func TestCodexProfileOverrides(t *testing.T) {
@@ -273,23 +269,6 @@ func TestCodexRefusesUnmanagedProviders(t *testing.T) {
 	if got := text(t, filepath.Join(dir, "auth.json")); !strings.Contains(got, "sk-old") {
 		t.Fatalf("auth = %q", got)
 	}
-}
-
-func TestCodexSaveDropsExternalProviders(t *testing.T) {
-	a, _, _ := codexAt(t, "model = \"gpt-5.4\"\nmodel_provider = \"newapi\"\n\n[model_providers.newapi]\nname = \"NewAPI\"\nrequires_openai_auth = true\n")
-	noError(t, a.SaveProviders(must[AgentState](t)(a.LoadProviders())))
-	wantNoTOML(t, a.ConfigPath, "model_providers", "newapi", "name")
-	wantTOML(t, a.ConfigPath, "gpt-5.4", "model")
-	wantTOML(t, a.ConfigPath, "newapi", "model_provider")
-}
-
-func TestCodexSaveClearsOpenAISelection(t *testing.T) {
-	a, _, _ := codexAt(t, "model = \"gpt-5.4\"\nmodel_provider = \"openrouter\"\n"+routerTable+"experimental_bearer_token = \"sk-test\"\n")
-	state := must[AgentState](t)(a.LoadProviders())
-	state.DefaultModel = Model("gpt-5.4")
-	noError(t, a.SaveProviders(state))
-	wantNoTOML(t, a.ConfigPath, "model_provider")
-	wantTOML(t, a.ConfigPath, "gpt-5.4", "model")
 }
 
 func TestCodexAPIKey(t *testing.T) {

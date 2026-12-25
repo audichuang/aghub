@@ -50,11 +50,7 @@ func ioFailure(err error) error {
 	if !errors.As(err, &own) {
 		return model.IOError(err)
 	}
-	code := model.CodeIO
-	if own.Kind == lock.KindWouldBlock {
-		code = model.CodeMutationLockBusy
-	}
-	return &model.Error{Code: code, Message: "IO error: " + own.Msg}
+	return lock.Coded(own)
 }
 
 // storeRoots are the places skill content lives whatever the agents configure.

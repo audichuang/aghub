@@ -150,9 +150,15 @@ func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 			linked := name == "symlinked"
 			if runtime.GOOS == "windows" && name == "read only" {
 				// Neither build can rename over a read-only file, and what is
-				// left behind must not stop the next write.
-				checkWrite(t, skillWriteCase{fixture: all(put("app/agents.json", old), skillReadOnly("app/agents.json", mode)), steps: []skillStep{
+				// left behind must not stop the next write. Files differ: Rust
+				// leaves agents.json.tmp and takes no lock.
+				checkWrite(t, skillWriteCase{outputOnly: true, fixture: all(put("app/agents.json", old), skillReadOnly("app/agents.json", mode)), steps: []skillStep{
 					run("agents enable codex --json"),
+					change(func(s *sandbox) {
+						if text, err := os.ReadFile(filepath.Join(s.Root, "app", "agents.json")); err != nil || string(text) != old {
+							t.Errorf("a refused write changed the file: %s %v", text, err)
+						}
+					}),
 					change(skillReadOnly("app/agents.json", 0o644)),
 					run("agents enable codex --json"),
 				}})

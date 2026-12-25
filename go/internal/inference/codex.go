@@ -8,6 +8,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/format"
 	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Codex keeps providers in config.toml: the port of codex/.
@@ -379,6 +380,11 @@ func ensureProfile(doc *format.TOMLDocument, id string) error {
 
 // SetActiveProfile selects a profile.
 func (a Codex) SetActiveProfile(store Store, profileID string) (CodexState, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return CodexState{}, err
+	}
+	defer held.Release()
 	id, err := cleanAgentID(profileID)
 	if err != nil {
 		return CodexState{}, err
@@ -403,6 +409,11 @@ func (a Codex) SetActiveProfile(store Store, profileID string) (CodexState, erro
 
 // SetActiveProvider selects the provider of the active profile.
 func (a Codex) SetActiveProvider(store Store, providerID string) (CodexState, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return CodexState{}, err
+	}
+	defer held.Release()
 	doc, err := a.read()
 	if err != nil {
 		return CodexState{}, err
@@ -417,8 +428,13 @@ func (a Codex) ClearActiveProvider(store Store) (CodexState, error) {
 
 // SetProfileProvider selects the provider of one profile.
 func (a Codex) SetProfileProvider(store Store, profileID, providerID string) (CodexState, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return CodexState{}, err
+	}
+	defer held.Release()
 	var none CodexState
-	profileID, err := cleanAgentID(profileID)
+	profileID, err = cleanAgentID(profileID)
 	if err != nil {
 		return none, err
 	}
@@ -540,7 +556,8 @@ func (a Codex) AddProvider(providerID string, provider Provider, apiKey string) 
 	return a.writeInventory(id, provider, apiKey)
 }
 
-// AddInventoryProvider writes a provider under its latin name and binds it.
+// AddInventoryProvider writes a provider under its latin name and binds it. The
+// caller holds the mutation lock.
 func (a Codex) AddInventoryProvider(store Store, provider Provider, apiKey string) (AgentBinding, error) {
 	id, err := cleanCodexID(provider.LatinName)
 	if err != nil {
@@ -678,6 +695,11 @@ func (a Codex) sharedKey() (string, bool, error) {
 // RemoveProvider unbinds a provider and takes it out of config.toml. A failure
 // after the unbinding is not undone, as in Rust.
 func (a Codex) RemoveProvider(store Store, providerID string) (AgentBinding, error) {
+	held, err := lock.AcquireConfig(writeOp, "")
+	if err != nil {
+		return AgentBinding{}, err
+	}
+	defer held.Release()
 	var none AgentBinding
 	id, err := cleanCodexID(providerID)
 	if err != nil {
@@ -897,46 +919,4 @@ func (a Codex) LoadProviders() (AgentState, error) {
 		}
 	}
 	return state, nil
-}
-
-// SaveProviders rewrites model_providers from the custom providers.
-func (a Codex) SaveProviders(state AgentState) error {
-	if err := state.Validate(codexID, a.Capabilities()); err != nil {
-		return err
-	}
-	doc, err := a.read()
-	if err != nil {
-		return err
-	}
-	existing := format.NewTOMLTable()
-	if t, ok := doc.Root.Table("model_providers"); ok {
-		existing = t.Clone()
-	}
-	providers, err := codexProvidersTable(doc)
-	if err != nil {
-		return err
-	}
-	providers.Clear()
-	for _, b := range state.Providers {
-		if b.Source != SourceCustom {
-			continue
-		}
-		if err := ensureResponses(b.Format); err != nil {
-			return err
-		}
-		old, _ := existing.Table(b.ID)
-		providers.Insert(b.ID, codexTable(b, nil, old))
-	}
-	if selection := state.DefaultModel; selection != nil {
-		if selection.ProviderID != nil && !equalASCIIFold(*selection.ProviderID, openaiID) {
-			doc.Root.SetString("model_provider", *selection.ProviderID)
-		} else {
-			doc.Root.Remove("model_provider")
-		}
-		doc.Root.SetString("model", selection.ModelID)
-	} else {
-		doc.Root.Remove("model_provider")
-		doc.Root.Remove("model")
-	}
-	return a.write(doc)
 }

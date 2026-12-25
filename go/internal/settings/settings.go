@@ -6,9 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"sync"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
@@ -23,38 +23,81 @@ var (
 	}}
 )
 
-// writing keeps two requests off the one temp file; like Rust, a write does not
-// take the mutation lock.
-var writing sync.Mutex
+// SetDisabled stores a whole selection: every agent not in disabled is managed.
+func SetDisabled(disabled []string) error {
+	held, err := guard()
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	return write(func(id model.AgentType) bool { return !slices.Contains(disabled, string(id)) })
+}
 
-// WriteDisabled stores the selection as the allow-list of every other agent, by
-// a temp file and a rename: a half-written file would read as "manage
-// everything".
-func WriteDisabled(disabled []string) error {
+// SetManaged turns the named agents on or off, keeping every other choice.
+func SetManaged(named []model.AgentType, managed bool) error {
+	held, err := guard()
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	disabled, _, err := ReadDisabled()
+	if err != nil {
+		return err
+	}
+	return write(func(id model.AgentType) bool {
+		if slices.Contains(named, id) {
+			return managed
+		}
+		return !slices.Contains(disabled, id)
+	})
+}
+
+// guard, unlike Rust, lets one writer in at a time: of processes run together,
+// each would otherwise drop the others' changes after all reported success.
+func guard() (*lock.Guard, error) {
+	held, err := lock.AcquireOptional("set managed agents", lock.Global)
+	if err != nil {
+		return nil, lock.Coded(err)
+	}
+	return held, nil
+}
+
+// write stores the allow-list. A half-written file would read as "manage
+// everything". Unlike Rust, a symlinked agents.json stays a link and a private
+// one keeps its mode.
+func write(managed func(model.AgentType) bool) error {
 	on := []string{}
 	for _, id := range model.AllAgents {
-		if !slices.Contains(disabled, string(id)) {
+		if managed(id) {
 			on = append(on, string(id))
 		}
 	}
 	slices.Sort(on)
-	dir := paths.AppDataDir()
-	if err := lock.MkdirAll(dir); err != nil {
-		return err
-	}
 	text, err := output.Marshal(struct {
 		Enabled []string `json:"enabled"`
 	}{on})
 	if err != nil {
 		return err
 	}
-	writing.Lock()
-	defer writing.Unlock()
-	path := paths.Join(dir, "agents.json")
-	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
-		return err
+	dir := paths.AppDataDir()
+	if err := lock.MkdirAll(dir); err != nil {
+		return errors.New(model.IOMessage(err))
 	}
-	return os.Rename(path+".tmp", path)
+	path := paths.Join(dir, "agents.json")
+	info, _ := os.Stat(path)
+	// Also for a link the temporary file comes first: like Rust, a data directory
+	// that takes none refuses the write.
+	throughLink := errors.New("")
+	err = atomicfile.Replace(path, text, info, 0o666, func(string) error {
+		if link, err := os.Lstat(path); err != nil || link.Mode()&fs.ModeSymlink == 0 || atomicfile.WriteTarget(path, text, 0o666) != nil {
+			return nil // a link that leads nowhere writable is replaced, as in Rust
+		}
+		return throughLink
+	})
+	if err != nil && err != throughLink {
+		return errors.New(model.IOMessage(err))
+	}
+	return nil
 }
 
 // ReadDisabled returns the agents that are off in <app data>/agents.json.

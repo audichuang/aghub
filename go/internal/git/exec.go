@@ -81,11 +81,13 @@ func remoteFor(url string) remote {
 	return r
 }
 
-// cleanEnv drops variables that would retarget git at another repository or make
-// it print HTTP headers into stderr, which ends up in errors.
-func cleanEnv() []string {
+// Env is the environment without the variables that would retarget git at
+// another repository, as a git hook sets them, or make it print HTTP headers
+// into stderr, which ends up in errors.
+func Env() []string {
 	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
+		name = strings.ToUpper(name) // Windows does not tell them apart
 		switch name {
 		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
 			"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CURL_VERBOSE":
@@ -104,7 +106,7 @@ func command(ctx context.Context, config, env, args []string) *exec.Cmd {
 		argv = append(argv, "-c", c)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
-	cmd.Env = append(append(cleanEnv(), GitProxyEnv()...), env...)
+	cmd.Env = append(append(Env(), GitProxyEnv()...), env...)
 	// Killing git on a timeout leaves git-remote-https behind; this ends it too
 	// when nothing arrives at all.
 	if os.Getenv("GIT_HTTP_LOW_SPEED_LIMIT") == "" && os.Getenv("GIT_HTTP_LOW_SPEED_TIME") == "" {

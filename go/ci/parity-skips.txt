@@ -15,6 +15,13 @@ windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite
 # errors where the Rust build quotes an unexpected word, which may be a mistyped
 # API key. The Go build prints *** there, and the test compares the rest.
 #
+# Intentional difference, not skips: TestConfigWritesWhileLocked and
+# TestAPIBusyLock hold that writes of providers, plugin settings and agents.json
+# take the mutation lock. While another aghub process has it for longer than 10 s
+# they answer SKILL_MUTATION_LOCK_BUSY (409, exit 1) and change nothing; Rust
+# writes and may lose the other change. Where $HOME is reached through a link,
+# Rust's MCP and sub-agent writes answer busy because of their own lock; Go's do not.
+#
 # TestInference's "no keyring" cases are not skips: they are only generated on
 # Linux, the one OS where a variable can make the keyring certainly unreachable.
 #
@@ -66,6 +73,10 @@ darwin internal/keyring TestNativeSharedWithRustMacOS # runs in the native keyri
 windows internal/parity TestSkillUpdates/mode_is_kept # Windows keeps only the read-only attribute, which the read-only case covers
 windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/nothing_fits # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/add_manually # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/add_manually_json # no file size limit to fake a full disk with
+windows internal/parity TestAddOnAFullDisk # no file size limit to fake a full disk with
+windows internal/parity TestConfigWritesWhileLocked # needs a home for each write
 windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/agents # no file size limit to fake a full disk with

@@ -44,6 +44,12 @@ func makeParent(path string) error {
 	return nil
 }
 
+// writeOp names a write of a provider or of an agent's config in the error of a
+// busy mutation lock. The lock is held from before the first read, so that
+// neither another aghub process nor its MCP writer, which has the same files,
+// loses a change.
+const writeOp = "inference provider write"
+
 // writeText is where the Rust adapters use fs::write, which truncates first;
 // here a crash or a full disk leaves the old config whole.
 func writeText(path, content string) error {

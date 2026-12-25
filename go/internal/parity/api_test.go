@@ -61,6 +61,10 @@ func apiSandbox(t *testing.T, base, name string) *sandbox {
 	s.mkdir(s.Project + "/.git")
 	s.mkdir(s.Project + "/.claude")
 	s.Dir = s.Project
+	// The Go build also takes the mutation lock for agents.json and for the
+	// provider and plugin settings, so its files are there on both sides.
+	s.write(filepath.Join(s.Vars["XDG_STATE_HOME"], "skills", ".aghub-mutation.lock"), "")
+	s.write(filepath.Join(s.Home, ".agents", ".aghub-mutation.lock"), "")
 	// No route may reach a real keychain, and no search the network.
 	s.Vars["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/nonexistent/aghub-parity-bus"
 	s.Vars["HTTPS_PROXY"] = "http://127.0.0.1:1"
