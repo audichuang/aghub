@@ -494,6 +494,14 @@ function SetScale([int]$percent) {
 # The ARM image starts in the privacy page of Windows Setup, which covers the
 # desktop, does not minimize and keeps the keyboard, so its processes go.
 function CloseSetup([switch]$Look) {
+    # Something on the ARM image starts wsl.exe every couple of minutes, and its
+    # "press any key to install" console takes the keyboard. systray.exe is a
+    # window program that exits at once. Only ever on a runner.
+    if ($Look -and $env:GITHUB_ACTIONS -and $env:RUNNER_ARCH -eq 'ARM64') {
+        $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+        $null = New-Item $key -Force
+        Set-ItemProperty $key Debugger "$env:SystemRoot\System32\systray.exe"
+    }
     # wsl: the ARM image opens its console over the desktop some minutes in.
     $hosts = @(Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe, FirstLogonAnim, wsl -ErrorAction SilentlyContinue)
     if ($Look) {
