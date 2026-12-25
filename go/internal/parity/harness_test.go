@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -90,6 +91,10 @@ func newSandbox(t *testing.T, base, name string) *sandbox {
 	if runtime.GOOS == "windows" {
 		s.Home, s.wipe = realProfile(t)
 	}
+	if runtime.GOOS == "windows" && os.Getenv(junctionVar) != "" {
+		s.mkdir(s.Project + "-real")
+		s.junction(s.Project+"-real", s.Project)
+	}
 	for _, dir := range []string{s.Home, s.Project, filepath.Join(root, "bin")} {
 		s.mkdir(dir)
 	}
@@ -120,6 +125,15 @@ func newSandbox(t *testing.T, base, name string) *sandbox {
 	return s
 }
 
+// go-windows-strict.yml moves the sandboxes: baseVar is a long, subst or UNC path
+// to put them under, realVar where that path really leads, and with junctionVar
+// the project root is a junction.
+const (
+	baseVar     = "AGHUB_PARITY_BASE"
+	realVar     = "AGHUB_PARITY_BASE_REAL"
+	junctionVar = "AGHUB_PARITY_PROJECT_JUNCTION"
+)
+
 func tempBase(t *testing.T) string {
 	t.Helper()
 	// Not t.TempDir: it puts the test name in the path, and cmd.exe's mklink
@@ -128,13 +142,16 @@ func tempBase(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		// %TEMP% is inside the profile, where the project root search of a
 		// sandbox would climb into the real home.
-		parent = os.Getenv("RUNNER_TEMP")
+		parent = cmp.Or(os.Getenv(baseVar), os.Getenv("RUNNER_TEMP"))
 	}
 	dir, err := os.MkdirTemp(parent, "parity")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	if os.Getenv(baseVar) != "" {
+		return dir // resolving it would undo the scenario
+	}
 	// The binaries see the physical cwd, so fixtures must use it too.
 	base, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -228,15 +245,37 @@ func (s *sandbox) write(path, content string) {
 func (s *sandbox) symlink(target, link string) {
 	s.t.Helper()
 	s.mkdir(filepath.Dir(link))
-	if err := os.Symlink(target, link); err != nil {
-		s.t.Skip("symlinks unavailable: ", err)
+	err := os.Symlink(target, link)
+	if err == nil {
+		return
 	}
+	// A user without the privilege has junctions where others have directory
+	// links, as aghub itself makes them; a file link cannot exist for them.
+	if runtime.GOOS == "windows" {
+		absolute := filepath.FromSlash(target)
+		if !filepath.IsAbs(absolute) {
+			absolute = filepath.Join(filepath.Dir(link), absolute)
+		}
+		if info, statErr := os.Stat(absolute); errors.Is(statErr, fs.ErrNotExist) || statErr == nil && info.IsDir() {
+			s.junction(absolute, filepath.FromSlash(link))
+			return
+		}
+	}
+	s.t.Skip("symlinks unavailable: ", err)
 }
 
 // junction is `mklink /J`, which needs no privilege.
 func (s *sandbox) junction(target, link string) {
 	s.t.Helper()
 	s.mkdir(filepath.Dir(link))
+	// A junction needs local paths. Under a share they are made where the share
+	// lives, which is what the server resolves.
+	if share, local := os.Getenv(baseVar), os.Getenv(realVar); local != "" && strings.HasPrefix(share, `\\`) {
+		link, target = strings.Replace(link, share, local, 1), strings.Replace(target, share, local, 1)
+	}
+	if len(link) >= 248 {
+		link = `\\?\` + link // cmd refuses a long path without it
+	}
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
 		s.t.Fatalf("mklink: %v: %s", err, out)
 	}
@@ -247,8 +286,7 @@ type result struct {
 	stdout, stderr string
 }
 
-func (s *sandbox) exec(bin string, args ...string) result {
-	s.t.Helper()
+func (s *sandbox) command(bin string, args ...string) *exec.Cmd {
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = s.Dir
 	for _, key := range slices.Sorted(maps.Keys(s.Vars)) {
@@ -258,6 +296,12 @@ func (s *sandbox) exec(bin string, args ...string) result {
 	if bin == goBin {
 		cmd.Env = append(cmd.Env, asCLI+"="+oracleVersion)
 	}
+	return cmd
+}
+
+func (s *sandbox) exec(bin string, args ...string) result {
+	s.t.Helper()
+	cmd := s.command(bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	var exit *exec.ExitError
@@ -278,6 +322,16 @@ func (s *sandbox) normalize(out string) string {
 	// git writes / on Windows. Its own marker, so that Go and the oracle
 	// spelling the same root differently still fails.
 	replace(filepath.ToSlash(s.Root), "<ROOT/>")
+	if share, ok := strings.CutPrefix(s.Root, `\\`); ok {
+		replace(`\\?\UNC\`+share, `\\?\UNC\<ROOT>`) // a canonical share path
+	}
+	// A tag of its own: printing the target where the oracle prints the path
+	// the user typed must still differ.
+	if base, resolved := os.Getenv(baseVar), os.Getenv(realVar); resolved != "" {
+		if rest, ok := strings.CutPrefix(s.Root, base); ok {
+			replace(resolved+rest, "<REAL>")
+		}
+	}
 	if rel, ok := strings.CutPrefix(s.Root, s.Home+string(os.PathSeparator)); ok {
 		replace("~/"+rel, "~<ROOT>")
 	}

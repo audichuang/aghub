@@ -131,9 +131,10 @@ func gitReason(err error) string {
 	// git's own output leads with progress lines and temp paths.
 	lines := strings.Split(strings.TrimSpace(message), "\n")
 	reason := lines[len(lines)-1]
-	for _, line := range lines {
-		if strings.HasPrefix(line, "fatal: ") {
-			reason = line
+	// "error: " is how an older git refuses an option, above its usage text.
+	for _, prefix := range []string{"fatal: ", "error: unknown option"} {
+		if i := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, prefix) }); i >= 0 {
+			reason = lines[i]
 			break
 		}
 	}

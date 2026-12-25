@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -65,8 +64,11 @@ func TestUpdateSettingsReadOnlyTarget(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, dotfiles := t.TempDir(), t.TempDir()
 			target, link := filepath.Join(dotfiles, "settings.json"), filepath.Join(dir, "settings.json")
-			if err := errors.Join(os.WriteFile(target, []byte("{}"), 0o400), os.Symlink(target, link)); err != nil {
+			if err := os.WriteFile(target, []byte("{}"), 0o400); err != nil {
 				t.Fatal(err)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Skip("symlinks unavailable: ", err)
 			}
 			testhome.Restrict(t, dotfiles, dirMode)
 			if err := UpdateSettings(link, output.Log{}, func(o *jsonc.Object) { o.Set("a@b", "v") }); err != nil {

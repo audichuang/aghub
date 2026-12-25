@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/manage"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skills"
@@ -65,16 +67,22 @@ func masterOf(t *testing.T, root, name string) string {
 	return skillAt(t, filepath.Join(root, ".aghub", name), name, "Shared")
 }
 
-// symlink skips where the platform will not make one.
+// symlink links at to the folder to. A Windows user without the privilege gets
+// a junction, as aghub makes for them, and skips where that cannot stand in.
 func symlink(t *testing.T, to, at string) {
 	t.Helper()
 	mkdir(t, filepath.Dir(at))
-	if err := os.Symlink(to, at); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skip(err)
-		}
+	err := os.Symlink(to, at)
+	if err == nil {
+		return
+	}
+	if runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
+	if info, statErr := os.Stat(to); statErr != nil || !info.IsDir() || !filepath.IsAbs(to) {
+		t.Skip(err)
+	}
+	mklink(t, "/J", to, at)
 }
 
 // slot is agent's own link folder in root.
@@ -111,9 +119,11 @@ func unlistable(t *testing.T, root string) {
 	mklink(t, "/D", "skills", dir)
 }
 
+// isLink reads the link, which a junction answers too; os.Lstat does not call
+// one a symlink.
 func isLink(path string) bool {
-	info, err := os.Lstat(path)
-	return err == nil && info.Mode()&os.ModeSymlink != 0
+	_, err := os.Readlink(path)
+	return err == nil
 }
 
 func gone(path string) bool {
@@ -143,6 +153,12 @@ type answer struct {
 	view    manage.BatchView
 	errCode string
 	message string
+}
+
+// String keeps a failure message readable: each row's error is a pointer.
+func (a answer) String() string {
+	view, _ := json.Marshal(a.view)
+	return fmt.Sprintf("code %d %s %s %s", a.code, a.errCode, a.message, view)
 }
 
 func (a answer) row(agent model.AgentType) manage.OperationView {
@@ -705,7 +721,11 @@ func mklink(t *testing.T, kind, to, at string) {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"),
 		"/c", "mklink", kind, filepath.FromSlash(at), filepath.FromSlash(to))
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	switch {
+	case err != nil && kind == "/D":
+		t.Skipf("mklink: %v: %s", err, out) // the gate allows this without the privilege only
+	case err != nil:
 		t.Fatalf("mklink: %v: %s", err, out)
 	}
 }
@@ -890,8 +910,8 @@ func TestTransferSkillRegrantLeavesTheLock(t *testing.T) {
 						t.Fatalf("%s: %+v %s", agent, got, rowError(got.row(model.AgentType(agent))))
 					}
 				}
-				linkedTo, _ := filepath.EvalSymlinks(filepath.Join(root, ".cursor", "skills", "owned"))
-				want, _ := filepath.EvalSymlinks(master)
+				linkedTo, _ := paths.Canonicalize(filepath.Join(root, ".cursor", "skills", "owned"))
+				want, _ := paths.Canonicalize(master)
 				if linkedTo != want || read(lockPath) != before || tc.sourceType == "" && !gone(lockPath) {
 					t.Fatalf("%s\n%s", linkedTo, read(lockPath))
 				}

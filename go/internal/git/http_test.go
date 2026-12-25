@@ -154,7 +154,9 @@ func helperConfig(t *testing.T, body string) {
 	dir := t.TempDir()
 	// ';' starts a comment in gitconfig values, so the helper is a script.
 	writeT(t, dir+"/helper.sh", "#!/bin/sh\n"+body+"\n")
-	writeT(t, dir+"/gitconfig", "[credential]\n\thelper = !sh \""+filepath.ToSlash(dir)+"/helper.sh\"\n")
+	// git strips double quotes from a config value; the shell needs these for a
+	// temp directory with a space.
+	writeT(t, dir+"/gitconfig", "[credential]\n\thelper = !sh '"+filepath.ToSlash(dir)+"/helper.sh'\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", dir+"/gitconfig")
 }
 
