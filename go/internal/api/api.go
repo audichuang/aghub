@@ -37,6 +37,8 @@ type server struct {
 	cfg   Config
 	log   output.Log
 	creds *credentialStore
+	// sessions are the source scans waiting for an install.
+	sessions sessionStore
 }
 
 // Handler serves the API.

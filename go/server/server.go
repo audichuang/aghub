@@ -98,6 +98,18 @@ func (s *Server) shutdown() {
 	if s.http.Shutdown(ctx) != nil {
 		s.http.Close()
 	}
+	if c, ok := s.http.Handler.(io.Closer); ok {
+		c.Close()
+	}
+}
+
+// ResolvedToken is a stored git token and the origin it is pinned to.
+type ResolvedToken = api.ResolvedToken
+
+// ResolveGitToken is the stored token of source, for an app that forwards it to
+// a remote server; false when there is none or the keyring cannot be read.
+func ResolveGitToken(source string) (ResolvedToken, bool) {
+	return api.ResolveGitToken(nil, source)
 }
 
 // ── the aghub-api binary ────────────────────────────────────────────────────

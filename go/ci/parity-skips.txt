@@ -23,6 +23,10 @@ darwin internal/parity TestAPI/no_keychain # only Linux can make the keyring cer
 windows internal/parity TestAPI/no_keychain # only Linux can make the keyring certainly unreachable
 windows internal/parity TestAPI/an_editor_on_PATH # the fake editor is a shell script
 windows internal/parity TestAPI/a_project_root_ending_in_a_space # Windows drops the space
+darwin internal/parity TestAPISourceDiffKeyringReason # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPISourceDiffKeyringReason # only Linux can make the keyring certainly unreachable
+darwin internal/parity TestAPIScanWithoutKeyring # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPIScanWithoutKeyring # only Linux can make the keyring certainly unreachable
 windows internal/parity TestAPIShutdownAndBind # Windows has no SIGTERM to send
 windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
 #
