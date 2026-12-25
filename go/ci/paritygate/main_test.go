@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -34,7 +35,7 @@ func TestGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := gate(strings.NewReader(c.events), io.Discard, allowed); (err == nil) != c.ok {
+		if _, err := gate(strings.NewReader(c.events), io.Discard, allowed, true); (err == nil) != c.ok {
 			t.Errorf("%s: err = %v, want ok = %t", c.name, err, c.ok)
 		}
 	}
@@ -52,5 +53,27 @@ func TestAllowListParses(t *testing.T) {
 	}
 	if _, err := parseAllow(string(text), "windows"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Together the parts are the whole list, each test once.
+func TestShare(t *testing.T) {
+	const list = "TestB\nTestA\nFuzzD\nTestC\nBenchmarkE\nok  \texample.com/m/internal/parity\t0.1s\n"
+	var all []string
+	for _, part := range []string{"1/3", "2/3", "3/3"} {
+		names, err := share(list, part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, names...)
+	}
+	slices.Sort(all)
+	if want := []string{"FuzzD", "TestA", "TestB", "TestC"}; !slices.Equal(all, want) {
+		t.Errorf("the parts hold %v, want %v", all, want)
+	}
+	for _, part := range []string{"0/3", "4/3", "x", "5/5"} {
+		if _, err := share(list, part); err == nil {
+			t.Errorf("part %s was accepted", part)
+		}
 	}
 }

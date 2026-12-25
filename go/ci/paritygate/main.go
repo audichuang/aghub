@@ -2,8 +2,10 @@
 // when the tests fail, when internal/parity executed no case, when any test of
 // any package skipped that ci/parity-skips.txt does not allow on this OS, or
 // when the file allows one here that ran: a merge can bring a stale entry back.
-// Its arguments go to go test, as in -run or -skip; $AGHUB_CI_SKIPS names
-// further kinds of skips ("windows-nosymlink") that apply besides the GOOS.
+// Its arguments go to go test, as in -skip; $AGHUB_CI_SKIPS names further kinds
+// of skips ("windows-nosymlink") that apply besides the GOOS. $AGHUB_CI_PART
+// splits the run over machines: "1/3" is a third of the tests of internal/parity,
+// "rest" every other package.
 package main
 
 import (
@@ -54,7 +56,7 @@ func allows(allowed map[string]bool, key string) bool {
 }
 
 // gate echoes the test output to log and judges the results.
-func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, error) {
+func gate(events io.Reader, log io.Writer, allowed map[string]bool, parity bool) (string, error) {
 	results := map[string]string{}
 	dec := json.NewDecoder(events)
 	for {
@@ -108,7 +110,7 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 	for _, name := range skipped {
 		summary += fmt.Sprintf("- skipped: `%s` (allowed: %t)\n", name, allows(allowed, name))
 	}
-	if executed == 0 {
+	if parity && executed == 0 {
 		return summary, errors.New("internal/parity executed no case")
 	}
 	if len(refused) > 0 {
@@ -118,6 +120,52 @@ func gate(events io.Reader, log io.Writer, allowed map[string]bool) (string, err
 		return summary, fmt.Errorf("allowed to skip here but ran, remove the entry: %s", strings.Join(stale, ", "))
 	}
 	return summary, nil
+}
+
+// share is every of-th name of the output of go test -list, from the part-th on.
+func share(list, part string) ([]string, error) {
+	var i, of int
+	if _, err := fmt.Sscanf(part, "%d/%d", &i, &of); err != nil || i < 1 || i > of {
+		return nil, fmt.Errorf("AGHUB_CI_PART=%q is neither `rest` nor like `1/3`", part)
+	}
+	var names []string
+	for _, line := range strings.Fields(list) {
+		if strings.HasPrefix(line, "Test") || strings.HasPrefix(line, "Fuzz") || strings.HasPrefix(line, "Example") {
+			names = append(names, line)
+		}
+	}
+	slices.Sort(names)
+	var out []string
+	for n := i - 1; n < len(names); n += of {
+		out = append(out, names[n])
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("part %s of %d tests is empty", part, len(names))
+	}
+	return out, nil
+}
+
+// selection is what go test gets for a part: its packages, after a -run.
+func selection(part string) ([]string, error) {
+	switch part {
+	case "":
+		return []string{"./..."}, nil
+	case "rest":
+		out, err := exec.Command("go", "list", "./...").Output()
+		if err != nil {
+			return nil, fmt.Errorf("go list: %w", err)
+		}
+		return slices.DeleteFunc(strings.Fields(string(out)), func(pkg string) bool { return strings.HasSuffix(pkg, parityPackage) }), nil
+	}
+	out, err := exec.Command("go", "test", "-list", ".", "."+parityPackage).CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("go test -list: %w\n%s", err, out)
+	}
+	names, err := share(string(out), part)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"-run=^(" + strings.Join(names, "|") + ")$", "." + parityPackage}, nil
 }
 
 func run() error {
@@ -137,7 +185,12 @@ func run() error {
 	if runtime.GOOS == "windows" && os.Getenv("AGHUB_PARITY_REAL_HOME") == "1" {
 		args = append(args, "-p=1")
 	}
-	cmd := exec.Command("go", append(append(args, os.Args[1:]...), "./...")...)
+	part := os.Getenv("AGHUB_CI_PART")
+	what, err := selection(part)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command("go", append(append(args, os.Args[1:]...), what...)...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -146,7 +199,7 @@ func run() error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	summary, gateErr := gate(stdout, os.Stdout, allowed)
+	summary, gateErr := gate(stdout, os.Stdout, allowed, part != "rest")
 	io.Copy(os.Stdout, stdout) // drain, so Wait cannot block after a decode error
 	testErr := cmd.Wait()
 
