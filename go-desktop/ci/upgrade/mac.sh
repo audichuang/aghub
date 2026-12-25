@@ -110,7 +110,7 @@ shot link
 say "== it updates itself"
 press Button "$(word settings)"
 press '*' "$(word application)"
-sed 's/"signature": "\(.*\)..=*"/"signature": "\1AA=="/' "$releases/2.45.1/latest-darwin.json" >"$served/latest.json"
+node "$here/spoil.mjs" "$releases/2.45.1/latest-darwin.json" "$served/latest.json"
 press Button "$(word checkForUpdates)"
 if until_ok 20 shows 2.45.1; then press Button "$(word downloadAndInstall)"; fi
 check "a changed signature is refused" until_ok 40 shows "$(word updateError)"

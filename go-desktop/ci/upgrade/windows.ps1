@@ -129,14 +129,7 @@ Scenario 'the Go app updates itself' {
     Start-Process $startMenu
     $go = GoApp '2.45.0'
     About $go
-    $feed = Get-Content -Raw "$Releases\2.45.1\latest-windows.json" | ConvertFrom-Json -AsHashtable
-    foreach ($platform in $feed.platforms.Values) {
-        $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($platform.signature)) -split "`n"
-        $raw = [Convert]::FromBase64String($text[1]); $raw[40] = $raw[40] -bxor 1
-        $text[1] = [Convert]::ToBase64String($raw)
-        $platform.signature = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text -join "`n"))
-    }
-    $feed | ConvertTo-Json -Depth 5 | Set-Content "$served\latest.json"
+    node "$PSScriptRoot/spoil.mjs" "$Releases\2.45.1\latest-windows.json" "$served\latest.json"
     Press $go (T 'checkForUpdates')
     Press $go (T 'downloadAndInstall')
     Expect { Shows $go (T 'updateError') } 'a changed signature is refused'

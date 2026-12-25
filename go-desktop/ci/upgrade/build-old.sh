@@ -16,7 +16,7 @@ esac
 
 cd "$root/crates/desktop"
 bun install --frozen-lockfile
-bun run tauri signer generate --ci -p "" -w "$out/test.key" >/dev/null
+bun run tauri signer generate --ci -w "$out/test.key" >/dev/null
 node - "$out" <<'EOF'
 const { readFileSync, writeFileSync } = require("node:fs");
 const out = process.argv[2];

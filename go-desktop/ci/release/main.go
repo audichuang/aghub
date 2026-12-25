@@ -274,7 +274,7 @@ func makensis() (string, error) {
 func writeFeed(out, update, version, base string, keys []string) error {
 	sign := []string{tauriCLI, "signer", "sign", "--app-version", version}
 	if os.Getenv("TAURI_SIGNING_PRIVATE_KEY_PASSWORD") == "" {
-		sign = append(sign, "--password", "") // or it asks for one
+		sign = append(sign, "--password=") // or it asks for one
 	}
 	if err := run(exec.Command("bunx", append(sign, update)...)); err != nil {
 		return err
