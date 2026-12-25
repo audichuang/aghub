@@ -104,6 +104,10 @@ type SkillDiff struct {
 	PreviousName       string
 	Installed          bool
 	UpstreamCommitTime string
+	// What the HTTP API shows beside the verdict; "" and nil are absent.
+	Description     string
+	Version, Author *string
+	InstalledIn     string // scope label of the installed copy
 }
 
 // RefusalKind is why a source could not be diffed.
@@ -129,6 +133,7 @@ func (r *Refusal) Error() string { return "source refused: " + r.Reason + r.Deta
 
 type baselineEntry struct {
 	name, storedHash, localComparison string
+	scope                             string
 	manifest                          *Manifest
 	ref                               *string
 }
@@ -149,7 +154,7 @@ func (d Deps) baseline(scope model.WriteScope, source string) map[string]baselin
 	out := map[string]baselineEntry{}
 	for _, e := range matching {
 		if e.path != nil {
-			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], local.manifests[e.name], e.ref}
+			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.ref}
 		}
 	}
 	return out
@@ -198,7 +203,7 @@ func prepareEntries(source string, entries []lockEntry, explicit *string) (prepa
 		ref = explicit
 	}
 	if ambiguousHost {
-		return prepared{}, &Refusal{Kind: Uncheckable, Reason: ReasonAmbiguousHost}
+		return prepared{ref: ref}, &Refusal{Kind: Uncheckable, Reason: ReasonAmbiguousHost}
 	}
 	if sourceType == "" {
 		sourceType = "github"
@@ -207,7 +212,7 @@ func prepareEntries(source string, entries []lockEntry, explicit *string) (prepa
 		recordedURL = source
 	}
 	if reason := precheck(sourceType, recordedURL); reason != "" {
-		return prepared{}, &Refusal{Kind: Uncheckable, Reason: reason}
+		return prepared{ref: ref}, &Refusal{Kind: Uncheckable, Reason: reason}
 	}
 	return prepared{ref, recordedURL}, nil
 }
@@ -226,6 +231,17 @@ type Differ struct {
 	repos []*Repository
 }
 
+// RestFallback is the coarse reason REST declined a fetch that git then served,
+// "" when it never did.
+func (d *Differ) RestFallback() string {
+	for _, repo := range d.repos {
+		if reason := repo.RestFallback(); reason != "" {
+			return reason
+		}
+	}
+	return ""
+}
+
 // Close removes the fetched trees and clones.
 func (d *Differ) Close() {
 	for _, tree := range d.trees {
@@ -237,6 +253,9 @@ func (d *Differ) Close() {
 }
 
 func (d *Differ) fetch(sr SourceRef, installed []Folder) (*Fetched, error) {
+	if d.unavailable(sr.Source) {
+		return nil, ErrCredentialsUnavailable
+	}
 	token := d.Token(sr.Source)
 	key := fetchKey{repo: sr.Source, ref: sr.Ref, hasRef: sr.HasRef}
 	if resolved, err := git.ResolveRemoteSource(sr.Source); err == nil {
@@ -267,15 +286,38 @@ func (d *Differ) fetch(sr SourceRef, installed []Folder) (*Fetched, error) {
 // Source compares what source offers with what scope has installed. origin is
 // the repository the rows were judged against, without credentials.
 func (d *Differ) Source(source string, ref *string, scope model.WriteScope) (origin string, rows []SkillDiff, err error) {
-	logged := git.RedactSourceCredentials(source)
-	started := time.Now()
-	p, err := prepare(source, scope, ref)
+	p, rows, err := d.diff(source, ref, []model.WriteScope{scope})
 	if err != nil {
 		return "", nil, err
 	}
+	return git.RedactSourceCredentials(p.source), rows, nil
+}
+
+// Merged is Source over several scopes at once, the global one first: their
+// installed skills form one baseline, a later scope shadowing an earlier one.
+// recorded is the ref the rows were judged against, also set when the fetch
+// failed.
+func (d *Differ) Merged(source string, ref *string, scopes []model.WriteScope) (recorded *string, rows []SkillDiff, err error) {
+	p, rows, err := d.diff(source, ref, scopes)
+	return p.ref, rows, err
+}
+
+func (d *Differ) diff(source string, ref *string, scopes []model.WriteScope) (p prepared, rows []SkillDiff, err error) {
+	logged := git.RedactSourceCredentials(source)
+	started := time.Now()
+	var entries []lockEntry
+	for _, scope := range scopes {
+		entries = append(entries, entriesOf(scope)...)
+	}
+	if p, err = prepareEntries(source, entries, ref); err != nil {
+		return p, nil, err
+	}
 
 	baselineStarted := time.Now()
-	baseline := d.baseline(scope, source)
+	baseline := map[string]baselineEntry{}
+	for _, scope := range scopes {
+		maps.Copy(baseline, d.baseline(scope, source))
+	}
 	d.Log.Debugf("source diff [%s]: baseline entries=%d took=%v", logged, len(baseline), time.Since(baselineStarted))
 
 	// Entries pinned to another ref are judged against that ref.
@@ -327,9 +369,12 @@ func (d *Differ) Source(source string, ref *string, scope model.WriteScope) (ori
 		d.Log.Debugf("source diff [%s]: cohort %d ref=%s fetch %s took=%v", logged, index, debugRef(sr.refPtr()), status, time.Since(fetchStarted))
 		if err != nil {
 			if failure != nil && failure.Auth {
-				return "", nil, &Refusal{Kind: NeedsCredential}
+				return p, nil, &Refusal{Kind: NeedsCredential}
 			}
-			return "", nil, &Refusal{Kind: FetchFailed, Detail: err.Error()}
+			if errors.Is(err, ErrCredentialsUnavailable) {
+				return p, nil, err
+			}
+			return p, nil, &Refusal{Kind: FetchFailed, Detail: err.Error()}
 		}
 		classifyStarted := time.Now()
 		classified := classifyRepo(fetched, cohort)
@@ -354,7 +399,7 @@ func (d *Differ) Source(source string, ref *string, scope model.WriteScope) (ori
 		}
 	}
 	d.Log.Debugf("source diff [%s]: done skills=%d total=%v", logged, len(rows), time.Since(started))
-	return git.RedactSourceCredentials(p.source), rows, nil
+	return p, rows, nil
 }
 
 // classifyRepo judges a fetched tree against the installed skills.
@@ -369,7 +414,13 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 	for _, d := range discovered {
 		row := SkillDiff{Name: d.Name, SkillPath: skill.LockSkillFilePath(d.RelativeDir), State: StateNotInstalled}
 		seenPaths[row.SkillPath] = true
+		if parsed, err := skill.Parse(d.FullPath); err == nil {
+			row.Description, row.Version, row.Author = parsed.Description, parsed.Version, parsed.Author
+		}
 		entry, installed := baseline[row.SkillPath]
+		if installed {
+			row.InstalledIn = entry.scope
+		}
 		switch {
 		case !installed:
 			if slices.Contains(strings.Split(row.SkillPath, "/"), "deprecated") {
@@ -410,10 +461,12 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 		if successor, ok := successors[name]; ok && !ambiguous[successor] {
 			if i, ok := byName[successor]; ok && !out[i].Installed && out[i].State != StateDeprecated {
 				out[i].State, out[i].PreviousName, out[i].Reason, out[i].Installed = StateRenamed, name, "", true
+				out[i].InstalledIn = baseline[path].scope
 				continue
 			}
 		}
-		out = append(out, SkillDiff{Name: name, SkillPath: path, State: StateRemoved, Reason: ReasonNoPath, Installed: true})
+		out = append(out, SkillDiff{Name: name, SkillPath: path, State: StateRemoved, Reason: ReasonNoPath,
+			Installed: true, InstalledIn: baseline[path].scope})
 	}
 	return out
 }

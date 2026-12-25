@@ -196,6 +196,89 @@ func (l localHashes) entry(name, scope string) Entry {
 		LocalAmbiguous: l.ambiguous[name], Manifest: l.manifests[name]}
 }
 
+// ProjectIdentities is the project entries as they were judged, for Heal.
+func ProjectIdentities(l *lock.LocalFile) Identities {
+	out := Identities{}
+	for name, e := range l.Skills {
+		out[name] = localIdentity(e)
+	}
+	return out
+}
+
+func localIdentity(e lock.LocalEntry) identity {
+	source, ok := knownCloneSource(e.Source, e.SourceURL, e.SourceType)
+	if !ok {
+		source = e.Source
+		if e.SourceURL != nil {
+			source = *e.SourceURL
+		}
+	}
+	return identity{source, opt(e.SkillPath), opt(e.Ref), e.SourceType, "=" + e.ComputedHash, opt(e.RefCommit), ""}
+}
+
+// Heal is what a check of the HTTP API records: HealRefCommits, and the hash of
+// the installed copy on an entry of either lock that had none. One guard covers
+// every lock it writes, so a busy one leaves them all alone.
+func Heal(results []Result, global, project Identities, root string) error {
+	type fix struct{ hash, oid string }
+	globals, projects := map[string]fix{}, map[string]string{}
+	for _, r := range results {
+		switch {
+		case r.Scope == "global" && (r.HealHash != "" || r.HealOID != ""):
+			globals[r.Name] = fix{r.HealHash, r.HealOID}
+		case r.Scope == "project" && r.HealHash != "":
+			projects[r.Name] = r.HealHash
+		}
+	}
+	var scopes []lock.Scope
+	if len(globals) > 0 {
+		scopes = append(scopes, lock.Global)
+	}
+	if len(projects) > 0 {
+		scopes = append(scopes, lock.Project(root))
+	}
+	if len(scopes) == 0 {
+		return nil
+	}
+	guard, err := lock.Acquire("auto-heal skill lock", scopes...)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	if len(globals) > 0 {
+		if err := lock.ModifyGlobal(func(l *lock.GlobalFile) {
+			now := lock.Now()
+			for name, f := range globals {
+				entry, ok := l.Skills[name]
+				if want, known := global[name]; !ok || !known || want != globalIdentity(entry) {
+					continue
+				}
+				if f.hash != "" {
+					entry.ApplyContentHash(f.hash, now)
+				}
+				if f.oid != "" && (entry.RefCommit == nil || *entry.RefCommit != f.oid) {
+					entry.RefCommit, entry.UpdatedAt = &f.oid, now
+				}
+				l.Skills[name] = entry
+			}
+		}); err != nil {
+			return err
+		}
+	}
+	if len(projects) == 0 {
+		return nil
+	}
+	return lock.ModifyLocal(root, func(l *lock.LocalFile) {
+		for name, hash := range projects {
+			entry, ok := l.Skills[name]
+			if want, known := project[name]; ok && known && want == localIdentity(entry) {
+				entry.ApplyComputedHash(hash)
+				l.Skills[name] = entry
+			}
+		}
+	})
+}
+
 // HealRefCommits records the fetched tip on global entries found up to date,
 // so the next check can skip their fetch. An entry that changed since it was
 // judged is left alone. Project locks never preflight, so they are not written.

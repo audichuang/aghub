@@ -185,6 +185,42 @@ func (d Deps) FetchRemoteInstall(source string, scope model.WriteScope, requeste
 	return p, nil
 }
 
+// FetchCatalogInstall is FetchRemoteInstall as the HTTP route does it: it picks
+// from the catalog, in catalog order, and fetches only the chosen folders.
+func (d Deps) FetchCatalogInstall(source string, scope model.WriteScope, requested []string, all bool) (*PreparedInstall, error) {
+	resolved, err := git.ResolveRemoteSource(source)
+	if err != nil {
+		return nil, networkError(err.Error())
+	}
+	repo := d.NewRepository()
+	defer repo.Close()
+	token := d.Token(source)
+	ref := importRef(nil, recordedRefs(entriesOf(scope), source), func() *string {
+		return branchName(repo.DefaultBranch(sourceRef(source, nil), token))
+	})
+	pinned, err := repo.Resolve(sourceRef(source, ref), token)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := repo.Catalog(pinned)
+	if err != nil {
+		return nil, err
+	}
+	selected, err := skill.SelectRepoSkills(catalog, requested, all, func(s CatalogSkill) string { return s.Name })
+	if err != nil {
+		return nil, err
+	}
+	p := &PreparedInstall{source: installLockSource(resolved, ref), scope: scope,
+		recheck: cohortUnchanged(scope, resolved.SourceURL, ref)}
+	for _, s := range selected {
+		p.items = append(p.items, installItem{s.Name, skill.LockSkillFilePath(s.Folder)})
+	}
+	if p.Tree, err = repo.FetchSkills(pinned, p.Folders()); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
 // ClaimInstall is the pre-fetch half of an install out of a scanned session.
 type ClaimInstall struct {
 	URL             string // the session's, the cohort key
@@ -221,6 +257,20 @@ func PlanClaimInstall(c ClaimInstall) (p *PreparedInstall, cohort string, err er
 	}
 	return p, "", nil
 }
+
+// Folders are the skill folders the install needs in its Tree.
+func (p *PreparedInstall) Folders() []Folder {
+	out := make([]Folder, 0, len(p.items))
+	for _, item := range p.items {
+		if folder, ok := folderOf(item.path); ok {
+			out = append(out, Folder{Path: folder})
+		}
+	}
+	return out
+}
+
+// FolderOf is the repo folder a lock's skillPath names.
+func FolderOf(skillPath string) (skill.Path, bool) { return folderOf(skillPath) }
 
 // Install installs every item, taking the mutation lock per skill.
 func (p *PreparedInstall) Install(m skills.Mutation, agents InstallAgents, render func(error) string) []InstallRow {

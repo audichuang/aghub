@@ -18,7 +18,10 @@ import (
 
 // Deps are what a run needs from its caller.
 type Deps struct {
-	Token         func(source string) string // "" = anonymous
+	Token func(source string) string // "" = anonymous
+	// Unavailable reports that whether source has a token cannot be told, and
+	// then nothing is fetched. nil = it always can.
+	Unavailable   func(source string) bool
 	NewRepository func() *Repository
 	Log           output.Log // written to by several goroutines
 }
@@ -39,8 +42,15 @@ type Result struct {
 	NewName            string // renamed
 	Reason             string // uncheckable
 	HealOID            string // global, up to date: the commit to record
+	HealHash           string // the installed copy's hash, for an entry that records none
+	UpstreamCommitTime string // updateAvailable
 	JudgedCommit       string // the commit this row was judged against
 }
+
+// ErrCredentialsUnavailable is why nothing was fetched when Deps.Unavailable.
+var ErrCredentialsUnavailable = errors.New("credential backend unavailable")
+
+func (d Deps) unavailable(source string) bool { return d.Unavailable != nil && d.Unavailable(source) }
 
 const (
 	perFetch        = 30 * time.Second
@@ -88,6 +98,9 @@ func classify(m Entry, p probe) Result {
 	if p.name != nil && *p.name != m.Name {
 		out.Status, out.NewName = StatusRenamed, *p.name
 		return out
+	}
+	if skill.LockHashUnknown(m.StoredHash) {
+		out.HealHash = m.LocalHash
 	}
 	switch v, current, available := judge(m.StoredHash, m.LocalComparison, p.raw, p.comparison); v {
 	case updateAvailable:
@@ -305,6 +318,9 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		}
 		out[i] = classify(m, p)
 		out[i].JudgedCommit = fetched.Snapshot.CommitOID
+		if out[i].Status == StatusUpdateAvailable {
+			out[i].UpstreamCommitTime = fetched.Snapshot.CommitTime
+		}
 		if m.Scope == "global" && out[i].Status == StatusUpToDate {
 			out[i].HealOID = fetched.Snapshot.CommitOID
 		}
@@ -358,6 +374,12 @@ func (d Deps) Check(entries []Entry, offline bool) []Result {
 		if status != "" {
 			for _, m := range fetch {
 				out = append(out, m.terminal(status, reason))
+			}
+			continue
+		}
+		if d.unavailable(sr.Source) {
+			for _, m := range fetch {
+				out = append(out, m.terminal(StatusUncheckable, ReasonNetwork))
 			}
 			continue
 		}

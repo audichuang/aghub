@@ -103,6 +103,9 @@ func projectLockSource(source skill.LockSource) skill.LockSource {
 // open resolves and fetches one source. The clone is gone when it returns; the
 // caller removes the tree.
 func (d Deps) open(sr SourceRef, installed []Folder, whole bool) (*Fetched, error) {
+	if d.unavailable(sr.Source) {
+		return nil, ErrCredentialsUnavailable
+	}
 	token := d.Token(sr.Source)
 	repo := d.NewRepository()
 	defer repo.Close()
@@ -114,6 +117,21 @@ func (d Deps) open(sr SourceRef, installed []Folder, whole bool) (*Fetched, erro
 		return repo.FetchCatalog(pinned)
 	}
 	return repo.FetchSkills(pinned, installed)
+}
+
+// CaptureCoordinates is what name's lock entry names now, nil when there is
+// none.
+func CaptureCoordinates(name string, scope model.WriteScope) *Coordinates {
+	if c, ok := captureCoordinates(name, scope); ok {
+		return &c
+	}
+	return nil
+}
+
+// HasSkill reports whether tree holds the SKILL.md a lock path names.
+func (f *Fetched) HasSkill(skillPath string) bool {
+	file, ok := skillFile(f.Root, skillPath)
+	return ok && paths.Exists(file)
 }
 
 // skillFile is the SKILL.md a lock path names inside root, false when it is not
@@ -235,6 +253,7 @@ var (
 	ErrMissingSkillPath = errors.New("locked skill has no skillPath")
 	ErrAmbiguousHost    = errors.New("ambiguous host")
 	ErrNotInstalled     = errors.New("no installed copy")
+	ErrSourceGroup      = errors.New("the entry belongs to another source")
 )
 
 // Resync replaces what is installed of name with the fetched tree's content.
@@ -273,6 +292,13 @@ type Applied struct {
 // once and every one of them before the first write. judged holds, per name, the
 // commit a check saw, which the fetch must still be.
 func (d Deps) ApplyLocked(m skills.Mutation, names []string, judged map[string]string, scan func() []skills.Holder) []Applied {
+	return d.ApplyLockedFrom(m, nil, names, judged, scan)
+}
+
+// ApplyLockedFrom is ApplyLocked for names picked from one source's row: an
+// entry that no longer belongs to group is refused.
+func (d Deps) ApplyLockedFrom(m skills.Mutation, sourceGroup *string, names []string, judged map[string]string,
+	scan func() []skills.Holder) []Applied {
 	entries := map[string]lockEntry{}
 	for _, e := range entriesOf(m.Scope) {
 		entries[e.name] = e
@@ -316,6 +342,10 @@ func (d Deps) ApplyLocked(m skills.Mutation, names []string, judged map[string]s
 			continue
 		case len(targets) == 0:
 			row.Err = ErrNotInstalled
+			continue
+		}
+		if sourceGroup != nil && !sourceMatches(*sourceGroup, e.source, e.sourceURL, e.sourceType) {
+			row.Err = ErrSourceGroup
 			continue
 		}
 		folder, ok := folderOf(*e.path)

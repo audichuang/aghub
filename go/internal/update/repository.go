@@ -28,6 +28,8 @@ const (
 type FetchError struct {
 	Auth   bool
 	Detail string
+	// TooLarge: the folder exceeds the source-hash size limits.
+	TooLarge bool
 }
 
 func (e *FetchError) Error() string {
@@ -90,6 +92,25 @@ type Repository struct {
 	// whole makes plan select every catalog skill folder and the changelog,
 	// exact just the folders it is given.
 	whole, exact bool
+	restFallback string
+}
+
+// RestFallback is why REST first declined here: "rateLimited", "unavailable",
+// or "" when it never did. Never the backend's own words.
+func (r *Repository) RestFallback() string { return r.restFallback }
+
+func (r *Repository) noteRestFallback(err error) {
+	// A bulk handoff is REST choosing git on purpose, not a degraded run.
+	reason := restReason(err)
+	if r.restFallback != "" || strings.Contains(reason, git.BulkHandoff) {
+		return
+	}
+	r.restFallback = "unavailable"
+	for _, marker := range []string{"HTTP 403", "HTTP 429", "blob admission"} {
+		if strings.Contains(reason, marker) {
+			r.restFallback = "rateLimited"
+		}
+	}
 }
 
 // FetchSkills writes the named skill folders, proving none unchanged.
@@ -211,6 +232,7 @@ func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
 		if !git.IsRestFallback(err) {
 			return nil, mapGitError(err)
 		}
+		r.noteRestFallback(err)
 		r.Log.Debugf("skill repo resolve: rest declined after %v, falling back to gix", time.Since(started))
 	}
 	gitStarted := time.Now()
@@ -327,6 +349,7 @@ func (r *Repository) Fetch(pinned *Pinned, installed []Folder, catalog bool) (*F
 	if err == nil || !git.IsRestFallback(err) || !pinned.rest {
 		return fetched, asFetchError(err)
 	}
+	r.noteRestFallback(err)
 	// REST resolved but declined a later step: git takes over, at the same commit.
 	r.Log.Debugf("skill repo fetch: rest declined after resolve (%s), re-resolving over gix", restReason(err))
 	started := time.Now()
@@ -403,7 +426,7 @@ func (r *Repository) fetchOn(snapshot git.RepoSnapshot, rest bool, installed []F
 			}
 		}
 		if len(tree.Entries) > skill.MaxFiles || bytes > skill.MaxTotalBytes {
-			return nil, networkError("skill folder exceeds the source-hash size limits")
+			return nil, &FetchError{Detail: "skill folder exceeds the source-hash size limits", TooLarge: true}
 		}
 	}
 	dest, err := os.MkdirTemp("", ".tmp")
@@ -504,9 +527,68 @@ func (r *Repository) plan(backend git.RepoFetchBackend, snapshot git.RepoSnapsho
 	return slices.Sorted(maps.Keys(selected)), proven, handled, nil
 }
 
+// CatalogSkill is one skill of a snapshot, listed from its frontmatter alone.
+type CatalogSkill struct {
+	Folder, Name, Description string
+	Version, Author           *string
+}
+
+// Catalog lists the skills at pinned without fetching the tree. Unlike Fetch it
+// does not hand over to git when REST declines.
+func (r *Repository) Catalog(pinned *Pinned) ([]CatalogSkill, error) {
+	if root := fixtureRoot(); root != "" {
+		return nil, networkError("the fetch hook serves no catalog")
+	}
+	backend := r.Git
+	if pinned.rest {
+		backend = r.REST
+	}
+	_, skills, err := r.catalog(backend, pinned.Snapshot)
+	return skills, asFetchError(err)
+}
+
+// Branches are the remote's branch names: REST on github when it serves them,
+// else git.
+func (r *Repository) Branches(sr SourceRef, token string) ([]string, error) {
+	source, auth, rest, err := r.coordinates(sr, token)
+	if err != nil {
+		return nil, err
+	}
+	if rest {
+		branches, err := r.REST.ListBranches(source, auth)
+		if err == nil || !git.IsRestFallback(err) {
+			return branches, asFetchError(err)
+		}
+	}
+	branches, err := r.Git.ListBranches(source, auth)
+	return branches, asFetchError(err)
+}
+
+// ImportRef is the branch pinned was asked for, else the remote's default
+// branch name, else "".
+func (r *Repository) ImportRef(pinned *Pinned) string {
+	if pinned.source.Ref != nil {
+		return *pinned.source.Ref
+	}
+	lister, ok := r.Git.(branchNamer)
+	if !ok {
+		return ""
+	}
+	branch, err := lister.DefaultBranch(pinned.source, pinned.auth)
+	if err != nil {
+		return ""
+	}
+	return branch
+}
+
 // catalogFolders lists the skill folders of a tree, downloading only SKILL.md
 // blobs.
 func (r *Repository) catalogFolders(backend git.RepoFetchBackend, snapshot git.RepoSnapshot) ([]string, error) {
+	folders, _, err := r.catalog(backend, snapshot)
+	return folders, err
+}
+
+func (r *Repository) catalog(backend git.RepoFetchBackend, snapshot git.RepoSnapshot) ([]string, []CatalogSkill, error) {
 	started := time.Now()
 	type skillMD struct{ oid, folder string }
 	list := func(tree git.RepoTree) []skillMD {
@@ -530,7 +612,7 @@ func (r *Repository) catalogFolders(backend git.RepoFetchBackend, snapshot git.R
 		return oids
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byOID, size := map[string][]byte{}, 0
 	for _, b := range blobs {
@@ -540,6 +622,7 @@ func (r *Repository) catalogFolders(backend git.RepoFetchBackend, snapshot git.R
 	r.Log.Debugf("skill repo list: tree_entries=%d skill_md_blobs=%d blob_bytes=%d took=%v",
 		len(tree.Entries), len(blobs), size, time.Since(started))
 	var candidates []skill.Candidate
+	meta := map[string]CatalogSkill{}
 	for _, s := range list(tree) {
 		content, ok := byOID[s.oid]
 		if !ok {
@@ -550,8 +633,14 @@ func (r *Repository) catalogFolders(backend git.RepoFetchBackend, snapshot git.R
 			continue
 		}
 		candidates = append(candidates, skill.Candidate{Path: s.folder, Depth: folderDepth(s.folder), HasSkillMD: true, Name: &parsed.Name})
+		meta[s.folder] = CatalogSkill{s.folder, parsed.Name, parsed.Description, parsed.Version, parsed.Author}
 	}
-	return skill.DiscoverFromEntries(candidates, catalogMaxDepth, true), nil
+	folders := skill.DiscoverFromEntries(candidates, catalogMaxDepth, true)
+	skills := make([]CatalogSkill, len(folders))
+	for i, folder := range folders {
+		skills[i] = meta[folder]
+	}
+	return folders, skills, nil
 }
 
 func folderDepth(folder string) int {
