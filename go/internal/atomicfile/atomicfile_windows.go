@@ -84,35 +84,63 @@ func posixRename(from, to string) error {
 
 func giveOwner(fs.FileInfo, string) error { return nil }
 
-var copyFileEx = windows.NewLazySystemDLL("kernel32.dll").NewProc("CopyFileExW")
+var (
+	kernel32        = windows.NewLazySystemDLL("kernel32.dll")
+	copyFileEx      = kernel32.NewProc("CopyFileExW")
+	findFirstStream = kernel32.NewProc("FindFirstStreamW")
+	findNextStream  = kernel32.NewProc("FindNextStreamW")
+)
+
+// carries reports whether path has something only a copy of the file keeps:
+// alternate data streams, or encryption.
+func carries(path *uint16) bool {
+	if attributes, err := windows.GetFileAttributes(path); err == nil && attributes&windows.FILE_ATTRIBUTE_ENCRYPTED != 0 {
+		return true
+	}
+	// WIN32_FIND_STREAM_DATA: the size, then the name.
+	var data struct {
+		size int64
+		name [windows.MAX_PATH + 36]uint16
+	}
+	h, _, _ := findFirstStream.Call(uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&data)), 0)
+	if windows.Handle(h) == windows.InvalidHandle {
+		return false // no streams on this file system
+	}
+	defer windows.FindClose(windows.Handle(h))
+	more, _, _ := findNextStream.Call(h, uintptr(unsafe.Pointer(&data)))
+	return more != 0
+}
 
 const copyFileFailIfExists = 1
 
 // createTemp makes the file a replacement is written into. Over an existing file
-// it starts as a copy of it, which carries the alternate data streams along.
+// that carries more than its content it starts as a copy of it. Not otherwise:
+// CopyFileEx refuses other writers while it reads, and Rust writes in place.
 func createTemp(target, name string, keep bool, perm fs.FileMode) (*os.File, error) {
 	if keep {
 		from, err := windows.UTF16PtrFromString(target)
 		if err != nil {
 			return nil, err
 		}
-		to, err := windows.UTF16PtrFromString(name)
-		if err != nil {
-			return nil, err
-		}
-		ok, _, err := copyFileEx.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), 0, 0, 0, copyFileFailIfExists)
-		switch {
-		case ok != 0:
-			file, err := os.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
-			if err == nil {
-				return file, nil
+		if carries(from) {
+			to, err := windows.UTF16PtrFromString(name)
+			if err != nil {
+				return nil, err
 			}
-			os.Remove(name)
-		case errors.Is(err, fs.ErrExist):
-			return nil, err
+			ok, _, err := copyFileEx.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), 0, 0, 0, copyFileFailIfExists)
+			switch {
+			case ok != 0:
+				file, err := os.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
+				if err == nil {
+					return file, nil
+				}
+				os.Remove(name)
+			case errors.Is(err, fs.ErrExist):
+				return nil, err
+			}
+			// What cannot be copied is replaced without its streams; the rename
+			// then says whether it can be replaced at all.
 		}
-		// What cannot be copied is replaced without its streams; the rename
-		// then says whether it can be replaced at all.
 	}
 	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 }
