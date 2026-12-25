@@ -109,7 +109,7 @@ var compiled = sync.OnceValue(func() *rules {
 		url:        re(`https?://[^\s"';&|<>()\x60]+`),
 		decode: map[kind]pattern{
 			javascript: compile("atob,buffer.from,sync,fromcharcode,base64",
-				`\batob\s*\(|buffer\.from\(.*,\s*["'\x60](base64|base64url|hex)["'\x60]|^\s*["'\x60](base64|base64url)["'\x60],?\s*$`+
+				`\batob\s*\(|buffer\.from\(.*,\s*["'\x60](base64|base64url|hex|\w{1,5}["'\x60]\s*\+\s*["'\x60]\w{1,5})["'\x60]|^\s*["'\x60](base64|base64url)["'\x60],?\s*$`+
 					`|(inflate|inflateraw|gunzip|brotlidecompress|unzip)sync\b|string\.fromcharcode\b`),
 			python:     compile("b64decode,b32decode,b85decode,b16decode,a85decode,decompress,marshal,codecs.decode,fromhex,unhexlify", `\b(b64|b32|b85|b16|a85|urlsafe_b64|standard_b64)decode\b|\b(zlib|gzip|lzma|bz2)\.decompress|\bmarshal\.loads|\bcodecs\.decode\b|\bfromhex\b|\bunhexlify\b`),
 			powershell: compile("base64,stream", `frombase64string|gzipstream|deflatestream`),
@@ -123,8 +123,10 @@ var compiled = sync.OnceValue(func() *rules {
 					`|\bexecsync\s*\(\s*[a-z_$][\w$.()]*\s*[,)]|(["'\x60](node|bun|deno)["'\x60]|process\.execpath)\s*,\s*\[?\s*["'\x60]-[ep]["'\x60]\s*,\s*[a-z_$]`),
 			// The second line: code or a command built at run time and handed to
 			// the system or to a new interpreter.
-			python: compile("exec(,exec (,eval(,eval (,os.system,os.popen,subprocess,sys.executable,python,node,sh,bash",
-				`(^|[^.\w])(exec|eval)\s*\(|builtins(__)?["']?\)?\.(exec|eval)\s*\(`+
+			python: compile("getattr,exec(,exec (,eval(,eval (,os.system,os.popen,subprocess,sys.executable,python,node,sh,bash",
+				`(^|[^.\w])(exec|eval)\s*\(|builtins(__)?["']?\)?\.(exec|eval)\s*\(|\bgetattr\(\s*(__)?builtins`+
+					// Code on standard input.
+					`|(sys\.executable|["']python[0-9.]*["'])\s*,\s*["']-["']`+
 					`|\bos\.(system|popen)\s*\(\s*([a-z_]\w*(\.decode\([^)]*\))?\s*\)|[\w.('"]*(decode|decompress|fromhex|unhexlify))`+
 					`|\bsubprocess\.\w+\(\s*\[?\s*(base64\.|zlib\.|bytes\.fromhex|b64decode)`+
 					`|(sys\.executable|["'](python[0-9.]*|node|sh|bash)["'])\s*,\s*["']-[ce]["']\s*,\s*[a-z_]`),
@@ -607,7 +609,8 @@ func (t *textFile) commands(lower, text string) {
 		return
 	}
 	for _, word := range strings.Fields(trimmed) {
-		if word == "$" || word == ">" || word == "sudo" || compiled().assigned.MatchString(word) {
+		// A line that is only a secret, continued from the one above.
+		if mask(word) != word || word == "$" || word == ">" || word == "sudo" || compiled().assigned.MatchString(word) {
 			continue
 		}
 		add(word)

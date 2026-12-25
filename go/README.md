@@ -72,9 +72,13 @@ SKILL.md and agent files the two must be within 2 lines (6 there), and only "bef
 counts as urgency. Layout does not matter: blank lines, emphasis and a wrapped sentence are seen
 through, and a code block belongs to the line above it and the one before that, up to a heading.
 
-Masking goes by the name of a key or option, by the shape of known tokens, and by `-p` on lines
-naming a program that takes a password there. A password given only by position
-(`mc alias set NAME URL KEY SECRET`) is not recognised.
+An excerpt shows the command, not its values. Of a URL only the scheme, the host and the name of a
+script stay. On a line with an HTTP client every header, body, user, named value and string goes,
+unless it is itself a command. Elsewhere masking goes by the name of a key, option or function, by
+`-p` on lines naming a program that takes a password there, and by shape: any word of 6 or more
+characters with both letters and digits, except a short list such as `python3`. What still shows is
+a password of letters only that nothing around it gives away (`mc alias set NAME URL KEY hunter`,
+or a script called `hunter.sh`).
 
 `audit.Scan(dir)` is one folder; `audit.Compare(old, new)` is what a new version adds (files
 added, changed, removed; only the findings, scripts, commands and hosts the old one did not have).
