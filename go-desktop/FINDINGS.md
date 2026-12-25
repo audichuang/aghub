@@ -39,8 +39,11 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
   實機 HiDPI、滑鼠點系統匣圖示仍未知。
 - **長清單**：500 個技能只建立畫面上的 15 列；捲 200 次的版面計算約 10 ms（無頭，不含繪製）。
   真視窗的幀率沒量。列高不固定，捲軸長度是 MyGo 估的。SKILL.md 內文是單一文字元件，超大檔未測。
-- **大小**：macOS arm64 23.5 MB（`-s -w` 16.5 MB），Windows amd64 25.5 MB（18.2 MB），不含 aghub-api。
-  開窗記憶體約 111 MB（單次取樣）。沒跟 Tauri 版比。
+- **大小**（含內建的 Go 伺服器，`CGO_ENABLED=0`，MyGo 不需要 cgo；`-s -w` 是括號內）：macOS arm64 49.2 MB（34.4），
+  Windows amd64 52.9 MB（37.6）、arm64 48.6 MB（34.2）。沒跟 Tauri 版比。
+- **啟動與記憶體**（Mac mini，.app 用 `open` 開、50 個技能、`perftour.go`）：`open` 到技能清單出現約 0.94 秒（程序啟動後
+  0.46 秒）。`footprint` 在技能頁 134 MB；每頁走一遍為一輪，20 輪在 140-147 MB，不成長。歡迎頁開著影片時到過 205 MB。
+  重量：`go build -tags perftour`，用法在檔頭。
 - **框架**：beta 版，API 仍可能變動；需要 Go 1.27.3。
 
 ## 平台層（`internal/platform`，對照 `src-tauri/src/lib.rs` 與 `src/lib/menu.ts`）
@@ -89,10 +92,16 @@ MyGo 沒有的，與因此和現在不同的地方：
 整個 app 由 `internal/platform` 的 `TestEveryEntryShowsItsPage` 無頭走過每個側欄與選單項目。側欄、路由、各頁、建立與匯入面板、
 歡迎頁與導覽（含設定頁的重播）、深層連結匯入都接好了。
 
+API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），不需要另外的 aghub-api；`-api <url>` 指向別的伺服器（開發用），
+`-no-keyring` 完全不開系統鑰匙圈。起不來時整個視窗顯示原因與重試。macOS 從 Finder 開啟時先讀登入 shell 的 `PATH`，
+才找得到 git、claude 與編輯器。app data root 是 `$AGHUB_DATA_DIR`，否則資料夾 `aghub`（和 CLI 同一個，不是 bundle id）。
+
+`internal/e2e` 用內建伺服器、暫存的 HOME 無頭跑整個 app：技能新增／編輯／刪除／授權、git 匯入與更新、MCP、子代理、停用代理、
+專案、缺 claude 與鑰匙圈時的訊息、所有頁面走五輪；每步對照磁碟與 Go CLI。
+
 還沒移植（使用者看得到的缺口）：
 
-- **不會自己啟動 aghub-api**：位址用 `-api` 旗標給（預設 `127.0.0.1:8899`）。也沒有對真的 aghub-api 跑過這一輪的各頁，
-  資料全是照 `crates/api` DTO 寫的 stub。
+- 各頁自己的測試用的是照 `crates/api` DTO 寫的 stub（`cmd/stubapi`），只有 `internal/e2e` 接內建伺服器。
   stub 描述同一台機器：每條路由只登記一次（再登記就 panic），各頁拿到同一份代理、技能與伺服器；要不同的回答只能靠請求內容分
   （`inProject`、`about`）。`Options.Page` 只決定 `Fail`／`Delay` 影響哪頁的路由。測試要別種機器或失敗時，自己在前面放
   `SubagentsNet`。接線票以前的 React 基準是各頁自己的資料，要比對請用現在的 stub 重拍。
@@ -101,6 +110,7 @@ MyGo 沒有的，與因此和現在不同的地方：
   （`project.ListRemoteDirectories` 是 nil），git 憑證轉送（`Forward`）也是 nil：更新檢查、套用、掃描送出的轉送 token 是空的。
 - **更新檢查與安裝、定期 skill 檢查的排程、安裝 aghub-cli**：設定頁顯示「不可用」（`settings/host.go` 的 `desktop`）。
 - 打包、簽章、正式的識別碼。
+- Tauri 版啟動時對舊版推理供應商資料庫位置的提示（`start_server` 裡）沒有移植。
 
 ## 刻意與 React 版不同
 
@@ -215,6 +225,12 @@ MyGo 沒有的，與因此和現在不同的地方：
 
 `POST skills/open`（`skills/edit` 同樣寫法）回傳 `Result<(), String>`，Rocket 對 `Err` 也回 200、原因放內文，React 版因此當成功。
 2.44.3 實測：不存在的路徑回 200 與 `Failed to open folder: …`。原生版以「內文非空」判定失敗。
+
+Go 版伺服器照 Rust 行為、app 裡看得到的兩個：
+
+- 沒有 claude CLI 時 `GET /plugins` 回 500「Failed to initialize plugin manager」，原因只進 log。原生版另外問
+  `plugins/cli/status`，把原因顯示在錯誤畫面上（React 版只有一般的錯誤畫面）。
+- 鑰匙圈不可用時，公開來源的更新檢查也回 `uncheckable`。
 
 以下只讀過原始碼、沒有實跑：
 

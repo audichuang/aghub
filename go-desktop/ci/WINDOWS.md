@@ -1,7 +1,8 @@
 # Windows 實跑結果
 
 來源：`.github/workflows/go-desktop.yml`，windows-latest（Server 2025 10.0.26100、en-US、Hyper-V 顯示卡、1920x1080）。
-資料是 `cmd/stubapi` 的錄製 JSON，**沒有接真的 aghub-api**。同一個 workflow 的 macos-latest 跑格式、vet、測試、
+視窗檢查的資料是 `cmd/stubapi` 的錄製 JSON（`-api`）；最後另開一次不帶 `-api`，確認 exe 用內建的 Go 伺服器回應。
+`go test` 裡的 `internal/e2e` 在兩個 runner 上用內建伺服器跑整個 app（無頭）。內建伺服器接上後的這兩項還沒在 runner 上跑過。同一個 workflow 的 macos-latest 跑格式、vet、測試、
 編譯，並檢查打包出的 `Info.plist` 有 `aghub`。
 artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL）、`probe.txt`（字型）、各次啟動的 stderr、螢幕截圖、
 `headless-100`／`headless-150`（頁面無頭渲染）、`kit/`（元件庫淺深色無頭渲染）。
@@ -47,4 +48,4 @@ artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL�
 - 真 GPU 的繪製與幀率、HiDPI 實機、多螢幕不同縮放（150% 是用未公開的系統參數切虛擬螢幕）。
 - Windows 11 客戶端外觀（圓角、貼齊版面配置）、拖曳標題列、Win+D、登出與關機、螢幕閱讀器。
 - 從真的 Tauri 安裝版原地升級（開機啟動項目是腳本自己寫的），以及以系統管理員身分寫進 HKLM 的項目（沒處理）。
-- 接真 aghub-api 的行為。
+- 真的視窗接內建伺服器做寫入操作（寫入流程只在無頭的 `internal/e2e` 驗）。
