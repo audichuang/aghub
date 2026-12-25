@@ -67,6 +67,19 @@ func (m Mutation) renameMaster(from, to, old, fresh string, linked bool) error {
 		return nil
 	}
 	relative := m.Scope.ProjectRoot != ""
+	// A relative link needs the Master spelled as the agents' folders are: in a
+	// project reached through a link, from is the resolved path, and Rust's link
+	// between the two spellings leads nowhere.
+	spelled := func(master string) string {
+		above, folder := splitLeaf(master)
+		store := MasterStoreDir(m.Scope)
+		a, errA := canonical(store)
+		b, errB := canonical(trimSeparators(above))
+		if store != "" && errA == nil && errB == nil && samePath(a, b) {
+			return paths.Join(store, folder)
+		}
+		return master
+	}
 	relink := func() error {
 		for _, dir := range referrers {
 			if link := paths.Join(dir, old); isLink(link) {
@@ -75,7 +88,7 @@ func (m Mutation) renameMaster(from, to, old, fresh string, linked bool) error {
 				}
 			}
 		}
-		return linkAll(to, referrers, relative)
+		return linkAll(spelled(to), referrers, relative)
 	}
 	failure := relink()
 	if failure == nil {
@@ -96,7 +109,7 @@ func (m Mutation) renameMaster(from, to, old, fresh string, linked bool) error {
 			}
 		}
 	}
-	if err := linkAll(from, referrers, relative); err != nil {
+	if err := linkAll(spelled(from), referrers, relative); err != nil {
 		return broken(err.Error(), from)
 	}
 	return model.IOError(failure)
