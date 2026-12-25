@@ -26,11 +26,51 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
 - `internal/update` which installed skills differ from their source (`check`, `source list`,
   `source diff`); one source is fetched at a time to stay in the memory budget
 - `internal/settings` which agents are managed (`agents.json`)
+- `internal/audit` static checks of a skill folder for known warning signs (Go only, see below)
 - `internal/inference` the provider inventory, a SQLite database shared with the Rust build (its
   migrations are byte copies of `crates/inference/migrations`)
 - `internal/keyring` the native keyring backends, items laid out as the Rust build's; their tests
   write to the real keyring and run only in CI (`ci/native-keyring.sh`)
 - `internal/parity` differential tests
+
+## audit
+
+Exists in the Go build only (#121). `aghub-cli audit [NAME]` checks installed skills (scope flags
+as in `doctor`; default global plus the current project), `aghub-cli audit --path <dir>` any
+folder. It changes nothing, runs nothing and makes no network request. Exit 0 when nothing blocks,
+1 when there is a block finding or the check could not run. It says "no known warning signs", never
+"safe": static patterns miss what is split across files, built at run time or written in prose.
+Claude Code plugin skills are not among the installed ones.
+
+`--json` (keys may be added, never renamed or removed; every list is present, possibly empty):
+
+    {"skills": [{"name", "scope": "global"|"project"|"" (--path), "path", "files",
+                 "findings": [{"rule", "severity": "block"|"warn"|"info", "file", "line" (0: whole file),
+                               "excerpt", "why"}],
+                 "scripts": [], "commands": [], "hosts": []}]}
+
+Findings are ordered worst first. `excerpt` and `file` have control characters spelled out and
+secrets masked. A failure is the usual `{"error": …}` envelope.
+
+| rule | severity |
+| --- | --- |
+| `download-exec`, `decode-exec`, `disable-protection` | block; warn in a Markdown file other than SKILL.md and agent files |
+| `vendored-code` | block for `node_modules`, `site-packages`, `__pypackages__`; warn for `vendor`, `third_party` |
+| `native-executable`, `outside-link`, `bidi-control`, `hidden-text`, `instruction-hide` | block |
+| `credential-access-network` | block; as `download-exec` |
+| `instruction-run-unasked` | block |
+| `not-checked` | block past 10000 files, 256 MiB or 64 folders; warn for what cannot be read |
+| `instruction-run-script`, `instruction-skip-approval`, `runs-on-load`, `preapproved-tools`, `skill-hooks` | warn |
+| `encoded-blob`, `invisible-character`, `archive`, `compiled-code` | warn |
+| `credential-access` | info; warn when another script in the folder uses the network |
+| `agent-instructions-file` | info |
+
+`audit.Scan(dir)` is one folder; `audit.Compare(old, new)` is what a new version adds (files
+added, changed, removed; only the findings, scripts, commands and hosts the old one did not have).
+
+Change a rule only after measuring it on real skills (mattpocock/skills, anthropics/skills,
+vercel-labs/agent-skills, mvanhorn/last30days-skill): a block on an honest skill teaches people to
+ignore it. Test fixtures put risky strings together at run time, for Windows antivirus.
 
 ## Parity
 
