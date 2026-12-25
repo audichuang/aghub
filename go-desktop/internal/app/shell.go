@@ -99,8 +99,32 @@ func (m *Model) frame() {
 		})
 		ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
 			m.sidebar()
-			ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() { connections.For(m.env).Gate(m.gate) })
+			m.pages()
 		})
+	})
+}
+
+// Below these widths a page's columns are squeezed to a character a line, as
+// under a large text size: the page keeps the width and scrolls sideways. The
+// smallest window at the usual text size is wider than both.
+const (
+	listPageMin     = 640 // a 320 list and its detail
+	settingsPageMin = 560
+)
+
+// pages is what stands beside the sidebar.
+func (m *Model) pages() {
+	size := ui.Current().Size()
+	width := func() float32 {
+		least := float32(listPageMin)
+		if logic.IsSidebarHrefActive(m.env.Router.Path(), "/settings") {
+			least = settingsPageMin
+		}
+		return max(size.Get().Width-sidebarWidth, least)
+	}
+	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(0), s.Align(s.Stretch), s.Overflow(s.ScrollX)).Children(func() {
+		ui.Column().Style(s.Width(width), s.NoShrink(true), s.Align(s.Stretch), s.Overflow(s.Clip)).
+			Children(func() { connections.For(m.env).Gate(m.gate) })
 	})
 }
 

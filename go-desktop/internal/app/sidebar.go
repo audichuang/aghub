@@ -21,13 +21,15 @@ var sidebarIcons = map[string]string{
 	"skillsSh": "SquaresPlus", "subAgents": "CpuChip", "plugins": "PuzzlePiece",
 }
 
+const sidebarWidth = 240
+
 func (m *Model) sidebar() {
 	e := m.env
 	open := ui.NewSignal(true)
 	adding := ui.NewSignal(false)
 	project.CreateDialog(e, adding)
 	nav := ui.Column().Role(ui.RoleNavigation).Style(
-		s.Width(240), s.NoShrink(true), s.Padding(kit.Space3), s.Align(s.Stretch),
+		s.Width(sidebarWidth), s.NoShrink(true), s.Padding(kit.Space3), s.Align(s.Stretch),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
 	)
 	page.TourAnchor(e, "sidebar", nav).Children(func() {
