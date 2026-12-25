@@ -139,6 +139,9 @@ windows-nosymlink internal/skill TestRustHash/symlinks_are_skipped_not_followed 
 windows-nosymlink internal/skill/lock TestLockPaths # needs a symlink
 windows-nosymlink internal/skill/lock TestRustGuard/scopes_order_global_first_then_by_lock_path # needs a symlink
 windows-nosymlink internal/subagent TestSymlinks # needs a file symlink
+windows-nosymlink internal/update TestSkillFileStaysInTheTree # needs a symlink
+windows-nosymlink internal/parity TestRepairModes/links_inside_a_legacy_skill # needs a file symlink
+windows-nosymlink internal/skills TestRenameRestoresTheReferrerAndKeepsWhatItFound # needs a symlink
 #
 # windows-long: the project is near MAX_PATH. The released Rust build cannot
 # replace a file at 260 characters or more (os error 3); Go can, so there is

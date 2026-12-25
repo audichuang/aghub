@@ -15,7 +15,7 @@ on:
     workflow_dispatch:
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}-probe3
+    group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -31,8 +31,8 @@ env:
     AGHUB_PARITY_REAL_HOME: "1"
 
 jobs:
-    # Parity and every package's tests, three machines per environment. Defender
-    # is on and nothing is excluded.
+    # Parity and every package's tests, three machines per environment. On x64
+    # Defender is on and nothing is excluded.
     suite:
         name: Suite ${{ matrix.env }} ${{ matrix.shard }}/3
         runs-on: ${{ matrix.os }}
@@ -94,8 +94,20 @@ jobs:
                   "arch: $(go env GOARCH), processor: $env:PROCESSOR_ARCHITECTURE, drives: $((Get-PSDrive -PSProvider FileSystem).Root -join ' ')"
                   if ('${{ matrix.env }}' -eq 'windows-11-arm' -and (go env GOARCH) -ne 'arm64') { throw 'not a native arm64 Go' }
             - name: Defender on
+              if: matrix.env != 'windows-11-arm'
               shell: pwsh
               run: ./go/ci/windows-defender.ps1
+            # Removing the image's exclusions wedges the arm64 runner: with them
+            # gone 3 of 4 probe machines stopped answering until the job timed
+            # out, with them 4 of 4 finished, and earlier rounds lost the same
+            # way. So arm64 keeps the image's settings.
+            - name: Defender as the arm64 image has it
+              if: matrix.env == 'windows-11-arm'
+              shell: pwsh
+              run: |
+                  $status = Get-MpComputerStatus
+                  "Defender: the image's settings, real-time protection $($status.RealTimeProtectionEnabled), exclusions: $((Get-MpPreference).ExclusionPath -join ', ')." |
+                      Tee-Object -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
             - name: Fetch the Rust oracle
               shell: bash
               run: |
@@ -115,7 +127,7 @@ jobs:
               timeout-minutes: 10
               run: >
                   ./go/ci/windows-run.ps1 -User ${{ matrix.user }} -DevMode ${{ matrix.devmode }}
-                  -Command 'go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory.txt"; $env:GOMEMLIMIT = "40MiB"; go run ./ci/memory | Tee-Object -Append "$env:AGHUB_CI_OUT\memory.txt"'
+                  -Command 'go run ./ci/memory | Tee-Object "$env:AGHUB_CI_OUT\memory.txt"'
             - name: Memory in the summary
               if: ${{ !cancelled() && matrix.shard == 1 && (matrix.env == 'windows-2025' || matrix.env == 'standard-user') }}
               shell: pwsh
@@ -130,44 +142,6 @@ jobs:
                   path: ${{ runner.temp }}/out/results-*.json
                   if-no-files-found: error
                   retention-days: 7
-
-    # Temporary: does Defender's real-time protection take the arm64 runner down?
-    # A dead runner leaves no log, only its job's state.
-    armprobe:
-        name: Arm probe defender ${{ matrix.defender }} ${{ matrix.shard }}/3 #${{ matrix.rep }}
-        runs-on: windows-11-arm
-        timeout-minutes: 28
-        strategy:
-            fail-fast: false
-            matrix:
-                defender: ["on", "off"]
-                shard: [2, 3]
-                rep: [1, 2]
-        steps:
-            - name: Check out with LF
-              run: git config --global core.autocrlf false
-            - uses: actions/checkout@v6
-            - uses: actions/setup-go@v7
-              with:
-                  go-version: ${{ env.GO_VERSION }}
-                  cache: false
-            - name: Defender on
-              if: matrix.defender == 'on'
-              shell: pwsh
-              run: ./go/ci/windows-defender.ps1
-            - name: Defender as the image has it
-              shell: pwsh
-              run: Get-MpComputerStatus | Format-List RealTimeProtectionEnabled
-            - name: Fetch the Rust oracle
-              shell: bash
-              run: |
-                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
-                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: Tests
-              working-directory: go
-              shell: pwsh
-              timeout-minutes: 20
-              run: go run ./ci/paritygate -shard ${{ matrix.shard }}/3
 
     # Proves that the three machines of each environment ran everything once.
     shards:
