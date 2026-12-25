@@ -276,6 +276,8 @@ function Bounds($hwnd) {
     "$($r.Left),$($r.Top) $($r.Right - $r.Left)x$($r.Bottom - $r.Top)"
 }
 
+function LinkLines { @(Select-String -SimpleMatch 'deep link: skill-market-install' $logFile).Count }
+
 function TrayAndLinks {
     Remove-Item $stateFile -ErrorAction SilentlyContinue
     $p = StartApp 'tray' @('-lang', 'zh-Hant')
@@ -322,9 +324,10 @@ function TrayAndLinks {
         CheckHidden $p $hwnd 'tray: WM_CLOSE again'
         Start-Process 'aghub://import?type=skill&source=owner/repo&name=probe-skill'
         CheckShown $hwnd 'tray: an aghub:// link'
-        $got = Until { Select-String -Quiet -SimpleMatch 'deep link: skill-market-install "probe-skill"' (Join-Path $Out 'tray.stderr.log') }
+        # The log says only what kind of link came, not what it names.
+        $got = Until { Select-String -Quiet -SimpleMatch 'deep link: skill-market-install' (Join-Path $Out 'tray.stderr.log') }
         Check $got 'the link reaches the running app'
-        $got = Select-String -Quiet 'INFO \[aghub\] deep link: skill-market-install "probe-skill"' $logFile
+        $got = Select-String -Quiet 'INFO \[aghub\] deep link: skill-market-install' $logFile
         Check $got "the link is in $logFile"
 
         # A link the app cannot use is answered by a toast.
@@ -354,6 +357,7 @@ function TrayAndLinks {
 
     # A link with the app not running: the shell starts the registered command.
     Check (-not (Get-Process aghub -ErrorAction SilentlyContinue)) 'no aghub is running before the cold start'
+    $linksBefore = LinkLines
     Start-Process 'aghub://import?type=skill&source=owner/repo&name=cold-skill'
     $null = Until { Get-Process aghub -ErrorAction SilentlyContinue }
     $p = Get-Process aghub -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -366,7 +370,7 @@ function TrayAndLinks {
         Start-Sleep -Seconds 3
         $after = Bounds $hwnd
         Check ($after -eq $before) "the window comes back at $after, was $before"
-        $got = Until { Select-String -Quiet -SimpleMatch 'deep link: skill-market-install "cold-skill"' $logFile }
+        $got = Until { (LinkLines) -gt $linksBefore }
         Check $got "the link that started the app is in $logFile"
 
         # Maximized survives the tray and a restart.
