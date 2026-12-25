@@ -31,7 +31,8 @@ func createLink(target, absolute, link string) error {
 	}
 	native := func(path string) string { return strings.ReplaceAll(path, "/", `\`) }
 	from, to := native(link), native(absolute)
-	cmd := exec.Command("cmd", "/C", "mklink", "/J", from, to)
+	// Rust finds cmd in the system directory whatever PATH holds.
+	cmd := exec.Command(paths.Join(os.Getenv("SystemRoot"), `System32\cmd.exe`), "/C", "mklink", "/J", from, to)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
