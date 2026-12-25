@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
@@ -37,7 +38,7 @@ func LockSkillFilePath(relativeDir string) string {
 // DiscoverRepoSkills finds the skills of a fetched repository and selects the
 // requested ones. No ignore rules: a fetched tree holds only committed files.
 func DiscoverRepoSkills(root string, requested []string, installAll bool) ([]RepoSkill, error) {
-	paths, err := ScanSkills(root, ScanOptions{MaxDepth: 10, FullDepth: true}, nil)
+	dirs, err := ScanSkills(root, ScanOptions{MaxDepth: 10, FullDepth: true}, nil)
 	if err != nil {
 		var scan *ScanError
 		if errors.As(err, &scan) {
@@ -50,16 +51,16 @@ func DiscoverRepoSkills(root string, requested []string, installAll bool) ([]Rep
 		return nil, err
 	}
 	var found []RepoSkill
-	for _, path := range paths {
+	for _, path := range dirs {
 		parsed, err := Parse(path)
 		if err != nil {
 			continue
 		}
-		rel, ok := stripPrefix(path, root)
+		rel, ok := paths.StripPrefix(path, root)
 		if !ok {
 			return nil, errors.New("Failed to determine repo-relative skill path '" + path + "' from '" + root + "'")
 		}
-		dir := strings.ReplaceAll(lossy(strings.Join(rel, "/")), `\`, "/")
+		dir := strings.ReplaceAll(lossy(strings.Join(paths.Components(rel), "/")), `\`, "/")
 		found = append(found, RepoSkill{parsed.Name, path, dir})
 	}
 	return SelectRepoSkills(found, requested, installAll, func(s RepoSkill) string { return s.Name })

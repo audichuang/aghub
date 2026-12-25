@@ -129,7 +129,7 @@ func storedMaster(name string, scope model.WriteScope) (string, error) {
 	if parsed.Name != name {
 		return "", resyncError("SKILL_UPDATE_CONFLICT", "Master belongs to a different skill")
 	}
-	real, err := canonical(master)
+	real, err := paths.Canonicalize(master)
 	if err != nil {
 		return "", hashFailed(model.IOMessage(err))
 	}
@@ -166,12 +166,12 @@ func AgentSkillDirs(scope model.WriteScope) []string {
 // strictlyContained reports whether target resolves below one of the resolved
 // roots, and is none of them.
 func strictlyContained(target string, roots []string) bool {
-	real, err := canonical(target)
+	real, err := paths.Canonicalize(target)
 	return err == nil && !slices.Contains(roots, real) && underAny(real, roots)
 }
 
 func underAny(path string, roots []string) bool {
-	return slices.ContainsFunc(roots, func(root string) bool { return within(path, root) })
+	return slices.ContainsFunc(roots, func(root string) bool { return paths.Within(path, root) })
 }
 
 // assertTargets refuses a target outside every skill directory.
@@ -182,8 +182,7 @@ func assertTargets(targets []string, scope model.WriteScope) error {
 			continue
 		}
 		if !paths.Exists(target) {
-			parent, _ := splitLeaf(target)
-			if real, err := canonical(parent); err == nil && underAny(real, roots) {
+			if real, err := paths.Canonicalize(paths.Parent(target)); err == nil && underAny(real, roots) {
 				continue
 			}
 		}
@@ -200,7 +199,7 @@ func storeSkills(store string) ([]model.Skill, error) {
 		return nil, w.failure
 	}
 	return slices.DeleteFunc(w.skills, func(s model.Skill) bool {
-		rest, ok := stripPrefix(Root(model.Skill{SourcePath: s.SourcePath}), store)
+		rest, ok := paths.StripPrefix(Root(model.Skill{SourcePath: s.SourcePath}), store)
 		return ok && strings.HasPrefix(rest, ".")
 	}), nil
 }
@@ -212,7 +211,7 @@ func refuseConflictingCopy(name string, scope model.WriteScope, holders []Holder
 	if store == "" {
 		return nil
 	}
-	real, err := canonical(store)
+	real, err := paths.Canonicalize(store)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -227,7 +226,7 @@ func refuseConflictingCopy(name string, scope model.WriteScope, holders []Holder
 		if s.Name != name {
 			continue
 		}
-		master, err := canonical(Root(s))
+		master, err := paths.Canonicalize(Root(s))
 		if err != nil {
 			return hashFailed("failed to resolve Master: " + model.IOMessage(err))
 		}
@@ -249,7 +248,7 @@ func refuseConflictingCopy(name string, scope model.WriteScope, holders []Holder
 			if s.Name != name || s.CanonicalPath != nil || Root(s) == "" {
 				continue
 			}
-			root, err := canonical(Root(s))
+			root, err := paths.Canonicalize(Root(s))
 			if err != nil {
 				return hashFailed("failed to resolve installed copy: " + model.IOMessage(err))
 			}
@@ -419,7 +418,7 @@ type dirSwap struct {
 }
 
 func (m Mutation) prepareSwap(source, target string) (*dirSwap, error) {
-	parent, _ := splitLeaf(target)
+	parent := paths.Parent(target)
 	if err := os.MkdirAll(parent, 0o777); err != nil {
 		return nil, err
 	}

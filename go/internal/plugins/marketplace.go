@@ -68,7 +68,7 @@ func subdirs(root string) []string {
 	entries, _ := os.ReadDir(root)
 	var out []string
 	for _, e := range entries {
-		if path := paths.Join(root, e.Name()); isDir(path) {
+		if path := paths.Join(root, e.Name()); paths.IsDir(path) {
 			out = append(out, path)
 		}
 	}
@@ -193,7 +193,7 @@ func copyDir(src, dst string) error {
 	for _, e := range entries {
 		from, to := paths.Join(src, e.Name()), paths.Join(dst, e.Name())
 		switch {
-		case isDir(from):
+		case paths.IsDir(from):
 			if e.Name() == ".git" {
 				continue
 			}
@@ -505,7 +505,7 @@ func (c *MarketplaceRegistry) Update() error {
 }
 
 func (c *MarketplaceRegistry) makeParent() (string, error) {
-	parent := parentDir(c.path)
+	parent := paths.Parent(c.path)
 	if parent == "" {
 		return "", fmt.Errorf("Invalid marketplace path: %s", jsonc.Quote(c.path))
 	}

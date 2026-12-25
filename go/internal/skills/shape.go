@@ -2,7 +2,6 @@ package skills
 
 import (
 	"os"
-	"strings"
 
 	"github.com/audichuang/aghub/go/internal/paths"
 )
@@ -44,7 +43,7 @@ func ClassifyShape(referrer, master string) (shape Shape, via string) {
 		return ShapeMasterIsLink, ""
 	}
 	// A file there would let every Referrer pointing at it certify.
-	if masterExists && !isDir(master) {
+	if masterExists && !paths.IsDir(master) {
 		return ShapeMasterIsNotADir, ""
 	}
 
@@ -58,12 +57,12 @@ func ClassifyShape(referrer, master string) (shape Shape, via string) {
 		return ShapeAliasedMaster, ""
 	}
 	if linked {
-		target, err := canonical(referrer)
+		target, err := paths.Canonicalize(referrer)
 		if err != nil {
 			return ShapeDangling, ""
 		}
 		// The Master must resolve on its own: two failures are not equal.
-		real, err := canonical(master)
+		real, err := paths.Canonicalize(master)
 		if err != nil || target != real {
 			return ShapeForeignTarget, ""
 		}
@@ -73,7 +72,7 @@ func ClassifyShape(referrer, master string) (shape Shape, via string) {
 		}
 		return ShapeConformant, ""
 	}
-	if !isDir(referrer) {
+	if !paths.IsDir(referrer) {
 		return ShapeReferrerIsNotADir, ""
 	}
 	// An unreadable marker counts as a skill here, so it ends in a refusal.
@@ -92,14 +91,9 @@ func entryExists(path string) bool {
 	return err == nil
 }
 
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
-}
-
 func sameObject(a, b string) bool {
-	x, errA := canonical(a)
-	y, errB := canonical(b)
+	x, errA := paths.Canonicalize(a)
+	y, errB := paths.Canonicalize(b)
 	return errA == nil && errB == nil && x == y
 }
 
@@ -110,26 +104,15 @@ func oneHopTarget(link string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	parent, _ := splitLeaf(link)
-	return paths.Join(parent, target), true
-}
-
-// splitLeaf cuts the last name off path without cleaning the rest.
-func splitLeaf(path string) (parent, leaf string) {
-	trimmed := strings.TrimRight(path, string(os.PathSeparator)+"/")
-	i := strings.LastIndexFunc(trimmed, func(r rune) bool { return r < 128 && os.IsPathSeparator(byte(r)) })
-	if i < 0 {
-		return "", trimmed
-	}
-	return trimmed[:i+1], trimmed[i+1:]
+	return paths.Join(paths.Parent(link), target), true
 }
 
 // entryIdentity says which entry path is: the parent resolved, the leaf as
 // spelled, so that a Referrer never reads as the Master it points at.
 func entryIdentity(path string) string {
-	parent, leaf := splitLeaf(path)
-	if leaf == "" || leaf == ".." || leaf == "." {
+	leaf := paths.FileName(path)
+	if leaf == "" {
 		return paths.ResolveExisting(path)
 	}
-	return paths.Join(paths.ResolveExisting(parent), leaf)
+	return paths.Join(paths.ResolveExisting(paths.Parent(path)), leaf)
 }

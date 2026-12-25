@@ -1,4 +1,4 @@
-package lock
+package paths
 
 import (
 	"os"
@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Rust resolves with realpath(3); /bin/realpath prints its answer.
@@ -24,28 +23,15 @@ func TestCanonicalizeIsRealpath(t *testing.T) {
 		out, err := exec.Command("/bin/realpath", path).Output()
 		must(t, err)
 		want := strings.TrimSuffix(string(out), "\n")
-		if got, err := canonicalize(path); err != nil || got != want {
+		if got, err := Canonicalize(path); err != nil || got != want {
 			t.Errorf("%q: got %q (%v), want %q", path, got, err, want)
 		}
 	}
 }
 
-// Two spellings that differ in case are one project on a case-insensitive
-// volume: one lock file, and a nested acquire is free.
-func TestCaseSpellingsShareTheLock(t *testing.T) {
-	root := t.TempDir()
-	upper, lower := filepath.Join(root, "Proj"), filepath.Join(root, "proj")
-	must(t, os.Mkdir(upper, 0o755))
-	if _, err := os.Stat(lower); err != nil {
-		t.Skip("case-sensitive volume")
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if a, b := Project(upper).LockPath(), Project(lower).LockPath(); a != b {
-		t.Errorf("%q and %q", a, b)
-	}
-	outer, err := Acquire("outer", Project(upper))
-	must(t, err)
-	defer outer.Release()
-	inner, err := AcquireTimeout("nested", 200*time.Millisecond, Project(lower))
-	must(t, err)
-	inner.Release()
 }

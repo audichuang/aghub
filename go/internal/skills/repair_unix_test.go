@@ -311,7 +311,7 @@ func TestRepairCompatSweepNeverTakesWhatItMustNot(t *testing.T) {
 			w.skill(".aghub", "demo", "shared")
 			c.setup(w)
 			for _, row := range w.plan("demo", true).rows {
-				if row.action == actUnlink && samePath(entryIdentity(row.path), entryIdentity(w.at(c.kept))) {
+				if row.action == actUnlink && paths.Same(entryIdentity(row.path), entryIdentity(w.at(c.kept))) {
 					t.Errorf("%s planned for detach", row.path)
 				}
 			}

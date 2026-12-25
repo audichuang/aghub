@@ -19,12 +19,11 @@ func (m Mutation) renameFiles(path string, current model.Skill, renamed string) 
 	if old == fresh {
 		return path, nil
 	}
-	parent, leaf := splitLeaf(path)
-	parent = trimSeparators(parent)
-	above, folder := splitLeaf(parent)
+	parent, leaf := paths.Parent(path), paths.FileName(path)
+	above, folder := paths.Parent(parent), paths.FileName(parent)
 	switch {
 	case folder == old:
-		moved := paths.Join(trimSeparators(above), fresh)
+		moved := paths.Join(above, fresh)
 		if err := m.renameMaster(parent, moved, old, fresh, current.CanonicalPath != nil); err != nil {
 			return "", err
 		}
@@ -45,13 +44,13 @@ func (m Mutation) renameMaster(from, to, old, fresh string, linked bool) error {
 	var referrers []string
 	if linked {
 		// Found before the rename: the links resolve through the old folder.
-		real, err := canonical(from)
+		real, err := paths.Canonicalize(from)
 		if err != nil {
 			return model.IOError(fmt.Errorf("Failed to resolve skill master '%s': %s", from, model.IOMessage(err)))
 		}
 		for _, dir := range AgentSkillDirs(m.Scope) {
 			link := paths.Join(dir, old)
-			if target, err := canonical(link); isLink(link) && err == nil && samePath(target, real) {
+			if target, err := paths.Canonicalize(link); isLink(link) && err == nil && paths.Same(target, real) {
 				referrers = append(referrers, dir)
 			}
 		}
@@ -71,11 +70,11 @@ func (m Mutation) renameMaster(from, to, old, fresh string, linked bool) error {
 	// project reached through a link, from is the resolved path, and Rust's link
 	// between the two spellings leads nowhere.
 	spelled := func(master string) string {
-		above, folder := splitLeaf(master)
+		above, folder := paths.Parent(master), paths.FileName(master)
 		store := MasterStoreDir(m.Scope)
-		a, errA := canonical(store)
-		b, errB := canonical(trimSeparators(above))
-		if store != "" && errA == nil && errB == nil && samePath(a, b) {
+		a, errA := paths.Canonicalize(store)
+		b, errB := paths.Canonicalize(above)
+		if store != "" && errA == nil && errB == nil && paths.Same(a, b) {
 			return paths.Join(store, folder)
 		}
 		return master
@@ -117,7 +116,7 @@ func (m Mutation) renameMaster(from, to, old, fresh string, linked bool) error {
 
 // linkAll links master into every dir, and says which ones could not be.
 func linkAll(master string, dirs []string, relative bool) error {
-	_, name := splitLeaf(master)
+	name := paths.FileName(master)
 	var occupied, failed []string
 	for _, dir := range dirs {
 		switch outcome, err := Link(master, dir, name, relative); {

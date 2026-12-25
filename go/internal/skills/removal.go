@@ -52,7 +52,7 @@ func readPaths(agent model.AgentType, root string, scope model.ResourceScope) []
 // ── paths ───────────────────────────────────────────────────────────────────
 
 func has(list []string, path string) bool {
-	return slices.ContainsFunc(list, func(p string) bool { return samePath(p, path) })
+	return slices.ContainsFunc(list, func(p string) bool { return paths.Same(p, path) })
 }
 
 func addPath(list []string, path string) []string {
@@ -62,29 +62,22 @@ func addPath(list []string, path string) []string {
 	return append(list, path)
 }
 
-func parentDir(path string) string {
-	parent, _ := splitLeaf(path)
-	return trimSeparators(parent)
-}
-
-func resolved(path string) string { return paths.ResolveExisting(path) }
-
 // containedIn reports whether what target resolves to lies in one of roots, and
 // with strictly, is none of them.
 func containedIn(target string, roots []string, strictly bool) bool {
-	real, err := canonical(target)
+	real, err := paths.Canonicalize(target)
 	if err != nil {
 		return false
 	}
 	inside := false
 	for _, root := range roots {
-		if c, err := canonical(root); err == nil {
+		if c, err := paths.Canonicalize(root); err == nil {
 			root = c
 		}
-		if strictly && samePath(real, root) {
+		if strictly && paths.Same(real, root) {
 			return false
 		}
-		inside = inside || within(real, root)
+		inside = inside || paths.Within(real, root)
 	}
 	return inside
 }
@@ -102,7 +95,7 @@ func discoveredEntry(s model.Skill) (string, bool) {
 		}
 		path = paths.Join(home, rest)
 	}
-	return parentDir(path), true
+	return paths.Parent(path), true
 }
 
 // entryPaths lists every entry under dir without parsing any, recursing into
@@ -191,10 +184,10 @@ func readEffectAfter(readDirs []string, name string, deleting []string) readEffe
 			if !ok || s.Name != name {
 				continue
 			}
-			real := resolved(entry)
+			real := paths.ResolveExisting(entry)
 			before[real] = true
 			id := entryIdentity(entry)
-			if slices.ContainsFunc(doomed, func(d string) bool { return within(id, d) }) {
+			if slices.ContainsFunc(doomed, func(d string) bool { return paths.Within(id, d) }) {
 				continue
 			}
 			if !after[real] {
@@ -212,14 +205,14 @@ func readEffectAfter(readDirs []string, name string, deleting []string) readEffe
 // readersOutside lists the agents outside requested that read dir.
 func (r Remover) readersOutside(dir string, requested []model.AgentType, includeDisabled bool) []model.AgentType {
 	disabled := r.disabled()
-	target := resolved(dir)
+	target := paths.ResolveExisting(dir)
 	var out []model.AgentType
 	for _, d := range agents.All {
 		if !includeDisabled && slices.Contains(disabled, d.ID) || slices.Contains(requested, d.ID) {
 			continue
 		}
 		if slices.ContainsFunc(readPaths(d.ID, r.root(), r.resources()), func(read string) bool {
-			return within(target, resolved(read))
+			return paths.Within(target, paths.ResolveExisting(read))
 		}) {
 			out = append(out, d.ID)
 		}
@@ -245,7 +238,7 @@ func (r Remover) unselectedReaderNeeds(dir, name string, requested []model.Agent
 // externalReferrer finds a link in dirs that reaches targetDir. Links ignore
 // accepts are collected in ignored instead.
 func externalReferrer(targetDir string, dirs []string, name string, ignore func(string) bool, ignored *[]string) (string, bool) {
-	target, err := canonical(targetDir)
+	target, err := paths.Canonicalize(targetDir)
 	if err != nil {
 		return "", false
 	}
@@ -260,11 +253,10 @@ func externalReferrer(targetDir string, dirs []string, name string, ignore func(
 				if absent(err) {
 					continue
 				}
-				listed, short := entryPaths(parentDir(entry), false)
-				_, leaf := splitLeaf(entry)
+				listed, short := entryPaths(paths.Parent(entry), false)
+				leaf := paths.FileName(entry)
 				if !short && !slices.ContainsFunc(listed, func(p string) bool {
-					_, other := splitLeaf(p)
-					return other == leaf
+					return paths.FileName(p) == leaf
 				}) {
 					continue
 				}
@@ -273,9 +265,9 @@ func externalReferrer(targetDir string, dirs []string, name string, ignore func(
 			if !isLink(entry) {
 				continue
 			}
-			real, err := canonical(entry)
+			real, err := paths.Canonicalize(entry)
 			switch {
-			case err == nil && samePath(real, target):
+			case err == nil && paths.Same(real, target):
 				if !ignore(entry) {
 					return entry, true
 				}
@@ -351,16 +343,16 @@ func (r Remover) linkOwnedByRequested(link string, requested []model.AgentType) 
 	if len(requested) == 0 {
 		return false
 	}
-	parent := parentDir(link)
-	real := resolved(parent)
+	parent := paths.Parent(link)
+	real := paths.ResolveExisting(parent)
 	var stores []string
 	for _, store := range storeRoots(r.root()) {
-		stores = append(stores, resolved(store))
+		stores = append(stores, paths.ResolveExisting(store))
 	}
 	private := slices.ContainsFunc(requested, func(agent model.AgentType) bool {
 		return slices.ContainsFunc(readPaths(agent, r.root(), r.resources()), func(dir string) bool {
-			dir = resolved(dir)
-			return !slices.ContainsFunc(stores, func(s string) bool { return within(dir, s) }) && within(real, dir)
+			dir = paths.ResolveExisting(dir)
+			return !slices.ContainsFunc(stores, func(s string) bool { return paths.Within(dir, s) }) && paths.Within(real, dir)
 		})
 	})
 	return private && len(r.readersOutside(parent, requested, false)) == 0
@@ -372,7 +364,7 @@ func (r Remover) releasePaths(dir string, dirs, roots []string, name string, req
 	externalReferrer(dir, dirs, name, func(link string) bool { return r.linkOwnedByRequested(link, requested) }, &links)
 	out := []string{dir}
 	for _, link := range links {
-		if entryExists(link) && !has(out, link) && containedIn(parentDir(link), roots, false) {
+		if entryExists(link) && !has(out, link) && containedIn(paths.Parent(link), roots, false) {
 			out = append(out, link)
 		}
 	}
@@ -382,7 +374,7 @@ func (r Remover) releasePaths(dir string, dirs, roots []string, name string, req
 func (r Remover) keepReason(dir string, dirs []string, name string, requested []model.AgentType) (keepKind, string) {
 	var stores []string
 	for _, store := range storeRoots(r.root()) {
-		if _, leaf := splitLeaf(store); leaf == ".aghub" {
+		if paths.FileName(store) == ".aghub" {
 			stores = append(stores, store)
 		}
 	}
@@ -449,7 +441,7 @@ func (r Remover) removalRoots(dirs []string) []string {
 	}
 	var global []string
 	for _, store := range storeRoots("") {
-		if real, err := canonical(store); err == nil {
+		if real, err := paths.Canonicalize(store); err == nil {
 			global = append(global, real)
 		}
 	}
@@ -466,7 +458,7 @@ func (r Remover) plan(s model.Skill, ownDir string, dirs []string, allAgents boo
 	if s.CanonicalPath == nil {
 		return r.planCopy(s, safe, dirs, unmanaged, roots, allAgents, requested)
 	}
-	if target := Root(s); !allAgents && target != "" && !isLink(target) && isDir(target) && r.universalMaster(target) &&
+	if target := Root(s); !allAgents && target != "" && !isLink(target) && paths.IsDir(target) && r.universalMaster(target) &&
 		containedIn(target, roots, false) && len(requested) > 0 {
 		if kind, _ := r.keepReason(target, dirs, s.Name, requested); kind == keepNone {
 			return r.planRelease(target, roots, dirs, s.Name, requested)
@@ -481,7 +473,7 @@ func (r Remover) planLinks(s model.Skill, safe, ownDir string, dirs, roots []str
 	master := Root(s)
 	masterReal := ""
 	if master != "" {
-		masterReal, _ = canonical(master)
+		masterReal, _ = paths.Canonicalize(master)
 	}
 	var plan removalPlan
 	plan.symlinks, plan.needsConfirm = true, true
@@ -498,7 +490,7 @@ func (r Remover) planLinks(s model.Skill, safe, ownDir string, dirs, roots []str
 			otherRefs = true
 			plan.skipped = addPath(plan.skipped, dir)
 		}
-		targeted := allAgents && !has(unmanaged, dir) || ownDir != "" && samePath(ownDir, dir)
+		targeted := allAgents && !has(unmanaged, dir) || ownDir != "" && paths.Same(ownDir, dir)
 		for _, entry := range entries {
 			if _, err := os.Lstat(entry); err != nil {
 				if !errors.Is(err, fs.ErrNotExist) {
@@ -509,7 +501,7 @@ func (r Remover) planLinks(s model.Skill, safe, ownDir string, dirs, roots []str
 				}
 				continue
 			}
-			real, err := canonical(entry)
+			real, err := paths.Canonicalize(entry)
 			switch {
 			case err != nil:
 				if has(named, entry) && isLink(entry) && targeted {
@@ -520,7 +512,7 @@ func (r Remover) planLinks(s model.Skill, safe, ownDir string, dirs, roots []str
 					targetedAnything = true
 				}
 				unresolvable = unresolvable || !errors.Is(err, fs.ErrNotExist)
-			case masterReal != "" && samePath(real, masterReal):
+			case masterReal != "" && paths.Same(real, masterReal):
 				if !targeted {
 					otherRefs = true
 					holders = append(holders, entry)
@@ -554,7 +546,7 @@ func (r Remover) planLinks(s model.Skill, safe, ownDir string, dirs, roots []str
 			if r.unselectedReaderNeeds(t.dir, s.Name, requested, deleting) {
 				otherRefs, referrerKept = true, true
 				plan.skipped = addPath(plan.skipped, t.entry)
-				plan.paths = slices.DeleteFunc(plan.paths, func(p string) bool { return samePath(p, t.entry) })
+				plan.paths = slices.DeleteFunc(plan.paths, func(p string) bool { return paths.Same(p, t.entry) })
 			}
 		}
 	}
@@ -720,8 +712,8 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 		still = addPath(still, path)
 	}
 	reported := !plan.masterKept && !slices.ContainsFunc(effect.survivors, func(survivor string) bool {
-		real := resolved(survivor)
-		return !slices.ContainsFunc(plan.skipped, func(kept string) bool { return samePath(resolved(kept), real) })
+		real := paths.ResolveExisting(survivor)
+		return !slices.ContainsFunc(plan.skipped, func(kept string) bool { return paths.Same(paths.ResolveExisting(kept), real) })
 	})
 	sparedAll := reported && len(plan.paths) == 0 && len(effect.survivors) > 0
 	blocks := len(effect.survivors) > 0 && !effect.changed && !sparedAll
@@ -752,7 +744,7 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 			}
 			var held []string
 			for _, path := range still {
-				if slices.ContainsFunc(unmanaged, func(dir string) bool { return within(path, dir) }) {
+				if slices.ContainsFunc(unmanaged, func(dir string) bool { return paths.Within(path, dir) }) {
 					held = append(held, path)
 				}
 			}
@@ -771,7 +763,7 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 			}
 			var outside []string
 			for _, path := range append(slices.Clone(effect.survivors), plan.skipped...) {
-				for _, id := range r.readersOutside(parentDir(path), requested, false) {
+				for _, id := range r.readersOutside(paths.Parent(path), requested, false) {
 					if !slices.Contains(outside, string(id)) {
 						outside = append(outside, string(id))
 					}
@@ -870,10 +862,10 @@ func (r Remover) verifyRemovalShape(name string) error {
 	rows := order
 	if sharedDir != "" {
 		renamed, _ := candidateEntries(sharedDir, name, safe)
-		rows = append(rows, slices.DeleteFunc(renamed, func(p string) bool { return slot != "" && samePath(p, slot) })...)
+		rows = append(rows, slices.DeleteFunc(renamed, func(p string) bool { return slot != "" && paths.Same(p, slot) })...)
 	}
 	for i, path := range rows {
-		shared := i >= len(order) || slot != "" && samePath(path, slot)
+		shared := i >= len(order) || slot != "" && paths.Same(path, slot)
 		agentsOf := writers[path]
 		if i >= len(order) {
 			agentsOf = writers[slot]
@@ -948,27 +940,27 @@ func executeRemoval(planned, roots []string) (removed, skipped []string, failed 
 		switch {
 		case isLink(path):
 			if len(failedDirs) > 0 {
-				target := resolved(path)
-				if slices.ContainsFunc(failedDirs, func(d string) bool { return within(target, d) }) {
+				target := paths.ResolveExisting(path)
+				if slices.ContainsFunc(failedDirs, func(d string) bool { return paths.Within(target, d) }) {
 					skipped = append(skipped, path)
 					continue
 				}
 			}
 			if err := Unlink(path); err != nil {
-				failedTargets = append(failedTargets, resolved(path))
+				failedTargets = append(failedTargets, paths.ResolveExisting(path))
 				failed = append(failed, removalFailure{path, err})
 				continue
 			}
 		case info.IsDir():
 			// A link that stayed must keep what it points at.
-			real := resolved(path)
-			if slices.ContainsFunc(failedTargets, func(t string) bool { return within(t, real) }) ||
+			real := paths.ResolveExisting(path)
+			if slices.ContainsFunc(failedTargets, func(t string) bool { return paths.Within(t, real) }) ||
 				!containedIn(path, roots, true) {
 				skipped = append(skipped, path)
 				continue
 			}
 			if err := removeTree(path); err != nil {
-				failedDirs = append(failedDirs, resolved(path))
+				failedDirs = append(failedDirs, paths.ResolveExisting(path))
 				failed = append(failed, removalFailure{path, err})
 				continue
 			}

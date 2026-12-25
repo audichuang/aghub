@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 func writeZip(t *testing.T, entries ...string) string {
@@ -46,7 +48,7 @@ func TestPackAndUnpack(t *testing.T) {
 	unpacked := filepath.Join(t.TempDir(), "unpacked")
 	must(t, Unpack(out, unpacked))
 	for _, f := range []string{"SKILL.md", "scripts/test.sh"} {
-		if !exists(filepath.Join(unpacked, "test-skill", f)) {
+		if !paths.Exists(filepath.Join(unpacked, "test-skill", f)) {
 			t.Error("missing", f)
 		}
 	}
@@ -95,7 +97,7 @@ func TestUnpackRefusesCollisions(t *testing.T) {
 	if !errors.As(err, &own) || own.Kind != ErrInvalidFormat || !strings.Contains(err.Error(), "two archive entries extract to the same path") {
 		t.Error(err)
 	}
-	if exists(filepath.Join(out, "s", "assets", "x.txt")) {
+	if paths.Exists(filepath.Join(out, "s", "assets", "x.txt")) {
 		t.Error("something was written")
 	}
 }
@@ -106,11 +108,11 @@ func TestUnpackCannotEscape(t *testing.T) {
 	out := filepath.Join(base, "one", "two")
 	must(t, Unpack(archive, out))
 	for _, f := range []string{"evil.txt", "abs/evil.txt", "win/evil.txt", "a/b.txt"} {
-		if !exists(filepath.Join(out, filepath.FromSlash(f))) {
+		if !paths.Exists(filepath.Join(out, filepath.FromSlash(f))) {
 			t.Error("missing", f)
 		}
 	}
-	if exists(filepath.Join(base, "evil.txt")) || exists(filepath.Join(base, "one", "evil.txt")) {
+	if paths.Exists(filepath.Join(base, "evil.txt")) || paths.Exists(filepath.Join(base, "one", "evil.txt")) {
 		t.Error("escaped")
 	}
 }

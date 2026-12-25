@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -30,30 +29,10 @@ func Load(d *agents.Descriptor, root string, scope model.ResourceScope) ([]model
 	if f.TOML {
 		return loadCodex(dir), nil
 	}
-	if scope == model.ProjectOnly && !within(dir, root) {
+	if scope == model.ProjectOnly && ensureWithin(dir, root) != nil {
 		return nil, nil
 	}
 	return loadMarkdown(dir, f)
-}
-
-// within reports whether dir, or its closest existing ancestor, resolves to a
-// place inside root.
-func within(dir, root string) bool {
-	// Not EvalSymlinks: it does not follow Windows junctions.
-	real, err := paths.Canonicalize(root)
-	if err != nil {
-		return false
-	}
-	for probe := dir; ; probe = filepath.Dir(probe) {
-		resolved, err := paths.Canonicalize(probe)
-		if err == nil {
-			rel, err := filepath.Rel(real, resolved)
-			return err == nil && filepath.IsLocal(rel)
-		}
-		if !errors.Is(err, fs.ErrNotExist) || filepath.Dir(probe) == probe {
-			return false
-		}
-	}
 }
 
 func atPath(path string, err error) error {
@@ -100,15 +79,13 @@ func loadMarkdown(dir string, f agents.SubAgentFormat) ([]model.SubAgent, error)
 		} else if !info.Mode().IsRegular() {
 			continue
 		}
-		content, err := paths.ReadFile(file)
+		content, err := paths.ReadText(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		} else if err != nil {
 			return nil, atPath(file, err)
-		} else if !utf8.Valid(content) {
-			return nil, atPath(file, errors.New("stream did not contain valid UTF-8"))
 		}
-		agent := Parse(string(content), name)
+		agent := Parse(content, name)
 		// The plain ".md" layout is the only one whose file name may differ
 		// from the agent's name.
 		if f.NestedFile != "" || f.Suffix != ".md" {
@@ -221,11 +198,11 @@ func loadCodex(dir string) []model.SubAgent {
 			continue
 		}
 		file := paths.Join(dir, name)
-		content, err := paths.ReadFile(file)
-		if err != nil || !utf8.Valid(content) {
+		content, err := paths.ReadText(file)
+		if err != nil {
 			continue
 		}
-		table, err := format.DecodeTOML(string(content))
+		table, err := format.DecodeTOML(content)
 		if err != nil {
 			continue
 		}

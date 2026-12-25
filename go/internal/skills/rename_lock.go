@@ -20,18 +20,17 @@ func (m Mutation) carryLock(path, name, renamed string) (undo func(), err error)
 		return undo, nil
 	}
 	old := sanitize.Name(name)
-	parent, _ := splitLeaf(path)
-	parent = trimSeparators(parent)
-	if _, folder := splitLeaf(parent); folder != old {
+	parent := paths.Parent(path)
+	if paths.FileName(parent) != old {
 		return undo, nil
 	}
-	real, err := canonical(parent)
+	real, err := paths.Canonicalize(parent)
 	if err != nil {
 		return undo, nil
 	}
 	same := func(other string) bool {
-		target, err := canonical(other)
-		return err == nil && samePath(target, real)
+		target, err := paths.Canonicalize(other)
+		return err == nil && paths.Same(target, real)
 	}
 	master := ""
 	if store := MasterStoreDir(m.Scope); store != "" {

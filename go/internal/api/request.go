@@ -14,7 +14,6 @@ import (
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // request is what a handler answers. By the time it gets one, the route has
@@ -199,8 +198,8 @@ func absolute(path string) string {
 		return path
 	}
 	joined := paths.Join(cwd, path)
-	if resolved, err := lock.Canonicalize(joined); err == nil {
-		return lock.Verbatim(resolved)
+	if resolved, err := paths.Canonicalize(joined); err == nil {
+		return resolved
 	}
 	return joined
 }

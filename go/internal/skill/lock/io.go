@@ -1,13 +1,13 @@
 package lock
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -21,45 +21,6 @@ const (
 // join appends name without cleaning base, as Rust's PathBuf::join does: a
 // lexical ".." removal would name another directory after a symlink.
 func join(base, name string) string { return paths.Join(base, name) }
-
-// parent is the directory part of path, uncleaned; "." if it has none. Like
-// Rust's Path::parent it ignores a trailing separator or "." component, or
-// writing "out.json/" would create that directory before failing.
-func parent(path string) string {
-	i := len(path) - 1
-	for i > 0 && (os.IsPathSeparator(path[i]) || path[i] == '.' && os.IsPathSeparator(path[i-1])) {
-		i--
-	}
-	for i >= 0 && !os.IsPathSeparator(path[i]) {
-		i--
-	}
-	switch {
-	case i < 0:
-		return "."
-	case i == 0:
-		return path[:1]
-	}
-	return path[:i]
-}
-
-// MkdirAll is Rust's create_dir_all: a file in the way of the last component
-// reports mkdir's "File exists", where os.MkdirAll says "not a directory".
-func MkdirAll(path string) error {
-	if path == "" {
-		return nil
-	}
-	err := os.Mkdir(path, 0o777)
-	if errors.Is(err, fs.ErrNotExist) && parent(path) != path {
-		if err := MkdirAll(parent(path)); err != nil {
-			return err
-		}
-		err = os.Mkdir(path, 0o777)
-	}
-	if info, statErr := os.Stat(path); err != nil && statErr == nil && info.IsDir() {
-		return nil
-	}
-	return err
-}
 
 // GlobalPath is $XDG_STATE_HOME/skills/.skill-lock.json when that variable is
 // set, else ~/.agents/.skill-lock.json.
@@ -91,23 +52,12 @@ func projectDir(root string) string {
 	return "."
 }
 
-func readText(path string) (string, error) {
-	data, err := paths.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	if !utf8.Valid(data) {
-		return "", &Error{Kind: KindInvalidData, Msg: "stream did not contain valid UTF-8"}
-	}
-	return string(data), nil
-}
-
 // loadForModify returns the parsed file, or (nil, nil) when there is nothing to
 // lose: no file, or an empty one. Everything unprovable is an error, so a
 // rewrite never drops entries it could not read. The error names the file, never
 // its path.
 func loadForModify[T any](path, label string, decode func([]byte) (*T, error)) (*T, error) {
-	content, err := readText(path)
+	content, err := paths.ReadText(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -179,8 +129,8 @@ func AtomicWrite(path string, content []byte) (err error) {
 			err = IOError(err)
 		}
 	}()
-	dir := parent(path)
-	if err := MkdirAll(dir); err != nil {
+	dir := cmp.Or(paths.Parent(path), ".")
+	if err := paths.MkdirAll(dir); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".lock.*")

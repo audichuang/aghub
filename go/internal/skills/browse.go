@@ -5,6 +5,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // What reading installed skills needs beyond discovery.
@@ -45,7 +46,7 @@ func ReadRoots(scope model.ResourceScope, root string) []string {
 
 // Contained is target resolved, when that lies in one of roots.
 func Contained(target string, roots []string) (string, bool) {
-	real, err := canonical(target)
+	real, err := paths.Canonicalize(target)
 	if err != nil || !underAny(real, roots) {
 		return "", false
 	}
@@ -58,16 +59,13 @@ func IsLink(path string) bool { return isLink(path) }
 // ExpandTilde expands a leading "~".
 func ExpandTilde(path string) string { return expandTilde(path) }
 
-// Within is Path::starts_with: whole components.
-func Within(path, root string) bool { return within(path, root) }
-
 // ParentFolder is the folder holding path, or path itself when nothing is above.
 func ParentFolder(path string) string {
-	parent, leaf := splitLeaf(path)
-	if leaf == "" {
+	parent := paths.Parent(path)
+	if parent == "" && paths.FileName(path) == "" {
 		return path
 	}
-	return trimSeparators(parent)
+	return parent
 }
 
 // SourceRoot is the folder of a skill given as folder or marker.

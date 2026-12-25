@@ -63,6 +63,8 @@ func IOError(err error) *Error {
 
 func kindOf(err error) Kind {
 	switch {
+	case errors.Is(err, paths.ErrNotUTF8):
+		return KindInvalidData
 	case errors.Is(err, fs.ErrNotExist):
 		return KindNotFound
 	case errors.Is(err, fs.ErrPermission):

@@ -10,7 +10,9 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
   (clap's help layout; its texts are the commands' `Short`/`Long` and flag usages), `args.go`
   (clap's parsing order and usage errors; cobra only runs what it accepted), one file per command
 - `internal/model` shared types, agent roster and `--agent` parsing, wire error codes
-- `internal/paths` app data root, home/config dirs, project root, path resolution
+- `internal/paths` the one home of path rules, all as Rust has them: app data root, home and project
+  root, join, components, parent, prefix, canonicalize, resolve-existing, read-text. Compare paths
+  with `Same`, `Within` or `ResolveExisting`, never with `path/filepath`
 - `internal/atomicfile` the one way to replace a file that belongs to the user; hold the
   mutation lock (`internal/skill/lock`, `AcquireConfig` for an agent's config) from before the
   read until after the write

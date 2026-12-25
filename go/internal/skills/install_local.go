@@ -232,14 +232,14 @@ func expandTilde(path string) string {
 	if home == "" {
 		return path
 	}
-	rest, _ := stripPrefix(path, "~")
+	rest, _ := paths.StripPrefix(path, "~")
 	return paths.Join(home, rest)
 }
 
 // skillSourceRoot is the folder to copy for a skill given as folder or marker.
 func skillSourceRoot(path string) string {
-	parent, leaf := splitLeaf(path)
-	if (leaf == "SKILL.md" || leaf == "skill.md") && !isDir(path) {
+	parent, leaf := paths.Parent(path), paths.FileName(path)
+	if (leaf == "SKILL.md" || leaf == "skill.md") && !paths.IsDir(path) {
 		return parent
 	}
 	return path

@@ -33,6 +33,3 @@ func absolute(path string) string {
 	}
 	return path
 }
-
-// Canonicalize is std::fs::canonicalize.
-func Canonicalize(path string) (string, error) { return filepath.EvalSymlinks(path) }

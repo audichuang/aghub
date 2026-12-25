@@ -247,7 +247,7 @@ func printChecks(c *Context, views []checkView, online bool) error {
 // the managed directories and the resolved lock paths overlap on purpose.
 func refuseManagedTarget(path, root string) error {
 	const readOnly = ": --write-result treats it as read-only"
-	target := lock.ResolveExisting(path)
+	target := paths.ResolveExisting(path)
 	switch name := filepath.Base(target); name {
 	case ".skill-lock.json", "skills-lock.json", ".aghub-mutation.lock":
 		return fmt.Errorf("--write-result must not be named '%s': that is aghub-managed state and --write-result treats it as read-only", name)
@@ -265,7 +265,7 @@ func refuseManagedTarget(path, root string) error {
 		locks = append(locks, lock.LocalPath(root))
 	}
 	for _, managed := range locks {
-		resolved := lock.ResolveExisting(managed)
+		resolved := paths.ResolveExisting(managed)
 		// Those filesystems ignore case.
 		if resolved == target || (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && strings.ToLower(resolved) == strings.ToLower(target) {
 			return fmt.Errorf("--write-result must not target a skill lock (%s)%s", managed, readOnly)

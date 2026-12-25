@@ -109,3 +109,61 @@ func TestResolveExistingFollowsSymlinkBeforeDotDot(t *testing.T) {
 		}
 	}
 }
+
+// What std::path answers for the same strings.
+func TestPathRules(t *testing.T) {
+	type row struct{ path, parent, name string }
+	rows := []row{
+		{"/a/b", "/a", "b"}, {"/a//b/", "/a", "b"}, {"/a/./b/.", "/a", "b"}, {"/a", "/", "a"}, {"/", "", ""}, {"", "", ""},
+		{"a", "", "a"}, {"./a", ".", "a"}, {".", "", ""}, {"a/..", "a", ""}, {"a/../b", "a/..", "b"}, {"..", "", ""},
+	}
+	if runtime.GOOS == "windows" {
+		rows = append(rows, []row{
+			{`C:\a/b\c`, `C:\a/b`, "c"}, {`C:\a`, `C:\`, "a"}, {`C:\`, "", ""}, {`C:a`, "C:", "a"}, {"C:", "", ""},
+			{`\\?\C:\a\b`, `\\?\C:\a`, "b"}, {`\\h\s\a`, `\\h\s\`, "a"}, {`\\h\s\`, "", ""},
+			{`\\?\UNC\h\s\a\b`, `\\?\UNC\h\s\a`, "b"},
+		}...)
+	}
+	for _, c := range rows {
+		if got := Parent(c.path); got != c.parent {
+			t.Errorf("Parent(%q) = %q, want %q", c.path, got, c.parent)
+		}
+		if got := FileName(c.path); got != c.name {
+			t.Errorf("FileName(%q) = %q, want %q", c.path, got, c.name)
+		}
+	}
+	type prefix struct {
+		path, base, rest string
+		ok               bool
+	}
+	prefixes := []prefix{
+		{"/h/u/x//y", "/h/u", "x//y", true}, {"/h/u/./x/", "/h/u/", "x", true}, {"/h/user2/x", "/h/u", "", false},
+		{"/h/u", "/h/u/.", "", true}, {"rel/x", "/rel", "", false}, {"./x", "x", "", false}, {"/h", "/h/u", "", false},
+	}
+	if runtime.GOOS == "windows" {
+		prefixes = append(prefixes, []prefix{
+			{`c:\u/a\b`, `C:\u`, `a\b`, true}, {`C:\U\a`, `C:\u`, "", false}, {`\\?\C:\u\a`, `C:\u`, "", false},
+		}...)
+	}
+	for _, c := range prefixes {
+		if rest, ok := StripPrefix(c.path, c.base); rest != c.rest || ok != c.ok {
+			t.Errorf("StripPrefix(%q, %q) = %q, %v", c.path, c.base, rest, ok)
+		}
+		if got := Within(c.path, c.base); got != c.ok {
+			t.Errorf("Within(%q, %q) = %v", c.path, c.base, got)
+		}
+		if got := Same(c.path, c.base); got != (c.ok && c.rest == "") {
+			t.Errorf("Same(%q, %q) = %v", c.path, c.base, got)
+		}
+	}
+}
+
+func TestReadTextRefusesOtherBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(path, []byte("\xff"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadText(path); err != ErrNotUTF8 {
+		t.Error(err)
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/git"
@@ -590,14 +589,11 @@ func (a OpenCode) keyFile(path string) (string, bool, error) {
 		path = dir + path
 	}
 	// Unlike a config, a missing key file is an error.
-	data, err := paths.ReadFile(path)
+	key, err := paths.ReadText(path)
 	if err != nil {
 		return "", false, ioError(err)
 	}
-	if !utf8.Valid(data) {
-		return "", false, errors.New("IO error: stream did not contain valid UTF-8")
-	}
-	key := strings.TrimSpace(string(data))
+	key = strings.TrimSpace(key)
 	return key, key != "", nil
 }
 

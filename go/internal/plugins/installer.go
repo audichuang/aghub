@@ -148,8 +148,8 @@ func (in *Installer) CanReinstall(id ID) bool { return in.isMarketplace(id.Sourc
 // the conventional sibling, in the same order discovery reads them: a stale
 // copy must not answer for the plugin the catalog shows.
 func (in *Installer) marketplacePath(name string) string {
-	siblings := parentDir(in.marketplaceRoot)
-	if location, ok := knownMarketplaces(parentDir(siblings), in.log)[name]; ok {
+	siblings := paths.Parent(in.marketplaceRoot)
+	if location, ok := knownMarketplaces(paths.Parent(siblings), in.log)[name]; ok {
 		return location
 	}
 	return paths.Join(siblings, name)
@@ -163,7 +163,7 @@ func (in *Installer) isMarketplace(name string) bool {
 func (in *Installer) originURL(name string) string {
 	gitPath := paths.Join(in.marketplacePath(name), ".git")
 	config := paths.Join(gitPath, "config")
-	if !isDir(gitPath) {
+	if !paths.IsDir(gitPath) {
 		text, err := readText(gitPath)
 		if err != nil {
 			return ""
@@ -172,7 +172,7 @@ func (in *Installer) originURL(name string) string {
 		if !ok {
 			return ""
 		}
-		config = paths.Join(paths.Join(parentDir(gitPath), strings.TrimSpace(dir)), "config")
+		config = paths.Join(paths.Join(paths.Parent(gitPath), strings.TrimSpace(dir)), "config")
 	}
 	content, err := readText(config)
 	if err != nil {
