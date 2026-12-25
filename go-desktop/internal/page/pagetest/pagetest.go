@@ -27,6 +27,10 @@ type Page struct {
 	Stub *stub.Server
 }
 
+// SelectAll selects the focused field's text as the platform's shortcut does:
+// Cmd+A on macOS, Ctrl+A elsewhere.
+func SelectAll(t *ui.Tester) { t.Key(ui.Cmd, ui.KeyA) }
+
 // Open shows view at the location at, and waits for what it reads. prepare,
 // which may be nil, seeds the preferences. Unless o names a page, the stub
 // answers for the one in the directory the test runs in. With a Delay it does

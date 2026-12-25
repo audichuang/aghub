@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -421,7 +422,8 @@ func lastCheckPath(goos string, env func(string) string, home func() (string, er
 		case err != nil:
 		case goos == "darwin":
 			base = filepath.Join(h, "Library", "Application Support")
-		case filepath.IsAbs(env("XDG_DATA_HOME")):
+		// path, not filepath: goos is Linux here whatever the host is.
+		case path.IsAbs(env("XDG_DATA_HOME")):
 			base = env("XDG_DATA_HOME")
 		default:
 			base = filepath.Join(h, ".local", "share")

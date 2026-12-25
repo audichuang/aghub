@@ -116,11 +116,7 @@ func (s screen) fill(label, text string) {
 		if n.Role == ui.RoleTextField && n.Name == label {
 			s.ClickAt(n.Bounds.Center())
 			s.Advance(100 * time.Millisecond)
-			mod := ui.Ctrl
-			if isDarwin {
-				mod = ui.Super
-			}
-			s.Key(mod, ui.KeyA)
+			pagetest.SelectAll(s.Tester)
 			if text == "" {
 				s.Key(0, ui.KeyBackspace)
 			} else {

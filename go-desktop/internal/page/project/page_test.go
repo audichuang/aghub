@@ -286,7 +286,7 @@ func (h harness) into(label, text string) {
 	for i := len(all) - 1; i >= 0; i-- {
 		if a := all[i]; a.Name == label && a.Role == ui.RoleTextField {
 			h.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
-			h.Key(ui.Super, ui.KeyA)
+			pagetest.SelectAll(h.Tester)
 			h.Type(text)
 			h.Settle(h.t)
 			return

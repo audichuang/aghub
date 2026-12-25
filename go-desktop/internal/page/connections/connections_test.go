@@ -242,7 +242,7 @@ func (h *harness) fill(t *testing.T, field, value string) {
 	for _, a := range h.AccessAll() {
 		if a.Name == field && a.Role == ui.RoleTextField && a.Bounds.W > 0 {
 			h.ClickAt(a.Bounds.Center())
-			h.Key(ui.Cmd, ui.KeyA)
+			pagetest.SelectAll(h.Tester)
 			h.Type(value)
 			h.Key(0, ui.KeyTab)
 			h.settle()

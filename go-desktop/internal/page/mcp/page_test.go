@@ -150,7 +150,7 @@ func (h harness) field(label string) string {
 func (h harness) into(label, text string) {
 	h.t.Helper()
 	h.control(label, func(a ui.AccessInfo) bool { return a.Role == ui.RoleTextField || a.Role == ui.RoleSearch })
-	h.Key(ui.Super, ui.KeyA)
+	pagetest.SelectAll(h.Tester)
 	h.Type(text)
 	h.Advance(time.Second)
 }

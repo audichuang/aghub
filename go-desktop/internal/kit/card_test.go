@@ -41,19 +41,29 @@ func TestCardTagGroup(t *testing.T) {
 	tt := newTester(t, on(func() {
 		CardTagGroup("Agents", []Option{{ID: "a", Label: "Alpha"}, {ID: "b", Label: "Beta"}}, chosen, true)
 	}))
-	// The background is the most common color; blue is what the accent paints.
+	// The background is the most common color; blue is what the accent paints,
+	// told by the net tint of what is drawn over it: ClearType (Windows) fringes
+	// black text blue on one edge and orange on the other, which cancel out.
 	look := func(name string) (background color.RGBA, blue bool) {
+		all := pixels(t, tt, name)
 		count := map[color.RGBA]int{}
-		for _, c := range pixels(t, tt, name) {
+		for _, c := range all {
 			count[c]++
-			blue = blue || int(c.B)-int(c.R) > 60
 		}
 		for c, n := range count {
 			if n > count[background] {
 				background = c
 			}
 		}
-		return background, blue
+		tint, ink := 0, 0
+		for _, c := range all {
+			if max(int(c.R)-int(background.R), int(background.R)-int(c.R), int(c.B)-int(background.B), int(background.B)-int(c.B)) > 24 {
+				tint += int(c.B) - int(c.R)
+				ink++
+			}
+		}
+		// On a Windows runner black text nets under 5 and the accent's over 70.
+		return background, ink > 0 && tint/ink > 30
 	}
 	before, blue := look("Alpha")
 	if blue {

@@ -3,7 +3,6 @@ package inference_test
 import (
 	"errors"
 	"net/http"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -162,11 +161,7 @@ func (s screen) fill(label, text string) {
 	}
 	s.ClickAt(n.Bounds.Center())
 	s.Advance(100 * time.Millisecond)
-	mod := ui.Ctrl
-	if runtime.GOOS == "darwin" {
-		mod = ui.Super
-	}
-	s.Key(mod, ui.KeyA)
+	pagetest.SelectAll(s.Tester)
 	if text == "" {
 		s.Key(0, ui.KeyBackspace)
 	} else {
