@@ -160,7 +160,14 @@ func TestOracle(t *testing.T) {
 				next = slices.Clone(servers)
 				next[slices.IndexFunc(next, func(s model.McpServer) bool { return s.Name == target.Name })] = result.Server.model()
 			}
-			out, err := Serialize(d, next, c.In)
+			out, err := rewrite(d, next, c.In)
+			if err == nil && result.Out != nil {
+				// What is written is that, except for what only a rewrite loses.
+				kept, err := Serialize(d, next, c.In)
+				if err != nil || !Same(d, kept, *result.Out) {
+					t.Errorf("%s %s %q\n%s kept %q %v\nwant  %q", c.Agent, c.From, c.In, op, kept, err, *result.Out)
+				}
+			}
 			switch {
 			case result.Out == nil:
 				// The command layer refuses some operations before serializing.

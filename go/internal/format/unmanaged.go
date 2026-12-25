@@ -32,7 +32,7 @@ func UnmanagedSourceFields(d *agents.Dialect, server model.McpServer, original s
 	if err != nil {
 		return false, err
 	}
-	rewritten, err := Serialize(d, only, original)
+	rewritten, err := rewrite(d, only, original)
 	if err != nil {
 		return false, err
 	}

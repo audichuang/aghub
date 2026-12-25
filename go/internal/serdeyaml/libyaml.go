@@ -941,6 +941,10 @@ type event struct {
 	plain bool
 	// anchor is the number an alias refers to.
 	anchor int
+	// end is where a scalar or alias stops, a byte offset; flow marks the start
+	// of a [ ] or { } collection. Only Layout reads them.
+	end  int
+	flow bool
 }
 
 // parse reads the first document. Its events up to a syntax error are kept,
@@ -1037,7 +1041,7 @@ func (p *parser) emit(kind eventKind, m mark) {
 }
 
 func (p *parser) empty(m mark) {
-	p.events = append(p.events, event{kind: scalarEvent, mark: m, plain: true})
+	p.events = append(p.events, event{kind: scalarEvent, mark: m, end: m.index, plain: true})
 }
 
 func (p *parser) node(block, indentless bool) {
@@ -1049,7 +1053,7 @@ func (p *parser) node(block, indentless bool) {
 		if !ok {
 			panic(syntaxError("unknown anchor" + start.at()))
 		}
-		p.events = append(p.events, event{kind: aliasEvent, mark: start, anchor: id})
+		p.events = append(p.events, event{kind: aliasEvent, mark: start, end: t.end.index, anchor: id})
 		return
 	}
 	var anchor, tag *token
@@ -1063,6 +1067,11 @@ func (p *parser) node(block, indentless bool) {
 		t = p.peek()
 	}
 	e := event{kind: sequenceStartEvent, mark: start}
+	for _, prop := range []*token{anchor, tag} {
+		if prop != nil {
+			e.end = max(e.end, prop.end.index)
+		}
+	}
 	if tag != nil {
 		prefix, ok := p.directives[tag.handle]
 		if !ok && tag.handle != "" {
@@ -1077,11 +1086,11 @@ func (p *parser) node(block, indentless bool) {
 		content = p.indentlessSequence
 	case t.kind == scalarToken:
 		p.next()
-		e.kind, e.value, e.plain = scalarEvent, t.value, t.plain
+		e.kind, e.value, e.plain, e.end = scalarEvent, t.value, t.plain, t.end.index
 	case t.kind == flowSequenceStart:
-		content = p.flowSequence
+		content, e.flow = p.flowSequence, true
 	case t.kind == flowMappingStart:
-		e.kind, content = mappingStartEvent, p.flowMapping
+		e.kind, content, e.flow = mappingStartEvent, p.flowMapping, true
 	case block && t.kind == blockSequenceStart:
 		content = p.blockSequence
 	case block && t.kind == blockMappingStart:
