@@ -67,8 +67,11 @@ func TestUpdateSettingsReadOnlyTarget(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, dotfiles := t.TempDir(), t.TempDir()
 			target, link := filepath.Join(dotfiles, "settings.json"), filepath.Join(dir, "settings.json")
-			if err := errors.Join(os.WriteFile(target, []byte("{}"), 0o400), os.Symlink(target, link), os.Chmod(dotfiles, dirMode)); err != nil {
+			if err := errors.Join(os.WriteFile(target, []byte("{}"), 0o400), os.Chmod(dotfiles, dirMode)); err != nil {
 				t.Fatal(err)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Skip("symlinks unavailable: ", err)
 			}
 			t.Cleanup(func() { os.Chmod(dotfiles, 0o700) })
 			if err := UpdateSettings(link, output.Log{}, func(o *jsonc.Object) { o.Set("a@b", "v") }); err != nil {
