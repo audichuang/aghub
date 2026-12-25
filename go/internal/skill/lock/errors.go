@@ -24,6 +24,9 @@ const (
 	KindStorageFull      Kind = "no storage space"
 	KindReadOnly         Kind = "read-only filesystem or storage medium"
 	KindOther            Kind = "other error"
+	// What Rust calls a system error it has no name for, e.g. a Windows sharing
+	// violation: "other" is only for errors the program makes itself.
+	KindUncategorized Kind = "uncategorized error"
 )
 
 // Error is an I/O error spelled the way the Rust build prints it.
@@ -74,6 +77,8 @@ func kindOf(err error) Kind {
 		return KindStorageFull
 	case errors.Is(err, syscall.EROFS):
 		return KindReadOnly
+	case errors.As(err, new(syscall.Errno)):
+		return KindUncategorized
 	}
 	return KindOther
 }
