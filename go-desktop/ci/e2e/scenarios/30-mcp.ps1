@@ -64,16 +64,32 @@ Scenario 'mcp-add-three-transports' -StateHome {
         Expect-Kept
         Expect-Cli codex mcps 'added-http'
     }
-    Step 'SSE for OpenCode, in JSONC' {
+    Step 'SSE for OpenCode is refused, nothing written' {
         Open-NewMcp
         Fill 'Name' 'added-sse' -Last
         Set-Transport 'sse'
         Fill 'URL' 'http://127.0.0.1:9/sse'
         Set-McpAgents 'OpenCode'
+        $before = Get-Snapshot
         Press 'Create' -Type Button -Last
-        Expect-File '.config/opencode/opencode.jsonc' 'added-sse[\s\S]*127\.0\.0\.1:9/sse'
+        Expect-Match 'no SSE MCP transport'
+        Expect-Unchanged $before
+        Set-McpAgents 'Claude Code'
+        Press 'Create' -Type Button -Last
+        Expect-File '.claude.json' 'added-sse[\s\S]*127\.0\.0\.1:9/sse'
         Expect-Kept
-        Expect-Cli opencode mcps 'added-sse'
+        Expect-Cli claude mcps 'added-sse'
+    }
+    Step 'streamable HTTP for OpenCode, in JSONC' {
+        Open-NewMcp
+        Fill 'Name' 'added-oc' -Last
+        Set-Transport 'streamable_http'
+        Fill 'URL' 'http://127.0.0.1:9/oc'
+        Set-McpAgents 'OpenCode'
+        Press 'Create' -Type Button -Last
+        Expect-File '.config/opencode/opencode.jsonc' 'added-oc[\s\S]*127\.0\.0\.1:9/oc'
+        Expect-Kept
+        Expect-Cli opencode mcps 'added-oc'
     }
 }
 

@@ -21,6 +21,7 @@ Scenario 'skill-import-git' -Wired {
         Set-Check 'two' $false
         Set-Check 'Claude Code' $true
         Set-Check 'OpenAI Codex' $true
+        foreach ($agent in 'OpenCode', 'Gemini CLI', 'Cursor') { Set-Check $agent $false }
     }
     Step 'install' {
         Press 'Install Selected' -Type Button
@@ -57,7 +58,7 @@ Scenario 'skill-update-all' {
         Press 'Update all' -Type Button
         Expect-File '.aghub/two/SKILL.md' 'two v2' 60
         Expect-File '.aghub/one/SKILL.md' 'one v2' 60
-        $kept = Get-ChildItem -LiteralPath $script:HomeDir -Recurse -File -Force | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch 'edited by hand' -Quiet }
+        $kept = Get-ChildItem -LiteralPath $script:HomeDir -Recurse -File -Force | Where-Object FullName -NotMatch '\\AppData\\' | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch 'edited by hand' -Quiet }
         if (-not $kept) { $script:Defects.Add('Update all overwrites a hand edited skill without warning and keeps no copy of the edit (backend behaviour, the same in the React app and the CLI).') }
         Expect-Link '.claude/skills/one' '.aghub/one'
         Expect-Cli claude skills 'two'

@@ -51,7 +51,7 @@ artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL�
 
 ## 端到端測試（`go-desktop-e2e.yml`、`ci/e2e/`）
 
-真的 `aghub.exe` 對上這個 repo 建出的 `aghub-api`（Windows x64），用滑鼠與鍵盤操作：UI Automation 只用來找位置與讀畫面，
+真的 `aghub.exe` 對上這個 repo 建出的 `aghub-api`（Windows x64，在 arm64 上是模擬執行），用滑鼠與鍵盤操作：UI Automation 只用來找位置與讀畫面，
 每一步之後比對畫面、磁碟（連結目標、lock、設定檔）與發行版 `aghub-cli` 2.44.3 的回報。每個情境一個全新的家目錄：Rust
 不看 `USERPROFILE`，所以 `run.ps1` 改寫 runner 帳號的 `ProfileList\<SID>\ProfileImagePath`，跑完改回；它另外把測試憑證放進
 `LocalMachine\Root`。因此只准在丟棄式的 CI runner 上跑。技能來源是 loopback 的 HTTPS git 伺服器（`e2e/gitserver`），
@@ -82,3 +82,22 @@ Scenario 'my-page-does-x' {
 
 要等 `Not ported yet` 的頁面接上才能跑的情境加 `-Wired`：它改用 `e2e/wiring/overlay.sh` 編出的 `aghub-wired.exe`
 （只存在於 CI）。頁面接進 app 後 overlay 自己停用，情境不用改。
+
+全域 MCP／子代理的寫入在真的 Windows 家目錄下會卡在自己的鎖上（見下），所以會寫這些檔的情境加 `-StateHome`
+（設 `XDG_STATE_HOME`）；`mcp-global-write-real-home` 不加，專門看這個缺陷還在不在。一個情境打超過 1000 次後端要求也算失敗：
+畫面照樣過得了檢查的無限重抓只看得到這裡。
+
+### 已知產品缺陷（情境不因此失敗，job summary 另列）
+
+清單以 job summary 的 `Product defects seen by this run` 為準。需要改 Rust 的：
+
+- Windows 上全域 MCP／子代理的新增、修改、刪除一律逾時：`crates/skill/src/lock/guard.rs` 的 `MutationScope::lock_path`
+  只有 Project 那支做 canonicalize，同一把鎖被同一個程序用兩個路徑鎖兩次。
+- 寫入 Codex 的 MCP 會刪掉 `config.toml` 的所有註解（`crates/agents/src/format/toml_format.rs`）。
+
+app 本身的：正式 exe 收到 `aghub://` 匯入連結後沒有交給匯入對話框（`main.go`），該情境跑在 `aghub-wired.exe`。
+
+### arm64
+
+MyGo v1.0.0-beta.15 的原生 arm64 版在 UI Automation 回報空的元素座標，滑鼠沒有地方可點。`run.ps1` 開頭先開原生版檢查：
+座標是空的就改用同一份原始碼編出的 amd64 版跑情境，並在 summary 寫明原生版只驗到能啟動、元素讀得到名稱。MyGo 修好後自動改回原生版。

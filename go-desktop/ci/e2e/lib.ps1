@@ -218,6 +218,9 @@ function Set-Check([string]$Text, [bool]$Want) {
     $node = @(Find-Now $names | Where-Object { $null -ne (Get-Checked $_) })[-1]
     if (-not $node) { throw "'$Text' has no checked state" }
     if ((Get-Checked $node) -ne $Want) {
+        if (-not $node.Enabled) { # a dialog still reading what it offers
+            $node = Wait-For { @(Find-Now $names | Where-Object { $null -ne (Get-Checked $_) -and $_.Enabled })[-1] } "'$Text' to be enabled"
+        }
         Click-Node $node
         $null = Wait-For { (Get-Checked @(Find-Now $names | Where-Object { $null -ne (Get-Checked $_) })[-1]) -eq $Want } "'$Text' checked=$Want"
     }
@@ -294,9 +297,9 @@ function New-Link([string]$rel, [string]$targetRel) {
     $null = New-Item -ItemType SymbolicLink -Path (P $rel) -Target (P $targetRel)
 }
 # A skill in the store, granted to the agents whose skills folders are given.
-function New-Granted([string]$name, [string[]]$dirs = @('.claude/skills'), [string]$description = "Seeded $name skill.") {
-    New-Skill ".aghub/$name" $name $description
-    foreach ($dir in $dirs) { New-Link "$dir/$name" ".aghub/$name" }
+function New-Granted([string]$name, [string[]]$dirs = @('.claude/skills'), [string]$description = "Seeded $name skill.", [string]$Folder = $name) {
+    New-Skill ".aghub/$Folder" $name $description
+    foreach ($dir in $dirs) { New-Link "$dir/$Folder" ".aghub/$Folder" }
 }
 function Get-Entry([string]$rel) { Get-Item -LiteralPath (P $rel) -Force -ErrorAction SilentlyContinue }
 function Expect-Link([string]$rel, [string]$targetRel, [int]$Seconds = 20) {
@@ -490,6 +493,11 @@ function Save-Diagnostics {
     Copy-Item -LiteralPath (P 'bin/calls.log') $dir -ErrorAction SilentlyContinue
 }
 
+# Under emulation the number is not the app's own, so it is only recorded.
+function Assert-Budget([int]$Mb) {
+    if ($Mb -gt 200 -and -not $script:ArmEmulated) { throw "working set $Mb MB is over the 200 MB budget" }
+}
+
 function Invoke-Scenario($scenario) {
     $script:Current = $scenario.Name
     $script:Wired = $scenario.Wired
@@ -510,7 +518,7 @@ function Invoke-Scenario($scenario) {
             $script:App.Refresh()
             $end = [int]($script:App.WorkingSet64 / 1MB)
             $script:Memory.Add("| $($script:Current) | $($script:MemoryStart) | $end |")
-            if ($end -gt 200) { throw "working set $end MB is over the 200 MB budget" }
+            Assert-Budget $end
         }
         Say "ok $($script:Current) in $([int]$clock.Elapsed.TotalSeconds)s"
     }

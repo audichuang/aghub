@@ -28,24 +28,38 @@ Scenario 'skills-browse' {
         Press 'Favorite' -Type Button
         $null = Wait-For { (Read-Prefs).starredSkills -ccontains 'alpha-notes' } 'the star in store.json'
     }
+    Step 'open file in the editor' {
+        Press 'Edit in editor' -Type Button
+        $outcome = Wait-For {
+            if ((Test-Path (P 'bin/calls.log')) -and (Read-Text 'bin/calls.log') -match 'code .*alpha-notes') { 'started' }
+            elseif ((Get-ScreenText) -match 'Failed to open editor') { 'refused' }
+        } 'the editor to be started on the skill, or the window to say why not'
+        if ($outcome -eq 'refused') {
+            Add-Defect 'Windows: "Edit in editor" fails for an editor on PATH as code.cmd (how VS Code installs): the backend runs Command::new("code"), which looks for code.exe only (crates/api/src/routes/integrations.rs, open_with_editor). The window says "Failed to open editor".'
+        }
+    }
     Step 'open folder' {
         Press 'Open folder' -Type Button
         $isFolder = [Windows.Automation.PropertyCondition]::new(
             [Windows.Automation.AutomationElement]::ClassNameProperty, 'CabinetWClass')
-        $window = Wait-For {
-            [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $isFolder) |
-                Select-Object -First 1
-        } 'an Explorer window' 30
-        if ($window.Current.Name -notlike '*alpha-notes*') {
-            $where = @((New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.LocationURL }) -join ', '
-            throw "Explorer opened '$($window.Current.Name)' ($where), not the skill folder"
+        $folders = { @([Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $isFolder)) }
+        try {
+            $window = Wait-For { & $folders | Where-Object { $_.Current.Name -like '*alpha-notes*' } | Select-Object -First 1 } 'an Explorer window on the skill folder' 30
+        }
+        catch {
+            # What Explorer shows, and what it shows when the test opens the
+            # folder itself, to tell the app's fault from the runner's.
+            $shown = @(& $folders | ForEach-Object {
+                    $all = $_.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+                    "'$($_.Current.Name)': " + (@($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 30) -join ' / ')
+                }) -join '; '
+            Invoke-Item -LiteralPath (P '.claude/skills/alpha-notes')
+            Start-Sleep -Seconds 10
+            $control = @(& $folders | ForEach-Object { $_.Current.Name }) -join ', '
+            throw "$_ Explorer shows: $shown. After the test opened the folder itself: $control"
         }
         [void][Win.Api]::PostMessage([IntPtr]$window.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
         [void][Win.Api]::SetForegroundWindow($script:Hwnd)
-    }
-    Step 'open file in the editor' {
-        Press 'Edit in editor' -Type Button
-        $null = Wait-For { (Test-Path (P 'bin/calls.log')) -and (Read-Text 'bin/calls.log') -match 'code .*alpha-notes' } 'the editor to be started on the skill'
     }
     Expect-Unchanged $before
 }

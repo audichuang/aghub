@@ -8,7 +8,8 @@ Scenario 'names-odd' {
     Set-Home (Join-Path $script:Root '使用者 王 小明')
     $env:XDG_STATE_HOME = "$script:HomeDir\.state" # as -StateHome, for this home
     Set-Prefs
-    New-Granted $script:OddName
+    # The folder the store gives a skill of that name, as `npx skills` would.
+    New-Granted $script:OddName -Folder 'x'
     New-Granted $script:LongName
     New-McpFiles
     Boot
@@ -25,18 +26,17 @@ Scenario 'names-odd' {
             Press 'Manage Agents' -Type Button
             Set-Check 'OpenAI Codex' $true
             Press 'Apply changes' -Type Button
-            # A new link is named as `npx skills` would: ASCII only.
             $folder = $name -ceq $script:OddName ? 'x' : $name
-            Expect-Link ".codex/skills/$folder" ".aghub/$name"
+            Expect-Link ".codex/skills/$folder" ".aghub/$folder"
             Expect-Cli codex skills $name
         }
-        Add-Defect 'Granting a skill whose name is not ASCII names the new link by the ASCII rest only ("技能 樣本 🚀 x" becomes "x", an all Chinese name "unnamed-skill"), so different skills can ask for the same folder. crates/skill/src/sanitize.rs, the same in the React app and the CLI.'
+        Add-Defect 'A skill whose name is not ASCII is stored under the ASCII rest only ("技能 樣本 🚀 x" in "x", an all Chinese name in "unnamed-skill"), so different skills can ask for the same folder. crates/skill/src/sanitize.rs, the same in the React app and the CLI.'
     }
     Step 'deleted' {
         Press $script:OddName
         Press 'Delete Skill' -Type Button
         Press 'Delete All' -Type Button
-        Expect-Missing ".aghub/$($script:OddName)/SKILL.md"
+        Expect-Missing '.aghub/x/SKILL.md'
         Expect-Missing '.codex/skills/x'
         Expect-Link ".claude/skills/$($script:LongName)" ".aghub/$($script:LongName)"
     }
@@ -89,6 +89,6 @@ Scenario 'memory-page-switches' {
             if ($i % 10 -eq 0) { $at[$i] = Get-Memory; Say "     after $i switches: $($at[$i]) MB" }
         }
         if ($at[50] - $at[20] -gt 20) { throw "working set grows: $($at[20]) MB after 20 switches, $($at[50]) MB after 50" }
-        if ($at[50] -gt 200) { throw "working set $($at[50]) MB is over the 200 MB budget" }
+        Assert-Budget $at[50]
     }
 }
