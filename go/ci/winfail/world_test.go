@@ -226,6 +226,7 @@ var variable = []struct {
 	{regexp.MustCompile(`\.tmp[A-Za-z0-9]{6}\b`), ".tmpXXXXXX"},
 	{regexp.MustCompile(`\.lock\.[A-Za-z0-9]+\b`), ".lock.X"},
 	{regexp.MustCompile(`\.settings\.json\.\d+\.\d+\.tmp`), ".settings.json.X.tmp"},
+	{regexp.MustCompile(`\.\d+\.claude-tmp`), ".X.claude-tmp"}, // the fake claude's
 }
 
 // normalize removes what differs from run to run.

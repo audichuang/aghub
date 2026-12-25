@@ -531,12 +531,46 @@ func kind(key string) string {
 	return word
 }
 
+// extraRounds bounds how long the Rust build is given to show a problem the
+// others did: most are a matter of timing.
+const extraRounds = 80
+
 func concurrent(t *testing.T, r *report, rc race, rounds int) {
 	t.Helper()
 	lockPaths := locks(t, rc)
-	// What the Rust build alone gets wrong is a defect both share, so it runs
-	// first.
 	rust := map[string]bool{}
+	type found struct {
+		problem
+		where string
+	}
+	var pending []found
+	// round runs once and returns its problems, one per key.
+	round := func(bins []string) ([]problem, overlap, int) {
+		w := raceWorld(t, rc)
+		defer w.close()
+		problems, seen, gaveUp := w.round(rc, bins, lockPaths)
+		r.cases++
+		keys := map[string]bool{}
+		for i := range problems {
+			if rc.shared != "" {
+				problems[i].key = kind(problems[i].key)
+			}
+		}
+		problems = slices.DeleteFunc(problems, func(p problem) bool {
+			dup := keys[p.key]
+			keys[p.key] = true
+			return dup
+		})
+		return problems, seen, gaveUp
+	}
+	rustRound := func(where string) {
+		problems, _, _ := round([]string{oracleBin})
+		for _, p := range problems {
+			rust[p.key] = true
+			r.note("Rust alone: "+rc.name+": "+p.key, where)
+			r.example("rust "+rc.name+p.key, "%s", p.detail)
+		}
+	}
 	for _, mix := range []struct {
 		name string
 		bins []string
@@ -544,44 +578,48 @@ func concurrent(t *testing.T, r *report, rc race, rounds int) {
 		least := overlap{racers, racers}
 		var timedOut int
 		for n := range rounds {
-			w := raceWorld(t, rc)
-			problems, seen, gaveUp := w.round(rc, mix.bins, lockPaths)
-			w.close()
-			r.cases++
 			where := fmt.Sprintf("%s | %s | round %d", rc.name, mix.name, n)
+			if mix.name == "rust" {
+				rustRound(where)
+				continue
+			}
+			problems, seen, gaveUp := round(mix.bins)
 			least = overlap{min(least.queued, seen.queued), min(least.running, seen.running)}
 			timedOut += gaveUp
-			count := map[string]int{}
 			for _, p := range problems {
-				key := p.key
-				if rc.shared != "" {
-					key = kind(key)
-				}
-				if count[key]++; count[key] > 1 {
-					continue
-				}
 				switch {
-				case mix.name == "rust":
-					rust[key] = true
-					r.note("Rust alone: "+rc.name+": "+key, where)
-					r.example("rust "+rc.name+key, "%s", p.detail)
-				case rust[key]:
-					r.note("shared with Rust, which alone shows it too: "+rc.name+": "+key, where)
-					r.example(mix.name+" "+rc.name+key, "%s", p.detail)
 				// Rust's rename gives up on a config another process is reading.
-				case strings.HasPrefix(key, "failed ") && strings.Contains(p.detail, " by "+oracleBin+":") && strings.Contains(p.detail, "Access is denied"):
+				case strings.HasPrefix(p.key, "failed ") && strings.Contains(p.detail, " by "+oracleBin+":") && strings.Contains(p.detail, "Access is denied"):
 					r.note("Rust's rename refuses a config file another process is reading: "+rc.name, where)
 				// Skills are listed before the lock, as in Rust.
 				case strings.HasPrefix(rc.name, "skill add") && strings.Contains(p.detail, `skills\k`) && strings.Contains(p.detail, "(os error 32)"):
 					r.note("an add failed reading a link another process was creating, before it took the lock: "+rc.name, where)
 				default:
-					r.fail(where, "%s: %s", p.key, p.detail)
+					pending = append(pending, found{p, where})
 				}
 			}
 		}
-		row := fmt.Sprintf("| %s | %s | %d | %s | %d |", rc.name, mix.name, rounds, together(lockPaths, least), timedOut)
-		t.Log(row)
-		r.extraSummaries = append(r.extraSummaries, row)
+		if mix.name != "rust" {
+			row := fmt.Sprintf("| %s | %s | %d | %s | %d |", rc.name, mix.name, rounds, together(lockPaths, least), timedOut)
+			t.Log(row)
+			r.extraSummaries = append(r.extraSummaries, row)
+		}
+	}
+	unmatched := func() bool { return slices.ContainsFunc(pending, func(f found) bool { return !rust[f.key] }) }
+	extra := 0
+	for ; extra < extraRounds && unmatched(); extra++ {
+		rustRound(fmt.Sprintf("%s | rust | extra round %d", rc.name, extra))
+	}
+	if extra > 0 {
+		r.note("Rust needed extra rounds", fmt.Sprintf("%s: %d", rc.name, extra))
+	}
+	for _, f := range pending {
+		if rust[f.key] {
+			r.note("shared with Rust, which alone shows it too: "+rc.name+": "+f.key, f.where)
+			r.example("shared "+rc.name+f.key, "%s", f.detail)
+		} else {
+			r.fail(f.where, "%s: %s", f.key, f.detail)
+		}
 	}
 }
 

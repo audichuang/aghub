@@ -68,7 +68,8 @@ func helper() (int, bool) {
 			os.Stderr.WriteString(err.Error())
 			return 1, true
 		}
-		temp := path + ".claude-tmp" + strconv.Itoa(os.Getpid())
+		// Ends in "-tmp", so that one left by a kill counts as a scratch file.
+		temp := path + "." + strconv.Itoa(os.Getpid()) + ".claude-tmp"
 		if err := os.WriteFile(temp, []byte(strings.Replace(string(old), "false", "true", 1)), 0o644); err != nil {
 			os.Remove(temp)
 			os.Stderr.WriteString(err.Error())

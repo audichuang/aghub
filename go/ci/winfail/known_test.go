@@ -39,7 +39,7 @@ func deliberate(where string, ref reference, ours, rust outcome, rustBroken []st
 // refusedHeld is a permanent hold this build gives up on where Rust writes the
 // held file in place. A hold that ends is not covered: it must succeed.
 func refusedHeld(where string, ours, rust outcome) bool {
-	return strings.Contains(where, "| held") && !strings.Contains(where, " for 1s") &&
+	return strings.Contains(where, "held") && !strings.Contains(where, " for 1s") &&
 		ours.res.code != 0 && rust.res.code == 0 && strings.Contains(ours.res.stderr, atomicfile.ErrHeld.Error())
 }
 

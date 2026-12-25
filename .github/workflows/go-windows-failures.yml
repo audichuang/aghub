@@ -188,6 +188,41 @@ jobs:
                   if grep -E '^panic:|build failed|test timed out' "$log"; then exit 1; fi
                   caught=$(grep -cE '^ +[a-z_]+_test\.go:[0-9]+: [^|]+\|' "$log" || true)
                   echo "failing cases printed: $caught"
-                  grep -E -A3 '^ +[a-z_]+_test\.go:[0-9]+: [^|]+\|' "$log" | head -60
-                  { echo "### sabotage ${{ matrix.case.name }}: caught, $caught failing cases printed"; grep -E '^- FAIL' "$log" | head -5; } >> "$GITHUB_STEP_SUMMARY"
+                  grep -E -A3 '^ +[a-z_]+_test\.go:[0-9]+: [^|]+\|' "$log" | head -60 || true
+                  { echo "### sabotage ${{ matrix.case.name }}: $caught failing cases printed"; grep -E '^ *- FAIL' "$log" | head -5 || true; } >> "$GITHUB_STEP_SUMMARY"
                   test "$caught" -gt 0
+
+    # Temporary, while this branch has no pull request: the parity suite of go.yml.
+    parity:
+        name: Parity (${{ matrix.os }})
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 40
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-2025, ubuntu-latest, macos-latest]
+        env:
+            LANG: C.UTF-8
+            LC_ALL: C.UTF-8
+            TZ: UTC
+            ORACLE_SHA256_LINUX: 775dbf297010b5b2d8742b74060f810449cd1cb3066474a8cc58492d05f401e1
+            ORACLE_SHA256_MACOS: 7cfb5968a76cb0dad6c42c12327228a7dada504aa8702aa4e775a9a153257033
+        steps:
+            - run: |
+                  git config --global core.autocrlf false
+                  git config --global core.eol lf
+                  git config --global core.longpaths true
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            - name: Tests, including parity
+              working-directory: go
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli${{ runner.os == 'Windows' && '.exe' || '' }}
+                  AGHUB_PARITY_REAL_HOME: ${{ runner.os == 'Windows' && '1' || '' }}
+              run: go run ./ci/paritygate

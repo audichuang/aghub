@@ -94,7 +94,6 @@ func full(root string, spare int) fault {
 		f, err := os.Create(path)
 		check(err)
 		w.undo = append(w.undo, func() { check(os.Remove(path)) })
-		defer f.Close()
 		size := freeBytes(root)
 		for size > 0 && f.Truncate(size) != nil {
 			size -= 64 << 10
@@ -109,6 +108,7 @@ func full(root string, spare int) fault {
 		info, err := f.Stat()
 		check(err)
 		check(f.Truncate(max(info.Size()-int64(spare), 0)))
+		check(f.Close())
 		if free := freeBytes(root); free > int64(spare)+64<<10 {
 			panic(fmt.Sprintf("the volume did not fill: %d bytes free, wanted %d", free, spare))
 		}
@@ -141,24 +141,59 @@ func padded(c command, size int) command {
 // claude.
 var noSpace = regexp.MustCompile(`(?i)os error 112\b|not enough space|disk is full|disk I/O error`)
 
+// bulky makes what a command writes too large to sit in room it already has:
+// NTFS keeps a small file inside its file table, and a rewrite that drops a
+// comment gets small.
+func bulky(c command) command {
+	big := strings.Repeat("v", 20000)
+	switch c.family {
+	case "mcp", "skill":
+		c = heavy(c)
+	case "subagent":
+		c.args = strings.Replace(c.args, "do+it", big, 1)
+	default:
+		return padded(c, 12000)
+	}
+	files := map[string]string{}
+	for path, content := range c.files {
+		// What transfer and reconcile copy, and the instructions of a sub-agent.
+		content = strings.Replace(content, "值", big, 1)
+		content = strings.Replace(content, "Be brief.", big, 1)
+		files[path] = content
+	}
+	c.files = files
+	return c
+}
+
+// tooSmall names the commands whose writes need no new cluster, so that a full
+// volume cannot refuse them: each must then succeed whole, which scenario
+// checks.
+var tooSmall = map[string]string{
+	"sub-agent delete": "renames and removes a file",
+	"agents disable":   "agents.json is a few dozen bytes, kept inside the file table",
+	"agents enable":    "agents.json is a few dozen bytes, kept inside the file table",
+}
+
 // TestDiskFull runs every write on a volume with a few bytes to none left.
 func TestDiskFull(t *testing.T) {
 	r := newReport(t, "full disk (NTFS virtual disk)")
 	root := volume(t, "Q", "ntfs", 64)
-	table := []string{"", "| command | runs per build | Go refused for space | Rust refused for space | Go's words |", "|---|---|---|---|---|"}
+	table := []string{"", "| command | runs per build | Go refused for space | Rust refused for space | exit codes go/rust by spare | Go's words |", "|---|---|---|---|---|---|"}
+	spares := []int{0, 4096, 8192, 12288, 16384, 24576, 32768, 65536, 131072, 512 << 10, 1 << 20, 3 << 19}
 	for _, c := range commands {
 		t.Run(c.name, func(t *testing.T) {
 			r.t = t
-			c := padded(c, 12000)
+			c := bulky(c)
 			ref := clean(t, r, c, allOn(root))
 			if !ref.ported {
 				return
 			}
 			var refused, rustRefused int
 			var said string
-			spares := []int{0, 4096, 8192, 12288, 16384, 24576, 32768, 65536, 131072}
+			var codes []string
 			for _, spare := range spares {
 				ours, rust := scenario(t, r, c, ref, full(root, spare), "$D", allOn(root))
+				codes = append(codes, fmt.Sprintf("%d/%d", ours.res.code, rust.res.code))
 				if ours.res.code != 0 && noSpace.MatchString(ours.res.stderr+ours.res.stdout) {
 					refused++
 					said, _, _ = strings.Cut(strings.TrimSpace(ours.res.stderr+ours.res.stdout), "\n")
@@ -167,12 +202,17 @@ func TestDiskFull(t *testing.T) {
 					rustRefused++
 				}
 			}
-			row := fmt.Sprintf("| %s | %d | %d | %d | %s |", c.name, len(spares), refused, rustRefused, clip(strings.ReplaceAll(said, "|", "/")))
+			note := clip(strings.ReplaceAll(said, "|", "/"))
+			if refused == 0 {
+				if why := tooSmall[c.name]; why != "" {
+					note = "cannot be refused: " + why
+				} else {
+					r.fail(c.name, "no run of this build ran out of space, so the full disk was not tested: %s", strings.Join(codes, " "))
+				}
+			}
+			row := fmt.Sprintf("| %s | %d | %d | %d | %s | %s |", c.name, len(spares), refused, rustRefused, strings.Join(codes, " "), note)
 			t.Log(row)
 			table = append(table, row)
-			if refused == 0 {
-				r.fail(c.name, "no run of this build ran out of space, so the full disk was not tested")
-			}
 		})
 	}
 	r.t = t
