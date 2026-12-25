@@ -143,6 +143,37 @@ jobs:
                   if-no-files-found: error
                   retention-days: 7
 
+    # Temporary: what of the peak is Defender, and does a soft heap limit help?
+    memprobe:
+        name: Memory probe ${{ matrix.defender }}
+        runs-on: windows-2025
+        timeout-minutes: 25
+        strategy:
+            fail-fast: false
+            matrix:
+                defender: ["image", "on"]
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Defender on
+              if: matrix.defender == 'on'
+              shell: pwsh
+              run: ./go/ci/windows-defender.ps1
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: |
+                  bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+                  echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
+            - name: Three measurements, then with a 40 MiB soft limit
+              working-directory: go
+              shell: bash
+              run: |
+                  for i in 1 2 3; do go run ./ci/memory || true; done
+                  for i in 1 2 3; do GOMEMLIMIT=40MiB go run ./ci/memory || true; done
+
     # Proves that the three machines of each environment ran everything once.
     shards:
         name: Shards add up
