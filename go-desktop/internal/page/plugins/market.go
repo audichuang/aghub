@@ -335,7 +335,10 @@ func (v *view) install(listed []api.CCPluginMarketResponse, ids []string) {
 					done := m.now()
 					wait := m.installs.MarkInstalled(p.ID, done)
 					v.window.After(wait, func() {
-						m.floor = done.Add(wait)
+						// Timers need not fire in the order of their deadlines: never go back.
+						if end := done.Add(wait); end.After(m.floor) {
+							m.floor = end
+						}
 						v.e.Changed()
 					})
 				}

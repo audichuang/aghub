@@ -167,7 +167,21 @@ func (c *Client) DeleteSkill(ctx context.Context, agent, name, scope, root strin
 
 func (c *Client) OpenSkillFolder(ctx context.Context, path string) error {
 	// Not OpenSkillFolderRequest: api.ts leaves its editor member out.
-	return c.call(ctx, request{method: "POST", path: "skills/open", body: map[string]string{"skill_path": path}}, nil)
+	return c.open(ctx, "skills/open", map[string]string{"skill_path": path})
+}
+
+// open posts to a route that answers 200 when it fails, with the reason as
+// plain text (Rocket's Result<(), String>), so the status says nothing.
+func (c *Client) open(ctx context.Context, path string, body any) error {
+	payload, err := MarshalBody(body)
+	if err != nil {
+		return err
+	}
+	why, _, err := c.attempt(ctx, request{method: "POST", path: path}, c.Base+"/"+path, payload)
+	if err == nil && len(why) > 0 {
+		return errors.New(string(why))
+	}
+	return err
 }
 
 func (c *Client) EditSkillFolder(ctx context.Context, path string) error {
@@ -401,7 +415,7 @@ func (c *Client) ListCodeEditors(ctx context.Context) ([]ToolInfoDto, error) {
 }
 
 func (c *Client) OpenWithEditor(ctx context.Context, path string, editor CodeEditorType) error {
-	return c.call(ctx, request{method: "POST", path: "integrations/open-with-editor", body: OpenWithEditorRequest{Path: path, Editor: editor}}, nil)
+	return c.open(ctx, "integrations/open-with-editor", OpenWithEditorRequest{Path: path, Editor: editor})
 }
 
 // Credentials.

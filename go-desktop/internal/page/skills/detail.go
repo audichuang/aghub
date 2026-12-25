@@ -3,13 +3,9 @@ package skills
 // components/skill-detail.tsx, shown by the skills page and by a project's.
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -102,9 +98,15 @@ func Detail(e *page.Env, o DetailOptions) {
 			d.content = page.Use(e, query.SkillContent(e.API, at, d.scope, o.ProjectPath))
 			d.tree = page.Use(e, query.SkillTree(e.API, at, d.scope, o.ProjectPath))
 		}
-		ui.Dynamic(func() {
-			d.version.Get()
-			e.Version()
+		var shown [2]int
+		ui.DynamicOn(func() [2]int {
+			// Both are read either way, or their changes are missed.
+			now := [2]int{d.version.Get(), e.Version()}
+			if !o.Dialogs.Open() {
+				shown = now
+			}
+			return shown
+		}, func([2]int) {
 			g, ok := o.Skill(o.Name)
 			if !ok {
 				return
@@ -354,10 +356,12 @@ func (d *detail) location(skill string, l logic.LocationGroup) {
 	kit.Well().Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.Align(s.Start)).Children(func() {
 			ui.Row().Style(s.Gap(kit.Space2), s.Align(s.Center)).Children(func() {
-				kit.Text(path.Dir(l.SourcePath), kit.TextXS, kit.LineXS, kit.Foreground).
+				kit.Text(logic.Dir(l.SourcePath), kit.TextXS, kit.LineXS, kit.Foreground).
 					Style(s.Font("monospace"), s.Shrink(1)).Tooltip(l.SourcePath)
 				if canonical != "" {
-					kit.IconButton("Link", 12, 24, kit.Muted, t.T("symlink"), nil).Tooltip(t.T("symlink") + "\n" + path.Dir(canonical))
+					// It only holds the tooltip, but like React's it can be pressed: a
+					// button assistive technology cannot invoke reads as broken.
+					kit.IconButton("Link", 12, 24, kit.Muted, t.T("symlink"), func() {}).Tooltip(t.T("symlink") + "\n" + logic.Dir(canonical))
 				}
 			})
 			kit.Text(strings.Join(names, ", "), 11, 16.5, kit.Muted).Style(s.MarginTop(kit.Space0_5))
@@ -550,32 +554,12 @@ func (d *detail) openInEditor(at string) {
 // openFolder shows the folder of the skill at skillPath in the file manager.
 func (d *detail) openFolder(skillPath string) {
 	client := d.e.API
-	d.act(d.e.T.T("openFolder"), func() string { return postOpen(client, skillPath) }, func() { d.openFolder(skillPath) })
-}
-
-// postOpen returns why skills/open did not work, "" when it did. It reads the
-// body itself: the route answers 200 with the reason as text when it fails
-// (Rocket's Result<(), String>), so the status says nothing.
-func postOpen(client *api.Client, skillPath string) string {
-	body, err := json.Marshal(map[string]string{"skill_path": skillPath})
-	if err != nil {
-		return err.Error()
-	}
-	res, err := client.HTTP.Post(client.Base+"/skills/open", "application/json", bytes.NewReader(body))
-	if err != nil {
-		return page.Reason(err)
-	}
-	defer res.Body.Close()
-	text, err := io.ReadAll(io.LimitReader(res.Body, 4<<10))
-	switch {
-	case err != nil:
-		return err.Error()
-	case len(text) > 0:
-		return string(text)
-	case res.StatusCode >= 300:
-		return res.Status
-	}
-	return ""
+	d.act(d.e.T.T("openFolder"), func() string {
+		if err := client.OpenSkillFolder(context.Background(), skillPath); err != nil {
+			return page.Reason(err)
+		}
+		return ""
+	}, func() { d.openFolder(skillPath) })
 }
 
 func (d *detail) openURL(c *ui.Context, link string) {

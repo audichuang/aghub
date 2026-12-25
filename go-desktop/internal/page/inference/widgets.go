@@ -10,7 +10,9 @@ import (
 )
 
 // smallMuted is the text of a count.
-var smallMuted = s.Of(s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS), s.TextColor(kit.Muted), s.SingleLine(true), s.NoShrink(true))
+func smallMuted() s.Attr {
+	return s.Of(s.FontSize(kit.TextXS), s.FixedLineHeight(kit.LineXS), s.TextColor(kit.Muted), s.SingleLine(true), s.NoShrink(true))
+}
 
 // button is an icon-only HeroUI button.
 type button struct {

@@ -1,6 +1,7 @@
 package skillimport_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -68,6 +69,10 @@ func TestGitImportButtons(t *testing.T) {
 
 	click(t, p, "取消全選", "全選", "安裝已選")
 	wait(t, p, "the results", func() bool { return p.HasText("再次匯入") })
+	// The card's accessible name follows its heading.
+	if !slices.ContainsFunc(p.AccessAll(), func(a ui.AccessInfo) bool { return a.Role == ui.RoleButton && a.Name == "安裝完成" }) {
+		t.Error("the last card is not named by what it reads")
+	}
 	same(t, body(rec.sent("POST", "skills/git/install")[0]), `{"session_id":"session-1","skill_paths":["skills/pdf-tools","skills/release-checklist","skills/繁體中文技術寫作指引","skills/long","skills/pdf-tools-extra"],"agents":["claude","codex","gemini","opencode","pi","acme-internal"],"scope":"global","project_root":null}`)
 	click(t, p, "完成")
 	if done != 1 {

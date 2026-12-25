@@ -235,7 +235,10 @@ func (l *SkillList) Names() []string {
 // Virtual makes the list with a scroll of its own, making only the rows in
 // view, under label.
 func (l *SkillList) Virtual(label string) ui.Element {
-	list := ui.List(l.rows, listRow.key, func(r listRow, _ ui.ListRow) { l.row(r) })
+	list := ui.List(l.rows, listRow.key, func(r listRow, row ui.ListRow) {
+		inertRule(r, row)
+		l.row(r)
+	})
 	list.Label(label).Style(s.Grow(1), s.Basis(s.Px(0)))
 	// An element of a list shows only while the list has no rows.
 	list.Children(func() {
@@ -243,6 +246,14 @@ func (l *SkillList) Virtual(label string) ui.Element {
 			Style(s.Padding(kit.Space6, kit.Space3), s.TextAlign(s.Center), s.Width(s.Fill))
 	})
 	return list.Element
+}
+
+// inertRule keeps the line under a group out of the keyboard's and a screen
+// reader's way: as a row of the list it would be an option with no name.
+func inertRule(r listRow, row ui.ListRow) {
+	if r.kind == footerRow {
+		row.Element().Disabled(true).AccessHidden(true).Style(s.Disabled(s.Opacity(1)))
+	}
 }
 
 // Inline makes every row in the caller's own scroll.

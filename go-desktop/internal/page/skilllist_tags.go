@@ -23,7 +23,8 @@ type TaggedSkillList struct {
 
 // Virtual is SkillList.Virtual with these rows.
 func (l *TaggedSkillList) Virtual(label string) ui.Element {
-	list := ui.List(l.rows, listRow.key, func(r listRow, _ ui.ListRow) {
+	list := ui.List(l.rows, listRow.key, func(r listRow, row ui.ListRow) {
+		inertRule(r, row)
 		if r.kind == skillRow {
 			l.taggedItem(r)
 			return

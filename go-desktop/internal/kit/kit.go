@@ -265,7 +265,9 @@ func Accordion(title, subtitle string, open *ui.Signal[bool], body func()) {
 	).Children(func() {
 		head := ui.ButtonBase().Style(
 			s.Padding(Space4), s.Gap(Space2), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer),
-		).Label(title).OnClick(func() { open.Set(!open.Peek()) })
+			s.Radius(RadiusCard),
+			// Inside the title: the card clips what is outside it.
+		).Label(title).FocusRingOffset(-2).OnClick(func() { open.Set(!open.Peek()) })
 		head.Children(func() {
 			ui.Column().Style(s.Grow(1), s.Align(s.Start)).Children(func() {
 				Line(title, TextSm, LineSm, Foreground).Style(s.FontWeight(s.Medium))

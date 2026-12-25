@@ -251,7 +251,7 @@ func (v *view) editor(m *models, fetch func() []string, hasPreset func() bool, p
 									return t.T("providerModelGroupCountWithSelected", "selected", selected, "total", len(g.rows))
 								}
 								return t.T("providerModelGroupCount", "count", len(g.rows))
-							}).Style(smallMuted, s.MarginLeft(kit.Space2)) // the accordion has 8px on the right
+							}).Style(smallMuted(), s.MarginLeft(kit.Space2)) // the accordion has 8px on the right
 						},
 						Body: func() {
 							ui.Column().Style(s.Gap(kit.Space2), s.Align(s.Stretch)).Children(func() {
@@ -331,7 +331,7 @@ func (v *view) selectAll(m *models, query *ui.Signal[string], batch *ui.Signal[b
 			})
 			ui.Text(func() string {
 				return t.T("selectedProviderModelsCount", "selected", m.ticked(), "total", len(m.all()))
-			}).Style(smallMuted)
+			}).Style(smallMuted())
 		})
 		ui.DynamicOn(m.ticked, func(n int) {
 			if n > 0 {

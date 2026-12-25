@@ -24,7 +24,6 @@ type foldLook struct {
 	inset       float32 // of the line, either end
 	radius      float32 // of the first and the last title
 	icon, up    string  // the chevrons of a closed and an open one
-	noRing      bool
 }
 
 // AccordionGroup is HeroUI's surface accordion: sections in one card, each
@@ -44,10 +43,11 @@ func PlainAccordion(items []FoldItem) ui.Element {
 }
 
 // QuietAccordion is a PlainAccordion without lines (hideSeparator), whose
-// titles show neither hover nor focus, as the app has it for the models of a
-// provider; its background and corners go on the result.
+// titles show no hover, as the app has it for the models of a provider; its
+// background and corners go on the result. Unlike the app's they keep the focus
+// ring, without which the keyboard is lost.
 func QuietAccordion(items []FoldItem) ui.Element {
-	return folds(items, foldLook{icon: "SelectChevron", up: "SelectChevronUp", noRing: true})
+	return folds(items, foldLook{icon: "SelectChevron", up: "SelectChevronUp"})
 }
 
 func folds(items []FoldItem, look foldLook) ui.Element {
@@ -68,7 +68,7 @@ func folds(items []FoldItem, look foldLook) ui.Element {
 					s.Radius(top, top, bottom, bottom),
 					// The last one is square below once its panel shows.
 					s.When(item.Open.Get, s.Radius(top, top, 0, 0)),
-				).Label(item.Title).FocusRing(!look.noRing)
+				).Label(item.Title).FocusRing(true)
 				if look.hover.IsSet() {
 					fold.Trigger.Style(s.When(func() bool { return !item.Open.Get() }, s.Hover(s.Background(look.hover))))
 				}

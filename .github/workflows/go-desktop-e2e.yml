@@ -1,0 +1,103 @@
+name: Go desktop on Windows
+
+# The built window of go-desktop/ on real Windows desktops, with the server
+# inside it: what a user does (checked on disk), Chinese input, a Traditional
+# Chinese system, accessibility, displays and its life cycle. What each suite
+# covers: go-desktop/ci/env/README.md. go-desktop.yml has the headless tests.
+
+on:
+    push:
+        branches: ["main"]
+        paths:
+            ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
+    pull_request:
+        branches: ["main"]
+        paths:
+            ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Build the exes
+        runs-on: windows-2025
+        timeout-minutes: 20
+        defaults:
+            run:
+                working-directory: go-desktop
+                shell: bash
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version-file: go-desktop/go.mod
+                  cache-dependency-path: |
+                      go-desktop/go.sum
+                      go/go.sum
+            - name: Build
+              run: |
+                  cp ci/env/crash.go.txt "$RUNNER_TEMP/crash.go"
+                  printf '{"Replace":{"%s":"%s"}}' "$(pwd -W)/zz_ci_crash.go" "$(cygpath -m "$RUNNER_TEMP/crash.go")" > "$RUNNER_TEMP/overlay.json"
+                  for arch in amd64 arm64; do
+                      export GOARCH=$arch
+                      go build -ldflags "-H=windowsgui" -o "bin/$arch/aghub.exe" .
+                      go build -overlay "$RUNNER_TEMP/overlay.json" -ldflags "-H=windowsgui" -o "bin/$arch/aghub-crash.exe" .
+                      go build -o "bin/$arch/probe.exe" ./ci/probe
+                      go build -ldflags "-H=windowsgui" -o "bin/$arch/arm64rect.exe" ./ci/upstream/arm64rect
+                      (cd ../go && go build -o "../go-desktop/bin/$arch/aghub-cli.exe" ./cmd/aghub-cli)
+                  done
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: go-desktop-e2e-bin
+                  path: go-desktop/bin
+                  if-no-files-found: error
+                  retention-days: 1
+
+    suite:
+        name: ${{ matrix.suite }} (${{ matrix.os }}${{ matrix.exe == 'amd64' && ', x64 exe' || '' }})
+        needs: build
+        runs-on: ${{ matrix.os }}
+        # ime and locale install Chinese: on Server 2025 the input methods alone
+        # take half an hour, a display language up to 45 minutes.
+        timeout-minutes: ${{ (matrix.suite == 'ime' || matrix.suite == 'locale') && 90 || 40 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-2025]
+                suite: [flows, a11y, ime, locale, display, lifecycle]
+                exe: [native]
+                include:
+                    # The arm64 build gives UI Automation no rectangles, so what
+                    # needs positions runs on that image with the x64 build too.
+                    - { os: windows-11-arm, suite: a11y, exe: native }
+                    - { os: windows-11-arm, suite: a11y, exe: amd64 }
+                    - { os: windows-11-arm, suite: lifecycle, exe: native }
+        defaults:
+            run:
+                working-directory: go-desktop
+                shell: pwsh
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/download-artifact@v7
+              with:
+                  name: go-desktop-e2e-bin
+                  path: go-desktop/bin
+            - name: Pick the exes of this processor
+              run: |
+                  $arch = if ('${{ matrix.exe }}' -ne 'amd64' -and $env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
+                  "BIN=bin/$arch" >> $env:GITHUB_ENV
+            - name: ${{ matrix.suite }}
+              run: ./ci/env/${{ matrix.suite }}.ps1 -Bin $env:BIN -Out out
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: go-desktop-e2e-${{ matrix.suite }}-${{ matrix.os }}${{ matrix.exe == 'amd64' && '-x64' || '' }}
+                  path: go-desktop/out
+                  if-no-files-found: error
+                  retention-days: 14

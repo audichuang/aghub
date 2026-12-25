@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/agents"
@@ -25,12 +26,20 @@ func ReadFile(path string) (string, error) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "", fs.ErrNotExist
+	case heldByAnother(err):
+		// Rust names no file, but the user can only fix this one by knowing which.
+		return "", &model.Error{Code: model.CodeIO, Message: "IO error: " + path + ": " + model.IOMessage(err)}
 	case err != nil:
 		return "", model.IOError(err)
 	case !utf8.Valid(content):
 		return "", model.IOError(errors.New("stream did not contain valid UTF-8"))
 	}
 	return string(content), nil
+}
+
+// ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION; elsewhere 32 is EPIPE.
+func heldByAnother(err error) bool {
+	return runtime.GOOS == "windows" && (errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33)))
 }
 
 // Load reads the servers of a config file; a missing file holds none.

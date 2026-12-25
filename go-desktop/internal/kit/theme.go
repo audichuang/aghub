@@ -42,6 +42,9 @@ var (
 // each theme. MyGo mixes each side of a pair on its own, as the CSS does.
 var (
 	DangerForeground = pair(ok(.9911, 0), ok(.9911, 0))
+	// What is under hovered rows of the coverage page.
+	SurfaceTertiary = pair(ok(.9373, .0016), ok(.2721, .003))
+
 	// The text on a solid success or warning chip (eclipse).
 	OnStatus = pair(s.Oklch(.2103, .0059, 150.81), s.Oklch(.2103, .0059, 150.81))
 
@@ -173,6 +176,16 @@ func pair(light, dark s.Color) s.Color { return s.LightDark(light, dark) }
 // Themes gives MyGo's own drawing (tooltips, menus, carets, focus rings,
 // scroll bars) the same colors. It goes on every window.
 func Themes(c *ui.Context) {
+	// The two Windows settings the web view of the Tauri build follows by
+	// itself. Text size scales everything there, so it zooms here; a theme the
+	// app sets gets neither from MyGo.
+	ui.Watch(func() float32 { return c.Preferences().TextScale }, func(z, _ float32) { c.SetZoom(z) })
+	// Read once: the app builds the view again when it changes.
+	if ui.Untrack(func() bool { return c.Preferences().HighContrast }) {
+		recolor(systemContrast())
+	} else {
+		recolor(nil)
+	}
 	theme := func(base *ui.Theme) *ui.Theme {
 		t := *base
 		side := func(col s.Color) s.Color { return base.Resolve(col) }

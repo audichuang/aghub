@@ -22,6 +22,10 @@ import (
 // route makes the page at r.
 func (m *Model) route(r *ui.Route) {
 	e := m.env
+	// The router gives the keyboard to the page it shows, which a screen reader
+	// then reads by this name.
+	path := ui.Untrack(e.Router.Path) // the route's own, for as long as it is kept
+	r.Title(func() string { return m.pageName(path) })
 	switch {
 	case r.Match("/skills"):
 		m.skillsPage(r)
@@ -53,6 +57,22 @@ func (m *Model) route(r *ui.Route) {
 	default:
 		m.toDefaultPage()
 	}
+}
+
+// pageName is what the sidebar calls the page at path.
+func (m *Model) pageName(path string) string {
+	for _, x := range logic.SidebarEntries {
+		if logic.IsSidebarHrefActive(path, x.Href) {
+			return m.t.T(x.LabelKey) //keys: mcpServers inferenceProviders skills coverage skillsSh subAgents claudeCodePlugins
+		}
+	}
+	switch {
+	case logic.IsSidebarHrefActive(path, "/settings"):
+		return m.t.T("settings")
+	case logic.IsSidebarHrefActive(path, page.ProjectRoute):
+		return m.t.T("projects")
+	}
+	return "aghub"
 }
 
 // toDefaultPage goes to the first page of the sidebar, once it is read.

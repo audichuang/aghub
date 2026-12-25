@@ -4,133 +4,36 @@
 # is for a throwaway runner. Images and logs go to -Out; the exit code is 1 when
 # a check failed.
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
-$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/env/lib.ps1"
+$script:Suite = 'smoke'
 
-Add-Type -Namespace Win -Name Api -MemberDefinition @'
-[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
-[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, int param, IntPtr ptr, uint flags);
-[DllImport("user32.dll", EntryPoint = "SystemParametersInfo")] public static extern bool GetWorkArea(uint action, int param, ref RECT rect, uint flags);
-[DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
-[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
-[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
-[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
-[DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
-[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
-[DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
-[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct DEVMODE {
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
-    public ushort dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
-    public uint dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
-    public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
-    public ushort dmLogPixels;
-    public uint dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, dmICMMethod,
-        dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
-}
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE settings);
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettings(ref DEVMODE settings, uint flags);
-[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT rect, int size);
-[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
-[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
-[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string className, string title);
-[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
-[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wp, IntPtr lp);
-[DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(uint process);
-public delegate bool EnumProc(IntPtr hwnd, IntPtr lp);
-[DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lp);
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, char[] name, int max);
-// The top level window of a class in a process, shown or not.
-public static IntPtr Find(uint process, string className) {
-    IntPtr found = IntPtr.Zero;
-    EnumWindows(delegate(IntPtr hwnd, IntPtr lp) {
-        uint owner;
-        GetWindowThreadProcessId(hwnd, out owner);
-        char[] name = new char[64];
-        if (owner == process && new string(name, 0, GetClassName(hwnd, name, name.Length)) == className) found = hwnd;
-        return found == IntPtr.Zero;
-    }, IntPtr.Zero);
-    return found;
-}
-'@
-# Per monitor v2, so that every coordinate below is a physical pixel.
-[void][Win.Api]::SetProcessDpiAwarenessContext([IntPtr](-4))
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
-
-New-Item -ItemType Directory -Force $Out | Out-Null
-$Out = (Resolve-Path $Out).Path
-$Bin = (Resolve-Path $Bin).Path
-$failed = [Collections.Generic.List[string]]::new()
-function Say([string]$line) { Write-Host $line; Add-Content (Join-Path $Out 'smoke.txt') $line }
-function Check([bool]$ok, [string]$what) {
-    if ($ok) { Say "ok   $what" } else { Say "FAIL $what"; $failed.Add($what) }
-}
-
-function Shot([string]$name, $rect) {
-    $w = $rect.Right - $rect.Left
-    $h = $rect.Bottom - $rect.Top
-    $bitmap = [Drawing.Bitmap]::new($w, $h)
-    $g = [Drawing.Graphics]::FromImage($bitmap)
-    $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
-    $bitmap.Save((Join-Path $Out "$name.png"))
-    $g.Dispose()
-    $bitmap.Dispose()
-}
-# Not Windows Forms' Screen: it keeps the size it first saw.
-function ScreenRect {
-    $r = [Win.Api+RECT]::new()
-    $r.Right = [Win.Api]::GetSystemMetrics(0)
-    $r.Bottom = [Win.Api]::GetSystemMetrics(1)
-    $r
-}
-function FrameRect($hwnd) {
-    $r = [Win.Api+RECT]::new()
-    [void][Win.Api]::DwmGetWindowAttribute($hwnd, 9, [ref]$r, 16) # extended frame bounds
-    $r
-}
-function WindowShot([string]$name, $hwnd) { Shot $name (FrameRect $hwnd) }
-function Click([int]$x, [int]$y) {
-    [void][Win.Api]::SetCursorPos($x, $y)
-    Start-Sleep -Milliseconds 200
-    [Win.Api]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero) # left down, up
-    [Win.Api]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Milliseconds 800
-}
 # The index-th window button from the right edge: MyGo draws them 46x32 DIPs.
 function ClickCaption($hwnd, [int]$index) {
-    $client = [Win.Api+RECT]::new()
-    [void][Win.Api]::GetClientRect($hwnd, [ref]$client)
-    $origin = [Win.Api+POINT]::new()
-    [void][Win.Api]::ClientToScreen($hwnd, [ref]$origin)
-    $scale = [Win.Api]::GetDpiForWindow($hwnd) / 96
-    Click ([int]($origin.X + $client.Right - (46 * $index + 23) * $scale)) ([int]($origin.Y + 16 * $scale))
+    $client = [Env.RECT]::new()
+    [void][Env.Win]::GetClientRect($hwnd, [ref]$client)
+    $origin = [Env.POINT]::new()
+    [void][Env.Win]::ClientToScreen($hwnd, [ref]$origin)
+    $scale = [Env.Win]::GetDpiForWindow($hwnd) / 96
+    ClickAt ([int]($origin.X + $client.Right - (46 * $index + 23) * $scale)) ([int]($origin.Y + 16 * $scale))
 }
 
-# Its name is in the interface language.
-function SearchField($hwnd) {
-    $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+# The first field of the page, whatever language names it.
+function FirstField($hwnd) {
     $isEdit = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
-    foreach ($try in 1..20) {
-        $field = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $isEdit)
-        if ($field) { return $field }
-        Start-Sleep -Milliseconds 500
-    }
+    $find = { (UiaRoot $hwnd).FindFirst([Windows.Automation.TreeScope]::Descendants, $isEdit) }
+    $null = Until $find
+    & $find
 }
 
 # Through UI Automation, so the check does not depend on where the field is.
 function TypeInSearch($hwnd, [string]$run) {
-    $field = SearchField $hwnd
+    $field = FirstField $hwnd
     Check ($null -ne $field) "$run search field is in the UI Automation tree"
     if (-not $field) { return }
     $box = $field.Current.BoundingRectangle
     Say "     $run search field '$($field.Current.Name)' at $box"
-    Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+    ClickAt ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
     foreach ($text in 'doc', '技能') {
         [Windows.Forms.SendKeys]::SendWait('^a')
         [Windows.Forms.SendKeys]::SendWait($text)
@@ -145,7 +48,7 @@ function TypeInSearch($hwnd, [string]$run) {
     [Windows.Forms.SendKeys]::SendWait('直骨，。')
     [Windows.Forms.SendKeys]::SendWait('{TAB}')
     Start-Sleep -Seconds 1
-    $rect = [Win.Api+RECT]::new()
+    $rect = [Env.RECT]::new()
     $rect.Left = [int]$box.X
     $rect.Top = [int]$box.Y
     $rect.Right = [int]($box.X + $box.Width)
@@ -170,7 +73,6 @@ function HanDifference([string]$a, [string]$b) {
     $n
 }
 
-$exe = Join-Path $Bin 'aghub.exe'
 # The windows the script reads show the stub's data, not the runner's.
 $stubApi = '-api', 'http://127.0.0.1:8899/api/v1'
 # Where the app keeps the window's size and position.
@@ -184,33 +86,18 @@ function SeedStore([string]$more) {
     Set-Content $store "{`"version`":7,`"onboardingProgress`":{`"hasSeenWelcome`":true}$more}"
 }
 
-function Until([scriptblock]$test) {
-    foreach ($try in 1..50) {
-        if (& $test) { return $true }
-        Start-Sleep -Milliseconds 200
-    }
-    $false
-}
-
-# What the notification area posts to MyGo's application window for its first
-# icon (WM_APP + 3): the runner has no reliable way to click the icon itself.
-function TrayMessage($p, [int]$mouse) {
-    $app = [Win.Api]::Find($p.Id, 'MyGoApp')
-    [void][Win.Api]::AllowSetForegroundWindow($p.Id)
-    [void][Win.Api]::PostMessage($app, 0x8003, [IntPtr]1, [IntPtr]$mouse)
-}
 function TrayDoubleClick($p) {
-    TrayMessage $p 0x202 # left button up, twice
-    TrayMessage $p 0x202
+    TrayMessage @{ p = $p } 0x202 # left button up, twice
+    TrayMessage @{ p = $p } 0x202
 }
 # The index-th item of the tray menu: show, then quit.
 function TrayMenu($p, [int]$index, [string]$shot) {
-    TrayMessage $p 0x205 # right button up
+    TrayMessage @{ p = $p } 0x205 # right button up
     Start-Sleep -Seconds 1
     if ($shot) { Shot $shot (ScreenRect) }
-    $app = [Win.Api]::Find($p.Id, 'MyGoApp')
+    $app = AppWindow @{ p = $p }
     foreach ($key in @(0x28) * $index + 0x0D) { # down, then enter
-        [void][Win.Api]::PostMessage($app, 0x100, [IntPtr]$key, [IntPtr]::Zero)
+        [void][Env.Win]::PostMessage($app, 0x100, [IntPtr]$key, [IntPtr]::Zero)
         Start-Sleep -Milliseconds 200
     }
 }
@@ -221,19 +108,19 @@ function Quit($p, [string]$run) {
     if ($exited) { Check ($p.ExitCode -eq 0) "$run exit code $($p.ExitCode)" }
 }
 function CheckHidden($p, $hwnd, [string]$what) {
-    $hidden = Until { -not [Win.Api]::IsWindowVisible($hwnd) }
+    $hidden = Until { -not [Env.Win]::IsWindowVisible($hwnd) }
     Check ($hidden -and -not $p.HasExited) "$what hides the window and keeps running"
 }
 function CheckShown($hwnd, [string]$what) {
-    $shown = Until { [Win.Api]::IsWindowVisible($hwnd) -and -not [Win.Api]::IsIconic($hwnd) }
+    $shown = Until { [Env.Win]::IsWindowVisible($hwnd) -and -not [Env.Win]::IsIconic($hwnd) }
     Check $shown "$what shows the window"
 }
 function CheckFront($hwnd, [string]$what) {
-    Check (Until { [Win.Api]::GetForegroundWindow() -eq $hwnd }) "$what brings the window to the front"
+    Check (Until { [Env.Win]::GetForegroundWindow() -eq $hwnd }) "$what brings the window to the front"
 }
 # The names of everything on the taskbar, buttons of windows and tray icons.
 function TaskbarNames {
-    $bar = [Windows.Automation.AutomationElement]::FromHandle([Win.Api]::FindWindow('Shell_TrayWnd', [NullString]::Value))
+    $bar = [Windows.Automation.AutomationElement]::FromHandle([Env.Win]::FindWindow('Shell_TrayWnd', [NullString]::Value))
     $bar.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
         ForEach-Object { $_.Current.Name } | Where-Object { $_ }
 }
@@ -247,7 +134,7 @@ function StartAgain([string]$what) {
     Check ($exited -and $second.ExitCode -eq 0) "$what second instance exits"
     if (-not $exited) { $second.Kill() }
 }
-function StartApp([string]$run, [string[]]$arguments) {
+function Launch([string]$run, [string[]]$arguments) {
     $start = @{
         FilePath               = $exe
         PassThru               = $true
@@ -259,34 +146,18 @@ function StartApp([string]$run, [string[]]$arguments) {
     $null = $p.Handle # or ExitCode stays empty
     $p
 }
-# The window exists whether or not it shows.
-function MainWindow($p) {
-    $null = Until { [Win.Api]::Find($p.Id, 'MyGoWindow') -ne [IntPtr]::Zero }
-    [Win.Api]::Find($p.Id, 'MyGoWindow')
-}
-function StopApp($p, [string]$run) {
-    if (-not $p.HasExited) { $p.Kill() }
-    # A process the shell started has no captured output.
-    $log = Join-Path $Out "$run.stderr.log"
-    if (Test-Path $log) { Get-Content $log | ForEach-Object { Say "     $run stderr: $_" } }
-}
-function Bounds($hwnd) {
-    $r = [Win.Api+RECT]::new()
-    [void][Win.Api]::GetWindowRect($hwnd, [ref]$r)
-    "$($r.Left),$($r.Top) $($r.Right - $r.Left)x$($r.Bottom - $r.Top)"
-}
 
 function LinkLines { @(Select-String -SimpleMatch 'deep link: skill-market-install' $logFile).Count }
 
 function TrayAndLinks {
     Remove-Item $stateFile -ErrorAction SilentlyContinue
-    $p = StartApp 'tray' @('-lang', 'zh-Hant')
+    $p = Launch 'tray' @('-lang', 'zh-Hant')
     try {
-        $hwnd = MainWindow $p
+        $hwnd = MainWindow $p.Id
         CheckShown $hwnd 'tray: start'
         # Above the runner's console, for the caption buttons.
-        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41)
-        [void][Win.Api]::SetForegroundWindow($hwnd)
+        [void][Env.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41)
+        [void][Env.Win]::SetForegroundWindow($hwnd)
         Start-Sleep -Seconds 5
         $command = (Get-Item 'HKCU:\Software\Classes\aghub\shell\open\command' -ErrorAction SilentlyContinue)?.GetValue('')
         Check ($command -eq "`"$exe`" `"%1`"") "aghub:// is registered as $command"
@@ -304,7 +175,7 @@ function TrayAndLinks {
         Start-Sleep -Seconds 1
 
         # As the taskbar and the window menu minimize.
-        [void][Win.Api]::PostMessage($hwnd, 0x112, [IntPtr]0xF020, [IntPtr]::Zero) # SC_MINIMIZE
+        [void][Env.Win]::PostMessage($hwnd, 0x112, [IntPtr]0xF020, [IntPtr]::Zero) # SC_MINIMIZE
         CheckHidden $p $hwnd 'tray: SC_MINIMIZE'
         TrayDoubleClick $p
         CheckShown $hwnd 'tray: a double click after SC_MINIMIZE'
@@ -315,12 +186,12 @@ function TrayAndLinks {
         TrayDoubleClick $p
         CheckShown $hwnd 'tray: a double click on the icon'
 
-        [void][Win.Api]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
+        [void][Env.Win]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
         CheckHidden $p $hwnd 'tray: WM_CLOSE'
         TrayMenu $p 1
         CheckShown $hwnd "tray: the menu's Show"
 
-        [void][Win.Api]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void][Env.Win]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
         CheckHidden $p $hwnd 'tray: WM_CLOSE again'
         Start-Process 'aghub://import?type=skill&source=owner/repo&name=probe-skill'
         CheckShown $hwnd 'tray: an aghub:// link'
@@ -331,7 +202,7 @@ function TrayAndLinks {
         Check $got "the link is in $logFile"
 
         # A link the app cannot use is answered by a toast.
-        [void][Win.Api]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void][Env.Win]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
         CheckHidden $p $hwnd 'tray: WM_CLOSE before a bad link'
         Start-Process 'aghub://import?type=skill'
         CheckShown $hwnd 'tray: a bad aghub:// link'
@@ -345,15 +216,15 @@ function TrayAndLinks {
 
         # Quit from the tray with the window minimized into it, as a user
         # would: the next start must not take the minimized rectangle.
-        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr]::Zero, 120, 40, 1100, 700, 0x14) # keep z order, no activation
+        [void][Env.Win]::SetWindowPos($hwnd, [IntPtr]::Zero, 120, 40, 1100, 700, 0x14) # keep z order, no activation
         Start-Sleep -Seconds 1
-        $before = Bounds $hwnd
+        $before = Describe (WindowRect $hwnd)
         ClickCaption $hwnd 2
         CheckHidden $p $hwnd 'tray: the minimize button before quitting'
         Quit $p 'tray'
         Check (-not (Select-String -Quiet 'did not take the tray icon' (Join-Path $Out 'tray.stderr.log'))) 'the notification area took the icon'
     }
-    finally { StopApp $p 'tray' }
+    finally { StopApp @{ p = $p; run = 'tray' } }
 
     # A link with the app not running: the shell starts the registered command.
     Check (-not (Get-Process aghub -ErrorAction SilentlyContinue)) 'no aghub is running before the cold start'
@@ -365,37 +236,37 @@ function TrayAndLinks {
     if (-not $p) { return }
     $null = $p.Handle
     try {
-        $hwnd = MainWindow $p
+        $hwnd = MainWindow $p.Id
         CheckShown $hwnd 'restore: start'
         Start-Sleep -Seconds 3
-        $after = Bounds $hwnd
+        $after = Describe (WindowRect $hwnd)
         Check ($after -eq $before) "the window comes back at $after, was $before"
         $got = Until { (LinkLines) -gt $linksBefore }
         Check $got "the link that started the app is in $logFile"
 
         # Maximized survives the tray and a restart.
-        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x43) # topmost, where it is
+        [void][Env.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x43) # topmost, where it is
         ClickCaption $hwnd 1
-        Check ([Win.Api]::IsZoomed($hwnd)) 'restore: maximize button maximizes'
+        Check ([Env.Win]::IsZoomed($hwnd)) 'restore: maximize button maximizes'
         ClickCaption $hwnd 0
         CheckHidden $p $hwnd 'restore: closing the maximized window'
         TrayDoubleClick $p
         CheckShown $hwnd 'restore: a double click on the icon'
-        Check ([Win.Api]::IsZoomed($hwnd)) 'the window comes back from the tray maximized'
+        Check ([Env.Win]::IsZoomed($hwnd)) 'the window comes back from the tray maximized'
         Start-Sleep -Seconds 1
         Quit $p 'restore'
     }
-    finally { StopApp $p 'restore' }
+    finally { StopApp @{ p = $p; run = 'restore' } }
 
-    $p = StartApp 'maximized' @()
+    $p = Launch 'maximized' @()
     try {
-        $hwnd = MainWindow $p
+        $hwnd = MainWindow $p.Id
         CheckShown $hwnd 'maximized: start'
         Start-Sleep -Seconds 3
-        Check ([Win.Api]::IsZoomed($hwnd)) 'the next start is maximized again'
+        Check ([Env.Win]::IsZoomed($hwnd)) 'the next start is maximized again'
         Quit $p 'maximized'
     }
-    finally { StopApp $p 'maximized' }
+    finally { StopApp @{ p = $p; run = 'maximized' } }
 }
 
 function StartAtLogin {
@@ -403,16 +274,16 @@ function StartAtLogin {
     if (-not (Test-Path $runKey)) { New-Item $runKey | Out-Null }
     # An upgrade in place: the entry the Tauri build wrote becomes this build's.
     Set-ItemProperty $runKey 'aghub' "$exe --minimized"
-    $p = StartApp 'login-upgrade' @('--minimized')
+    $p = Launch 'login-upgrade' @('--minimized')
     try {
-        $hwnd = MainWindow $p
+        $hwnd = MainWindow $p.Id
         Start-Sleep -Seconds 5
-        Check ($hwnd -ne [IntPtr]::Zero -and -not [Win.Api]::IsWindowVisible($hwnd)) 'login-upgrade starts in the tray'
+        Check ($hwnd -ne [IntPtr]::Zero -and -not [Env.Win]::IsWindowVisible($hwnd)) 'login-upgrade starts in the tray'
         $entries = Get-Item $runKey
         Check ($null -eq $entries.GetValue('aghub') -and $entries.GetValue('aghub-go-dev')) "the Tauri build's Run entry is taken over"
         Quit $p 'login-upgrade'
     }
-    finally { StopApp $p 'login-upgrade' }
+    finally { StopApp @{ p = $p; run = 'login-upgrade' } }
     # The entry of an app installed elsewhere is not this one's.
     Set-ItemProperty $runKey 'aghub' 'C:\elsewhere\aghub.exe --minimized'
     Start-Process $exe -ArgumentList '-autostart', 'off' -Wait
@@ -426,18 +297,18 @@ function StartAtLogin {
     # MyGo's entry, and the one the Tauri build wrote.
     foreach ($arg in '--mygo-opened-at-login', '--minimized') {
         $run = "login$arg"
-        $p = StartApp $run @($arg)
+        $p = Launch $run @($arg)
         try {
-            $hwnd = MainWindow $p
+            $hwnd = MainWindow $p.Id
             Start-Sleep -Seconds 5
-            Check ($hwnd -ne [IntPtr]::Zero -and -not [Win.Api]::IsWindowVisible($hwnd) -and -not $p.HasExited) "$arg starts in the tray"
+            Check ($hwnd -ne [IntPtr]::Zero -and -not [Env.Win]::IsWindowVisible($hwnd) -and -not $p.HasExited) "$arg starts in the tray"
             TrayDoubleClick $p
             CheckShown $hwnd "$arg then a double click"
             Start-Sleep -Seconds 2
             WindowShot "$run-window" $hwnd
             Quit $p $run
         }
-        finally { StopApp $p $run }
+        finally { StopApp @{ p = $p; run = $run } }
     }
     $off = Start-Process $exe -ArgumentList '-autostart', 'off' -PassThru -Wait
     Check ($off.ExitCode -eq 0 -and $null -eq (Get-Item $runKey).GetValue('aghub-go-dev')) '-autostart off removes the Run entry'
@@ -456,28 +327,28 @@ function StartAtLogin {
     if (-not (Test-Path $approved)) { New-Item -Force $approved | Out-Null }
     Set-ItemProperty $runKey 'aghub' "$exe --minimized"
     Set-ItemProperty $approved 'aghub' ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
-    $p = StartApp 'login-disabled' @()
+    $p = Launch 'login-disabled' @()
     try {
-        $null = MainWindow $p
+        $null = MainWindow $p.Id
         Start-Sleep -Seconds 3
         $entries = Get-Item $runKey
         Check ($null -eq $entries.GetValue('aghub') -and $null -eq $entries.GetValue('aghub-go-dev') -and $null -eq (Get-Item $approved).GetValue('aghub')) 'an entry turned off in Task Manager is removed, not turned on'
         Quit $p 'login-disabled'
     }
-    finally { StopApp $p 'login-disabled' }
+    finally { StopApp @{ p = $p; run = 'login-disabled' } }
 }
 
 # The Tauri build's preferences file, with the system in light mode.
 function StoredPreferences {
     SeedStore ',"theme":"dark","language":"zh-TW"'
-    $p = StartApp 'stored-theme' @()
+    $p = Launch 'stored-theme' @()
     try {
-        $hwnd = MainWindow $p
+        $hwnd = MainWindow $p.Id
         CheckShown $hwnd 'stored-theme: start'
-        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41)
+        [void][Env.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41)
         Start-Sleep -Seconds 5
         WindowShot 'stored-theme' $hwnd
-        $name = (SearchField $hwnd)?.Current.Name
+        $name = (FirstField $hwnd)?.Current.Name
         # The first page is the MCP servers.
         Check ($name -eq '搜尋伺服器...') "a stored language wins over an English system: '$name'"
         $image = [Drawing.Bitmap]::new((Join-Path $Out 'stored-theme.png'))
@@ -487,7 +358,7 @@ function StoredPreferences {
         Quit $p 'stored-theme'
     }
     finally {
-        StopApp $p 'stored-theme'
+        StopApp @{ p = $p; run = 'stored-theme' }
         Remove-Item $store
     }
 }
@@ -498,11 +369,11 @@ function EmbeddedServer {
     $p = Start-Process $exe -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $Out 'embedded.stdout.log')
     $null = $p.Handle
     try {
-        $null = MainWindow $p
+        $null = MainWindow $p.Id
         Check (Until { (Get-Content $log -Raw -ErrorAction SilentlyContinue) -match '/api/v1/agents -> 200' }) 'embedded: the exe answers from its own server'
         Quit $p 'embedded'
     }
-    finally { StopApp $p 'embedded' }
+    finally { StopApp @{ p = $p; run = 'embedded' } }
 }
 
 function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [switch]$type, [switch]$maximize, [string]$name = 'aghub.exe') {
@@ -527,19 +398,19 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
         Check ($hwnd -ne 0) "$run window '$($p.MainWindowTitle)' after $([int]$clock.Elapsed.TotalMilliseconds) ms"
         if ($hwnd -eq 0) { return }
         # Above the runner's console, at the top left so that it fits.
-        [void][Win.Api]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41) # topmost, keep the size
-        [void][Win.Api]::SetForegroundWindow($hwnd)
+        [void][Env.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x41) # topmost, keep the size
+        [void][Env.Win]::SetForegroundWindow($hwnd)
         Start-Sleep -Seconds 8
         $p.Refresh()
         Check (-not $p.HasExited -and $p.Responding) "$run alive and responding after 8 s"
         if ($p.HasExited) { return }
-        $got = [Win.Api]::GetDpiForWindow($hwnd)
+        $got = [Env.Win]::GetDpiForWindow($hwnd)
         Check ($got -eq $dpi) "$run window DPI $got, want $dpi"
-        $client = [Win.Api+RECT]::new()
-        [void][Win.Api]::GetClientRect($hwnd, [ref]$client)
+        $client = [Env.RECT]::new()
+        [void][Env.Win]::GetClientRect($hwnd, [ref]$client)
         Say "     $run client $($client.Right)x$($client.Bottom) px, working set $([int]($p.WorkingSet64 / 1MB)) MB"
-        $work = [Win.Api+RECT]::new()
-        [void][Win.Api]::GetWorkArea(0x30, 0, [ref]$work, 0) # SPI_GETWORKAREA
+        $work = [Env.RECT]::new()
+        [void][Env.Win]::GetWorkArea(0x30, 0, [ref]$work, 0) # SPI_GETWORKAREA
         $frame = FrameRect $hwnd
         $size = "$($frame.Right - $frame.Left)x$($frame.Bottom - $frame.Top)"
         $room = "$($work.Right - $work.Left)x$($work.Bottom - $work.Top)"
@@ -547,15 +418,15 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
         # At 150% 800 DIPs do not fit a 1080-row screen.
         if ($dpi -eq 96) { Check ($client.Right -eq 1200 -and $client.Bottom -eq 800) "$run page is 1200x800" }
         WindowShot "$run-window" $hwnd
-        $named = SearchField $hwnd
+        $named = FirstField $hwnd
         if ($named) { Say "     $run search field is named '$($named.Current.Name)'" }
         Shot "$run-screen" (ScreenRect)
         if ($maximize) {
             ClickCaption $hwnd 1
-            Check ([Win.Api]::IsZoomed($hwnd)) "$run maximize button maximizes"
+            Check ([Env.Win]::IsZoomed($hwnd)) "$run maximize button maximizes"
             WindowShot "$run-maximized" $hwnd
             ClickCaption $hwnd 1
-            Check (-not [Win.Api]::IsZoomed($hwnd)) "$run restore button restores"
+            Check (-not [Env.Win]::IsZoomed($hwnd)) "$run restore button restores"
         }
         if ($type) { TypeInSearch $hwnd $run }
         if ($close -eq 'button') { ClickCaption $hwnd 0 } else { [void]$p.CloseMainWindow() }
@@ -569,18 +440,11 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
 }
 
 # The runner's desktop starts at 1024x768, too small for the 1200x800 window.
-$modes = for ($i = 0; ; $i++) {
-    $mode = [Win.Api+DEVMODE]::new()
-    $mode.dmSize = [Runtime.InteropServices.Marshal]::SizeOf($mode)
-    if (-not [Win.Api]::EnumDisplaySettings([NullString]::Value, $i, [ref]$mode)) { break }
-    if ($mode.dmBitsPerPel -eq 32 -and $mode.dmPelsWidth -le 1920) { $mode }
-}
-$best = $modes | Sort-Object { $_.dmPelsWidth * $_.dmPelsHeight } | Select-Object -Last 1
-if ($best) { Say "     set $($best.dmPelsWidth)x$($best.dmPelsHeight): $([Win.Api]::ChangeDisplaySettings([ref]$best, 0))" }
-Start-Sleep -Seconds 3
+if (-not (SetResolution 1920 1080)) { Say 'no 1920x1080 mode' }
 $os = Get-CimInstance Win32_OperatingSystem
 $screen = ScreenRect
-Say "$($os.Caption) $($os.Version); screen $($screen.Right)x$($screen.Bottom); culture $((Get-Culture).Name)"
+$script:Image = "$($os.Caption) $($os.Version)"
+Say "$script:Image; screen $($screen.Right)x$($screen.Bottom); culture $((Get-Culture).Name)"
 Get-CimInstance Win32_VideoController | ForEach-Object { Say "video: $($_.Name)" }
 
 $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
@@ -613,15 +477,13 @@ try {
 
     # SPI_SETLOGICALDPIOVERRIDE, undocumented: steps from the recommended
     # scaling, 2 is 150% here. It applies without signing out.
-    $set = [Win.Api]::SystemParametersInfo(0x9F, 2, [IntPtr]::Zero, 1)
+    $set = SetScale 150
     Say "150% scaling requested: $set"
     if ($set) {
-        Start-Sleep -Seconds 3
         Theme 1
         Run '150-light' @('-lang', 'zh-Hant') 'button' 144 -type -maximize
     }
-    [void][Win.Api]::SystemParametersInfo(0x9F, 0, [IntPtr]::Zero, 1)
-    Start-Sleep -Seconds 3
+    [void](SetScale 100)
     Theme 1
     TrayAndLinks
     StartAtLogin
@@ -631,9 +493,8 @@ try {
 finally {
     Remove-Item 'HKCU:\Software\Classes\aghub' -Recurse -ErrorAction SilentlyContinue
     Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'aghub-go-dev', 'aghub' -ErrorAction SilentlyContinue
-    [void][Win.Api]::SystemParametersInfo(0x9F, 0, [IntPtr]::Zero, 1)
+    [void](SetScale 100)
     Stop-Process -Id $stub.Id -Force
 }
 
-if ($failed.Count) { Say "$($failed.Count) check(s) failed"; exit 1 }
-Say 'all checks passed'
+FinishSuite
