@@ -257,7 +257,7 @@ func runAPICase(t *testing.T, c apiCase) {
 		return out
 	}
 	want := run("o", oracle, "")
-	got := run("g", os.Args[0], version)
+	got := run("g", goBin, version)
 	for i, call := range c.calls {
 		w, g := want[i].answer, got[i].answer
 		if g != w {
@@ -321,7 +321,7 @@ func TestAPIFlags(t *testing.T) {
 		"--bogus", "-p", "--help", "serve", "--version --bogus", "--bogus --version",
 		"--port --version",
 	} {
-		w, g := run(oracle, "", strings.Fields(args)), run(os.Args[0], version, strings.Fields(args))
+		w, g := run(oracle, "", strings.Fields(args)), run(goBin, version, strings.Fields(args))
 		if g != w {
 			t.Errorf("%q: oracle %+v, go %+v", args, w, g)
 		}
@@ -337,7 +337,7 @@ func TestAPIShutdownAndBind(t *testing.T) {
 	oracle, version := apiOracle(t)
 	s := apiSandbox(t, tempBase(t), "s")
 	var codes []int
-	for _, side := range [][2]string{{oracle, ""}, {os.Args[0], version}} {
+	for _, side := range [][2]string{{oracle, ""}, {goBin, version}} {
 		url, cmd := startAPI(t, s, side[0], side[1])
 		// Rocket prints the port before it listens for signals.
 		ask(t, s, url, get("/agents/disabled"))

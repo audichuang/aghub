@@ -135,6 +135,22 @@ func apiCases() []apiCase {
 			send("DELETE /agents/claude/mcps/web?confirm", ""),
 			send("DELETE /agents/claude/mcps/files?scope=all", ""),
 		}},
+		{name: "mcp fields a change would lose", seed: seededFiles(map[string]string{
+			".claude.json":     `{"mcpServers":{"n":{"command":"c","x-own":1},"h":{"type":"sse","url":"http://x","headers":{"a":"1"}}}}`,
+			".cursor/mcp.json": `{"mcpServers":{"n":{"command":"c"}}}`,
+		}), calls: []apiCall{
+			send("PUT /agents/claude/mcps/n", `{"name":"m"}`),
+			send("PUT /agents/claude/mcps/h", `{"transport":{"type":"sse","url":"http://y"}}`),
+			send("PUT /agents/cursor/mcps/n", `{"timeout":5}`),
+			send("POST /mcps/batch", `{"agents":["claude","cursor"],"mcp":{"name":"t","timeout":5,"transport":{"type":"stdio","command":"x"}}}`),
+		}},
+		// Windows drops a trailing space from a name.
+		{name: "a project root ending in a space", unixOnly: true, seed: seededFiles(map[string]string{
+			"spaced /.mcp.json": `{"mcpServers":{"n":{"command":"c"}}}`,
+			"spaced/.mcp.json":  `{"mcpServers":{"n":{"command":"other"}}}`,
+		}), calls: []apiCall{
+			send("DELETE /agents/claude/mcps/n?scope=project&project_root={HOME}/spaced%20&confirm=true&agents=copilot,roocode,kilocode", ""),
+		}},
 		{name: "shared project file", seed: agents, calls: []apiCall{
 			send("DELETE /agents/claude/mcps/local?scope=project&project_root={PROJ}&confirm=true", ""),
 			send("DELETE /agents/claude/mcps/local?scope=project&project_root={PROJ}&confirm=true&agents=claude,nobody", ""),
