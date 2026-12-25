@@ -44,8 +44,15 @@ reach a selected skill refuses the fetch. `source sync <source> --archive <file.
 ZIP downloaded in a browser with no network at all; it cannot see rules left out of the ZIP, and
 says so.
 
-Verified against the real services: github.com (public and private), gitlab.com (public),
-codeberg.org and gitea.com. Other hosts get an error naming the manual import.
+The default branch's name, which the lock records, is what the server states (GitHub's
+`commits.atom` feed, the GitLab and Gitea APIs); when it states none, the lock holds no ref and
+later runs follow HEAD. A ref GitHub serves only because the branch was renamed counts as missing.
+
+Run against the real services: github.com with public repositories (install, check, diff). For
+gitlab.com, codeberg.org and gitea.com only the download, its commit and the default branch;
+installing from them is untested, and so is Gitea's or Forgejo's behaviour elsewhere. For private
+repositories only `curl` showed that GitHub's ZIP address accepts a token; aghub has not been run
+against one. Other hosts get an error naming the manual import.
 
 Proxy: the environment, else Windows' Internet Settings or `scutil --proxy`. PAC scripts and NTLM
 are not supported and `doctor --network` says when they are in the way. Its `--json` is

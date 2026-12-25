@@ -275,6 +275,39 @@ func TestBlockedNetworks(t *testing.T) {
 		}
 	})
 
+	// The default branch is v3, and master.zip still serves it: the lock must name
+	// v3, as git does, or it could never be updated once git works again.
+	t.Run("renamed default branch", func(t *testing.T) {
+		g.commit("renamed", skillFiles("v1"))
+		for _, args := range [][]string{{"branch", "-m", "main", "v3"}, {"symbolic-ref", "HEAD", "refs/heads/v3"}} {
+			if _, err := g.git("renamed", args...); err != nil {
+				t.Fatal(args, err)
+			}
+		}
+		const sync = "source sync o/renamed -g --install-missing --yes --json"
+		s := g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "works"})
+		succeed(s, sync)
+		want := installedTree(s)
+		s.wipe()
+		if !strings.Contains(want, `"ref": "v3"`) {
+			t.Fatal("git recorded no v3:\n", want)
+		}
+		s = g.sandbox(t, base, "o", network{policy: policy{block: apiBlocked}, git: "fails"})
+		defer s.wipe()
+		succeed(s, sync)
+		if got := installedTree(s); got != want {
+			t.Errorf("install differs from git's\n--- git\n%s\n--- here\n%s", want, got)
+		}
+		// The old name is a missing ref to git, so it is one here too.
+		other := g.sandbox(t, base, "g", network{git: "fails", policy: policy{block: apiBlocked}})
+		defer other.wipe()
+		r := other.exec(goBin, line(sync+" --ref master")...)
+		if r.code != 1 || strings.Contains(installedTree(other), "alpha") {
+			t.Errorf("exit %d:\n%s", r.code, installedTree(other))
+		}
+		expect(t, r, "--ref master", "no branch or tag named 'master'")
+	})
+
 	// A ZIP that would differ from git's files is refused, not installed.
 	t.Run("export rules on a skill", func(t *testing.T) {
 		files := skillFiles("v1")

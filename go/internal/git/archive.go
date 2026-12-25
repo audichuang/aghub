@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -369,6 +371,9 @@ func (a *Archive) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot, er
 			return none, err
 		}
 		defer res.Body.Close()
+		if err := askedRef(res, w, source.Ref); err != nil {
+			return none, err
+		}
 		if repo, err = a.download(res, w, auth); err != nil {
 			return none, err
 		}
@@ -408,6 +413,9 @@ func (a *Archive) AdvertiseTip(source SourceRef, auth *Credentials) (string, err
 		return "", err
 	}
 	defer res.Body.Close()
+	if err := askedRef(res, w, source.Ref); err != nil {
+		return "", err
+	}
 	switch {
 	case res.StatusCode >= 300 && res.StatusCode < 400 && res.StatusCode != http.StatusNotModified:
 		if to, err := res.Location(); err == nil && lastSHA(to) != "" {
@@ -428,9 +436,48 @@ func (a *Archive) AdvertiseTip(source SourceRef, auth *Credentials) (string, err
 	return a.add(address, repo).commit, nil
 }
 
-// DefaultBranch names the default branch only when "main" or "master" serves the
-// very ZIP HEAD does; no web address says it outright. A local ZIP says it in
-// its folder name, as "Download ZIP" names it.
+// branchURL is where the server states its default branch.
+func (w webRepo) branchURL() string {
+	if w.kind == "github" {
+		return w.base + "/commits.atom" // open where api.github.com is blocked
+	}
+	p := strings.Split(w.base, "/") // "https:", "", host, path...
+	if w.kind == "gitlab" {
+		return "https://gitlab.com/api/v4/projects/" + url.PathEscape(percentDecode(strings.Join(p[3:], "/")))
+	}
+	n := len(p)
+	return strings.Join(p[:n-2], "/") + "/api/v1/repos/" + p[n-2] + "/" + p[n-1]
+}
+
+// atomBranch reads the branch from the feed's own address,
+// https://github.com/<owner>/<repo>/commits/<branch>.atom.
+func atomBranch(body io.Reader) string {
+	var feed struct {
+		Links []struct {
+			Rel  string `xml:"rel,attr"`
+			Href string `xml:"href,attr"`
+		} `xml:"link"`
+	}
+	// The link precedes the entries, so a cut-off feed still has it.
+	_ = xml.NewDecoder(body).Decode(&feed)
+	for _, l := range feed.Links {
+		u, err := url.Parse(l.Href)
+		if err != nil || l.Rel != "self" {
+			continue
+		}
+		if parts := strings.SplitN(u.Path, "/", 5); len(parts) == 5 && parts[3] == "commits" {
+			if branch, ok := strings.CutSuffix(parts[4], ".atom"); ok {
+				return branch
+			}
+		}
+	}
+	return ""
+}
+
+// DefaultBranch is the name the server states, "" when it says none. Comparing
+// ZIPs cannot tell: GitHub serves a renamed branch under its old name, and any
+// branch may sit on the default one's commit. A local ZIP says it in its folder
+// name, as "Download ZIP" names it.
 func (a *Archive) DefaultBranch(source SourceRef, auth *Credentials) (string, error) {
 	if a.file != "" {
 		if suffix := ZipSuffix(a.file, source.URL); suffix == "main" || suffix == "master" {
@@ -442,31 +489,46 @@ func (a *Archive) DefaultBranch(source SourceRef, auth *Credentials) (string, er
 	if err != nil {
 		return "", err
 	}
-	identity := func(ref *string) string {
-		address, err := w.zipURL(ref)
-		if err != nil {
-			return ""
-		}
-		res, err := webDo(http.MethodHead, address, auth, "", false)
-		if err != nil {
-			return ""
-		}
-		res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			return ""
-		}
-		if commit := headerCommit(res.Header); commit != "" {
-			return commit
-		}
-		return strings.TrimPrefix(res.Header.Get("Etag"), "W/")
+	res, err := webDo(http.MethodGet, w.branchURL(), auth, "", false)
+	if err != nil {
+		return "", err
 	}
-	head := identity(nil)
-	for _, name := range []string{"main", "master"} {
-		if head != "" && identity(&name) == head {
-			return name, nil
-		}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", nil
 	}
-	return "", nil
+	body := io.LimitReader(res.Body, 4<<20)
+	var name string
+	if w.kind == "github" {
+		name = atomBranch(body)
+	} else {
+		var repo struct {
+			Branch string `json:"default_branch"`
+		}
+		_ = json.NewDecoder(body).Decode(&repo) // a sign-in page names none
+		name = repo.Branch
+	}
+	if checkRefName(name) != nil {
+		return "", nil
+	}
+	return name, nil
+}
+
+// askedRef refuses a ref GitHub answered with another one: it serves a renamed
+// branch under its old name, where git says there is no such ref.
+func askedRef(res *http.Response, w webRepo, ref *string) error {
+	parts := strings.Split(strings.Trim(res.Request.URL.Path, "/"), "/") // codeload: o/r/zip/...
+	if w.kind != "github" || ref == nil || *ref == "HEAD" || len(parts) < 4 || parts[2] != "zip" {
+		return nil
+	}
+	switch got := strings.Join(parts[3:], "/"); {
+	case got == *ref, got == "refs/"+*ref, got == "refs/heads/"+*ref, got == "refs/tags/"+*ref:
+		return nil
+	case isSHA(got) && strings.HasPrefix(got, strings.ToLower(*ref)):
+		return nil
+	default:
+		return archiveErr("no branch or tag named '%s': GitHub answers it with '%s' (a renamed branch)", *ref, got)
+	}
 }
 
 // ListBranches is not something a ZIP can answer.

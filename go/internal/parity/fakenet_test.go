@@ -78,6 +78,9 @@ type fakeGithub struct {
 	tunnels []string // hosts asked for
 }
 
+// renamedBranches are old names github.com still serves archives under.
+var renamedBranches = map[string]map[string]string{"renamed": {"master": "v3"}}
+
 func (g *fakeGithub) set(p policy) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -173,10 +176,22 @@ func (g *fakeGithub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://raw.githubusercontent.com/o/"+parts[1]+"/"+strings.Join(parts[3:], "/"), http.StatusFound)
 			return
 		}
+		if len(parts) == 3 && parts[2] == "commits.atom" {
+			out, err := g.git(parts[1], "symbolic-ref", "--short", "HEAD")
+			if err != nil {
+				break
+			}
+			fmt.Fprintf(w, `<feed xmlns="http://www.w3.org/2005/Atom"><link type="application/atom+xml" rel="self" `+
+				`href="https://github.com/o/%s/commits/%s.atom"/><entry><link rel="self" href="x"/></entry></feed>`,
+				parts[1], strings.TrimSpace(string(out)))
+			return
+		}
 		if len(parts) >= 4 && parts[2] == "archive" {
 			repo, ref := parts[1], strings.TrimSuffix(strings.Join(parts[3:], "/"), ".zip")
 			to := ""
-			if _, ok := g.rev(repo, "refs/heads/"+ref); ok {
+			if name := renamedBranches[repo][ref]; name != "" {
+				to = name // as github.com does: no "refs/heads/"
+			} else if _, ok := g.rev(repo, "refs/heads/"+ref); ok {
 				to = "refs/heads/" + ref
 			} else if _, ok := g.rev(repo, "refs/tags/"+ref); ok {
 				to = "refs/tags/" + ref
