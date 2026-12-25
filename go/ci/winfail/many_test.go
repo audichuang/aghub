@@ -8,16 +8,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/format"
+	"github.com/audichuang/aghub/go/internal/jsonc"
 	"github.com/audichuang/aghub/go/internal/model"
 )
 
@@ -30,13 +38,25 @@ type race struct {
 	name  string
 	setup func(w *world)
 	line  func(i int) string
-	// done reports whether write i is in the state.
-	done func(w *world, i int) bool
-	// intact says what is wrong with the file after a run, if anything.
-	intact func(w *world) error
-	// shared names why both builds get this wrong: it is then counted per mix
-	// and reported, not failed.
+	// done reports whether write i is in the state. Nil when every process runs
+	// the same command, which wrong then judges as a whole.
+	done  func(w *world, i int) bool
+	wrong func(w *world, results []racer) []problem
+	// shared names why both builds get this wrong: a problem is then matched
+	// with Rust's by its kind alone, not by its words.
 	shared string
+}
+
+// problem is one thing wrong after a round. What the Rust build shows by itself
+// under the same key is shared; anything else fails.
+type problem struct{ key, detail string }
+
+var varying = regexp.MustCompile(`\b(seed|body|changed|sk-)\d\d|\b[nk]\d\d\b|\bp[a-x]\b|\.tmp\w+|\d+`)
+
+// signature is an error without what differs from one racer to the next.
+func signature(res result) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(res.stderr+res.stdout), "\n")
+	return fmt.Sprintf("exit %d %s", res.code, varying.ReplaceAllString(first, "#"))
 }
 
 // latin is the name of racer i's provider, which takes letters only.
@@ -74,21 +94,78 @@ func has(w *world, path, part string) bool {
 	return err == nil && strings.Contains(string(text), part)
 }
 
-// providers are the latin names in the database.
-func providers(w *world) []string {
+type provider struct {
+	ID          string `json:"id"`
+	LatinName   string `json:"latin_name"`
+	DisplayName string `json:"display_name"`
+}
+
+func providers(w *world) []provider {
 	out, err := w.command(context.Background(), goBin, "inference list --json").Output()
 	check(err)
-	var list []struct {
-		ID        string `json:"id"`
-		LatinName string `json:"latin_name"`
-	}
+	var list []provider
 	check(json.Unmarshal(out, &list))
-	var names []string
-	for _, p := range list {
-		names = append(names, p.LatinName+"="+p.ID)
-	}
-	return names
+	return list
 }
+
+// addProviders makes one provider per racer and returns their ids in order.
+func addProviders(w *world) []string {
+	for i := range racers {
+		if r := w.run(oracleBin, "inference add --latin-name "+latin(i)+" --display-name p --format anthropic --api-base-url https://x.example --api-key sk"); r.code != 0 {
+			w.t.Fatal(r)
+		}
+	}
+	ids := make([]string, racers)
+	for _, p := range providers(w) {
+		ids[p.LatinName[1]-'a'] = p.ID
+	}
+	return ids
+}
+
+// unparsable lists the JSON, JSONC and TOML files of the world that no longer
+// parse.
+func (w *world) unparsable() []string {
+	var out []string
+	for name, is := range w.snapshot() {
+		if !strings.HasPrefix(is, "file ") {
+			continue
+		}
+		var parse func(string) error
+		switch {
+		case strings.HasSuffix(name, "/opencode.json"), strings.HasSuffix(name, ".jsonc"):
+			parse = func(s string) error { _, err := jsonc.Parse(s); return err }
+		case strings.HasSuffix(name, ".json"):
+			parse = func(s string) error { return json.Unmarshal([]byte(s), new(any)) }
+		case strings.HasSuffix(name, ".toml"):
+			parse = func(s string) error { _, err := format.DecodeTOML(s); return err }
+		default:
+			continue
+		}
+		text, err := os.ReadFile(w.real(name))
+		if err == nil {
+			err = parse(string(text))
+		}
+		if err != nil {
+			out = append(out, fmt.Sprintf("%s: %v", name, err))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func subAgents(w *world) {
+	for i := range racers {
+		w.write(fmt.Sprintf("~/.claude/agents/n%02d.md", i), strings.ReplaceAll(subAgentMD, "existing", fmt.Sprintf("n%02d", i)))
+	}
+}
+
+func agentsFileParses(w *world, keep func(enabled []string) bool) bool {
+	var file struct{ Enabled []string }
+	text, err := os.ReadFile(w.path("$D/agents.json"))
+	return err == nil && json.Unmarshal(text, &file) == nil && keep(file.Enabled)
+}
+
+const unlockedAgents = "neither build locks agents.json or names its temp file apart: lost updates, failed renames, a corrupted file"
 
 func sources(w *world, prep bool) {
 	w.write("~/.claude.json", claudeJSON)
@@ -168,22 +245,39 @@ var races = []race{
 		},
 	},
 	{
+		name:  "sub-agent update",
+		setup: subAgents,
+		line:  func(i int) string { return fmt.Sprintf("update sub-agents n%02d -d changed%02d", i, i) },
+		done: func(w *world, i int) bool {
+			return has(w, fmt.Sprintf("~/.claude/agents/n%02d.md", i), fmt.Sprintf("changed%02d", i))
+		},
+	},
+	{
+		name:  "sub-agent delete",
+		setup: subAgents,
+		line:  func(i int) string { return fmt.Sprintf("delete sub-agents n%02d --yes", i) },
+		done: func(w *world, i int) bool {
+			_, err := os.Stat(w.path(fmt.Sprintf("~/.claude/agents/n%02d.md", i)))
+			return errors.Is(err, fs.ErrNotExist)
+		},
+	},
+	{
 		name:  "agents disable",
 		setup: func(w *world) {},
 		line:  func(i int) string { return "agents disable " + allAgents(i) },
 		done: func(w *world, i int) bool {
-			var file struct{ Enabled []string }
-			text, err := os.ReadFile(w.path("$D/agents.json"))
-			return err == nil && json.Unmarshal(text, &file) == nil && !slices.Contains(file.Enabled, allAgents(i))
+			return agentsFileParses(w, func(enabled []string) bool { return !slices.Contains(enabled, allAgents(i)) })
 		},
-		intact: func(w *world) error {
-			text, err := os.ReadFile(w.path("$D/agents.json"))
-			if err != nil {
-				return err
-			}
-			return json.Unmarshal(text, &struct{ Enabled []string }{})
+		shared: unlockedAgents,
+	},
+	{
+		name:  "agents enable",
+		setup: func(w *world) { w.write("$D/agents.json", `{"enabled":[]}`) },
+		line:  func(i int) string { return "agents enable " + allAgents(i) },
+		done: func(w *world, i int) bool {
+			return agentsFileParses(w, func(enabled []string) bool { return slices.Contains(enabled, allAgents(i)) })
 		},
-		shared: "neither build locks agents.json or names its temp file apart: lost updates, failed renames, a corrupted file",
+		shared: unlockedAgents,
 	},
 	{
 		name:  "inference add",
@@ -192,181 +286,340 @@ var races = []race{
 			return fmt.Sprintf("inference add --latin-name %s --display-name %s --format anthropic --api-base-url https://x.example --api-key sk-%02d", latin(i), latin(i), i)
 		},
 		done: func(w *world, i int) bool {
-			return slices.ContainsFunc(providers(w), func(p string) bool { return strings.HasPrefix(p, latin(i)+"=") })
+			return slices.ContainsFunc(providers(w), func(p provider) bool { return p.LatinName == latin(i) })
 		},
 	},
 }
 
-type racer struct {
-	res result
-	bin string
+// byID are the distinct writes whose command lines need the ids the setup made.
+func byID() []race {
+	var ids []string
+	setup := func(w *world) { ids = addProviders(w) }
+	return []race{{
+		name:  "inference update",
+		setup: setup,
+		line:  func(i int) string { return fmt.Sprintf("inference update %s --display-name changed%02d", ids[i], i) },
+		done: func(w *world, i int) bool {
+			return slices.ContainsFunc(providers(w), func(p provider) bool { return p.ID == ids[i] && p.DisplayName == fmt.Sprintf("changed%02d", i) })
+		},
+	}, {
+		name:  "inference delete",
+		setup: setup,
+		line:  func(i int) string { return "inference delete --yes " + ids[i] },
+		done: func(w *world, i int) bool {
+			return !slices.ContainsFunc(providers(w), func(p provider) bool { return p.ID == ids[i] })
+		},
+	}}
 }
 
-// run starts every process at once.
-func (w *world) race(bins []string, line func(int) string) []racer {
+// sameLine is every process running one command of the table: the state must be
+// that of one clean run, and a process may refuse as a second run does.
+func sameLine(t *testing.T, r *report, c command) (race, bool) {
+	ref := clean(t, r, c)
+	if !ref.ported {
+		return race{}, false
+	}
+	var second []result
+	for _, bin := range []string{oracleBin, goBin} {
+		w := newWorld(t)
+		w.setup(c)
+		w.run(bin, c.args)
+		second = append(second, w.run(bin, c.args))
+		w.close()
+	}
+	var before tree
+	var args string
+	return race{
+		name:  "same command: " + c.name,
+		setup: func(w *world) { w.setup(c); args, before = c.args, w.snapshot() },
+		line:  func(int) string { return args },
+		wrong: func(w *world, results []racer) []problem {
+			var out []problem
+			v := judge(before, ref.after, w.snapshot())
+			for _, torn := range v.torn {
+				out = append(out, problem{"torn " + varying.ReplaceAllString(headline(torn), "#"), torn})
+			}
+			if !v.new && len(v.torn) == 0 {
+				out = append(out, problem{"the write is not there", fmt.Sprint("old state ", v.old)})
+			}
+			for _, res := range results {
+				if res.res.code != 0 && !slices.ContainsFunc(second, func(s result) bool { return signature(s) == signature(res.res) }) && !partial(res.res) {
+					out = append(out, problem{"failed " + signature(res.res), res.bin + ": " + res.res.String()})
+				}
+			}
+			return out
+		},
+	}, true
+}
+
+type racer struct {
+	res        result
+	line       int
+	bin        string
+	start, end time.Time
+}
+
+var resumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResumeProcess")
+
+func lockFiles(w *world) []string {
+	var out []string
+	for _, root := range append(profilePaths(), w.root) {
+		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.Name() == ".aghub-mutation.lock" {
+				out = append(out, path)
+			}
+			return nil
+		})
+	}
+	return out
+}
+
+// locks are the mutation lock files the Rust build takes for one of the race's
+// commands.
+func locks(t *testing.T, rc race) []string {
+	w := raceWorld(t, rc)
+	defer w.close()
+	for _, path := range lockFiles(w) {
+		check(os.Remove(path))
+	}
+	w.run(oracleBin, rc.line(0))
+	return lockFiles(w)
+}
+
+func raceWorld(t *testing.T, rc race) *world {
+	w := newWorld(t)
+	if strings.HasPrefix(rc.name, "mcp") || strings.HasPrefix(rc.name, "sub-agent") {
+		w.sidestep()
+	}
+	rc.setup(w)
+	return w
+}
+
+// overlap is what shows that the processes of a round really ran together.
+type overlap struct {
+	// queued were still running when the lock all of them need was released.
+	queued int
+	// running were still running when the first one ended.
+	running int
+}
+
+// race creates every process suspended and resumes them together. With lock
+// files, they are held until all processes had time to reach them.
+func (w *world) race(bins []string, line func(int) string, lockPaths []string) ([]racer, overlap) {
+	for _, path := range lockPaths {
+		check(os.MkdirAll(filepath.Dir(path), 0o755))
+		byteLock(0)(w, path)
+	}
 	out := make([]racer, racers)
-	var ready, done sync.WaitGroup
-	gate := make(chan struct{})
+	cmds := make([]*exec.Cmd, racers)
+	buffers := make([][2]bytes.Buffer, racers)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
 	for i := range racers {
-		ready.Add(1)
+		out[i].line, out[i].bin = i, bins[i%len(bins)]
+		cmds[i] = w.command(ctx, out[i].bin, line(i))
+		cmds[i].Stdout, cmds[i].Stderr = &buffers[i][0], &buffers[i][1]
+		cmds[i].SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
+		check(cmds[i].Start())
+	}
+	for _, cmd := range cmds {
+		h, err := windows.OpenProcess(windows.PROCESS_SUSPEND_RESUME, false, uint32(cmd.Process.Pid))
+		check(err)
+		status, _, _ := resumeProcess.Call(uintptr(h))
+		windows.CloseHandle(h)
+		if status != 0 {
+			panic(fmt.Sprintf("NtResumeProcess: %#x", status))
+		}
+	}
+	var ended atomic.Int32
+	var done sync.WaitGroup
+	for i := range racers {
+		out[i].start = time.Now()
 		done.Add(1)
-		bin := bins[i%len(bins)]
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		cmd := w.command(ctx, bin, line(i))
 		go func() {
 			defer done.Done()
-			defer cancel()
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			ready.Done()
-			<-gate
-			err := cmd.Run()
+			err := cmds[i].Wait()
+			out[i].end = time.Now()
+			ended.Add(1)
 			var exit *exec.ExitError
 			if ctx.Err() != nil || err != nil && !errors.As(err, &exit) {
 				w.t.Errorf("%s: %v %v", line(i), err, ctx.Err())
 				return
 			}
-			out[i] = racer{result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}, bin}
+			out[i].res = result{cmds[i].ProcessState.ExitCode(), normalize(buffers[i][0].String()), normalize(buffers[i][1].String())}
 		}()
 	}
-	ready.Wait()
-	close(gate)
+	var seen overlap
+	if len(lockPaths) > 0 {
+		time.Sleep(1500 * time.Millisecond)
+		seen.queued = racers - int(ended.Load())
+		w.release()
+	}
 	done.Wait()
-	return out
+	first := slices.MinFunc(out, func(a, b racer) int { return a.end.Compare(b.end) }).end
+	for _, res := range out {
+		if res.end.After(first) {
+			seen.running++
+		}
+	}
+	// The one that ended first was running too.
+	seen.running++
+	return out, seen
 }
 
-const rounds = 5
+const busy = "timed out waiting for the skill mutation lock"
 
-// TestConcurrent: many processes of both builds on one home.
-func TestConcurrent(t *testing.T) {
-	r := newReport(t, fmt.Sprintf("%d processes at once, %d rounds each", racers, rounds))
-	mixes := []struct {
+// round runs one race once and lists what is wrong.
+func (w *world) round(rc race, bins []string, lockPaths []string) (out []problem, seen overlap, gaveUp int) {
+	results, seen := w.race(bins, rc.line, lockPaths)
+	if len(lockPaths) > 0 && seen.queued < racers {
+		// A command may refuse before it reaches the lock.
+		i := slices.IndexFunc(results, func(res racer) bool { return res.end.Before(results[0].start.Add(1500 * time.Millisecond)) })
+		detail := fmt.Sprint(racers-seen.queued, " ended while the lock was held")
+		if i >= 0 {
+			detail += ", e.g. " + results[i].bin + " " + results[i].res.String()
+		}
+		out = append(out, problem{"did not wait for the lock", detail})
+	}
+	if len(lockPaths) == 0 && seen.running < 2 {
+		out = append(out, problem{"the processes did not overlap", "nothing was tested"})
+	}
+	// Gave up in the queue, which says so and is no lost update.
+	results = slices.DeleteFunc(results, func(res racer) bool {
+		if res.res.code == 0 || !strings.Contains(res.res.stderr, busy) {
+			return false
+		}
+		gaveUp++
+		return true
+	})
+	for _, bad := range w.unparsable() {
+		out = append(out, problem{"corrupted " + varying.ReplaceAllString(strings.SplitN(bad, ": ", 2)[0], "#"), bad})
+	}
+	v := judge(tree{}, tree{}, w.snapshot())
+	scratch := v.leftovers
+	for _, p := range v.torn {
+		name, _, _ := strings.Cut(p, " appeared")
+		if temporary.MatchString(name[strings.LastIndex(name, "/")+1:]) {
+			scratch = append(scratch, name)
+		}
+	}
+	for _, name := range scratch {
+		out = append(out, problem{"scratch file left " + varying.ReplaceAllString(name, "#"), name})
+	}
+	if rc.wrong != nil {
+		return append(out, rc.wrong(w, results)...), seen, gaveUp
+	}
+	for _, res := range results {
+		i := res.line
+		done := rc.done(w, i)
+		switch {
+		case res.res.code == 0 && !done:
+			out = append(out, problem{"lost update", rc.line(i) + " by " + w.name(res.bin)})
+		case res.res.code != 0:
+			out = append(out, problem{"failed " + signature(res.res), fmt.Sprintf("%s by %s: %s", rc.line(i), res.bin, res.res)})
+			if done {
+				out = append(out, problem{"failed but wrote", rc.line(i)})
+			}
+		}
+	}
+	return out, seen, gaveUp
+}
+
+// kind drops the words of a problem, for races both builds are known to lose.
+func kind(key string) string {
+	word, _, _ := strings.Cut(key, " ")
+	return word
+}
+
+func concurrent(t *testing.T, r *report, rc race, rounds int) {
+	t.Helper()
+	lockPaths := locks(t, rc)
+	// What the Rust build alone gets wrong is a defect both share, so it runs
+	// first.
+	rust := map[string]bool{}
+	for _, mix := range []struct {
 		name string
 		bins []string
-	}{{"go+rust", []string{goBin, oracleBin}}, {"go", []string{goBin}}, {"rust", []string{oracleBin}}}
-	// Inference delete needs the ids, so its lines are built per world.
-	var ids []string
-	all := append(slices.Clone(races), race{
-		name: "inference delete",
-		setup: func(w *world) {
-			for i := range racers {
-				if r := w.run(oracleBin, "inference add --latin-name "+latin(i)+" --display-name p --format anthropic --api-base-url https://x.example --api-key sk"); r.code != 0 {
-					w.t.Fatal(r)
+	}{{"rust", []string{oracleBin}}, {"go", []string{goBin}}, {"go+rust", []string{goBin, oracleBin}}} {
+		least := overlap{racers, racers}
+		var timedOut int
+		for n := range rounds {
+			w := raceWorld(t, rc)
+			problems, seen, gaveUp := w.round(rc, mix.bins, lockPaths)
+			w.close()
+			r.cases++
+			where := fmt.Sprintf("%s | %s | round %d", rc.name, mix.name, n)
+			least = overlap{min(least.queued, seen.queued), min(least.running, seen.running)}
+			timedOut += gaveUp
+			count := map[string]int{}
+			for _, p := range problems {
+				key := p.key
+				if rc.shared != "" {
+					key = kind(key)
+				}
+				if count[key]++; count[key] > 1 {
+					continue
+				}
+				switch {
+				case mix.name == "rust":
+					rust[key] = true
+					r.note("Rust alone: "+rc.name+": "+key, where)
+					r.example("rust "+rc.name+key, "%s", p.detail)
+				case rust[key]:
+					r.note("shared with Rust, which alone shows it too: "+rc.name+": "+key, where)
+					r.example(mix.name+" "+rc.name+key, "%s", p.detail)
+				// Rust's rename gives up on a config another process is reading.
+				case strings.HasPrefix(key, "failed ") && strings.Contains(p.detail, " by "+oracleBin+":") && strings.Contains(p.detail, "Access is denied"):
+					r.note("Rust's rename refuses a config file another process is reading: "+rc.name, where)
+				// Skills are listed before the lock, as in Rust.
+				case strings.HasPrefix(rc.name, "skill add") && strings.Contains(p.detail, `skills\k`) && strings.Contains(p.detail, "(os error 32)"):
+					r.note("an add failed reading a link another process was creating, before it took the lock: "+rc.name, where)
+				default:
+					r.fail(where, "%s: %s", p.key, p.detail)
 				}
 			}
-			ids = make([]string, racers)
-			for _, p := range providers(w) {
-				name, id, _ := strings.Cut(p, "=")
-				ids[name[1]-'a'] = id
-			}
-		},
-		line: func(i int) string { return "inference delete --yes " + ids[i] },
-		done: func(w *world, i int) bool {
-			return !slices.ContainsFunc(providers(w), func(p string) bool { return strings.HasSuffix(p, "="+ids[i]) })
-		},
-	})
-	for _, rc := range all {
+		}
+		row := fmt.Sprintf("| %s | %s | %d | %s | %d |", rc.name, mix.name, rounds, together(lockPaths, least), timedOut)
+		t.Log(row)
+		r.extraSummaries = append(r.extraSummaries, row)
+	}
+}
+
+func together(lockPaths []string, least overlap) string {
+	if len(lockPaths) > 0 {
+		return fmt.Sprintf("%d/%d queued at %d lock file(s)", least.queued, racers, len(lockPaths))
+	}
+	return fmt.Sprintf("no lock; %d/%d running when the first ended", least.running, racers)
+}
+
+func overlapReport(t *testing.T, name string) *report {
+	r := newReport(t, name)
+	r.extraSummaries = []string{"", "| race | builds | rounds | fewest at once | gave up on the lock |", "|---|---|---|---|---|"}
+	return r
+}
+
+// TestConcurrent: distinct writes by many processes of both builds on one home,
+// so that a lost one shows.
+func TestConcurrent(t *testing.T) {
+	r := overlapReport(t, fmt.Sprintf("%d processes at once, distinct writes", racers))
+	for _, rc := range append(slices.Clone(races), byID()...) {
 		t.Run(rc.name, func(t *testing.T) {
 			r.t = t
-			// What the Rust build alone gets wrong is a defect both share.
-			var rustLost, rustFailed bool
-			for _, mix := range slices.Backward(mixes) {
-				for round := range rounds {
-					w := newWorld(t)
-					if strings.HasPrefix(rc.name, "mcp") || strings.HasPrefix(rc.name, "sub-agent") {
-						w.sidestep()
-					}
-					rc.setup(w)
-					results := w.race(mix.bins, rc.line)
-					r.cases++
-					where := fmt.Sprintf("%s | %s | round %d", rc.name, mix.name, round)
-					var lost, failed []string
-					for i, res := range results {
-						done := rc.done(w, i)
-						switch {
-						case res.res.code == 0 && !done:
-							lost = append(lost, rc.line(i)+" by "+w.name(res.bin))
-						case res.res.code != 0:
-							failed = append(failed, fmt.Sprintf("%s by %s: %s", rc.line(i), res.bin, res.res))
-							if done {
-								lost = append(lost, rc.line(i)+" failed but wrote")
-							}
-						}
-					}
-					v := judge(tree{}, tree{}, w.snapshot())
-					var scratch []string
-					for _, p := range v.torn {
-						name, _, _ := strings.Cut(p, " appeared")
-						if temporary.MatchString(name[strings.LastIndex(name, "/")+1:]) {
-							scratch = append(scratch, name)
-						}
-					}
-					scratch = append(scratch, v.leftovers...)
-					var broken error
-					if rc.intact != nil {
-						broken = rc.intact(w)
-					}
-					w.close()
-					if rc.shared != "" {
-						if len(lost)+len(failed)+len(scratch) > 0 || broken != nil {
-							r.note(fmt.Sprintf("shared with Rust (%s): %s, %s: %d lost, %d failed, %d scratch, corrupted %t",
-								rc.shared, rc.name, mix.name, len(lost), len(failed), len(scratch), broken != nil), where)
-						}
-						continue
-					}
-					if broken != nil {
-						r.fail(where, "corrupted: %v", broken)
-					}
-					if mix.name == "rust" {
-						if len(lost) > 0 {
-							rustLost = true
-							r.note("Rust alone loses updates: "+rc.name, fmt.Sprint(len(lost), " lost, e.g. ", lost[0]))
-						}
-						if len(failed) > 0 {
-							rustFailed = true
-							r.note("Rust alone fails under load: "+rc.name, fmt.Sprint(len(failed), " failed, e.g. ", failed[0]))
-						}
-						if len(scratch) > 0 {
-							r.note("Rust alone leaves scratch files: "+rc.name, strings.Join(scratch, " "))
-						}
-						continue
-					}
-					if len(lost) > 0 {
-						if rustLost {
-							r.note("lost updates in "+mix.name+" too: "+rc.name, fmt.Sprint(len(lost), " lost"))
-						} else {
-							r.fail(where, "%d updates lost: %s", len(lost), strings.Join(lost[:min(len(lost), 5)], "; "))
-						}
-					}
-					// A command lists the skills before it takes the lock, as in
-					// Rust, and cannot open a link another is creating then.
-					failed = slices.DeleteFunc(failed, func(f string) bool {
-						if !strings.HasPrefix(rc.name, "skill add") || !strings.Contains(f, `skills\k`) || !strings.Contains(f, "(os error 32)") {
-							return false
-						}
-						r.note("an add failed reading a link another process was creating, before it took the lock: "+rc.name, where)
-						return true
-					})
-					// Rust renames with MoveFileEx, which refuses a file that
-					// anything, its own readers included, has open.
-					failed = slices.DeleteFunc(failed, func(f string) bool {
-						if !strings.Contains(f, " by "+oracleBin+":") || !strings.Contains(f, "Access is denied") {
-							return false
-						}
-						r.note("Rust's rename refuses a config file another process is reading: "+rc.name, where)
-						return true
-					})
-					if len(failed) > 0 {
-						if rustFailed {
-							r.note("failed in "+mix.name+" too: "+rc.name, fmt.Sprint(len(failed), " failed, e.g. ", failed[0]))
-						} else {
-							r.fail(where, "%d failed: %s", len(failed), strings.Join(failed[:min(len(failed), 3)], "; "))
-						}
-					}
-					if len(scratch) > 0 {
-						r.fail(where, "scratch files left: %s", strings.Join(scratch, " "))
-					}
-				}
+			concurrent(t, r, rc, 5)
+		})
+	}
+	r.t = t
+}
+
+// TestConcurrentSame: every write command of the table, run by many processes
+// at once.
+func TestConcurrentSame(t *testing.T) {
+	r := overlapReport(t, fmt.Sprintf("%d processes at once, the same command", racers))
+	for _, c := range commands {
+		t.Run(c.name, func(t *testing.T) {
+			r.t = t
+			if rc, ported := sameLine(t, r, c); ported {
+				concurrent(t, r, rc, 3)
 			}
 		})
 	}

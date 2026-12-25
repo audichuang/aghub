@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/inference"
 )
 
 // fault is something that goes wrong around one run. apply arranges it and
@@ -67,19 +69,33 @@ func broken(ref reference, o outcome) []string {
 	return out
 }
 
+// headline is a broken rule without the file contents.
+func headline(b string) string {
+	first, _, _ := strings.Cut(b, "\n")
+	return first
+}
+
 // scenario runs one fault on one target for both builds and judges this one.
-func scenario(t testing.TB, r *report, c command, ref reference, f fault, target string, place ...placement) {
+func scenario(t testing.TB, r *report, c command, ref reference, f fault, target string, place ...placement) (ours, rust outcome) {
 	t.Helper()
 	r.cases++
 	where := c.name + " | " + f.name + " | " + target
-	ours := attempt(t, goBin, c, f, target, place...)
-	rust := attempt(t, oracleBin, c, f, target, place...)
+	ours = attempt(t, goBin, c, f, target, place...)
+	rust = attempt(t, oracleBin, c, f, target, place...)
 	bad := broken(ref, ours)
 	rustBad := broken(ref, rust)
 	for _, b := range bad {
-		if slices.Contains(rustBad, b) {
-			r.fail(where, "broken in both builds: %s\ngo %s", b, ours.res)
-		} else {
+		// Shared only if Rust breaks the same rule on the same file and ends
+		// the same way.
+		both := ours.res.code == rust.res.code && slices.ContainsFunc(rustBad, func(o string) bool { return headline(o) == headline(b) })
+		switch {
+		case both:
+			r.fail(where, "broken in both builds: %s\ngo %s\nrust %s", b, ours.res, rust.res)
+		// The agents detached before the held file stay detached.
+		case c.name == "inference delete" && refusedHeld(where, ours, rust) && strings.HasPrefix(b, "$D/"+inference.FileName+" is neither version"):
+			r.note("deliberately differs: "+heldReason+" (the agents before it are already detached)", where)
+			r.example(heldReason, "go %s\nrust %s", ours.res, rust.res)
+		default:
 			r.fail(where, "broken: %s\ngo %s\nrust %s", b, ours.res, rust.res)
 		}
 	}
@@ -90,10 +106,12 @@ func scenario(t testing.TB, r *report, c command, ref reference, f fault, target
 	default:
 		if reason := deliberate(where, ref, ours, rust, rustBad); reason != "" {
 			r.note("deliberately differs: "+reason, where)
+			r.example(reason, "go %s\nrust %s", ours.res, rust.res)
 			return
 		}
 		r.fail(where, "differs from Rust\nrust %s\ngo %s\n%s", rust.res, ours.res, diff(rust.after, ours.after))
 	}
+	return
 }
 
 func targets(ref reference) (files, dirs []string) {

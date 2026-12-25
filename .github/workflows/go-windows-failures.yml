@@ -7,7 +7,7 @@ name: Go Windows failures
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "go-win-fail"]
         paths: ["go/**", ".github/workflows/go-windows-failures.yml"]
     pull_request:
         branches: ["main"]
@@ -52,6 +52,7 @@ jobs:
                           run: "TestLinks|TestNoLinksVolume|TestMetadata",
                       }
                     - { name: concurrent, run: "TestConcurrent" }
+                    - { name: concurrent-same, run: "TestConcurrentSame" }
                     - {
                           name: kill-mcp-subagent,
                           run: "TestKillMCP|TestKillSubAgent",
@@ -93,3 +94,100 @@ jobs:
                   name: winfail-${{ matrix.group.name }}-${{ matrix.os }}
                   path: ${{ runner.temp }}/winfail.log
                   if-no-files-found: ignore
+
+    # Temporary: a build broken on purpose must turn its group red.
+    sabotage:
+        name: Sabotage ${{ matrix.case.name }}
+        runs-on: windows-2025
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                case:
+                    - { name: held, run: TestHeld }
+                    - { name: denied, run: TestDenied }
+                    - { name: disk, run: TestDiskFull }
+                    - { name: kill, run: TestKillMCP }
+                    - { name: concurrent, run: TestConcurrent }
+                    - { name: links, run: TestLinks }
+                    - { name: metadata, run: TestMetadata }
+                    - { name: credentials, run: TestCredentials }
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            - name: Break the build
+              shell: bash
+              working-directory: go
+              env:
+                  CASE: ${{ matrix.case.name }}
+              run: |
+                  cat > "$RUNNER_TEMP/sabotage.py" <<'EOF'
+                  import os, pathlib
+
+                  def sub(path, old, new):
+                      p = pathlib.Path(path)
+                      text = p.read_text(encoding="utf-8")
+                      assert text.count(old) == 1, (path, old, text.count(old))
+                      p.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+                  atomic = "internal/atomicfile/atomicfile.go"
+                  windows = "internal/atomicfile/atomicfile_windows.go"
+                  case = os.environ["CASE"]
+                  if case == "held":  # a refused rename leaves its temporary file
+                      sub(atomic, "os.Remove(name)\n\t\t}\n\t}()", "}\n\t}()")
+                  elif case == "denied":  # a refused rename is reported as done
+                      sub(windows, "return err\n\t\t}\n\t\ttime.Sleep", "return nil\n\t\t}\n\t\ttime.Sleep")
+                  elif case == "disk":  # a failed write is ignored
+                      sub(atomic, "tmp.Write(content); err != nil {", "tmp.Write(content); err != nil && false {")
+                  elif case == "kill":  # the file is rewritten in place, in two halves
+                      sub(atomic, "perm fs.FileMode, check func(temp string) error) (err error) {\n",
+                          "perm fs.FileMode, check func(temp string) error) (err error) {\n\tif keep != nil {\n"
+                          "\t\tif f, e := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0); e == nil {\n"
+                          "\t\t\tf.Write(content[:len(content)/2])\n\t\t\ttime.Sleep(5 * time.Millisecond)\n"
+                          "\t\t\tf.Write(content[len(content)/2:])\n\t\t\tf.Close()\n\t\t}\n\t}\n")
+                      sub(atomic, '"syscall"\n', '"syscall"\n\t"time"\n')
+                  elif case == "concurrent":  # no mutation lock
+                      sub("internal/skill/lock/guard.go", "file, err = lockFile(r.path, op, deadline)",
+                          'file, err = os.CreateTemp("", "nolock")\n\t\t\t_ = deadline')
+                  elif case == "links":  # a link is replaced instead of followed
+                      sub(atomic, "target, err := lock.Canonicalize(path)", "_ = lock.Canonicalize\n\ttarget, err := path, error(nil)")
+                      sub("internal/format/store.go", "resolved, err := lock.Canonicalize(path)", "resolved, err := path, error(nil)")
+                  elif case == "metadata":  # streams, ACL and creation time are not carried over
+                      sub(windows, "func copyAttributes(from, to string) error {\n", "func copyAttributes(from, to string) error {\n\treturn nil\n")
+                      sub(windows, "\tif keep {\n", "\tif keep && false {\n")
+                  elif case == "credentials":  # non-ASCII keys are stored escaped
+                      sub("internal/keyring/keyring_windows.go", "secret string) error {\n\tvar blob []byte",
+                          'secret string) error {\n\tsecret = strings.Trim(fmt.Sprintf("%+q", secret), `"`)\n\tvar blob []byte')
+                      sub("internal/keyring/keyring_windows.go", '"slices"\n', '"slices"\n\t"strings"\n')
+                  else:
+                      raise SystemExit("unknown case " + case)
+                  EOF
+                  python -I "$RUNNER_TEMP/sabotage.py"
+                  git diff --stat
+                  go build -trimpath -ldflags "-X github.com/audichuang/aghub/go/internal/cli.Version=${ORACLE_VERSION#v}" \
+                      -o "$RUNNER_TEMP/gobin/aghub-cli.exe" ./cmd/aghub-cli
+                  git checkout -- internal
+            - name: The group must fail
+              shell: bash
+              working-directory: go
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}\oracle\aghub-cli.exe
+                  AGHUB_GO: ${{ runner.temp }}\gobin\aghub-cli.exe
+                  AGHUB_PARITY_REAL_HOME: "1"
+              run: |
+                  log="$RUNNER_TEMP/winfail.log"
+                  if go test -tags winfail -count=1 -timeout 40m -v -run '^${{ matrix.case.run }}$' ./ci/winfail > "$log" 2>&1; then
+                      echo "the broken build passed: the group does not catch this"; tail -50 "$log"; exit 1
+                  fi
+                  if grep -E '^panic:|build failed|test timed out' "$log"; then exit 1; fi
+                  caught=$(grep -cE '^ +[a-z_]+_test\.go:[0-9]+: [^|]+\|' "$log" || true)
+                  echo "failing cases printed: $caught"
+                  grep -E -A3 '^ +[a-z_]+_test\.go:[0-9]+: [^|]+\|' "$log" | head -60
+                  { echo "### sabotage ${{ matrix.case.name }}: caught, $caught failing cases printed"; grep -E '^- FAIL' "$log" | head -5; } >> "$GITHUB_STEP_SUMMARY"
+                  test "$caught" -gt 0

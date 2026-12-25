@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -108,6 +109,9 @@ func full(root string, spare int) fault {
 		info, err := f.Stat()
 		check(err)
 		check(f.Truncate(max(info.Size()-int64(spare), 0)))
+		if free := freeBytes(root); free > int64(spare)+64<<10 {
+			panic(fmt.Sprintf("the volume did not fill: %d bytes free, wanted %d", free, spare))
+		}
 	}}
 }
 
@@ -133,10 +137,15 @@ func padded(c command, size int) command {
 	return c
 }
 
+// noSpace is how a run says the volume is full: Windows, SQLite, or the fake
+// claude.
+var noSpace = regexp.MustCompile(`(?i)os error 112\b|not enough space|disk is full|disk I/O error`)
+
 // TestDiskFull runs every write on a volume with a few bytes to none left.
 func TestDiskFull(t *testing.T) {
 	r := newReport(t, "full disk (NTFS virtual disk)")
 	root := volume(t, "Q", "ntfs", 64)
+	table := []string{"", "| command | runs per build | Go refused for space | Rust refused for space | Go's words |", "|---|---|---|---|---|"}
 	for _, c := range commands {
 		t.Run(c.name, func(t *testing.T) {
 			r.t = t
@@ -145,10 +154,27 @@ func TestDiskFull(t *testing.T) {
 			if !ref.ported {
 				return
 			}
-			for _, spare := range []int{0, 4096, 8192, 12288, 16384, 24576, 32768, 65536, 131072} {
-				scenario(t, r, c, ref, full(root, spare), "$D", allOn(root))
+			var refused, rustRefused int
+			var said string
+			spares := []int{0, 4096, 8192, 12288, 16384, 24576, 32768, 65536, 131072}
+			for _, spare := range spares {
+				ours, rust := scenario(t, r, c, ref, full(root, spare), "$D", allOn(root))
+				if ours.res.code != 0 && noSpace.MatchString(ours.res.stderr+ours.res.stdout) {
+					refused++
+					said, _, _ = strings.Cut(strings.TrimSpace(ours.res.stderr+ours.res.stdout), "\n")
+				}
+				if rust.res.code != 0 && noSpace.MatchString(rust.res.stderr+rust.res.stdout) {
+					rustRefused++
+				}
+			}
+			row := fmt.Sprintf("| %s | %d | %d | %d | %s |", c.name, len(spares), refused, rustRefused, clip(strings.ReplaceAll(said, "|", "/")))
+			t.Log(row)
+			table = append(table, row)
+			if refused == 0 {
+				r.fail(c.name, "no run of this build ran out of space, so the full disk was not tested")
 			}
 		})
 	}
 	r.t = t
+	r.extraSummaries = table
 }

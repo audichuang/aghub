@@ -5,6 +5,8 @@ package winfail
 import (
 	"regexp"
 	"strings"
+
+	"github.com/audichuang/aghub/go/internal/atomicfile"
 )
 
 // deliberate names why this build may differ from Rust under a fault, "" when
@@ -23,6 +25,9 @@ func deliberate(where string, ref reference, ours, rust outcome, rustBroken []st
 		sqliteCode.ReplaceAllString(ours.res.stderr, "") == sqliteCode.ReplaceAllString(rust.res.stderr, ""):
 		return "the SQLite drivers report different extended result codes for the same I/O error (Rust's 266, Go's 10)"
 	}
+	if unchanged && refusedHeld(where, ours, rust) {
+		return heldReason
+	}
 	// Rust rewrites a file in place, into the room it already has.
 	if ours.res.code != 0 && rust.res.code == 0 && strings.Contains(ours.res.stderr, "(os error 112)") &&
 		diff(ours.before, ours.after) == "" {
@@ -30,6 +35,15 @@ func deliberate(where string, ref reference, ours, rust outcome, rustBroken []st
 	}
 	return ""
 }
+
+// refusedHeld is a permanent hold this build gives up on where Rust writes the
+// held file in place. A hold that ends is not covered: it must succeed.
+func refusedHeld(where string, ours, rust outcome) bool {
+	return strings.Contains(where, "| held") && !strings.Contains(where, " for 1s") &&
+		ours.res.code != 0 && rust.res.code == 0 && strings.Contains(ours.res.stderr, atomicfile.ErrHeld.Error())
+}
+
+const heldReason = "a config held without delete sharing is not overwritten in place as Rust does: exit 1, that file stays old, a retry completes"
 
 var sharing = regexp.MustCompile(`\(os error (5|32)\)`)
 
@@ -47,7 +61,7 @@ var shared = []struct {
 		"inference add writes the provider row and its models separately, so a kill between them leaves half a provider under the name"},
 	// The targets are agent configs only: a torn database from anything else
 	// is still a failure.
-	{regexp.MustCompile(`^inference delete \| [^|]*\| ~/\.(codex|claude|config)[^:]*: broken( in both builds)?: \$D/inference_providers\.db is neither version`),
+	{regexp.MustCompile(`^inference delete \| [^|]*\| ~/\.(codex|claude|config)[^:]*: broken in both builds: \$D/inference_providers\.db is neither version`),
 		"inference delete detaches one agent after another and undoes nothing when a later one fails; a retry continues"},
 	{regexp.MustCompile(`^inference delete \| [^|]*\| ~/\.codex[^:]*: broken in both builds: the next run does not work`),
 		"inference delete drops the Codex binding before config.toml is written, so a retry leaves config.toml naming the deleted provider (fixed in Go only)"},

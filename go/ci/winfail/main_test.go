@@ -78,12 +78,13 @@ type report struct {
 	failed         []string
 	notes          map[string]int // differences that are not failures, with how often
 	examples       map[string]string
+	logged         map[string]bool
 	unported       []string
 	extraSummaries []string
 }
 
 func newReport(t *testing.T, name string) *report {
-	r := &report{t: t, name: name, notes: map[string]int{}, examples: map[string]string{}}
+	r := &report{t: t, name: name, notes: map[string]int{}, examples: map[string]string{}, logged: map[string]bool{}}
 	t.Cleanup(r.flush)
 	return r
 }
@@ -96,6 +97,7 @@ func (r *report) fail(where, format string, args ...any) {
 	text := where + ": " + fmt.Sprintf(format, args...)
 	if reason := knownShared(text); reason != "" {
 		r.note("shared with Rust: "+reason, where)
+		r.example(reason, "%s", text)
 		return
 	}
 	r.failed = append(r.failed, text)
@@ -103,6 +105,15 @@ func (r *report) fail(where, format string, args ...any) {
 		r.t.Error(text)
 	} else {
 		r.t.Fail()
+	}
+}
+
+// example puts both builds' output of the first case of a tolerated difference
+// into the log.
+func (r *report) example(reason, format string, args ...any) {
+	if !r.logged[reason] {
+		r.logged[reason] = true
+		r.t.Logf("tolerated: "+reason+"\n"+format, args...)
 	}
 }
 
