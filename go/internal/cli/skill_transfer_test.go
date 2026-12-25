@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,15 +65,23 @@ func masterOf(t *testing.T, root, name string) string {
 	return skillAt(t, filepath.Join(root, ".aghub", name), name, "Shared")
 }
 
-// symlink skips where the platform will not make one.
+// symlink links at to the folder to. A Windows user without the privilege gets
+// a junction, as aghub makes for them, and skips where that cannot stand in.
 func symlink(t *testing.T, to, at string) {
 	t.Helper()
 	mkdir(t, filepath.Dir(at))
-	if err := os.Symlink(to, at); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skip(err)
-		}
+	err := os.Symlink(to, at)
+	if err == nil {
+		return
+	}
+	if runtime.GOOS != "windows" {
 		t.Fatal(err)
+	}
+	if info, statErr := os.Stat(to); statErr != nil || !info.IsDir() || !filepath.IsAbs(to) {
+		t.Skip(err)
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.FromSlash(at), filepath.FromSlash(to)).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, out)
 	}
 }
 
@@ -135,6 +144,12 @@ type answer struct {
 	view    manage.BatchView
 	errCode string
 	message string
+}
+
+// String keeps a failure message readable: each row's error is a pointer.
+func (a answer) String() string {
+	view, _ := json.Marshal(a.view)
+	return fmt.Sprintf("code %d %s %s %s", a.code, a.errCode, a.message, view)
 }
 
 func (a answer) row(agent model.AgentType) manage.OperationView {
