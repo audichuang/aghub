@@ -100,7 +100,7 @@ func loadMarkdown(dir string, f agents.SubAgentFormat) ([]model.SubAgent, error)
 		} else if !info.Mode().IsRegular() {
 			continue
 		}
-		content, err := os.ReadFile(file)
+		content, err := paths.ReadFile(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -221,7 +221,7 @@ func loadCodex(dir string) []model.SubAgent {
 			continue
 		}
 		file := paths.Join(dir, name)
-		content, err := os.ReadFile(file)
+		content, err := paths.ReadFile(file)
 		if err != nil || !utf8.Valid(content) {
 			continue
 		}

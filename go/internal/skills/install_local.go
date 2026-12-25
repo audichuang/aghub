@@ -262,7 +262,7 @@ func masterOnDisk(master, name string) (model.Skill, bool) {
 // installed under, keeping every other key and the body.
 func rewriteMasterName(master, name string) error {
 	md := paths.Join(master, "SKILL.md")
-	text, err := os.ReadFile(md)
+	text, err := paths.ReadFile(md)
 	if err != nil {
 		return err
 	}
