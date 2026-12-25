@@ -17,6 +17,7 @@ import (
 
 // Parse reads the MCP servers of a config document.
 func Parse(d *agents.Dialect, content string) ([]model.McpServer, error) {
+	_, content = cutMark(d, content)
 	switch d.Format {
 	case agents.JSONMap:
 		return parseJSONMap(d, content)
@@ -36,15 +37,26 @@ func Parse(d *agents.Dialect, content string) ([]model.McpServer, error) {
 	return nil, fmt.Errorf("unknown MCP format %q", d.Format)
 }
 
+// cutMark is jsonc.CutMark for the JSON dialects. The others read a byte order
+// mark themselves.
+func cutMark(d *agents.Dialect, content string) (mark, rest string) {
+	switch d.Format {
+	case agents.JSONMap, agents.OpenCodeJSON, agents.OpenClawJSON:
+		return jsonc.CutMark(content)
+	}
+	return "", content
+}
+
 // Serialize renders servers into the current document ("" when there is no
 // file). Only the entries that change are written anew; what the Rust writer
 // drops of the rest (comments, blank lines, key order, spelling) stays.
 func Serialize(d *agents.Dialect, servers []model.McpServer, original string) (string, error) {
+	mark, original := cutMark(d, original)
 	rewritten, err := rewrite(d, servers, original)
 	if err != nil {
 		return "", err
 	}
-	return keepRest(d, servers, original, rewritten), nil
+	return mark + keepRest(d, servers, original, rewritten), nil
 }
 
 // rewrite is the Rust writer of the dialect.

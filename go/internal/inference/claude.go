@@ -60,7 +60,7 @@ func (a Claude) read() (any, error) {
 
 // readBoth is read with the text the settings came from.
 func (a Claude) readBoth() (config any, content string, err error) {
-	content, found, err := readText(a.ConfigPath)
+	content, found, err := readJSON(a.ConfigPath)
 	if err != nil || !found {
 		return jsonc.NewObject(), content, err
 	}
@@ -79,7 +79,7 @@ func (a Claude) write(config any) error {
 	if err != nil {
 		return invalidConfig(claudeID, a.ConfigPath, err.Error())
 	}
-	return writeText(a.ConfigPath, string(text))
+	return writeJSON(a.ConfigPath, string(text))
 }
 
 // swapRemove is serde_json's Map::remove with preserve_order: the last key
@@ -508,7 +508,7 @@ func (a Claude) removeLeftover(store Store, provider Provider, key string, bound
 	if err != nil {
 		return invalidConfig(claudeID, a.ConfigPath, err.Error())
 	}
-	return writeText(a.ConfigPath, text)
+	return writeJSON(a.ConfigPath, text)
 }
 
 // editMembers passes every member of the JSON object in text to edit, which

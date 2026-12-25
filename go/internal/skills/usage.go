@@ -45,7 +45,8 @@ func readUsage(path string) map[string]Usage {
 	if err != nil {
 		return nil
 	}
-	value, err := jsonc.Decode(data, nil)
+	_, text := jsonc.CutMark(string(data))
+	value, err := jsonc.Decode([]byte(text), nil)
 	if err != nil {
 		return nil
 	}

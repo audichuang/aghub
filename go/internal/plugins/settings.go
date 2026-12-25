@@ -54,7 +54,8 @@ func LoadSettings(path string, log output.Log) (Settings, error) {
 	if err != nil {
 		return s, wrap(err, "Failed to read settings from %s", paths.Native(path))
 	}
-	full, err := parseJSON(data)
+	_, content := jsonc.CutMark(string(data))
+	full, err := parseJSON([]byte(content))
 	if err != nil {
 		return s, wrap(err, "Failed to parse settings.json")
 	}
@@ -74,12 +75,15 @@ func (s Settings) save(path string) error {
 		return osError(err)
 	}
 	var full any = jsonc.NewObject()
+	var mark string
 	if paths.Exists(path) {
 		data, err := readText(path)
 		if err != nil {
 			return err
 		}
-		if parsed, err := parseJSON(data); err == nil {
+		var content string
+		mark, content = jsonc.CutMark(string(data))
+		if parsed, err := parseJSON([]byte(content)); err == nil {
 			full = parsed
 		}
 	}
@@ -96,6 +100,7 @@ func (s Settings) save(path string) error {
 	if err != nil {
 		return err
 	}
+	text = append([]byte(mark), text...)
 	// Rust renames a new file over path, which turns a symlinked settings.json
 	// (dotfiles repositories) into a regular one and resets its mode.
 	if atomicfile.WriteTarget(path, text, 0o666) == nil {

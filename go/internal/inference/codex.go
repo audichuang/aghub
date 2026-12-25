@@ -677,7 +677,7 @@ func (a Codex) tableKey(t *format.TOMLTable) (string, bool, error) {
 
 // sharedKey is OPENAI_API_KEY of auth.json.
 func (a Codex) sharedKey() (string, bool, error) {
-	content, found, err := readText(a.AuthPath)
+	content, found, err := readJSON(a.AuthPath)
 	if err != nil || !found {
 		return "", false, err
 	}

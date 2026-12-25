@@ -15,6 +15,7 @@ import (
 // native fields that model.McpServer cannot copy. Transfer and update refuse on
 // it.
 func UnmanagedSourceFields(d *agents.Dialect, server model.McpServer, original string) (bool, error) {
+	_, original = cutMark(d, original)
 	only := []model.McpServer{server}
 	clean, err := Serialize(d, only, "")
 	if err != nil {
@@ -57,6 +58,10 @@ func UnmanagedSourceFields(d *agents.Dialect, server model.McpServer, original s
 		value, _ := got.Get(key)
 		if known, ok := want.Get(key); ok {
 			return hasUnrepresentedShape(value, known)
+		}
+		// What the Codex writer leaves out for an enabled server.
+		if d.Format == agents.CodexTOML && key == "enabled" && value == true {
+			return false
 		}
 		// A key the canonical entry does not spell carries nothing new when it
 		// is empty, or was renamed on rewrite (Windsurf's "url" -> "serverUrl").
