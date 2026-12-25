@@ -75,6 +75,8 @@ func (d *Dialogs) Migrate(scope, projectPath string) {
 				return
 			}
 			pending.Set(true)
+			// A new run drops the last account, as React's mutate() does.
+			result.Set(nil)
 			go func() {
 				res, err := e.API.RepairSkillsNamed(context.Background(), api.RepairRequest{Scope: scope, ProjectRoot: projectPath}, m.names)
 				if err != nil {
@@ -103,20 +105,16 @@ func (d *Dialogs) Migrate(scope, projectPath string) {
 				kit.Text(t.T("skillLayoutMigrateExplain"), kit.TextSm, kit.LineSm, kit.Muted).Style(s.MarginBottom(kit.Space3))
 				ui.Dynamic(func() {
 					st := preview.State()
-					switch {
-					case result.Get() != nil:
-					case st.Err != nil:
+					// React empties the list, which reads as nothing left to migrate.
+					if result.Get() == nil && st.Err != nil && !st.Fetching {
 						d.loadFailed(st.Err, func() { preview.Refetch() })
-						return
-					case !st.HasData:
-						kit.Spinner(24)
 						return
 					}
 					m := model()
 					d.migrationSummary(m, isPicked)
 					ui.Column().Style(s.Gap(kit.Space1), s.Align(s.Stretch)).Children(func() {
 						for _, row := range m.shown {
-							d.migrationRow(row, m.done, isPicked, toggle, pending.Get)
+							d.migrationRow(row, m.done, isPicked, toggle)
 						}
 					})
 				})
@@ -180,7 +178,7 @@ func (d *Dialogs) migrationSummary(m migration, isPicked func(string) bool) {
 	})
 }
 
-func (d *Dialogs) migrationRow(row api.RepairReportDto, done bool, isPicked func(string) bool, toggle func(string), pending func() bool) {
+func (d *Dialogs) migrationRow(row api.RepairReportDto, done bool, isPicked func(string) bool, toggle func(string)) {
 	t := d.e.T
 	key := "skillRepairOutcome_" + row.Outcome
 	if done {
@@ -210,10 +208,10 @@ func (d *Dialogs) migrationRow(row api.RepairReportDto, done bool, isPicked func
 	ui.Row().Style(s.Padding(kit.Space1, kit.Space1), s.Gap(kit.Space3), s.Align(s.Center)).Children(func() {
 		if !done {
 			box := ui.NewSignal(isPicked(row.Name))
-			kit.Checkbox(box, "", kit.CheckOptions{}).Label(row.Name).Disabled(pending).OnChange(func() { toggle(row.Name) }).
+			kit.Checkbox(box, "", kit.CheckOptions{}).Label(row.Name).OnChange(func() { toggle(row.Name) }).
 				Style(s.AlignSelf(s.Center))
 		}
-		kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.Grow(1), s.Basis(s.Px(0))).Tooltip(row.Name)
+		kit.Line(row.Name, kit.TextSm, kit.LineSm, kit.Muted).Style(s.Grow(1), s.Basis(s.Px(0)))
 		text := outcome
 		if facts.LinkCount > 0 {
 			text += " · " + t.T("skillLayoutRowLinks", "count", facts.LinkCount)

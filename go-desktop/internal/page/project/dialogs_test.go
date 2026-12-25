@@ -171,6 +171,33 @@ func TestMigrationRefreshes(t *testing.T) {
 	h.hides(h.tr("skillLayoutMigrateTitle"))
 }
 
+// While a run is in flight the ticks stay live and the last account is gone, as
+// in React.
+func TestMigrationRunningAgain(t *testing.T) {
+	h := open(t, "", stub.Options{})
+	h.button(h.tr("skillLayoutReview"))
+	// A run that did nothing, which leaves everything to run again.
+	nothing := repaired()
+	nothing.Sent = `"dry_run":false`
+	nothing.Body = `{"dry_run":false,"scope":"project","refused":true,"skills":[]}`
+	h.net.Set(nothing)
+	h.button(h.tr("skillLayoutApplyN", "count", 2))
+	h.hides("release-notes")
+	h.net.Set(stub.SubagentsRule{Method: "POST", Path: "skills/repair", Sent: `"dry_run":false`, Hold: true})
+	// Settling would wait for the held answer. The list is the preview's again.
+	h.press(h.tr("skillLayoutRunAgain", "count", 2))
+	h.shows("release-notes")
+	for _, a := range h.AccessAll() {
+		if a.Role == ui.RoleCheckBox && a.Name == longSkill {
+			if a.Disabled {
+				t.Error("the tick is disabled while running")
+			}
+			return
+		}
+	}
+	t.Errorf("no tick of %q: %q", longSkill, h.Texts())
+}
+
 // Each review starts with everything ticked.
 func TestMigrationReviewStartsAfresh(t *testing.T) {
 	h := open(t, "", stub.Options{})
