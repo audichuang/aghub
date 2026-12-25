@@ -1,9 +1,15 @@
 package stub
 
-// The writes are the partial successes a screenshot shows; the page's tests
-// script their own.
 func init() {
 	serve("GET agents/all/mcps", "mcp/list")
-	serve("POST mcps/batch", "mcp/batch-partial")
-	serve("POST mcps/reconcile", "mcp/reconcile-partial")
+	serve("POST mcps/batch", "mcp/batch")
+}
+
+// MCPFixture is the recording fixtures/mcp/<name>.json.
+func MCPFixture(name string) string {
+	b, err := fixtures.ReadFile("fixtures/mcp/" + name + ".json")
+	if err != nil {
+		panic(err) // embedded at build time
+	}
+	return string(b)
 }

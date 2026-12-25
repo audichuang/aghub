@@ -1,0 +1,28 @@
+{
+	"results": [
+		{
+			"name": "pdf",
+			"agent": "claude",
+			"success": true,
+			"error": null
+		},
+		{
+			"name": "pdf",
+			"agent": "codex",
+			"success": true,
+			"error": null
+		},
+		{
+			"name": "docx",
+			"agent": "claude",
+			"success": true,
+			"error": null
+		},
+		{
+			"name": "docx",
+			"agent": "codex",
+			"success": true,
+			"error": null
+		}
+	]
+}

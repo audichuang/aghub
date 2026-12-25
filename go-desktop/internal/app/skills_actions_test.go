@@ -243,6 +243,34 @@ func TestLeavingClosesThePanel(t *testing.T) {
 	a.sees(zh.T("deleteSkill"))
 }
 
+// The recordings together carry an import to its end, in either scope: every
+// agent that can take the skill is picked, and what was scanned is installed.
+func TestImportFromARepository(t *testing.T) {
+	for scope, at := range map[string]string{
+		"global":  "/skills",
+		"project": "/skills?scope=project%3A%2FUsers%2Fdemo%2Fdemo-app",
+	} {
+		t.Run(scope, func(t *testing.T) {
+			a := openActions(t, func(m *Model) {
+				if _, err := m.env.Store.AddProject(m.env.Connection, "demo-app", "/Users/demo/demo-app"); err != nil {
+					t.Fatal(err)
+				}
+			})
+			a.env.Go(at)
+			a.settle()
+			a.quiet()
+			a.press(zh.T("addSkill"))
+			a.press(zh.T("importRemoteSource"))
+			a.fill(zh.T("githubRepoUrl"), "https://github.com/anthropics/skills")
+			a.press(zh.T("scanRepo"))
+			a.sees("Word documents.")
+			a.press(zh.T("installSelected"))
+			a.wrote("POST /skills/git/install", `"agents":["claude","codex"]`, `"skill_paths":["skills/pdf","skills/docx"]`, `"scope":"`+scope+`"`)
+			a.sees("docx", zh.T("importAnother"))
+		})
+	}
+}
+
 func TestViewUnknownSource(t *testing.T) {
 	a := openActions(t, nil)
 	a.env.Go("/skills?source=nobody/nothing")

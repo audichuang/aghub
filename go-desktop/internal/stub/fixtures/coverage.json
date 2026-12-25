@@ -1,0 +1,23 @@
+[
+	{
+		"id": "claude",
+		"scope": "global",
+		"needs_link": true,
+		"supported": true,
+		"shared_with": []
+	},
+	{
+		"id": "codex",
+		"scope": "global",
+		"needs_link": true,
+		"supported": true,
+		"shared_with": []
+	},
+	{
+		"id": "cursor",
+		"scope": "global",
+		"needs_link": true,
+		"supported": true,
+		"shared_with": []
+	}
+]

@@ -59,11 +59,13 @@ func (s *Server) Set(o Options) {
 	s.opts = o
 }
 
-// owners holds the one recording of each route, which every page gets, and
-// overrides what a page records differently for itself. A route recorded twice
-// in either panics as the program starts.
+// owners holds the one recording of each route, and projects the one of each
+// that answers otherwise about a project. overrides is what a page's tests and
+// screenshots need of another machine: its agents and what they hold. A route
+// recorded twice in any of them panics as the program starts.
 var (
 	owners    = http.NewServeMux()
+	projects  = http.NewServeMux()
 	overrides = map[string]*http.ServeMux{}
 )
 
@@ -82,6 +84,27 @@ func record(mux *http.ServeMux, pattern, fixture string) {
 // Options.Empty answers, where there is one.
 func serve(pattern, fixture string) { record(owners, pattern, fixture) }
 
+// serveProject is serve for the requests that name a project.
+func serveProject(pattern, fixture string) { record(projects, pattern, fixture) }
+
+// aboutProject reports that the query or the body names a project.
+func aboutProject(r *http.Request) bool {
+	if q := r.URL.Query(); q.Get("project_root") != "" || q.Get("scope") == "project" {
+		return true
+	}
+	if r.Method == http.MethodGet || r.Body == nil {
+		return false
+	}
+	raw, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	var body struct {
+		Scope       string `json:"scope"`
+		ProjectRoot string `json:"project_root"`
+	}
+	_ = json.Unmarshal(raw, &body) // an empty body names none
+	return body.ProjectRoot != "" || body.Scope == "project"
+}
+
 // override answers pattern with the fixture instead of its owner's, only while
 // Options.Page is the fixture's directory.
 func override(pattern, fixture string) {
@@ -94,7 +117,11 @@ func override(pattern, fixture string) {
 
 // lookup names the recording answering r. own reports one of page's.
 func lookup(page string, r *http.Request) (name string, own, ok bool) {
-	for _, mux := range []*http.ServeMux{overrides[page], owners} {
+	of := projects
+	if !aboutProject(r) {
+		of = nil
+	}
+	for _, mux := range []*http.ServeMux{overrides[page], of, owners} {
 		if mux == nil {
 			continue
 		}
@@ -114,7 +141,6 @@ func init() {
 		"GET agents/disabled":           "disabled",
 		"GET agents/all/skills":         "skills",
 		"GET skills/lock/global":        "lock-global",
-		"GET skills/lock/project":       "lock-project",
 		"GET skills/check-updates":      "check-updates",
 		"GET skills/usage":              "usage",
 		"GET skills/content":            "content",
@@ -122,7 +148,7 @@ func init() {
 		"GET skills/sources":            "sources",
 		"POST skills/repair":            "repair",
 		"GET skills/withheld":           "withheld",
-		"GET skills/coverage":           "none",
+		"GET skills/coverage":           "coverage",
 		"GET credentials":               "none",
 		"GET integrations/code-editors": "none",
 	} {
@@ -160,12 +186,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// A project's sources are its own, whichever page asks.
-	if name == "sources" && r.URL.Query().Get("scope") == "project" {
-		name = "project/sources"
-	}
 	get := r.Method == http.MethodGet
-	if o.Delay > 0 && get && (own || name == "skills" || strings.HasPrefix(name, "lock-")) {
+	if o.Delay > 0 && get && (own || name == "skills" || strings.HasPrefix(path, "skills/lock/")) {
 		select {
 		case <-time.After(o.Delay):
 		case <-r.Context().Done():

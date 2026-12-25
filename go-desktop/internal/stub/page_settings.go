@@ -9,7 +9,6 @@ func init() {
 	override("GET agents/disabled", "settings/disabled")
 	serve("PUT agents/disabled", "settings/disabled")
 	override("GET credentials", "settings/credentials")
-	override("POST credentials", "settings/credential-created")
-	serve("DELETE credentials/{id}", "settings/credential-created")
+	serve("DELETE credentials/{id}", "skills/credential-created")
 	override("GET integrations/code-editors", "settings/code-editors")
 }

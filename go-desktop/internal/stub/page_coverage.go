@@ -7,6 +7,5 @@ func init() {
 	override("GET agents/availability", "coverage/availability")
 	override("GET agents/all/skills", "coverage/skills")
 	override("GET agents/all/mcps", "coverage/mcps")
-	override("POST skills/reconcile", "coverage/reconcile")
-	override("POST mcps/reconcile", "coverage/reconcile")
+	serve("POST mcps/reconcile", "coverage/reconcile")
 }

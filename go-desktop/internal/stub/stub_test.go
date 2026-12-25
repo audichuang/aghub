@@ -87,6 +87,17 @@ func TestPagesShareARoute(t *testing.T) {
 	}
 }
 
+// A write names its project in the body.
+func TestProjectWrite(t *testing.T) {
+	for body, want := range map[string]string{`{"scope":"global"}`: `"global"`, `{"scope":"project","project_root":"/x"}`: `"project"`} {
+		w := httptest.NewRecorder()
+		New(Options{}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/skills/repair", strings.NewReader(body)))
+		if !strings.Contains(w.Body.String(), `"scope": `+want) {
+			t.Errorf("%s: %.80s", body, w.Body.String())
+		}
+	}
+}
+
 func TestProjectSources(t *testing.T) {
 	for scope, want := range map[string]string{"global": "anthropics/skills", "project": "acme/project-skills"} {
 		w := httptest.NewRecorder()

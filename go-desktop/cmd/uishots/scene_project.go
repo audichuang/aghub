@@ -156,7 +156,11 @@ func init() {
 	page("mcp-manage", click("postgres"), press("addToAgent"))
 	transfer := []step{click("postgres"), press("transfer"), click(tr.T("selectScopePlaceholder"))}
 	page("mcp-transfer", transfer...)
-	page("mcp-transfer-global", append(transfer, click(tr.T("globalScope")), shows("Codex"))...)
+	// Claude Code has the server there already.
+	shoot("mcp-transfer-global", shot{
+		rules: []stub.SubagentsRule{answer("GET", "all/mcps?scope=global", "mcps")},
+		steps: append(transfer, click(tr.T("globalScope")), shows("Codex")),
+	})
 	page("subagent-detail", click("code-reviewer"))
 	page("subagent-create", add("createSubAgent")...)
 	page("skill-detail", click("deploy"))

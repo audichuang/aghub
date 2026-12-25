@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -109,15 +110,15 @@ func init() {
 		scene{name: "mcp-menu", at: "/mcp", act: press(t.T("addMcpServer"))},
 		scene{name: "mcp-create", at: "/mcp", act: add("manualCreation")},
 		scene{name: "mcp-create-invalid", at: "/mcp", act: then(add("manualCreation"), press(t.T("create")))},
-		scene{name: "mcp-create-partial", at: "/mcp", act: then(create, tag("Codex"), press(t.T("create")))},
-		scene{name: "mcp-create-pending", at: "/mcp", stub: stub.Options{Upstream: mcpHeld()}, act: then(create, press(t.T("create")))},
+		scene{name: "mcp-create-partial", at: "/mcp", stub: stub.Options{Upstream: mcpWrites("batch-partial")}, act: then(create, tag("Codex"), press(t.T("create")))},
+		scene{name: "mcp-create-pending", at: "/mcp", stub: stub.Options{Upstream: mcpWrites("")}, act: then(create, press(t.T("create")))},
 		scene{name: "mcp-edit", at: "/mcp", act: press(t.T("editTooltip"))},
 		scene{name: "mcp-import", at: "/mcp", act: add("importFromJson")},
 		scene{name: "mcp-import-invalid", at: "/mcp", act: then(add("importFromJson"), typed(t.T("jsonConfig"), "{oops"), press(t.T("parseAndImport")))},
 		scene{name: "mcp-import-confirm", at: "/mcp", act: then(add("importFromJson"), paste, press(t.T("parseAndImport")))},
 		scene{name: "mcp-delete", at: "/mcp", act: press(t.T("deleteTooltip"))},
 		scene{name: "mcp-manage", at: "/mcp", act: press(t.T("addToAgent"))},
-		scene{name: "mcp-manage-partial", at: "/mcp", act: then(press(t.T("addToAgent")), tag("Codex"), press(t.T("applyChanges")))},
+		scene{name: "mcp-manage-partial", at: "/mcp", stub: stub.Options{Upstream: mcpWrites("reconcile-partial")}, act: then(press(t.T("addToAgent")), tag("Codex"), press(t.T("applyChanges")))},
 		scene{name: "mcp-transfer", at: "/mcp", prefs: project, act: press(t.T("transfer"), t.T("selectScopePlaceholder"), "demo-app")},
 		scene{name: "mcp-multi", at: "/mcp", act: multi},
 		scene{name: "mcp-bulk-delete", at: "/mcp", act: then(multi, press(t.T("deleteSelected")))},
@@ -125,12 +126,17 @@ func init() {
 	)
 }
 
-// mcpHeld answers the reads of the recordings and never a write, for a submit
-// still under way. It lives as long as the run.
-func mcpHeld() *url.URL {
+// mcpWrites answers the reads of the recordings, and a write with fixture or,
+// for a submit still under way, never. It lives as long as the run.
+func mcpWrites(fixture string) *url.URL {
 	reads := stub.New(stub.Options{Page: "mcp"})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodGet && r.Method != http.MethodOptions {
+			if fixture != "" {
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, stub.MCPFixture(fixture))
+				return
+			}
 			<-r.Context().Done()
 			return
 		}

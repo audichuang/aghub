@@ -12,6 +12,7 @@ func init() {
 	serve("POST skills/apply-update", "skills/apply-update")
 	serve("POST skills/apply-updates", "skills/apply-updates-partial")
 	serve("POST skills/git/scan", "skills/git-scan")
+	serve("POST skills/git/install", "skills/git-install")
 	serve("POST skills/git/sync", "skills/git-sync")
 	serve("POST credentials", "skills/credential-created")
 	serve("POST agents/{agent}/skills/import", "skills/imported")
