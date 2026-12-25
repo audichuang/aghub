@@ -5,13 +5,17 @@ package plugins
 // copy of the marketplace, and claude is pointed at that directory. claude keeps
 // installed plugins, their scope and enabled state when a marketplace of the
 // same name changes source, and reads a directory marketplace without git.
+//
+// It never changes the source back, so a marketplace becomes a copy only when git
+// is missing, or failed for claude and once more for us, or hung twice.
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"maps"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/git"
@@ -38,7 +42,8 @@ type Request struct {
 	ID     ID       // OpInstall, OpUpdate
 	Scope  InstallScope
 	Sparse []string // OpAdd; the ZIP route takes the whole repository
-	// Archive is a repository ZIP the user downloaded, read instead of fetching.
+	// Archive is a repository ZIP the user downloaded, read instead of fetching
+	// (OpAdd, OpRefresh).
 	Archive string
 }
 
@@ -55,34 +60,10 @@ type ZipError struct{ Text string }
 
 func (e *ZipError) Error() string { return e.Text }
 
-// reachTimeout is how long git gets to answer before claude is not even asked:
-// behind a firewall that drops packets claude waits for minutes.
-var reachTimeout = 6 * time.Second
-
-// hungTimeout is what claude gets when git hangs and no ZIP can stand in: enough
-// for what it does without git (a plugin already installed, a marketplace's web mirror).
-var hungTimeout = 20 * time.Second
-
-// Once git was found blocked, later plugins go straight to the ZIP. That is
-// forgotten again, because a server outlives the network it started on.
-const blockedFor = 10 * time.Minute
-
-var lastBlocked atomic.Pointer[blocked]
-
-type blocked struct {
-	why  error
-	hung bool // it did not answer, rather than fail at once
-	at   time.Time
-}
-
-func rememberBlocked(why error, hung bool) { lastBlocked.Store(&blocked{why, hung, time.Now()}) }
-
-func knownBlocked() error {
-	if b := lastBlocked.Load(); b != nil && time.Since(b.at) < blockedFor {
-		return b.why
-	}
-	return nil
-}
+// knownHangTimeout is what claude gets where git is known to hang and no ZIP can
+// stand in: enough for what it does without git, such as reading the web mirror
+// of the official marketplace. By itself it waits for git for many minutes.
+var knownHangTimeout = 20 * time.Second
 
 // repo is a GitHub repository at a ref, "" for its default branch.
 type repo struct{ Slug, Ref string }
@@ -109,92 +90,79 @@ func githubRepo(reference string) (repo, bool) {
 }
 
 // reach is nil when git answers for r over either transport claude uses.
-var reach = func(r repo) (hung bool, _ error) {
-	return git.Reach(reachTimeout, r.source().URL, "git@github.com:"+r.Slug+".git")
+func reach(ctx context.Context, r repo) error {
+	return git.Reach(ctx, r.source().URL, "git@github.com:"+r.Slug+".git")
 }
 
-// blockedBefore says why claude need not be asked to use git for r; nil when git
-// answers, or fails at once as claude then will too.
-func blockedBefore(r repo) error {
-	if why := knownBlocked(); why != nil {
-		return why
+// hangs is why git cannot reach r when it hangs, found by two checks in a row.
+// The last ones may be some minutes old unless ask is set.
+func hangs(ctx context.Context, r repo, ask bool) error {
+	last, checks := git.Hangs(r.source().URL)
+	if ask {
+		checks = min(checks, 1)
 	}
-	hung, why := reach(r)
-	if !hung {
-		return nil
+	for ; checks < 2; checks++ {
+		if !errors.As(reach(ctx, r), &last) {
+			return nil
+		}
 	}
-	rememberBlocked(why, true)
-	return why
+	return last
 }
 
-// hangs is nil unless git hangs now. Only a fresh memory counts: git may work
-// again, and then claude needs its time.
-func hangs(r repo) error {
-	if b := lastBlocked.Load(); b != nil && b.hung && time.Since(b.at) < time.Minute {
-		return b.why
+// throughGit has claude take a step for which it needs git to reach r. why is set
+// when git is what stopped it. A git that hangs is noticed beside claude, which
+// is then ended.
+func throughGit(cli *CLI, r repo, step func(*CLI) error) (why, err error) {
+	wait := git.WatchAfter
+	if _, checks := git.Hangs(r.source().URL); checks > 0 {
+		wait = knownHangTimeout
 	}
-	if hung, why := reach(r); hung {
-		return why
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if why := hangs(ctx, r, true); why != nil {
+			cancel(why)
+		}
+	}()
+	watched := *cli
+	watched.ctx = ctx
+	err = step(&watched)
+	if err == nil {
+		return nil, nil
 	}
-	return nil
+	if ctx.Err() != nil {
+		return context.Cause(ctx), err
+	}
+	if !blamesGit(err) {
+		return nil, err
+	}
+	return reach(context.Background(), r), err
 }
 
-// claudeText is what claude said, without the command line in front of it, which
-// holds names that could read as anything.
-func claudeText(err error) string {
-	if _, said, ok := strings.Cut(err.Error(), ": "); ok {
-		return strings.ToLower(said)
-	}
-	return strings.ToLower(err.Error())
-}
-
-func mentions(text string, markers ...string) bool {
-	return slices.ContainsFunc(markers, func(m string) bool { return strings.Contains(text, m) })
-}
-
-var networkWords = []string{"unable to access", "could not resolve", "failed to connect", "connection timed out",
-	"connection refused", "connection reset", "timed out", "deadline has elapsed", "connect tunnel"}
-
+// blamesGit reports that claude failed on git and not on what git answered.
 func blamesGit(err error) bool {
-	text := claudeText(err)
-	return mentions(text, networkWords...) || mentions(text, "clone", "fetch", "could not be refreshed", "enoent: git", "git ")
+	// Without the command line in front, which holds names that could read as
+	// anything.
+	text := strings.ToLower(err.Error())
+	if _, said, ok := strings.Cut(text, ": "); ok {
+		text = said
+	}
+	return slices.ContainsFunc([]string{"unable to access", "could not resolve", "failed to connect", "timed out",
+		"connection refused", "connection reset", "deadline has elapsed", "connect tunnel", "clone", "fetch",
+		"could not be refreshed", "git ", "enoent: git"}, func(m string) bool { return strings.Contains(text, m) }) &&
+		git.Obstructed("https://github.com", errors.New(text), nil)
 }
 
-// blockedAfter says why git cannot reach r, once claude failed with err; nil when
-// the failure has another reason.
-func blockedAfter(err error, r repo) error {
-	if !blamesGit(err) || !git.Obstructed(errors.New(claudeText(err)), false) {
-		return nil
-	}
-	// git's own answer is the better reason; claude's counts when it says the
-	// network and git's listing still passes, as a filtering firewall allows.
-	if _, why := reach(r); why != nil || !mentions(claudeText(err), networkWords...) {
-		return why
-	}
-	return err
-}
-
-// withoutZip lets claude answer for a request no ZIP can stand in for. When git
-// hangs, claude would wait for minutes: it gets hungTimeout, or is not asked at
-// all when it clones for sure, because an install that is cut short leaves the
-// plugin enabled. The user gets the reason. r is what claude needs git for.
-func withoutZip(cli *CLI, r repo, clones bool, run func(*CLI) error) error {
-	why := hangs(r)
-	if why == nil {
-		return run(cli)
-	}
-	limited := *cli
-	limited.Timeout, limited.KillTree = hungTimeout, true
-	err := errDeadline
-	if !clones {
-		err = run(&limited)
-	}
-	if errors.Is(err, errDeadline) {
-		return &ZipError{"claude needs git to fetch " + r.Slug + " from GitHub, and git got " + why.Error() +
-			". The ZIP download cannot replace it here: that works only for marketplaces from GitHub, and not for Anthropic's, " +
-			"which claude takes only through git. Try again on a network where git works"}
-	}
-	return err
+// noWay is the answer where git hangs and no ZIP can stand in.
+func noWay(r repo, why error) error {
+	return &ZipError{"claude needs git to fetch " + r.Slug + " from GitHub, and git got " + why.Error() +
+		". The ZIP download cannot replace it here: that works only for marketplaces from GitHub, and not for Anthropic's, " +
+		"which claude takes only through git. Try again on a network where git works"}
 }
 
 // Apply runs one claude operation, and goes by the ZIP route when git cannot
@@ -205,7 +173,7 @@ func (in *Installer) Apply(req Request) (Result, error) {
 		return Result{}, err
 	}
 	cli.KillTree = in.KillTree
-	if req.Op == OpRefresh && req.Target == "" && req.Archive == "" {
+	if req.Op == OpRefresh && req.Target == "" {
 		return in.refreshAll(cli, req)
 	}
 	name := req.ID.Source
@@ -216,9 +184,9 @@ func (in *Installer) Apply(req Request) (Result, error) {
 		return Result{}, err
 	}
 	markets := claudeMarkets(in.log)
-	held := req.Op != OpAdd && managed(name, markets)
+	ours := req.Op != OpAdd && managed(name, markets)
 	if req.Archive != "" || req.Op == OpAdd && holdsCopyOf(req.Source, markets) ||
-		held && !(req.Op == OpInstall && in.inCopy(req.ID, markets)) {
+		ours && !(req.Op == OpInstall && in.inCopy(req.ID, markets)) {
 		out, err := in.viaZip(cli, req, name, markets, nil)
 		if errors.Is(err, errNotHere) {
 			return in.claudeStep(cli, req)
@@ -227,43 +195,46 @@ func (in *Installer) Apply(req Request) (Result, error) {
 	}
 	// What the copy already holds, claude installs as it would from a clone.
 	need, ok := in.needsGit(req, markets)
-	if ok {
-		if why := blockedBefore(need); why != nil {
-			out, err := in.viaZip(cli, req, name, markets, why)
-			if !errors.Is(err, errNotHere) {
-				return out, err
-			}
-			clones := req.Op == OpUpdate // even when the plugin is up to date
-			if req.Op == OpInstall {
-				_, installed, _ := findInstalled(cli, req.ID, req.Scope)
-				clones = !installed
-			}
-			err = withoutZip(cli, need, clones, func(cli *CLI) (err error) {
-				out, err = in.claudeStep(cli, req)
-				return err
-			})
+	if !ok {
+		return in.claudeStep(cli, req)
+	}
+	market, zips := need, true
+	if req.Op != OpAdd {
+		market, zips = markets[name].github()
+	}
+	zips = zips && !market.anthropic()
+
+	var out Result
+	var why error
+	_, checks := git.Hangs(need.source().URL)
+	// An install that is cut short leaves the plugin enabled, and every later
+	// claude command then tries to clone it: this one is not started.
+	if req.Op == OpInstall || zips && checks > 0 {
+		why = hangs(context.Background(), need, !zips)
+	}
+	if why == nil {
+		why, err = throughGit(cli, need, func(cli *CLI) (err error) {
+			out, err = in.claudeStep(cli, req)
+			return err
+		})
+		if why == nil {
 			return out, err
 		}
 	}
-	out, err := in.claudeStep(cli, req)
-	if err == nil || !ok {
-		return out, err
+	if zips {
+		if out, zipErr := in.viaZip(cli, req, name, markets, why); !errors.Is(zipErr, errNotHere) {
+			return out, zipErr
+		}
 	}
-	why := blockedAfter(err, need)
-	if why == nil {
-		return out, err
+	if errors.As(why, new(git.Hang)) {
+		err = noWay(need, why)
 	}
-	rememberBlocked(why, false)
-	viaZip, zipErr := in.viaZip(cli, req, name, markets, why)
-	if errors.Is(zipErr, errNotHere) {
-		return out, err
-	}
-	return viaZip, zipErr
+	return Result{}, err
 }
 
 // inCopy reports that the marketplace's directory holds the plugin itself.
 func (in *Installer) inCopy(id ID, markets map[string]market) bool {
-	c, err := readCatalog(markets[id.Source].Location, in.log)
+	c, err := readCatalog(markets[id.Source].Location)
 	if err != nil {
 		return false
 	}
@@ -290,20 +261,16 @@ func (in *Installer) claudeStep(cli *CLI, req Request) (out Result, err error) {
 	return out, err
 }
 
-// refreshAll is "marketplace update" with no name: the local ZIP copies are
-// fetched over their own route, GitHub marketplaces git cannot reach become
-// copies, and claude does the rest.
+// refreshAll is "marketplace update" with no name: our copies are fetched as
+// ZIPs, claude refreshes the rest, and the GitHub marketplaces git cannot reach
+// for it become copies too.
 func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 	var out Result
 	var first error
-	var noZip []string // marketplaces only claude can refresh, though git is blocked
 	refresh := func(name string, markets map[string]market, why error) {
-		got, err := in.viaZip(cli, Request{Op: OpRefresh, Target: name, Args: []string{name}, Scope: ScopeGlobal}, name, markets, why)
+		got, err := in.viaZip(cli, Request{Op: OpRefresh, Target: name, Scope: ScopeGlobal}, name, markets, why)
 		out.Notes = append(out.Notes, got.Notes...)
-		// errNotHere: no copy can stand in for it, so claude's answer counts.
-		if errors.Is(err, errNotHere) {
-			noZip = append(noZip, name)
-		} else if err != nil && first == nil {
+		if first == nil {
 			first = err
 		}
 	}
@@ -313,53 +280,54 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 		}
 	}
 	markets := claudeMarkets(in.log)
-	var github []string
+	var zips, gitOnly []string // the GitHub marketplaces, by what can fetch them
 	for _, name := range slices.Sorted(maps.Keys(markets)) {
-		if _, ok := markets[name].github(); ok {
-			github = append(github, name)
+		if r, ok := markets[name].github(); ok && r.anthropic() {
+			gitOnly = append(gitOnly, name)
+		} else if ok {
+			zips = append(zips, name)
 		} else if managed(name, markets) {
 			refresh(name, markets, nil)
 		}
 	}
-	// convert makes copies of the marketplaces blocked names and drops them.
-	convert := func(obstacle func(repo) error) (converted int) {
-		github = slices.DeleteFunc(github, func(name string) bool {
-			r, _ := markets[name].github()
-			why := obstacle(r)
-			if why == nil {
-				return false
-			}
-			refresh(name, markets, why)
-			converted++
-			return true
-		})
-		return converted
-	}
-	convert(blockedBefore)
+	repoOf := func(name string) repo { r, _ := markets[name].github(); return r }
 	update := func(cli *CLI) error { return cli.MarketplaceUpdate(req.Args...) }
-	var err error
-	if len(noZip) > 0 {
-		r, _ := markets[noZip[0]].github()
-		err = withoutZip(cli, r, false, update)
-	} else {
-		err = update(cli)
-	}
-	if err != nil && blamesGit(err) {
-		after := func(r repo) error {
-			hung, why := reach(r)
-			if why != nil {
-				rememberBlocked(why, hung)
+
+	var why, err error
+	if len(zips) > 0 {
+		if _, checks := git.Hangs(repoOf(zips[0]).source().URL); checks > 0 {
+			why = hangs(context.Background(), repoOf(zips[0]), false)
+		}
+		if why == nil {
+			if why, err = throughGit(cli, repoOf(zips[0]), update); err == nil {
+				return out, first
 			}
-			return why
 		}
-		if convert(after) > 0 && first == nil {
-			err = update(cli)
+		hung := errors.As(why, new(git.Hang))
+		if !hung && !blamesGit(err) {
+			return out, cmp.Or(first, err)
+		}
+		converted := false
+		for _, name := range zips {
+			if !hung && name != zips[0] {
+				why = reach(context.Background(), repoOf(name))
+			}
+			if why != nil {
+				refresh(name, markets, why)
+				converted = true
+			}
+		}
+		if !converted || first != nil {
+			return out, cmp.Or(first, err)
 		}
 	}
-	if first == nil {
-		first = err
+	if len(gitOnly) == 0 {
+		return out, cmp.Or(first, update(cli))
 	}
-	return out, first
+	if why, err = throughGit(cli, repoOf(gitOnly[0]), update); errors.As(why, new(git.Hang)) {
+		err = noWay(repoOf(gitOnly[0]), why)
+	}
+	return out, cmp.Or(first, err)
 }
 
 // needsGit is the GitHub repository claude has to reach with git for req.
@@ -370,18 +338,11 @@ func (in *Installer) needsGit(req Request, markets map[string]market) (repo, boo
 	case OpRefresh:
 		return markets[req.Target].github()
 	}
-	m := markets[req.ID.Source]
-	if m.Location == "" {
-		return repo{}, false
-	}
-	doc, err := readCatalog(m.Location, in.log)
+	c, err := readCatalog(markets[req.ID.Source].Location)
 	if err != nil {
 		return repo{}, false
 	}
-	source, ok := doc.source(req.ID.Name)
-	if !ok {
-		return repo{}, false
-	}
+	source, _ := c.source(req.ID.Name)
 	r, _, ok := entryRepo(source)
 	return r, ok
 }

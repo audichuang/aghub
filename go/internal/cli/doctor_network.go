@@ -4,6 +4,7 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -90,11 +91,8 @@ func diagnoseNetwork() networkReport {
 		},
 		func() networkRoute {
 			row := networkRoute{Route: "git-https", URL: probeRepository + ".git", OK: true, Detail: "git ls-remote works"}
-			if err := git.ProbeGit(row.URL); err != nil {
-				row.OK, row.Detail = false, err.Error()
-				if strings.Contains(row.Detail, "executable file not found") {
-					row.Detail = "git is not installed (not on PATH)"
-				}
+			if err := git.Reach(context.Background(), row.URL); err != nil {
+				row.OK, row.Detail = false, git.RedactURLUserinfo(err.Error())
 			}
 			return row
 		},

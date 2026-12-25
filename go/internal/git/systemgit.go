@@ -122,9 +122,9 @@ func systemFailure(err error) error {
 }
 
 // ListRemoteBranchesSystemGit lists branches with the system helpers.
-func ListRemoteBranchesSystemGit(url string) ([]string, error) {
+func ListRemoteBranchesSystemGit(ctx context.Context, url string) ([]string, error) {
 	r := remoteFor(url)
-	out, err := run(systemRemote(context.Background(), r, "ls-remote", "--heads", "--", r.url), nil)
+	out, err := run(systemRemote(ctx, r, "ls-remote", "--heads", "--", r.url), nil)
 	if err != nil {
 		return nil, systemFailure(err)
 	}

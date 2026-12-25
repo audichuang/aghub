@@ -22,10 +22,14 @@ func TestPluginUpdateWithAGitThatHangs(t *testing.T) {
 		}
 	}
 	file := w.Zip("acme/market", 'a', files("1.0.0"))
-	open, timeout := plugins.OpenArchive, git.HelperTimeout
+	open, timeout, web := plugins.OpenArchive, git.HelperTimeout, git.WebAnswers
+	git.WebAnswers = func(string) bool { return true }
 	plugins.OpenArchive = func(git.SourceRef) *git.Archive { return git.NewFileArchive(file) }
 	git.HelperTimeout = 2 * time.Second
-	t.Cleanup(func() { plugins.OpenArchive, git.HelperTimeout = open, timeout })
+	t.Cleanup(func() {
+		plugins.OpenArchive, git.HelperTimeout, git.WebAnswers = open, timeout, web
+		git.ForgetHang("https://github.com")
+	})
 	run := func(args ...string) {
 		t.Helper()
 		if code, stdout, stderr := runCLI(args...); code != 0 {
@@ -41,6 +45,64 @@ func TestPluginUpdateWithAGitThatHangs(t *testing.T) {
 	// The fake git answers after a minute.
 	if took := time.Since(start); took > 40*time.Second || w.Installed()["near@acme"] != "2.0.0" {
 		t.Fatal(took, w.Installed())
+	}
+}
+
+// Where no ZIP can be downloaded either, doing what the messages say, word for
+// word, ends with the plugin installed: inside the marketplace or in a repository
+// of its own, starting from nothing or from a marketplace claude cloned before.
+func TestTheMessagesLeadToTheInstalledPlugin(t *testing.T) {
+	browser := map[string]map[string]string{
+		"https://github.com/acme/market/archive/HEAD.zip": {
+			".claude-plugin/marketplace.json": `{"name":"acme","plugins":[{"name":"near","source":"./near"},
+				{"name":"far","source":{"source":"github","repo":"acme/tool"}},
+				{"name":"pinned","source":{"source":"git-subdir","url":"acme/tools","path":"p","ref":"v1"}}]}`,
+			"near/.claude-plugin/plugin.json": `{"name":"near","version":"1.0.0"}`,
+		},
+		"https://github.com/acme/tool/archive/HEAD.zip": {".claude-plugin/plugin.json": `{"name":"far","version":"3.0.0"}`},
+		"https://github.com/acme/tools/archive/v1.zip":  {"p/.claude-plugin/plugin.json": `{"name":"pinned","version":"4.0.0"}`},
+	}
+	open := plugins.OpenArchive
+	plugins.OpenArchive = func(git.SourceRef) *git.Archive { return git.NewFileArchive("blocked.zip") }
+	t.Cleanup(func() { plugins.OpenArchive = open })
+	for _, cloned := range []bool{false, true} {
+		for plugin, version := range map[string]string{"near": "1.0.0", "far": "3.0.0", "pinned": "4.0.0"} {
+			isolate(t)
+			w := testhome.NewPluginWorld(t, "fail")
+			if cloned {
+				w.Cloned("acme", "acme/market", browser["https://github.com/acme/market/archive/HEAD.zip"])
+			}
+			// follow runs a command, and what a failure says to run.
+			var follow func(line string, depth int)
+			follow = func(line string, depth int) {
+				t.Helper()
+				code, stdout, stderr := runCLI(strings.Fields(line)...)
+				if code == 0 {
+					return
+				}
+				_, advice, ok := strings.Cut(stdout+stderr, "\nDownload ")
+				address, rest, _ := strings.Cut(advice, " in a browser, then run:\n")
+				files := browser[address]
+				if !ok || files == nil || depth > 2 {
+					t.Fatalf("%s: exit %d\n%s%s", line, code, stdout, stderr)
+				}
+				file := w.Zip(strings.Join(strings.Split(address, "/")[3:5], "/"), 'a', files)
+				if strings.HasSuffix(address, "/v1.zip") {
+					file = w.ZipOf("acme/tools", "1", 'a', files)
+				}
+				for _, next := range strings.Split(strings.TrimSpace(rest), "\n") {
+					next = strings.TrimPrefix(strings.TrimSpace(next), "aghub-cli ")
+					follow(strings.Replace(next, "<file.zip>", file, 1), depth+1)
+				}
+			}
+			if !cloned {
+				follow("plugin marketplace add acme/market", 0)
+			}
+			follow("plugin install "+plugin+"@acme", 0)
+			if got := w.Installed()[plugin+"@acme"]; got != version {
+				t.Errorf("%s (cloned: %t): %q\n%s", plugin, cloned, got, strings.Join(w.Calls(), "\n"))
+			}
+		}
 	}
 }
 

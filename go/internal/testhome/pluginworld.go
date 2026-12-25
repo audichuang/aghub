@@ -31,7 +31,8 @@ type PluginWorld struct {
 }
 
 // NewPluginWorld puts the two programs alone on PATH. git is "ok", "fail",
-// "hang" or "none" (not installed).
+// "hang", "slow once" (hangs the first time it is asked about a repository) or
+// "none" (not installed).
 func NewPluginWorld(t *testing.T, git string) *PluginWorld {
 	t.Helper()
 	dir := t.TempDir()
@@ -86,6 +87,7 @@ func (w *PluginWorld) Git(mode string) {
 	if mode != "none" {
 		w.fake("git")
 	}
+	os.Remove(filepath.Join(w.Dir, "asked"))
 	w.must(os.WriteFile(filepath.Join(w.Dir, "git"), []byte(mode), 0o644))
 }
 
@@ -98,6 +100,12 @@ func (w *PluginWorld) Fail(part string) {
 // Calls are the claude commands run so far.
 func (w *PluginWorld) Calls() []string {
 	data, _ := os.ReadFile(filepath.Join(w.Dir, "calls"))
+	return strings.FieldsFunc(string(data), func(r rune) bool { return r == '\n' })
+}
+
+// GitCalls are the git commands of aghub itself.
+func (w *PluginWorld) GitCalls() []string {
+	data, _ := os.ReadFile(filepath.Join(w.Dir, "git-calls"))
 	return strings.FieldsFunc(string(data), func(r rune) bool { return r == '\n' })
 }
 
@@ -137,16 +145,22 @@ func (w *PluginWorld) Cloned(name, repo string, files map[string]string) {
 // the commit in the comment.
 func (w *PluginWorld) Zip(repo string, commit byte, files map[string]string) string {
 	w.t.Helper()
+	return w.ZipOf(repo, "main", commit, files)
+}
+
+// ZipOf is Zip with what the server puts behind the name of the top folder.
+func (w *PluginWorld) ZipOf(repo, suffix string, commit byte, files map[string]string) string {
+	w.t.Helper()
 	_, name, _ := strings.Cut(repo, "/")
 	dir := w.t.TempDir()
-	path := filepath.Join(dir, name+"-main.zip")
+	path := filepath.Join(dir, name+"-"+suffix+".zip")
 	out, err := os.Create(path)
 	w.must(err)
 	defer out.Close()
 	z := zip.NewWriter(out)
 	z.SetComment(strings.Repeat(string(commit), 40))
 	for _, file := range slices.Sorted(maps.Keys(files)) {
-		entry, err := z.Create(name + "-main/" + file)
+		entry, err := z.Create(name + "-" + suffix + "/" + file)
 		w.must(err)
 		_, err = entry.Write([]byte(files[file]))
 		w.must(err)
@@ -202,16 +216,33 @@ func actInPluginWorld() {
 	mode, _ := os.ReadFile(filepath.Join(dir, "git"))
 	switch name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); name {
 	case "git":
-		fakeGit(string(mode))
+		fakeGit(dir, string(mode))
 	case "claude":
 		fakeClaudeCLI(dir, string(mode), os.Args[1:])
 	}
 }
 
-func fakeGit(mode string) {
+func appendLine(path, line string) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintln(f, line)
+	f.Close()
+}
+
+func fakeGit(dir, mode string) {
+	line := strings.Join(os.Args[1:], " ")
+	appendLine(filepath.Join(dir, "git-calls"), line)
 	switch mode {
 	case "hang":
 		time.Sleep(time.Minute)
+	case "slow once":
+		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+		appendLine(filepath.Join(dir, "asked"), line)
+		if !strings.Contains(string(asked), line+"\n") {
+			time.Sleep(time.Minute)
+		}
 	case "fail":
 		fmt.Fprintln(os.Stderr, "fatal: unable to access 'https://github.com/': Failed to connect to github.com port 443")
 		os.Exit(128)
@@ -232,17 +263,16 @@ func fakeClaudeCLI(dir, git string, args []string) {
 	known := readState[knownMarket](knownPath)
 	installed := readState[string](installedPath)
 	line := strings.Join(args, " ")
-	log, err := os.OpenFile(filepath.Join(dir, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Fprintln(log, line)
-	log.Close()
+	appendLine(filepath.Join(dir, "calls"), line)
 	if part, _ := os.ReadFile(filepath.Join(dir, "fail")); len(part) > 0 && strings.Contains(line, string(part)) {
 		die("boom")
 	}
 	if _, err := exec.LookPath("git"); err != nil {
 		git = "none"
+	}
+	if git == "slow once" {
+		time.Sleep(4 * time.Second)
+		git = "ok"
 	}
 	blocked := git != "ok"
 	// Like the real one, it waits for the git it started.

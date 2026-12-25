@@ -24,8 +24,7 @@ const userAgent = "aghub-plugin-installer"
 func httpClient(timeout time.Duration) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableCompression = true
-	transport.Proxy = git.Proxy
-	return &http.Client{Transport: transport, Timeout: timeout}
+	return &http.Client{Transport: git.ThroughProxy(transport), Timeout: timeout}
 }
 
 func get(client *http.Client, url string) (*http.Response, error) {

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,6 +57,14 @@ func (m market) github() (repo, bool) {
 		return r, ok
 	}
 	return repo{}, false
+}
+
+// anthropic: claude takes the names of Anthropic's marketplaces from GitHub only,
+// so a local copy could not be registered.
+// shortcut: the whole owner, not claude's list of reserved names.
+func (r repo) anthropic() bool {
+	owner, _, _ := strings.Cut(r.Slug, "/")
+	return strings.EqualFold(owner, "anthropics")
 }
 
 func stringOf(o *jsonc.Object, key string) string {
@@ -210,7 +219,7 @@ type catalog struct {
 	root string // the marketplace's directory
 }
 
-func readCatalog(root string, log output.Log) (catalog, error) {
+func readCatalog(root string) (catalog, error) {
 	data, err := readText(paths.Join(root, ".claude-plugin/marketplace.json"))
 	if err != nil {
 		return catalog{}, err
@@ -226,11 +235,21 @@ func readCatalog(root string, log output.Log) (catalog, error) {
 	return catalog{doc, root}, nil
 }
 
-func (c catalog) entry(plugin string) *jsonc.Object {
+// entries are the plugins it lists; none without a doc.
+func (c catalog) entries() (out []*jsonc.Object) {
 	list, _ := c.doc.Get("plugins")
-	entries, _ := list.([]any)
-	for _, v := range entries {
-		if e, _ := v.(*jsonc.Object); stringOf(e, "name") == plugin {
+	values, _ := list.([]any)
+	for _, v := range values {
+		if e, _ := v.(*jsonc.Object); stringOf(e, "name") != "" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (c catalog) entry(plugin string) *jsonc.Object {
+	for _, e := range c.entries() {
+		if stringOf(e, "name") == plugin {
 			return e
 		}
 	}
@@ -316,25 +335,27 @@ func versionLess(a, b string) bool {
 	return preX != preY && preX != "" && (preY == "" || preX < preY)
 }
 
-// checkVersions refuses a copy that would take an installed plugin backwards,
-// and names jumps of the major version.
-func checkVersions(next catalog, installed []InstalledPlugin, market string) (notes []string, _ error) {
-	newest := map[string]string{}
-	var names []string
+// installedFrom maps the installed plugins of a marketplace to their newest
+// version in any scope.
+func installedFrom(installed []InstalledPlugin, market string) map[string]string {
+	out := map[string]string{}
 	for _, p := range installed {
 		id, err := ParseID(p.ID)
 		if err != nil || id.Source != market {
 			continue
 		}
-		if _, ok := newest[id.Name]; !ok {
-			names = append(names, id.Name)
-			newest[id.Name] = p.Version
-		} else if versionLess(newest[id.Name], p.Version) {
-			newest[id.Name] = p.Version
+		if have, ok := out[id.Name]; !ok || versionLess(have, p.Version) {
+			out[id.Name] = p.Version
 		}
 	}
-	for _, name := range names {
-		old := newest[name]
+	return out
+}
+
+// checkVersions refuses a copy that would take an installed plugin backwards,
+// and names jumps of the major version.
+func checkVersions(next catalog, installed map[string]string, market string) (notes []string, _ error) {
+	for _, name := range slices.Sorted(maps.Keys(installed)) {
+		old := installed[name]
 		version, present := next.version(name)
 		oldNumbers, _, was := parseVersion(old)
 		if !present || !was {
@@ -364,23 +385,23 @@ type fetcher struct {
 }
 
 func (f *fetcher) open(r repo) (*git.Archive, *git.Credentials) {
-	source := r.source()
 	if f.req.Archive != "" {
 		return git.NewFileArchive(f.req.Archive), nil
 	}
 	var auth *git.Credentials
 	if f.in.Token != nil {
-		if token := f.in.Token(source.URL); token != "" {
+		if token := f.in.Token(r.source().URL); token != "" {
 			auth = &git.Credentials{Username: "x-access-token", Password: token}
 		}
 	}
-	a := OpenArchive(source)
+	a := OpenArchive(r.source())
 	a.Deadline = time.Now().Add(spawnTimeout)
 	return a, auth
 }
 
-// fetch writes folder of r into dest/folder and returns the commit.
-func (f *fetcher) fetch(r repo, folder, dest, command string) (commit string, _ error) {
+// fetch writes folder of r into dest/folder and returns the commit. name is the
+// marketplace it is for, "" when that is not known yet.
+func (f *fetcher) fetch(r repo, folder, dest, name string) (commit string, _ error) {
 	archive, auth := f.open(r)
 	defer archive.Close()
 	snapshot, err := archive.Resolve(r.source(), auth)
@@ -392,15 +413,33 @@ func (f *fetcher) fetch(r repo, folder, dest, command string) (commit string, _ 
 	}
 	if err != nil {
 		f.in.log.Debugf("ZIP of %s: %s", r.Slug, err)
-		return "", f.routes(r, command, err)
+		return "", f.failure(r, name, err)
 	}
 	commit = snapshot.CommitOID
 	f.fetched = append(f.fetched, r.Slug+"@"+commit[:7])
 	return commit, nil
 }
 
-// routes says what was tried and how to get the plugin anyway.
-func (f *fetcher) routes(r repo, command string, zipErr error) error {
+// add puts a plugin of another repository into the copy.
+func (f *fetcher) add(p, market string, r repo, folder, stage, tree string) (originPlugin, error) {
+	scratch := paths.Join(stage, "plugin-"+p)
+	commit, err := f.fetch(r, folder, scratch, market)
+	if err != nil {
+		return originPlugin{}, err
+	}
+	to := paths.Join(tree, "_aghub/"+p)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(to), 0o777), os.RemoveAll(to)); err != nil {
+		return originPlugin{}, osError(err)
+	}
+	if err := os.Rename(filepath.Join(scratch, filepath.FromSlash(folder)), to); err != nil {
+		return originPlugin{}, &ZipError{fmt.Sprintf("%s holds no folder %q for %s@%s", r.Slug, folder, p, market)}
+	}
+	return originPlugin{r.Slug, r.Ref, folder, commit}, nil
+}
+
+// failure says what was tried and how to get r anyway: commands that end with
+// what was asked for.
+func (f *fetcher) failure(r repo, name string, zipErr error) error {
 	// Only ArchiveError words are ours; the rest may name temp paths.
 	reason := "the ZIP could not be unpacked"
 	var archive *git.ArchiveError
@@ -410,46 +449,60 @@ func (f *fetcher) routes(r repo, command string, zipErr error) error {
 	if f.req.Archive != "" {
 		return &ZipError{fmt.Sprintf("could not import %s from the ZIP: %s", r.Slug, strings.ReplaceAll(reason, f.req.Archive, "<file.zip>"))}
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "could not fetch %s. Routes tried:", r.Slug)
+	tried := ""
 	if f.why != nil {
-		b.WriteString("\n  git: " + gitReason(f.why))
+		tried = "\n  git: " + gitReason(f.why)
 	}
-	b.WriteString("\n  ZIP download: " + reason)
-	address, _ := git.DownloadURL(r.source())
-	fmt.Fprintf(&b, "\nDownload %s in a browser, then run:\n  aghub-cli %s --archive <file.zip>", address, command)
-	return &ZipError{git.RedactURLUserinfo(b.String())}
+	scope := ""
+	if f.req.Scope != ScopeGlobal && f.req.Scope != "" {
+		scope = " --scope " + f.req.Scope.cli()
+	}
+	then := byHand(r, name)
+	switch f.req.Op {
+	case OpAdd:
+		source := r.Slug
+		if r.Ref != "" {
+			source += "#" + r.Ref
+		}
+		then = download(r) + "\n  aghub-cli plugin marketplace add " + source + scope + " --archive <file.zip>"
+	case OpInstall:
+		then += "\n  aghub-cli plugin install " + f.req.ID.String() + scope
+	}
+	return &ZipError{git.RedactURLUserinfo("could not fetch " + r.Slug + ". Routes tried:" + tried + "\n  ZIP download: " + reason + "\nDownload " + then)}
 }
 
-// gitReason is the line of git's or claude's output that says what happened.
+func download(r repo) string {
+	address, _ := git.DownloadURL(r.source())
+	return address + " in a browser, then run:"
+}
+
+// byHand is how to bring a repository's ZIP into the marketplace name.
+func byHand(r repo, name string) string {
+	return download(r) + "\n  aghub-cli plugin marketplace update " + name + " --archive <file.zip>"
+}
+
+// gitReason is the line of git's output that says what happened.
 func gitReason(err error) string {
-	message := strings.TrimSpace(err.Error())
-	lines := strings.Split(message, "\n")
+	lines := strings.Split(strings.TrimSpace(err.Error()), "\n")
 	for _, line := range lines {
 		if i := strings.Index(line, "fatal: "); i >= 0 {
-			return git.RedactURLUserinfo(strings.TrimSpace(line[i:]))
+			return strings.TrimSpace(line[i:])
 		}
 	}
-	if errors.Is(err, git.ErrNoGit) || strings.Contains(message, "ENOENT") || strings.HasSuffix(message, "Failed to clone repository:") {
-		return "git could not be run"
-	}
-	return git.RedactURLUserinfo(strings.TrimSpace(lines[len(lines)-1]))
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
-func (f *fetcher) note() []string {
-	if len(f.fetched) == 0 {
-		return nil
-	}
-	list := strings.Join(f.fetched, ", ")
+func (f *fetcher) note() string {
+	how := "Updated the local copy from the ZIP download: "
 	switch {
 	case f.req.Archive != "":
-		return []string{"Imported from the ZIP file: " + list}
+		how = "Imported from the ZIP file: "
 	case errors.Is(f.why, git.ErrNoGit):
-		return []string{"git is not installed; used the ZIP download: " + list}
+		how = "git is not installed; used the ZIP download: "
 	case f.why != nil:
-		return []string{"git could not reach github.com; used the ZIP download: " + list}
+		how = "git could not reach github.com; used the ZIP download: "
 	}
-	return []string{"Updated the local copy from the ZIP download: " + list}
+	return how + strings.Join(f.fetched, ", ")
 }
 
 func installedInfo(cli *CLI, id ID, scope InstallScope) (InstalledInfo, error) {
@@ -490,6 +543,13 @@ func external(c catalog, plugin string, market repo) (r repo, folder string, ok 
 	return r, folder, ok
 }
 
+// onGitHub reports that the copy can hold the plugin.
+func (c catalog) onGitHub(plugin string) bool {
+	source, found := c.source(plugin)
+	_, _, ok := entryRepo(source)
+	return found && (source.Tag == "" || ok)
+}
+
 func sameRepo(entry, market repo) bool {
 	return strings.EqualFold(entry.Slug, market.Slug) && (entry.Ref == "" || entry.Ref == market.Ref)
 }
@@ -515,15 +575,9 @@ func (c catalog) unpoint(held map[string]originPlugin) {
 
 // pointAtCopy rewrites the sources of the entries the copy now holds.
 func pointAtCopy(c catalog, market repo, held map[string]originPlugin) error {
-	list, _ := c.doc.Get("plugins")
-	entries, _ := list.([]any)
-	for _, v := range entries {
-		e, _ := v.(*jsonc.Object)
+	for _, e := range c.entries() {
 		name := stringOf(e, "name")
-		source, found := c.source(name)
-		if !found {
-			continue
-		}
+		source, _ := c.source(name)
 		r, folder, ok := entryRepo(source)
 		switch _, fetched := held[name]; {
 		case ok && sameRepo(r, market):
@@ -542,32 +596,30 @@ func pointAtCopy(c catalog, market repo, held map[string]originPlugin) error {
 	return nil
 }
 
-// viaZip fetches the marketplace, and the plugins it needs, as ZIPs into a new
-// copy, puts that in place of the old one and lets claude work from it.
+// viaZip builds a new copy of the marketplace, holding also the plugins it needs
+// from other repositories, puts it in place of the old one and lets claude work
+// from it. errNotHere means that nothing was done.
 func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[string]market, why error) (Result, error) {
 	f := &fetcher{in: in, req: req, why: why}
 	src, ok := f.content(name, markets)
-	if !ok {
-		if req.Archive != "" {
-			return Result{}, &ZipError{"--archive takes a ZIP of a GitHub marketplace, and " + strconv.Quote(cmp.Or(name, req.Source)) + " is not one"}
-		}
+	switch {
+	case req.Archive == "" && (!ok || src.anthropic()):
 		return Result{}, errNotHere
+	case !ok:
+		return Result{}, &ZipError{"--archive takes a ZIP of a GitHub marketplace, and " + strconv.Quote(cmp.Or(name, req.Source)) + " is not one"}
+	case src.anthropic():
+		return Result{}, &ZipError{"claude takes Anthropic's marketplaces from GitHub only, so " + src.Slug + " cannot be imported from a ZIP"}
 	}
-	// claude takes the names of Anthropic's marketplaces from GitHub only, so a
-	// local copy could not be registered.
-	// shortcut: the whole owner, not claude's list of reserved names.
-	if owner, _, _ := strings.Cut(src.Slug, "/"); strings.EqualFold(owner, "anthropics") {
-		if req.Archive != "" {
-			return Result{}, &ZipError{"claude takes Anthropic's marketplaces from GitHub only, so " + src.Slug + " cannot be imported from a ZIP"}
+	copyOf := func(name string) (o origin) { // else a leftover of a marketplace removed since
+		if managed(name, markets) {
+			o, _ = readOrigin(name)
 		}
-		return Result{}, errNotHere
+		return o
 	}
-	// Before a download: claude may be asked again about an unknown plugin.
-	if req.Op == OpInstall || req.Op == OpUpdate {
-		if c, err := readCatalog(markets[name].Location, in.log); err == nil && c.entry(req.ID.Name) == nil && !managed(name, markets) {
-			return Result{}, errNotHere
-		}
-	}
+	previous := copyOf(name)
+	// The marketplace as claude has it, its plugins with their real sources.
+	current, _ := readCatalog(markets[name].Location)
+	current.unpoint(previous.Plugins)
 
 	root := copiesRoot()
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -581,131 +633,90 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	next := paths.Join(stage, "out")
 	tree := paths.Join(next, "marketplace")
 
-	command := "plugin marketplace add " + src.Slug
-	if req.Op != OpAdd {
-		command = "plugin marketplace update " + name
+	plugin := req.ID.Name // "" for all
+	var wanted []string   // of other repositories
+	if req.Archive != "" {
+		wanted = current.pluginsOfZip(req.Archive, src)
 	}
+	byItself := len(wanted) > 0 // the ZIP is of plugins, not of the marketplace
 
-	// A ZIP given by hand may be of one plugin's own repository instead of the
-	// marketplace's; then the marketplace stays what claude has.
-	plugin, onlyPlugin := "", false
-	if req.Op == OpInstall || req.Op == OpUpdate {
-		plugin = req.ID.Name
-	}
-	var commit string
-	if req.Archive != "" && req.Op == OpRefresh {
-		if current, err := readCatalog(markets[name].Location, in.log); err == nil {
-			if o, ok := readOrigin(name); ok && managed(name, markets) {
-				current.unpoint(o.Plugins)
-			}
-			if p := current.pluginOfZip(req.Archive, src); p != "" {
-				plugin, onlyPlugin = p, true
-				if err := copyTree(current.root, tree); err != nil {
-					return Result{}, err
-				}
-				if err := os.RemoveAll(paths.Join(tree, ".git")); err != nil {
-					return Result{}, osError(err)
-				}
-				if o, ok := readOrigin(name); ok {
-					commit = o.Commit
-				}
-			}
-		}
-	}
-	if !onlyPlugin {
-		if commit, err = f.fetch(src, "", tree, command); err != nil {
+	// An install works with the marketplace claude has, as claude does; so does an
+	// update that cannot get the new one. Then only the plugin's own ZIP is missing.
+	_, _, apart := external(current, plugin, src)
+	asItIs := byItself || apart && req.Op == OpInstall
+	fresh, commit := catalog{current.doc, tree}, previous.Commit
+	if !asItIs {
+		got, err := f.fetch(src, "", tree, name)
+		if err != nil && !apart {
 			return Result{}, err
 		}
+		if asItIs = err != nil; !asItIs {
+			commit = got
+			if fresh, err = readCatalog(tree); err != nil {
+				return Result{}, &ZipError{src.Slug + " holds no readable .claude-plugin/marketplace.json: it is not a marketplace"}
+			}
+		}
 	}
-
-	fresh, err := readCatalog(tree, in.log)
-	if err != nil {
-		return Result{}, &ZipError{src.Slug + " holds no readable .claude-plugin/marketplace.json: it is not a marketplace"}
-	}
-	if o, ok := readOrigin(name); ok && onlyPlugin && managed(name, markets) {
-		fresh.unpoint(o.Plugins)
+	if asItIs {
+		if err := copyMarketplace(current.root, tree); err != nil {
+			return Result{}, err
+		}
 	}
 	declared := stringOf(fresh.doc, "name")
 	if !safeName(declared) || name != "" && declared != name {
 		return Result{}, &ZipError{fmt.Sprintf("the marketplace in %s calls itself %q, expected %q", src.Slug, declared, name)}
 	}
-	name = declared
-	command = "plugin marketplace update " + name
-	if err := recoverCopy(name); err != nil {
-		return Result{}, err
+	if name == "" {
+		name = declared
+		if err := recoverCopy(name); err != nil {
+			return Result{}, err
+		}
+		if previous = copyOf(name); previous.Repo != "" && !strings.EqualFold(previous.Repo, src.Slug) {
+			return Result{}, &ZipError{fmt.Sprintf("the marketplace %s is a local copy of %s; remove it first", name, previous.Repo)}
+		}
 	}
-
 	installed, err := cli.PluginList()
 	if err != nil {
 		return Result{}, err
 	}
-	previous, _ := readOrigin(name)
-	switch {
-	case !managed(name, markets):
-		previous.Plugins = nil // a leftover of a marketplace removed since
-	case req.Op == OpAdd && !strings.EqualFold(previous.Repo, src.Slug):
-		return Result{}, &ZipError{fmt.Sprintf("the marketplace %s is a local copy of %s; remove it first", name, previous.Repo)}
-	}
+	mine := installedFrom(installed, name)
 
-	var wanted []string
-	if plugin != "" {
-		wanted = append(wanted, plugin)
-	}
-	if (req.Op == OpAdd || req.Op == OpRefresh) && req.Archive == "" {
+	switch {
+	case plugin != "":
+		wanted = []string{plugin}
+	case req.Archive == "":
+		wanted = slices.Sorted(maps.Keys(mine))
 		for p := range previous.Plugins {
-			wanted = append(wanted, p)
-		}
-		for _, p := range installed {
-			if id, err := ParseID(p.ID); err == nil && id.Source == name {
-				wanted = append(wanted, id.Name)
+			if _, ok := mine[p]; !ok {
+				wanted = append(wanted, p)
 			}
 		}
-		slices.Sort(wanted)
-		wanted = slices.Compact(wanted)
 	}
-
 	held := map[string]originPlugin{}
+	var failed error
 	for _, p := range wanted {
 		r, folder, ok := external(fresh, p, src)
-		if !ok || !safeName(p) {
-			if p == plugin && fresh.entry(p) == nil {
-				return Result{}, errNotHere
+		if ok && safeName(p) {
+			if o, err := f.add(p, name, r, folder, stage, tree); err == nil {
+				held[p] = o
+			} else {
+				failed = err
 			}
-			if source, found := fresh.source(p); p == plugin && found && source.Tag != "" {
-				if r, _, github := entryRepo(source); !github || !sameRepo(r, src) {
-					return Result{}, errNotHere // not on GitHub
-				}
+		} else if p == plugin && !fresh.onGitHub(p) {
+			return Result{}, errNotHere
+		}
+	}
+	if failed != nil && (plugin != "" || byItself && len(held) == 0) {
+		return Result{}, failed
+	}
+	var notes []string
+	if plugin == "" && !byItself {
+		for _, p := range slices.Sorted(maps.Keys(mine)) {
+			r, _, ok := external(fresh, p, src)
+			if _, got := held[p]; ok && !got && (r.Ref == "" || r.Ref != previous.Plugins[p].Commit) {
+				notes = append(notes, fmt.Sprintf("%s@%s comes from %s and still needs its own ZIP to be updated. Download %s", p, name, r.Slug, byHand(r, name)))
 			}
-			continue
 		}
-		if req.Archive != "" && !onlyPlugin {
-			if _, have := previous.Plugins[p]; have {
-				continue
-			}
-			address, _ := git.DownloadURL(r.source())
-			return Result{}, &ZipError{fmt.Sprintf("%s@%s comes from %s, which is not in the marketplace's ZIP. Download %s in a browser, then run:\n  aghub-cli %s --archive <file.zip>",
-				p, name, r.Slug, address, command)}
-		}
-		scratch := paths.Join(stage, "plugin-"+p)
-		c, err := f.fetch(r, folder, scratch, command)
-		if err != nil {
-			return Result{}, err
-		}
-		from := scratch
-		if folder != "" {
-			from = paths.Join(scratch, folder)
-		}
-		to := paths.Join(tree, "_aghub/"+p)
-		if err := os.MkdirAll(filepath.Dir(to), 0o777); err != nil {
-			return Result{}, osError(err)
-		}
-		if err := os.RemoveAll(to); err != nil {
-			return Result{}, osError(err)
-		}
-		if err := os.Rename(from, to); err != nil {
-			return Result{}, &ZipError{fmt.Sprintf("%s holds no folder %q for %s@%s", r.Slug, folder, p, name)}
-		}
-		held[p] = originPlugin{r.Slug, r.Ref, folder, c}
 	}
 
 	// From here on, under the lock: nothing is downloaded any more.
@@ -716,23 +727,18 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	defer guard.Release()
 	markets = claudeMarkets(in.log)
 	registered := managed(name, markets)
-	if current, ok := readOrigin(name); ok && registered {
-		for p, o := range current.Plugins {
-			from := paths.Join(copyPathOf(name), "_aghub/"+p)
-			if _, done := held[p]; done || !safeName(p) || !isDir(from) {
-				continue
-			}
-			if _, _, ok := external(fresh, p, src); !ok {
-				continue
-			}
-			to := paths.Join(tree, "_aghub/"+p)
-			if !paths.Exists(to) {
-				if err := copyTree(from, to); err != nil {
-					return Result{}, err
-				}
-			}
-			held[p] = o
+	for p, o := range copyOf(name).Plugins {
+		from, to := paths.Join(copyPathOf(name), "_aghub/"+p), paths.Join(tree, "_aghub/"+p)
+		_, done := held[p]
+		if _, _, ok := external(fresh, p, src); done || !ok || !safeName(p) || !isDir(from) {
+			continue
 		}
+		if !paths.Exists(to) {
+			if err := copyTree(from, to); err != nil {
+				return Result{}, err
+			}
+		}
+		held[p] = o
 	}
 	if err := pointAtCopy(fresh, src, held); err != nil {
 		return Result{}, err
@@ -744,7 +750,7 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	if err := os.WriteFile(paths.Join(next, "origin.json"), state, 0o666); err != nil {
 		return Result{}, osError(err)
 	}
-	notes, err := checkVersions(fresh, installed, name)
+	jumps, err := checkVersions(fresh, mine, name)
 	if err != nil {
 		return Result{}, err
 	}
@@ -766,19 +772,18 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 		}
 		return Result{}, osError(err)
 	}
-
 	fresh.root = copyPathOf(name)
 	out, err := in.fromCopy(cli, req, name, registered, installed, fresh)
 	if err != nil {
 		// Put the previous copy back, so that the next run starts over. A first
 		// copy claude already points at has to stay: there is nothing to return to.
 		if had || !managed(name, claudeMarkets(in.log)) {
-			if undo := os.Rename(dir, paths.Join(stage, "refused")); undo != nil {
-				in.log.Warnf("Failed to take back the new copy of %s: %s", name, undo)
-			} else if had {
-				if undo := os.Rename(old, dir); undo != nil {
-					in.log.Warnf("Failed to restore the previous copy of %s: %s", name, undo)
-				}
+			undo := os.Rename(dir, paths.Join(stage, "refused"))
+			if undo == nil && had {
+				undo = os.Rename(old, dir)
+			}
+			if undo != nil {
+				in.log.Warnf("Failed to restore the previous copy of %s: %s", name, undo)
 			}
 		}
 		if registered {
@@ -791,7 +796,7 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	if err := os.RemoveAll(old); err != nil {
 		in.log.Warnf("Failed to remove the replaced copy of %s: %s", name, err)
 	}
-	out.Notes = append(append(out.Notes, f.note()...), notes...)
+	out.Notes = append(append([]string{f.note()}, jumps...), notes...)
 	return out, nil
 }
 
@@ -848,30 +853,47 @@ func (in *Installer) fromCopy(cli *CLI, req Request, name string, registered boo
 	return out, nil
 }
 
-// pluginOfZip is the plugin of another repository that the ZIP is of, "" when it
-// is the marketplace's or cannot be told.
-func (c catalog) pluginOfZip(file string, market repo) string {
-	// openZip compares the top folder with the repository's name, so asking it is
-	// how that name is matched everywhere.
-	is := func(r repo) bool {
+// pluginsOfZip are the plugins of other repositories that the ZIP holds, none when
+// it is the marketplace's.
+func (c catalog) pluginsOfZip(file string, market repo) (out []string) {
+	is := func(r repo) bool { // by the name of the ZIP's top folder
 		archive := git.NewFileArchive(file)
 		defer archive.Close()
 		_, err := archive.Resolve(git.SourceRef{URL: r.source().URL}, nil)
 		return err == nil
 	}
 	if is(market) {
-		return ""
+		return nil
 	}
-	list, _ := c.doc.Get("plugins")
-	entries, _ := list.([]any)
-	for _, v := range entries {
-		e, _ := v.(*jsonc.Object)
+	of := map[string]bool{} // reading a ZIP hashes all of it
+	for _, e := range c.entries() {
 		name := stringOf(e, "name")
-		if r, _, ok := external(c, name, market); ok && is(r) {
-			return name
+		r, _, ok := external(c, name, market)
+		if !ok {
+			continue
+		}
+		if _, asked := of[r.Slug]; !asked {
+			of[r.Slug] = is(r)
+		}
+		if of[r.Slug] {
+			out = append(out, name)
 		}
 	}
-	return ""
+	return out
+}
+
+// copyMarketplace copies the marketplace claude has, without its git history.
+func copyMarketplace(from, to string) error {
+	if err := os.RemoveAll(to); err != nil {
+		return osError(err)
+	}
+	if err := copyTree(from, to); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(paths.Join(to, ".git")); err != nil {
+		return osError(err)
+	}
+	return nil
 }
 
 // copyTree copies a directory, links as links.
