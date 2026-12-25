@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -666,8 +665,9 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 		}
 	}
 	if asItIs {
-		if err := copyMarketplace(current.root, tree); err != nil {
-			return Result{}, err
+		// What claude has, over what a refused ZIP may have left, without git's history.
+		if err := errors.Join(os.RemoveAll(tree), os.CopyFS(tree, os.DirFS(current.root)), os.RemoveAll(paths.Join(tree, ".git"))); err != nil {
+			return Result{}, osError(err)
 		}
 	}
 	declared := stringOf(fresh.doc, "name")
@@ -740,8 +740,8 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 			continue
 		}
 		if !paths.Exists(to) {
-			if err := copyTree(from, to); err != nil {
-				return Result{}, err
+			if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+				return Result{}, osError(err)
 			}
 		}
 		held[p] = o
@@ -897,26 +897,4 @@ func (c catalog) pluginsOfZip(file string, market repo) (out []string) {
 		}
 	}
 	return out
-}
-
-// copyMarketplace copies the marketplace claude has, without its git history.
-func copyMarketplace(from, to string) error {
-	if err := os.RemoveAll(to); err != nil {
-		return osError(err)
-	}
-	if err := copyTree(from, to); err != nil {
-		return err
-	}
-	if err := os.RemoveAll(paths.Join(to, ".git")); err != nil {
-		return osError(err)
-	}
-	return nil
-}
-
-// copyTree copies a directory, links as links.
-func copyTree(from, to string) error {
-	if err := os.CopyFS(to, os.DirFS(from)); err != nil && !errors.Is(err, fs.ErrExist) {
-		return osError(err)
-	}
-	return nil
 }
