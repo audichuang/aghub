@@ -59,8 +59,9 @@ jobs:
         name: ${{ matrix.suite }} (${{ matrix.os }})
         needs: build
         runs-on: ${{ matrix.os }}
-        # locale installs a display language, which alone takes up to 45 minutes.
-        timeout-minutes: ${{ matrix.suite == 'locale' && 90 || 40 }}
+        # ime and locale install Chinese: on Server 2025 the input methods alone
+        # take half an hour, a display language up to 45 minutes.
+        timeout-minutes: ${{ (matrix.suite == 'ime' || matrix.suite == 'locale') && 90 || 40 }}
         strategy:
             fail-fast: false
             matrix:
