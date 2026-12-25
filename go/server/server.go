@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/api"
+	"github.com/audichuang/aghub/go/internal/keyring"
 	"github.com/audichuang/aghub/go/internal/model"
 )
 
@@ -25,7 +26,20 @@ type Options struct {
 	Port       uint16    // 0 = a free one, see Server.Port
 	AppDataDir string    // inference providers only; "" = the shared one
 	Log        io.Writer // request lines and warnings, nil = none
+	// Keyring opens the credential store, nil = the OS one. A test gives its
+	// own or NoKeyring, so as not to reach the user's.
+	Keyring func() (Keyring, error)
 }
+
+// Keyring is a credential store; Get answers ErrNoCredential for what it lacks.
+type Keyring = keyring.Keyring
+
+// ErrNoCredential means a Keyring has no such item.
+var ErrNoCredential = keyring.ErrNotFound
+
+// NoKeyring is an Options.Keyring that never opens a store: what needs one
+// answers that it is unavailable.
+func NoKeyring() (Keyring, error) { return nil, &keyring.Error{Unavailable: true} }
 
 // Server is a running API server.
 type Server struct {
@@ -47,7 +61,7 @@ func Start(ctx context.Context, o Options) (*Server, error) {
 	}
 	s := &Server{
 		http: &http.Server{
-			Handler: api.Handler(api.Config{AppDataDir: o.AppDataDir, Log: o.Log}),
+			Handler: api.Handler(api.Config{AppDataDir: o.AppDataDir, Log: o.Log, Keyring: o.Keyring}),
 			// "OPTIONS *" is a route that does not exist, as in Rust.
 			DisableGeneralOptionsHandler: true,
 			ReadHeaderTimeout:            30 * time.Second,
