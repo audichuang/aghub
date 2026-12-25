@@ -344,6 +344,8 @@ function Front($hwnd) {
     [void][Env.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x43)
     [void][Env.Win]::SetForegroundWindow($hwnd)
     Start-Sleep -Milliseconds 300
+    $front = [Env.Win]::GetForegroundWindow()
+    if ($front -ne $hwnd) { Say "     the foreground window is $([Env.Win]::ClassName($front)) '$([Env.Win]::Title($front))'" }
 }
 # Waits until the tree stops growing, so that the page is loaded.
 function Settle($hwnd) {
@@ -386,7 +388,8 @@ function StartApp([string]$run, [string[]]$arguments = @('-lang', 'zh-Hant'), [s
     Front $app.hwnd
     Settle $app.hwnd
     $skills = TryFind $app.hwnd (T 'skills') 'Button'
-    if ($skills) { Click $skills; Settle $app.hwnd }
+    if ($skills) { Say "     the skills button is at $(Describe (Box $skills))"; Click $skills; Settle $app.hwnd }
+    else { Say '     no skills button in the tree' }
     Say "     $run client $(ClientSize $app.hwnd), window $(Describe (FrameRect $app.hwnd))"
     $app
 }
@@ -476,6 +479,9 @@ function CloseSetup([switch]$Look) {
         $mine = (Get-Process -Id $PID).SessionId
         Say "     processes of the session: $(@(Get-Process | Where-Object SessionId -EQ $mine | ForEach-Object Name | Sort-Object -Unique) -join ' ')"
         Shot "$script:Suite-before"
+        $start = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Start'))
+        if ($start) { Say "     the taskbar's Start is at $(Describe (Box $start))" }
     }
     foreach ($p in $hosts) {
         Say "     closing Windows Setup: $($p.Name)"
