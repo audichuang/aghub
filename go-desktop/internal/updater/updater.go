@@ -28,7 +28,7 @@ import (
 var publicKey, endpoint string
 
 // Enabled reports that this build can update itself.
-func Enabled() bool { return publicKey != "" && endpoint != "" }
+func Enabled() bool { return publicKey != "" && endpoint != "" && installed() }
 
 const (
 	maxFeed = 1 << 20

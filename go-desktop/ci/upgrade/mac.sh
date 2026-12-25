@@ -102,7 +102,7 @@ check "the tag" bash -c "grep -q work <<<'$(pref skillTags)'"
 check "the project" bash -c "grep -q /tmp/demo <<<'$(pref projects)'"
 check "the project is in the window" until_ok 20 shows demo
 check "the window is in Traditional Chinese" until_ok 20 shows "$(word settings)"
-same "the log goes on in one file" "$(ls "$(dirname "$log")")" aghub.log
+check "the log goes on in the same file" bash -c "grep -q rocket '$log' && grep -q 'embedded API server port' '$log'"
 open "aghub://import?type=skill&source=owner/repo&name=probe"
 check "a deep link reaches it" until_ok 20 shows probe
 shot link
@@ -122,11 +122,15 @@ press Button "$(word checkAgain)"
 check "the next version is offered" until_ok 20 shows 2.45.1
 shot offered
 before=$(pid)
+place=$("$out/axdrive" dump "$before" | grep "Button.*$(word downloadAndInstall)" | sed 's/.*@//; s/[x,]/ /g' | head -1)
 press Button "$(word downloadAndInstall)"
-check "it asks for the restart" until_ok 60 shows "$(word restartNow)"
+until_ok 60 is_version 2.45.1
+sleep 2
+sample "$before" 1 -file "$out/sample.txt" >/dev/null 2>&1 || true
+check "it asks for the restart" shows "$(word restartNow)"
 shot installed
 same "installed" "$(version)" 2.45.1
-press Button "$(word restartNow)"
+press Button "$(word restartNow)" || { read -r x y w h <<<"$place"; "$out/axdrive" click "$before" $((x + w / 2)) $((y + h / 2)); }
 check "it starts again" until_ok 40 bash -c "p=\$(pgrep -f '^$exe' | head -1); [ -n \"\$p\" ] && [ \"\$p\" != '$before' ]"
 sleep 4
 shot restarted

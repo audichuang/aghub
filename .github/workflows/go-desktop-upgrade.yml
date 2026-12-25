@@ -48,7 +48,7 @@ jobs:
 
             - name: The old app of an earlier run
               id: old
-              uses: actions/cache@v6
+              uses: actions/cache/restore@v6
               with:
                   path: old
                   key: old-app-${{ matrix.os }}-${{ hashFiles('crates/**', 'Cargo.lock', 'go-desktop/ci/upgrade/build-old.sh', 'go-desktop/ci/upgrade/inject.mjs', 'go-desktop/ci/upgrade/driver.js') }}
@@ -57,6 +57,12 @@ jobs:
             - name: Build the old app
               if: steps.old.outputs.cache-hit != 'true'
               run: go-desktop/ci/upgrade/build-old.sh old
+            # Before the test, so that a red run keeps it too.
+            - uses: actions/cache/save@v6
+              if: steps.old.outputs.cache-hit != 'true'
+              with:
+                  path: old
+                  key: ${{ steps.old.outputs.cache-primary-key }}
 
             - name: Build two releases of the Go app
               working-directory: go-desktop
@@ -77,6 +83,9 @@ jobs:
               shell: pwsh
               run: ./ci/upgrade/windows.ps1 -Old ../old -Releases releases -Out out
 
+            - name: Probe
+              if: always() && runner.os == 'macOS'
+              run: bash go-desktop/ci/upgrade/probe.sh
             - uses: actions/upload-artifact@v7
               if: always()
               with:

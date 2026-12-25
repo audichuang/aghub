@@ -238,7 +238,21 @@ Section Install
   !insertmacro CloseApp "$INSTDIR\${PRODUCT}.exe"
   Call RemoveMSI
 
+  ; A process that just ended, or a virus scanner, can hold the exe a little
+  ; longer. The second File asks the user what to do.
+  SetOverwrite try
+  StrCpy $R9 0
+  copy:
+    ClearErrors
+    File "/oname=${PRODUCT}.exe" "${EXE}"
+    IfErrors 0 copied
+    Sleep 250
+    IntOp $R9 $R9 + 1
+    IntCmp $R9 60 0 copy
+  SetOverwrite on
   File "/oname=${PRODUCT}.exe" "${EXE}"
+  copied:
+  SetOverwrite on
   ; The server of the Tauri build, which is inside the app now.
   Delete "$INSTDIR\binaries\aghub-api.exe"
   RMDir "$INSTDIR\binaries"

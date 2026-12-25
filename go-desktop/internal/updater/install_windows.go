@@ -15,6 +15,16 @@ func CleanUp() {
 	}
 }
 
+// installed is false for the portable build: the setup would add a second copy.
+func installed() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(filepath.Dir(exe), "uninstall.exe"))
+	return err == nil
+}
+
 // install starts the setup as the Tauri updater does: only a progress bar, over
 // the installed copy, and the app again at the end.
 func install(setup string) error {

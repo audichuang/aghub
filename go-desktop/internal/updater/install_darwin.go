@@ -154,3 +154,5 @@ func extract(archive, dir string) error {
 		}
 	}
 }
+
+func installed() bool { return true }

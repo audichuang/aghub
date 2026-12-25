@@ -31,7 +31,10 @@ function Version { if (Test-Path $app) { (Get-Item $app).VersionInfo.ProductVers
 # The Go app, once it runs as $version and shows its window.
 function GoApp([string]$version) {
     $ok = Until { (Version) -eq $version -and (Running) } 90
-    if (-not $ok) { throw "version $version does not run from $app; there is $(Version), running: $((Get-Process aghub -ErrorAction SilentlyContinue).Path)" }
+    if (-not $ok) {
+        Get-Process | Where-Object { $_.Modules.FileName -like "$dir\*" } | ForEach-Object { Say "     $($_.Name) $($_.Id) has a file of $dir open" }
+        throw "version $version does not run from $app; there is $(Version), running: $((Get-Process aghub -ErrorAction SilentlyContinue).Path)"
+    }
     $p = Running
     $hwnd = MainWindow $p.Id
     if ($hwnd -eq [IntPtr]::Zero) { throw "$version has no window" }
@@ -52,6 +55,19 @@ function Shortcuts {
     Get-ChildItem $places -Recurse -Filter '*aghub*.lnk' | ForEach-Object { "$($_.FullName) -> $($shell.CreateShortcut($_.FullName).TargetPath)" } | Sort-Object -Unique
 }
 function RunEntry { (Get-Item $run -ErrorAction SilentlyContinue)?.GetValue('aghub') }
+# The runner is elevated, and then the old app writes the machine's Run entry; for
+# a user it writes these.
+function AutostartOfAUser {
+    $null = Page 'autostart'
+    foreach ($key in $run.Substring(5), '\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run') {
+        $machine = Get-Item "HKLM:$key" -ErrorAction SilentlyContinue
+        if ($null -eq $machine -or $null -eq $machine.GetValue('aghub')) { continue }
+        if (-not (Test-Path "HKCU:$key")) { $null = New-Item "HKCU:$key" -Force }
+        Set-ItemProperty "HKCU:$key" 'aghub' $machine.GetValue('aghub') -Type $machine.GetValueKind('aghub')
+        Remove-ItemProperty "HKLM:$key" 'aghub'
+    }
+    Say "     Run entry: $(RunEntry)"
+}
 # One installed copy, whichever build it is.
 function OneCopy([string]$version) {
     $entries = @(Entries)
@@ -91,9 +107,8 @@ Scenario 'the old app, installed by its setup and used' {
     Start-Process $startMenu
     $null = Page 'seed'
     $null = Page 'provider'
-    $null = Page 'autostart'
+    AutostartOfAUser
     $script:before = Page 'read'
-    Say "     Run entry: $(RunEntry)"
     Start-Sleep -Seconds 3
     Shot 'old'
 }
@@ -175,8 +190,7 @@ Scenario 'from the MSI, for all users' {
     Say "     entries: $((Entries | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion) $($_.UninstallString)" }) -join '; ')"
     Say "     shortcuts: $((Shortcuts) -join '; ')"
     Start-Process $installed
-    $null = Page 'autostart'
-    Say "     Run entry: $(RunEntry)"
+    AutostartOfAUser
     $null = Page 'update'
     $go = GoApp '2.45.0'
     OneCopy '2.45.0'
