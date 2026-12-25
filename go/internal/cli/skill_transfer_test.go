@@ -17,6 +17,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/manage"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skills"
@@ -80,9 +81,7 @@ func symlink(t *testing.T, to, at string) {
 	if info, statErr := os.Stat(to); statErr != nil || !info.IsDir() || !filepath.IsAbs(to) {
 		t.Skip(err)
 	}
-	if out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), "/c", "mklink", "/J", filepath.FromSlash(at), filepath.FromSlash(to)).CombinedOutput(); err != nil {
-		t.Fatalf("mklink: %v: %s", err, out)
-	}
+	mklink(t, "/J", to, at)
 }
 
 // slot is agent's own link folder in root.
@@ -119,9 +118,11 @@ func unlistable(t *testing.T, root string) {
 	mklink(t, "/D", "skills", dir)
 }
 
+// isLink reads the link, which a junction answers too; os.Lstat does not call
+// one a symlink.
 func isLink(path string) bool {
-	info, err := os.Lstat(path)
-	return err == nil && info.Mode()&os.ModeSymlink != 0
+	_, err := os.Readlink(path)
+	return err == nil
 }
 
 func gone(path string) bool {
@@ -735,7 +736,11 @@ func mklink(t *testing.T, kind, to, at string) {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"),
 		"/c", "mklink", kind, filepath.FromSlash(at), filepath.FromSlash(to))
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	switch {
+	case err != nil && kind == "/D":
+		t.Skipf("mklink: %v: %s", err, out) // the gate allows this without the privilege only
+	case err != nil:
 		t.Fatalf("mklink: %v: %s", err, out)
 	}
 }
@@ -920,8 +925,8 @@ func TestTransferSkillRegrantLeavesTheLock(t *testing.T) {
 						t.Fatalf("%s: %+v %s", agent, got, rowError(got.row(model.AgentType(agent))))
 					}
 				}
-				linkedTo, _ := filepath.EvalSymlinks(filepath.Join(root, ".cursor", "skills", "owned"))
-				want, _ := filepath.EvalSymlinks(master)
+				linkedTo, _ := paths.Canonicalize(filepath.Join(root, ".cursor", "skills", "owned"))
+				want, _ := paths.Canonicalize(master)
 				if linkedTo != want || read(lockPath) != before || tc.sourceType == "" && !gone(lockPath) {
 					t.Fatalf("%s\n%s", linkedTo, read(lockPath))
 				}
