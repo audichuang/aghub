@@ -77,7 +77,7 @@ func writeEnabled(on []string) error {
 		return err
 	}
 	path := paths.Join(dir, "agents.json")
-	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
+	if err := paths.WriteFile(path+".tmp", text); err != nil {
 		return err
 	}
 	if err := atomicfile.Rename(path+".tmp", path); err != nil {

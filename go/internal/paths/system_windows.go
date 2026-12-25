@@ -45,6 +45,41 @@ func ReadFile(path string) ([]byte, error) {
 	return io.ReadAll(file)
 }
 
+// WriteFile is std::fs::write: os.WriteFile without sharing delete fails while
+// another process is renaming that very file.
+func WriteFile(path string, data []byte) error {
+	file, err := openShared(path, syscall.CREATE_ALWAYS)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if closed := file.Close(); err == nil {
+		err = closed
+	}
+	return err
+}
+
+// Writable is the error an in-place write of an existing file would start with.
+func Writable(path string) error {
+	file, err := openShared(path, syscall.OPEN_EXISTING)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func openShared(path string, disposition uint32) (*os.File, error) {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err == nil {
+		var h syscall.Handle
+		h, err = syscall.CreateFile(name, syscall.GENERIC_WRITE, shareAll, nil, disposition, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+		if err == nil {
+			return os.NewFile(uintptr(h), path), nil
+		}
+	}
+	return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+}
+
 // knownFolder is what the `dirs` crate asks: USERPROFILE and APPDATA do not
 // override it.
 func knownFolder(f folder) string {

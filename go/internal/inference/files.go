@@ -19,7 +19,7 @@ func ioError(err error) error { return fmt.Errorf("IO error: %s", model.IOMessag
 
 // readText is fs::read_to_string; a missing file is not an error.
 func readText(path string) (content string, found bool, err error) {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "", false, nil

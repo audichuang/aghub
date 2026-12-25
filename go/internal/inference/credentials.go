@@ -15,6 +15,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/keyring"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -117,7 +118,7 @@ func (c *NativeCredentials) DeleteAPIKey(id string) error {
 type FileCredentials struct{ Path string }
 
 func (c FileCredentials) load() (map[string]string, error) {
-	data, err := os.ReadFile(c.Path)
+	data, err := paths.ReadFile(c.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[string]string{}, nil
 	}

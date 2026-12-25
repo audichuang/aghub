@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -121,11 +122,9 @@ func WriteFile(path string, content []byte, perm fs.FileMode) error {
 		return os.WriteFile(path, content, perm)
 	}
 	// Refuse what an in-place write refuses, a read-only file for one.
-	file, err := os.OpenFile(target, os.O_WRONLY, 0)
-	if err != nil {
+	if err := paths.Writable(target); err != nil {
 		return err
 	}
-	file.Close()
 	// A rename would leave the other names of a hard-linked file on the old text.
 	if hardLinked(target, info) {
 		return inPlace(target, content)
