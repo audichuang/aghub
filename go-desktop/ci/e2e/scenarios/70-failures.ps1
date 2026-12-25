@@ -103,8 +103,9 @@ Scenario 'failure-backend-slow' -StateHome {
         try {
             Press 'Refresh servers'
             foreach ($i in 1..4) { Expect-Responsive; Start-Sleep -Seconds 1 }
-            # The client gives a read 10 s an attempt.
-            Expect-Match 'timed out' 90
+            # The client gives a read 10 s an attempt. The window words it as Go
+            # does; the React app says "Request timed out".
+            Expect-Match 'deadline exceeded|timed out' 90
             Expect-Responsive
             Expect 'seed-stdio' # what was read stays on screen
             Snap 'timed-out'

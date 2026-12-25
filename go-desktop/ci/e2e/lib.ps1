@@ -168,7 +168,7 @@ function Add-Defect([string]$What) {
 # fail the job, so its scenario is reported as PARTIAL, not ok, and the check is
 # listed under "not covered" with the reason.
 function Add-KnownFailure([string]$Check, [string]$Why) {
-    $script:Partial.Add($Check)
+    if (-not $script:Partial.Contains($Check)) { $script:Partial.Add($Check) }
     $line = "$Check - FAILS today: $Why"
     if (-not $script:NotCovered.Contains($line)) { $script:NotCovered.Add($line) }
     Say "     KNOWN FAILURE: $line"

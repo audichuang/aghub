@@ -103,9 +103,17 @@ Scenario 'skill-import-folder' -Wired {
         [void][Win.Api]::SetForegroundWindow($dialog)
         Start-Sleep -Seconds 1
         Shot "$($script:Current)-dialog" (ScreenRect)
-        Type-Text "$($source.Replace('/', '\'))\SKILL.md"
-        Send '{ENTER}'
-        $null = Wait-For { [Win.Api]::FindShown($script:App.Id, '#32770') -eq [IntPtr]::Zero } 'the dialog to close'
+        $gone = { [Win.Api]::FindShown($script:App.Id, '#32770') -eq [IntPtr]::Zero }
+        # A dialog still filling in can drop the typing (seen on arm64).
+        foreach ($try in 1..3) {
+            Send '%n' # the file name field
+            Send '^a'
+            Type-Text "$($source.Replace('/', '\'))\SKILL.md"
+            Send '{ENTER}'
+            if ($try -lt 3 -and -not (try { Wait-For $gone 'the dialog' 10 } catch { $false })) { Say '     the dialog is still open, typing again'; continue }
+            break
+        }
+        $null = Wait-For $gone 'the dialog to close'
         Expect-Match 'gamma-tool'
     }
     Step 'import' {
