@@ -1,15 +1,16 @@
 name: Go desktop
 
-# The native (MyGo) window in go-desktop/. It is its own Go module and no Rust
-# build depends on it, so it has its own path filter instead of a job in ci.yml.
+# The native (MyGo) window in go-desktop/, with the Go server of go/ inside. No
+# Rust build depends on either, so it has its own path filter instead of a job in
+# ci.yml.
 
 on:
     push:
         branches: ["main"]
-        paths: ["go-desktop/**", ".github/workflows/go-desktop.yml"]
+        paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop.yml"]
     pull_request:
         branches: ["main"]
-        paths: ["go-desktop/**", ".github/workflows/go-desktop.yml"]
+        paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop.yml"]
     workflow_dispatch:
 
 concurrency:
@@ -42,11 +43,15 @@ jobs:
             - uses: actions/setup-go@v7
               with:
                   go-version-file: go-desktop/go.mod
-                  cache-dependency-path: go-desktop/go.sum
+                  cache-dependency-path: |
+                      go-desktop/go.sum
+                      go/go.sum
             - name: Format
               run: test -z "$(gofmt -l .)"
             - name: Vet
               run: go vet ./...
+            # internal/e2e runs the whole app headless on the server inside it,
+            # over a temporary home, and compares with the Go CLI and the disk.
             - name: Test
               run: go test ./...
             - name: Build

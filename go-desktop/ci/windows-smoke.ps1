@@ -171,6 +171,8 @@ function HanDifference([string]$a, [string]$b) {
 }
 
 $exe = Join-Path $Bin 'aghub.exe'
+# The windows the script reads show the stub's data, not the runner's.
+$stubApi = '-api', 'http://127.0.0.1:8899/api/v1'
 # Where the app keeps the window's size and position.
 $stateFile = Join-Path $env:APPDATA 'aghub-go-dev\window-state.json'
 $logFile = Join-Path $env:APPDATA 'aghub-go-dev\logs\aghub.log'
@@ -245,7 +247,7 @@ function StartApp([string]$run, [string[]]$arguments) {
         RedirectStandardOutput = Join-Path $Out "$run.stdout.log"
         RedirectStandardError  = Join-Path $Out "$run.stderr.log"
     }
-    if ($arguments) { $start.ArgumentList = $arguments }
+    $start.ArgumentList = $stubApi + @($arguments | Where-Object { $_ })
     $p = Start-Process @start
     $null = $p.Handle # or ExitCode stays empty
     $p
@@ -480,6 +482,19 @@ function StoredPreferences {
     }
 }
 
+# Without -api: the server inside the exe, over the runner's own home.
+function EmbeddedServer {
+    $log = Join-Path $Out 'embedded.stderr.log'
+    $p = Start-Process $exe -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $Out 'embedded.stdout.log')
+    $null = $p.Handle
+    try {
+        $null = MainWindow $p
+        Check (Until { (Get-Content $log -Raw -ErrorAction SilentlyContinue) -match '/api/v1/agents -> 200' }) 'embedded: the exe answers from its own server'
+        Quit $p 'embedded'
+    }
+    finally { StopApp $p 'embedded' }
+}
+
 function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [switch]$type, [switch]$maximize, [string]$name = 'aghub.exe') {
     # Every picture starts from the default size and position.
     Remove-Item $stateFile -ErrorAction SilentlyContinue
@@ -489,7 +504,7 @@ function Run([string]$run, [string[]]$arguments, [string]$close, [int]$dpi, [swi
         RedirectStandardOutput = Join-Path $Out "$run.stdout.log"
         RedirectStandardError  = Join-Path $Out "$run.stderr.log"
     }
-    if ($arguments) { $start.ArgumentList = $arguments }
+    $start.ArgumentList = $stubApi + @($arguments | Where-Object { $_ })
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process @start
     $null = $p.Handle # or ExitCode stays empty
@@ -600,6 +615,7 @@ try {
     TrayAndLinks
     StartAtLogin
     StoredPreferences
+    EmbeddedServer
 }
 finally {
     Remove-Item 'HKCU:\Software\Classes\aghub' -Recurse -ErrorAction SilentlyContinue
