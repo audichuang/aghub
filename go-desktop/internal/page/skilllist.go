@@ -128,6 +128,8 @@ type SkillListData struct {
 	Starred []string
 	Query   string
 	Agent   string // the agent filter; "" shows all
+	// SelectedSource is the source shown beside the list; "" for none.
+	SelectedSource string
 }
 
 // SkillList is skills grouped by source, under headers that fold.
@@ -161,15 +163,17 @@ const (
 // listRow is one row of the list. It is comparable, so a row is made anew only
 // when what it shows changes.
 type listRow struct {
-	kind    rowKind
-	group   string // the source; "" for the unrecorded ones
-	name    string // the skill; a header's first
-	count   int    // skills of a group, or agents of a skill
-	open    bool
-	last    bool
-	update  string // the skill's update status worth a badge
-	reason  string // why it cannot be checked, per row or for the whole group
-	starred bool
+	kind  rowKind
+	group string // the source; "" for the unrecorded ones
+	name  string // the skill; a header's first
+	count int    // skills of a group, or agents of a skill
+	open  bool
+	last  bool
+	// selected marks the header of the source shown beside the list.
+	selected bool
+	update   string // the skill's update status worth a badge
+	reason   string // why it cannot be checked, per row or for the whole group
+	starred  bool
 }
 
 func (r listRow) key() string { return fmt.Sprintf("%d\x00%s\x00%s", r.kind, r.group, r.name) }
@@ -190,7 +194,8 @@ func (l *SkillList) rows() []listRow {
 		// The header says once what every skill of the group would repeat.
 		shared := logic.SharedUncheckableReason(names, updates)
 		open := !l.collapsed[g.Source]
-		header := listRow{kind: headerRow, group: g.Source, count: len(g.Skills), open: open}
+		header := listRow{kind: headerRow, group: g.Source, count: len(g.Skills), open: open,
+			selected: g.Source != "" && g.Source == d.SelectedSource}
 		switch shared.Kind {
 		case "auth":
 			header.reason, header.name = "auth", names[0]
@@ -296,7 +301,11 @@ func (l *SkillList) header(r listRow) {
 				head = ui.Row()
 			}
 			head.Style(s.Grow(1), s.Basis(s.Px(0)), s.Gap(kit.Space2), s.Align(s.Center), s.Justify(s.Start), s.Overflow(s.Clip)).Children(func() {
-				kit.Line(title, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Shrink(1))
+				color := kit.Foreground
+				if r.selected {
+					color = kit.Accent
+				}
+				kit.Line(title, kit.TextSm, kit.LineSm, color).Style(s.FontWeight(s.Medium), s.Shrink(1))
 				kit.Chip(kit.Default, 20).Children(func() {
 					kit.Line(fmt.Sprint(r.count), kit.TextXS, kit.LineSm, kit.DefaultForeground).Style(s.FontWeight(s.Medium), s.PaddingX(kit.Space0_5))
 				})
