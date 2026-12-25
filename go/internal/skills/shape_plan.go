@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/agents"
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -360,15 +361,7 @@ func gitTracked(path string) gitAnswer {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", trimSeparators(parent), "ls-files", "--error-unmatch", "--", path)
 	cmd.WaitDelay = time.Second // a grandchild may hold the pipes open
-	// git hooks set these; inherited, they make git answer for another repository.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
-		key, _, _ := strings.Cut(v, "=")
-		switch strings.ToUpper(key) {
-		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE":
-			return true
-		}
-		return false
-	})
+	cmd.Env = git.Env()
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {

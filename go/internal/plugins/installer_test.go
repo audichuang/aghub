@@ -76,7 +76,8 @@ func TestCatalogUpdateReplacesASnapshot(t *testing.T) {
 	writeFile(t, filepath.Join(snapshot, "README.md"), "stale")
 
 	catalog := NewMarketplaceRegistry(snapshot, []string{"plugins/"}, source, testGit, output.Log{})
-	for range 2 { // replace the copy, then pull the clone
+	t.Setenv("GIT_DIR", filepath.Join(source, "elsewhere")) // as in a git hook
+	for range 2 {                                           // replace the copy, then pull the clone
 		if err := catalog.Update(); err != nil {
 			t.Fatal(err)
 		}
