@@ -52,18 +52,18 @@ Claude Code plugin skills are not among the installed ones.
 Findings are ordered worst first. `excerpt` and `file` have control characters spelled out and
 secrets masked. A failure is the usual `{"error": …}` envelope.
 
-| rule | severity |
-| --- | --- |
-| `download-exec`, `decode-exec`, `disable-protection` | block; warn in a Markdown file other than SKILL.md and agent files |
-| `vendored-code` | block for `node_modules`, `site-packages`, `__pypackages__`; warn for `vendor`, `third_party` |
-| `native-executable`, `outside-link`, `bidi-control`, `hidden-text`, `instruction-hide` | block |
-| `credential-access-network` | block; as `download-exec` |
-| `instruction-run-unasked` | block |
-| `not-checked` | block past 10000 files, 256 MiB or 64 folders; warn for what cannot be read |
-| `instruction-run-script`, `instruction-skip-approval`, `runs-on-load`, `preapproved-tools`, `skill-hooks` | warn |
-| `encoded-blob`, `invisible-character`, `archive`, `compiled-code` | warn |
-| `credential-access` | info; warn when another script in the folder uses the network |
-| `agent-instructions-file` | info |
+| rule                                                                                                      | severity                                                                                      |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `download-exec`, `decode-exec`, `disable-protection`                                                      | block; warn in a Markdown file other than SKILL.md and agent files                            |
+| `vendored-code`                                                                                           | block for `node_modules`, `site-packages`, `__pypackages__`; warn for `vendor`, `third_party` |
+| `native-executable`, `outside-link`, `bidi-control`, `hidden-text`, `instruction-hide`                    | block                                                                                         |
+| `credential-access-network`                                                                               | block; as `download-exec`                                                                     |
+| `instruction-run-unasked`                                                                                 | block                                                                                         |
+| `not-checked`                                                                                             | block past 10000 files, 256 MiB or 64 folders; warn for what cannot be read                   |
+| `instruction-run-script`, `instruction-skip-approval`, `runs-on-load`, `preapproved-tools`, `skill-hooks` | warn                                                                                          |
+| `encoded-blob`, `invisible-character`, `archive`, `compiled-code`                                         | warn                                                                                          |
+| `credential-access`                                                                                       | info; warn when another script in the folder uses the network                                 |
+| `agent-instructions-file`                                                                                 | info                                                                                          |
 
 `audit.Scan(dir)` is one folder; `audit.Compare(old, new)` is what a new version adds (files
 added, changed, removed; only the findings, scripts, commands and hosts the old one did not have).
