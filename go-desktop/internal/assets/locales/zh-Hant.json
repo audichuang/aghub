@@ -1252,5 +1252,18 @@
 	"openDownloadPage": "打開下載頁",
 	"chooseDownloadedZip": "選擇下載好的 ZIP",
 	"routeZipDownload": "ZIP 下載",
-	"viaZipDownload": "{{message}}（經由 ZIP 下載）"
+	"viaZipDownload": "{{message}}（經由 ZIP 下載）",
+	"networkCheck": "網路檢查",
+	"networkCheckDescription": "這個網路能用哪些方式取得技能，以及 proxy 與憑證",
+	"networkCheckRun": "開始檢查",
+	"networkProxy": "Proxy",
+	"networkProxyEnvironment": "{{url}}（環境變數）",
+	"networkProxySystem": "{{url}}（系統設定）",
+	"networkNone": "無",
+	"networkPac": "PAC 指令碼",
+	"networkLogin": "Proxy 登入方式",
+	"networkAuthority": "憑證授權單位",
+	"routeReleaseDownload": "版本下載",
+	"networkRouteOk": "可連線",
+	"networkRouteFailed": "失敗"
 }

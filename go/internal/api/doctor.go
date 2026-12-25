@@ -3,7 +3,7 @@ package api
 import "github.com/audichuang/aghub/go/internal/netcheck"
 
 // Go only: the desktop's network check.
-func init() { handle("GET /doctor/network", networkCheck) }
+func init() { handle("POST /doctor/network", networkCheck) }
 
 func networkCheck(*request) (any, error) {
 	report := netcheck.Diagnose()

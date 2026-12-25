@@ -4,5 +4,18 @@
 	"openDownloadPage": "Open download page",
 	"chooseDownloadedZip": "Choose the downloaded ZIP",
 	"routeZipDownload": "ZIP download",
-	"viaZipDownload": "{{message}} (via ZIP download)"
+	"viaZipDownload": "{{message}} (via ZIP download)",
+	"networkCheck": "Network check",
+	"networkCheckDescription": "Which ways of fetching skills this network allows, with the proxy and certificates",
+	"networkCheckRun": "Run check",
+	"networkProxy": "Proxy",
+	"networkProxyEnvironment": "{{url}} (environment variables)",
+	"networkProxySystem": "{{url}} (system settings)",
+	"networkNone": "None",
+	"networkPac": "PAC script",
+	"networkLogin": "Proxy sign-in",
+	"networkAuthority": "Certificate authority",
+	"routeReleaseDownload": "Release download",
+	"networkRouteOk": "Reachable",
+	"networkRouteFailed": "Failed"
 }

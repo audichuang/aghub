@@ -36,6 +36,7 @@ func (v *view) application() {
 			})
 		})
 	})
+	v.network()
 	card().Children(func() {
 		kit.Text(t.T("team"), kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
 		ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(kit.Space4)).Children(func() {

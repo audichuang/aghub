@@ -1252,5 +1252,18 @@
 	"openDownloadPage": "打开下载页",
 	"chooseDownloadedZip": "选择下载好的 ZIP",
 	"routeZipDownload": "ZIP 下载",
-	"viaZipDownload": "{{message}}（经由 ZIP 下载）"
+	"viaZipDownload": "{{message}}（经由 ZIP 下载）",
+	"networkCheck": "网络检查",
+	"networkCheckDescription": "这个网络能用哪些方式获取技能，以及代理与证书",
+	"networkCheckRun": "开始检查",
+	"networkProxy": "代理",
+	"networkProxyEnvironment": "{{url}}（环境变量）",
+	"networkProxySystem": "{{url}}（系统设置）",
+	"networkNone": "无",
+	"networkPac": "PAC 脚本",
+	"networkLogin": "代理登录方式",
+	"networkAuthority": "证书颁发机构",
+	"routeReleaseDownload": "版本下载",
+	"networkRouteOk": "可连接",
+	"networkRouteFailed": "失败"
 }
