@@ -63,7 +63,7 @@ func TestMarketplaceFromADownloadedZip(t *testing.T) {
 			"Imported from the ZIP file: acme/market@aaaaaaa\nAdded marketplace acme (local:"},
 		{[]string{"plugin", "install", "near@acme"}, 0, "Installed near@acme 1.0.0"},
 		{[]string{"plugin", "marketplace", "update", "acme", "--archive", w.Zip("acme/market", 'b', catalog("2.0.0"))}, 0,
-			"Imported from the ZIP file: acme/market@bbbbbbb\nnear@acme moves to a new major version: 1.0.0 -> 2.0.0\nUpdated marketplace acme\n"},
+			"Imported from the ZIP file: acme/market@bbbbbbb\nnear@acme has a new major version: 1.0.0 -> 2.0.0\nUpdated marketplace acme\n"},
 		{[]string{"plugin", "marketplace", "update", "--archive", "x.zip"}, 1, "--archive needs the NAME"},
 		{[]string{"plugin", "marketplace", "update", "acme", "--archive", w.Zip("acme/other", 'c', catalog("1.0.0"))}, 1, "another repository"},
 	} {
