@@ -57,6 +57,12 @@ func init() {
 	click := func(name string, role ui.AccessRole) step {
 		return func(tt *ui.Tester) error {
 			n, err := node(tt, name, role)
+			// A panel just opened reads what its buttons act on.
+			for i := 0; err != nil && i < 500; i++ {
+				time.Sleep(10 * time.Millisecond)
+				tt.Advance(50 * time.Millisecond)
+				n, err = node(tt, name, role)
+			}
 			if err == nil {
 				tt.ClickAt(n.Bounds.Center())
 				tt.Advance(500 * time.Millisecond)

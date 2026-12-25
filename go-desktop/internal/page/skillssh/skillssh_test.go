@@ -123,7 +123,9 @@ func hides(t *testing.T, p pagetest.Page, unwanted ...string) {
 	}
 }
 
-// until waits for a request's answer to reach the screen.
+// until waits for a request's answer to reach the screen. By the clock: a
+// failed read is tried again a second later, which a count of turns may not last
+// on a busy machine (TestEmptyAndFailedSearch, 3 of 300 with 60 at once).
 func until(t *testing.T, p pagetest.Page, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {

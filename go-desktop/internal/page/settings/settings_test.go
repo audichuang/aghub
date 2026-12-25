@@ -615,7 +615,8 @@ func TestUpdateFailuresSayWhyAndCanBeRetried(t *testing.T) {
 	s.shows("更新錯誤: no network")
 	host.set(func() { host.updateErr, host.offered, host.installErr = nil, "3.0.0", errors.New("bad signature") })
 	s.click("重新檢查")
-	// The check answers on another goroutine.
+	// The check answers on another goroutine: pressed at once, 31 of 120 failed
+	// with 24 running side by side.
 	s.shows("下載並安裝")
 	s.click("下載並安裝")
 	s.shows("更新錯誤: bad signature")

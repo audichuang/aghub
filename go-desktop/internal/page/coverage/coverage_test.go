@@ -99,7 +99,8 @@ func shows(t *testing.T, p pagetest.Page, want ...string) {
 // until waits for a request's answer to reach the screen.
 func until(t *testing.T, p pagetest.Page, ok func() bool) {
 	t.Helper()
-	for range 500 {
+	// A count of turns runs out before a retry does on a busy machine.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		p.Advance(50 * time.Millisecond)
 		if ok() {
 			return
