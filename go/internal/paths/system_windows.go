@@ -1,10 +1,12 @@
 package paths
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -60,12 +62,19 @@ func WriteFile(path string, data []byte) error {
 }
 
 // Writable is the error an in-place write of an existing file would start with.
+// It waits out a holder that denies writing for a moment, as CopyFileEx does
+// while another process copies the file it is about to replace.
 func Writable(path string) error {
-	file, err := openShared(path, syscall.OPEN_EXISTING)
-	if err != nil {
-		return err
+	const errSharingViolation = syscall.Errno(32)
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		file, err := openShared(path, syscall.OPEN_EXISTING)
+		if err == nil {
+			return file.Close()
+		}
+		if !errors.Is(err, errSharingViolation) || time.Now().After(deadline) {
+			return err
+		}
 	}
-	return file.Close()
 }
 
 func openShared(path string, disposition uint32) (*os.File, error) {
