@@ -6,8 +6,7 @@ name: Go on Windows
 
 on:
     push:
-        # go-win-env: while this workflow is being brought up.
-        branches: ["main", "go-win-env"]
+        branches: ["main"]
         paths: ["go/**", ".github/workflows/go-windows.yml"]
     pull_request:
         branches: ["main"]
