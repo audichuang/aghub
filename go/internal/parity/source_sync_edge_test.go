@@ -3,6 +3,7 @@ package parity
 import (
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/testhome"
@@ -118,7 +119,8 @@ func TestSourceSyncLeftovers(t *testing.T) {
 				r := s.exec(bin, line(command)...)
 				clean := func(out string) string { return swapTemp.ReplaceAllString(out, "$1-PID-$2") }
 				r.stdout, r.stderr = clean(s.printed(r.stdout)), clean(s.printed(r.stderr))
-				files := clean(s.normalize(tree(s)))
+				// Go names the backup for the skill, so that a later run can restore it.
+				files := strings.ReplaceAll(clean(s.normalize(tree(s))), "-PID-1/target/", "-PID-1/alpha/")
 				s.wipe() // the next run shares the profile
 				return r, files
 			}

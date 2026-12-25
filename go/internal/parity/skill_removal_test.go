@@ -113,7 +113,7 @@ func TestSkillRemovals(t *testing.T) {
 		{name: "lock only", fixture: held, steps: every("delete skills gone")},
 		{name: "lock only all agents", fixture: held, steps: every("delete skills gone --all-agents")},
 		{name: "orphan master", fixture: put("home/.aghub/a/SKILL.md", manifest("a")), steps: every("delete skills a --all-agents")},
-		{name: "orphan master without all", fixture: put("home/.aghub/a/SKILL.md", manifest("a")), steps: every("delete skills a")},
+		{name: "orphan master without all", refuses: "it is still stored at", fixture: put("home/.aghub/a/SKILL.md", manifest("a")), steps: every("delete skills a")},
 		{name: "two masters of one name", fixture: all(put("home/.aghub/a/SKILL.md", manifest("a")), put("home/.aghub/c/SKILL.md", manifest("a"))),
 			steps: []skillStep{run("delete skills a --all-agents -y --json"), run("delete skills a --all-agents")}},
 		{name: "disabled holder", fixture: all(held, settings(`{"disabled":["cursor"]}`)), steps: append(every("delete skills a --all-agents"),
@@ -162,26 +162,12 @@ func TestSkillRemovals(t *testing.T) {
 			skillReadOnly("home/.kiro/skills", 0o000)), steps: append(every("-a claude,cursor delete skills a"),
 			every("delete skills a --all-agents")...)},
 		// The failures after the first destructive step.
-		{name: "master cannot go", fixture: all(onlyClaude, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
-			run("delete skills a --yes --json"),
-			change(skillReadOnly("home/.aghub", 0o755)),
-			run("delete skills a --all-agents --yes"),
-		}},
-		{name: "master cannot go from a list", fixture: all(held, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
-			run("-a claude,cursor delete skills a --yes --json"),
-			change(skillReadOnly("home/.aghub", 0o755)),
-		}},
-		{name: "master cannot go in text", fixture: all(onlyClaude, skillReadOnly("home/.aghub", 0o555)), steps: []skillStep{
-			run("delete skills a --yes"),
-			change(skillReadOnly("home/.aghub", 0o755)),
-		}},
+		// Where the Master cannot go, see TestDeleteAMasterThatStays.
 		{name: "link cannot go", fixture: all(held, skillReadOnly("home/.cursor/skills", 0o555)), steps: []skillStep{
 			run("delete skills a --all-agents --yes --json"),
 			run("-a claude,cursor delete skills a --yes"),
 			change(skillReadOnly("home/.cursor/skills", 0o755)),
 		}},
-		{name: "master half readable", fixture: all(onlyClaude, put("home/.aghub/a/sub/f", "x"), skillReadOnly("home/.aghub/a/sub", 0o555)),
-			steps: []skillStep{run("delete skills a --yes --json"), change(skillReadOnly("home/.aghub/a/sub", 0o755))}},
 		{name: "lock cannot be written", fixture: all(onlyClaude, skillReadOnly("state/skills", 0o555)), steps: []skillStep{
 			run("delete skills a --yes --json"),
 			change(skillReadOnly("state/skills", 0o755)),
@@ -223,7 +209,7 @@ func TestSkillRemovals(t *testing.T) {
 			steps: append([]skillStep{run("-v -a all get skills --json")}, every("delete skills a --all-agents")...)},
 		{name: "a holder behind a looped folder link", fixture: all(held, link("home/.windsurf/skills", "home/.windsurf/skills")),
 			steps: append([]skillStep{run("-v -a all get skills --json")}, every("delete skills a --all-agents")...)},
-		{name: "a holder's link through a file", fixture: all(onlyClaude, put("home/file", "f"),
+		{name: "a holder's link through a file", refuses: "it is still stored at", fixture: all(onlyClaude, put("home/file", "f"),
 			put("home/.claude/skills/healthy/SKILL.md", manifest("healthy")), link("home/file/y", "home/.claude/skills/healthy/broken")),
 			steps: append([]skillStep{run("-v get skills --json"), run("doctor --verify-links --json")},
 				append(every("delete skills a"), every("delete skills a --all-agents")...)...)},

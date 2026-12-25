@@ -20,7 +20,7 @@ func TestWindowsNames(t *testing.T) {
 		cases = append(cases, skillWriteCase{name: "skill " + name, steps: []skillStep{
 			{argv: []string{"add", "skills", "--name", name, "-d", "d", "--json"}},
 			{argv: []string{"get", "skills", "--json"}},
-			{argv: []string{"-a", "cursor", "add", "skills", "--name", name, "--json"}},
+			{argv: []string{"-a", "cursor", "add", "skills", "--name", name, "-d", "d", "--json"}},
 			{argv: []string{"update", "skills", name, "-d", "e", "--json"}},
 			{argv: []string{"describe", "skills", name, "--json"}},
 			{argv: []string{"get", "skills", "-a", "all", "--json"}},
