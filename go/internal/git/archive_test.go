@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -201,5 +202,30 @@ func TestAttributesLeftOutOfZip(t *testing.T) {
 		}
 		repo.reader.Close()
 		server.Close()
+	}
+}
+
+// github.com slows down whoever asks for a file per folder.
+func TestWholeRepositoryAsksOnce(t *testing.T) {
+	var asked []string
+	hidden := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked = append(asked, r.URL.Path); hidden == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(hidden))
+	}))
+	defer server.Close()
+	for _, hidden = range []string{"", "a/.gitattributes export-ignore\n"} {
+		repo := must(openZip(writeZip(t, zipSHA, zipFile{name: "r-main/a/x"}, zipFile{name: "r-main/b/c/y"}), "r"))
+		repo.raw = func(file string) string { return server.URL + "/" + file }
+		if err := repo.checkAttributes([]string{""}); (err == nil) != (hidden == "") {
+			t.Errorf("%q: %v", hidden, err)
+		}
+		repo.reader.Close()
+	}
+	if !slices.Equal(asked, []string{"/.gitattributes", "/.gitattributes"}) {
+		t.Error(asked)
 	}
 }
