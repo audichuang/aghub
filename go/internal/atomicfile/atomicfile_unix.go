@@ -62,9 +62,6 @@ func writable(path string) error {
 	return file.Close()
 }
 
-// rename is os.Rename: nobody's open file is in its way here.
-func rename(from, to string) error { return os.Rename(from, to) }
-
 // folderHeld is a Windows matter.
 func folderHeld(error) bool { return false }
 

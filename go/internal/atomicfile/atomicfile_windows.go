@@ -4,20 +4,16 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"strings"
 	"syscall"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
-const (
-	shareAll = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
-	// patience is how long a write waits for another program to let go of the
-	// file: a virus scanner, an indexer or a second writer is done well before.
-	patience = 2 * time.Second
-)
+const shareAll = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
 
 // HardLinked reports whether the file at path has another name.
 func HardLinked(path string, _ fs.FileInfo) bool {
@@ -40,7 +36,7 @@ func open(path string, access, flags uint32) (windows.Handle, error) {
 
 // writable is the error an in-place write of path would start with.
 func writable(path string) error {
-	for deadline := time.Now().Add(patience); ; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(paths.Patience); ; time.Sleep(50 * time.Millisecond) {
 		h, err := open(path, windows.GENERIC_WRITE, windows.FILE_ATTRIBUTE_NORMAL)
 		if err == nil {
 			return windows.CloseHandle(h)
@@ -49,59 +45,6 @@ func writable(path string) error {
 			return &fs.PathError{Op: "open", Path: path, Err: err}
 		}
 	}
-}
-
-// rename replaces to even while a reader has it open, if that reader shares
-// delete: MoveFileEx refuses any open target, so two concurrent writes fail
-// each other. Where the POSIX form is not available, or is refused too, the
-// error is os.Rename's.
-func rename(from, to string) error {
-	for deadline := time.Now().Add(patience); ; time.Sleep(50 * time.Millisecond) {
-		if posixRename(from, to) == nil {
-			return nil
-		}
-		err := os.Rename(from, to)
-		info, gone := os.Stat(to)
-		// A read-only file, or a folder, stays in the way however long we wait.
-		wait := gone == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o200 != 0 &&
-			(errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_ACCESS_DENIED))
-		if !wait || time.Now().After(deadline) {
-			return err
-		}
-	}
-}
-
-func posixRename(from, to string) error {
-	full, err := windows.FullPath(to) // the call takes no relative name
-	if err != nil {
-		return err
-	}
-	if len(full) >= 248 && !strings.HasPrefix(full, `\\`) {
-		full = `\\?\` + full
-	}
-	target, err := windows.UTF16FromString(full)
-	if err != nil {
-		return err
-	}
-	h, err := open(from, windows.DELETE|windows.SYNCHRONIZE, windows.FILE_FLAG_OPEN_REPARSE_POINT)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(h)
-	// FILE_RENAME_INFO: flags, a root handle, the name's length in bytes, then
-	// the name itself.
-	type header struct {
-		flags  uint32
-		root   windows.Handle
-		length uint32
-		name   [1]uint16
-	}
-	buf := make([]uint64, (unsafe.Sizeof(header{})+uintptr(2*len(target)))/8+1) // aligned
-	info := (*header)(unsafe.Pointer(&buf[0]))
-	info.flags = windows.FILE_RENAME_REPLACE_IF_EXISTS | windows.FILE_RENAME_POSIX_SEMANTICS
-	info.length = uint32(2 * (len(target) - 1))
-	copy(unsafe.Slice(&info.name[0], len(target)), target)
-	return windows.SetFileInformationByHandle(h, windows.FileRenameInfoEx, (*byte)(unsafe.Pointer(&buf[0])), uint32(8*len(buf)))
 }
 
 // folderHeld reports a rename refused because another program has the folder

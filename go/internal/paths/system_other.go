@@ -16,6 +16,9 @@ func listError(_ string, err error) error { return err }
 // ReadFile is std::fs::read.
 func ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
 
+// Rename is os.Rename: nobody's open file is in its way here.
+func Rename(from, to string) error { return os.Rename(from, to) }
+
 // Device names are a Windows matter.
 func isDevice(string) bool { return false }
 
