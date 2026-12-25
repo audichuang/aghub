@@ -11,6 +11,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -23,9 +24,10 @@ const (
 	archiveHeader = "X-Aghub-Archive"
 	viaZipHeader  = "X-Aghub-Via-Zip"
 	blockedHeader = "X-Aghub-Blocked"
+	noTokenHeader = "X-Aghub-No-Token"
 
 	// zipTTL is how long a chosen ZIP answers for its zipKey without asking
-	// again; the server keeps an upload longer.
+	// again. The server removes the upload a minute later.
 	zipTTL       = 10 * time.Minute
 	uploadBudget = 10 * time.Minute
 )
@@ -70,8 +72,12 @@ func blockedOf(h http.Header) []Blocked {
 }
 
 // ZIPNote hears whether the web's ZIP stood in for git unasked, which a success
-// message says.
-type ZIPNote struct{ used atomic.Bool }
+// message says, and whether a ZIP the user chose served a request.
+type ZIPNote struct{ used, uploaded atomic.Bool }
+
+// Uploaded reports that a chosen ZIP did: it holds one source, so nothing else
+// was done by that request.
+func (n *ZIPNote) Uploaded() bool { return n.uploaded.Load() }
 
 // Used reports that it did.
 func (n *ZIPNote) Used() bool { return n.used.Load() }
@@ -94,11 +100,31 @@ type chosenZIP struct {
 	at time.Time
 }
 
+type scopeKey struct{ scope, root string }
+
 type zipState struct {
-	mu       sync.Mutex
-	chosen   map[zipKey]chosenZIP
-	declined map[zipKey]time.Time
-	asking   sync.Mutex // one question at a time
+	mu     sync.Mutex
+	chosen map[zipKey]chosenZIP
+	// unreached is what the last check of each scope could not judge.
+	unreached map[scopeKey][]Blocked
+	asking    sync.Mutex // one question at a time
+}
+
+// Unreached are the sources the last update check of the scope could not get
+// to. A page shows them; only the user's action asks for their ZIPs.
+func (c *Client) Unreached(scope, root string) []Blocked {
+	c.zips.mu.Lock()
+	defer c.zips.mu.Unlock()
+	return slices.Clone(c.zips.unreached[scopeKey{scope, root}])
+}
+
+func (c *Client) setUnreached(scope, root string, blocked []Blocked) {
+	c.zips.mu.Lock()
+	defer c.zips.mu.Unlock()
+	if c.zips.unreached == nil {
+		c.zips.unreached = map[scopeKey][]Blocked{}
+	}
+	c.zips.unreached[scopeKey{scope, root}] = blocked
 }
 
 func (c *Client) chosen(key zipKey) string {
@@ -112,8 +138,20 @@ func (c *Client) chosen(key zipKey) string {
 
 func (c *Client) forgetZIP(key zipKey) {
 	c.zips.mu.Lock()
-	defer c.zips.mu.Unlock()
+	z, ok := c.zips.chosen[key]
 	delete(c.zips.chosen, key)
+	c.zips.mu.Unlock()
+	if ok {
+		c.dropUpload(z.id)
+	}
+}
+
+// dropUpload has the server remove a ZIP nothing will name again. Best effort:
+// the server removes it in its own time anyway.
+func (c *Client) dropUpload(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = c.call(ctx, request{method: "DELETE", path: "archives/" + url.PathEscape(id)}, nil)
 }
 
 // UseZIP uploads the ZIP at path and has it answer for b from now on.
@@ -161,19 +199,21 @@ func (c *Client) UseZIP(ctx context.Context, b Blocked, path string) (string, er
 		return "", err
 	}
 	c.zips.mu.Lock()
-	defer c.zips.mu.Unlock()
 	if c.zips.chosen == nil {
 		c.zips.chosen = map[zipKey]chosenZIP{}
 	}
+	old, replaced := c.zips.chosen[b.key()]
 	c.zips.chosen[b.key()] = chosenZIP{out.ID, time.Now()}
-	delete(c.zips.declined, b.key())
+	c.zips.mu.Unlock()
+	if replaced && old.id != out.ID {
+		c.dropUpload(old.id)
+	}
 	return out.ID, nil
 }
 
 // zipFor is the upload that stands in for b's source: the one chosen lately, or,
-// when the request may ask, the one the user picks now. "" means none. A check
-// that runs again by itself does not ask anew right after a "no".
-func (c *Client) zipFor(ctx context.Context, b Blocked, method string, ask bool) (string, error) {
+// when the request may ask, the one the user picks now. "" means none.
+func (c *Client) zipFor(ctx context.Context, b Blocked, ask bool) (string, error) {
 	if id := c.chosen(b.key()); id != "" {
 		noteZIP(ctx) // the user chose it for another step
 		return id, nil
@@ -186,20 +226,8 @@ func (c *Client) zipFor(ctx context.Context, b Blocked, method string, ask bool)
 	if id := c.chosen(b.key()); id != "" {
 		return id, nil
 	}
-	c.zips.mu.Lock()
-	at, no := c.zips.declined[b.key()]
-	c.zips.mu.Unlock()
-	if no && method == http.MethodGet && time.Since(at) < time.Minute {
-		return "", nil
-	}
 	path := c.AskZIP(ctx, b)
 	if path == "" {
-		c.zips.mu.Lock()
-		defer c.zips.mu.Unlock()
-		if c.zips.declined == nil {
-			c.zips.declined = map[zipKey]time.Time{}
-		}
-		c.zips.declined[b.key()] = time.Now()
 		return "", nil
 	}
 	return c.UseZIP(ctx, b, path)
@@ -214,12 +242,15 @@ func (c *Client) orFromZIP(ctx context.Context, r request, target string, payloa
 	}
 	// Updating every plugin spans marketplaces, which one ZIP cannot serve.
 	ask := r.method != http.MethodGet && !strings.HasPrefix(r.path, "plugins-market")
-	id, zipErr := c.zipFor(ctx, blocked[0], r.method, ask)
+	id, zipErr := c.zipFor(ctx, blocked[0], ask)
 	if zipErr != nil {
 		return nil, header, zipErr
 	}
 	if id == "" {
 		return data, header, err
+	}
+	if n, ok := ctx.Value(zipNoteKey{}).(*ZIPNote); ok {
+		n.uploaded.Store(true)
 	}
 	r.archive = id
 	data, header, err = c.retrying(ctx, r, target, payload)
@@ -230,42 +261,35 @@ func (c *Client) orFromZIP(ctx context.Context, r request, target string, payloa
 	return data, header, err
 }
 
-// eachFromZIP runs r again for every blocked source and ref, with the ZIP of
-// just that one. again reports that the ZIP was of no use.
-func (c *Client) eachFromZIP(ctx context.Context, r request, header http.Header, again func(request) (useless bool, err error)) error {
-	for _, b := range blockedOf(header) {
-		id, err := c.zipFor(ctx, b, r.method, true)
-		if err != nil {
-			return err
-		}
-		if id == "" {
-			continue
-		}
-		one := r
-		one.archive = id
-		one.query = cloneValues(r.query)
-		one.query.Set("source", b.Source)
-		if b.Ref != "" {
-			one.query.Set("git_ref", b.Ref)
-		}
-		useless, err := again(one)
-		if err != nil || useless {
-			c.forgetZIP(b.key())
-		}
-		if err != nil {
-			return err
-		}
+// narrow is r for b's source and ref alone, read from the upload id.
+func (b Blocked) narrow(r request, id string) request {
+	r.archive = id
+	r.query = cloneValues(r.query)
+	r.query.Set("source", b.Source)
+	if b.Ref != "" {
+		r.query.Set("git_ref", b.Ref)
 	}
-	return nil
+	return r
 }
 
-// checkFromZIP judges the blocked sources of a check by their ZIPs and puts
-// those rows in place of the ones the network left unjudged.
-func (c *Client) checkFromZIP(ctx context.Context, r request, header http.Header, rows []SkillUpdateResponse) ([]SkillUpdateResponse, error) {
-	return rows, c.eachFromZIP(ctx, r, header, func(r request) (bool, error) {
+// checkFromZIP judges the blocked sources of a check by the ZIPs already chosen
+// and returns those it left unjudged. A check runs by itself, so it never asks,
+// and one bad source does not take the others' rows with it.
+func (c *Client) checkFromZIP(ctx context.Context, r request, header http.Header, rows []SkillUpdateResponse) (unreached []Blocked, err error) {
+	for _, b := range blockedOf(header) {
+		id, _ := c.zipFor(ctx, b, false) // only asking and uploading can fail
+		if id == "" {
+			unreached = append(unreached, b)
+			continue
+		}
 		var judged updateList
-		if err := c.call(ctx, r, &judged); err != nil {
-			return false, err
+		if err := c.call(ctx, b.narrow(r, id), &judged); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			c.forgetZIP(b.key())
+			unreached = append(unreached, b)
+			continue
 		}
 		// A ZIP that judged nothing is the wrong or a broken file. One row among
 		// several may just be gone from the source.
@@ -280,24 +304,40 @@ func (c *Client) checkFromZIP(ctx context.Context, r request, header http.Header
 				rows[i] = row
 			}
 		}
-		return useless, nil
-	})
+		if useless {
+			c.forgetZIP(b.key())
+			unreached = append(unreached, b)
+		}
+	}
+	return unreached, nil
 }
 
-// applyFromZIP is checkFromZIP for a batch of updates, whose skills may follow
-// several refs of their source.
+// applyFromZIP runs a batch of updates again for every blocked source and ref,
+// with the ZIP of just that one: its skills may follow several refs.
 func (c *Client) applyFromZIP(ctx context.Context, r request, header http.Header, rows []ApplySkillUpdateResponse) error {
-	return c.eachFromZIP(ctx, r, header, func(r request) (useless bool, err error) {
-		var applied ApplySkillUpdatesResponse
-		if err := c.call(ctx, r, &applied); err != nil {
-			return false, err
+	for _, b := range blockedOf(header) {
+		id, err := c.zipFor(ctx, b, true)
+		if err != nil {
+			return err
 		}
+		if id == "" {
+			continue
+		}
+		var applied ApplySkillUpdatesResponse
+		if err := c.call(ctx, b.narrow(r, id), &applied); err != nil {
+			c.forgetZIP(b.key())
+			return err
+		}
+		useless := false
 		for _, row := range applied.Results {
 			useless = useless || row.Code != nil && *row.Code == "ARCHIVE_UNUSABLE"
 			if i := slices.IndexFunc(rows, func(x ApplySkillUpdateResponse) bool { return x.Name == row.Name }); i >= 0 {
 				rows[i] = row
 			}
 		}
-		return useless, nil
-	})
+		if useless {
+			c.forgetZIP(b.key())
+		}
+	}
+	return nil
 }

@@ -286,7 +286,12 @@ func (c *Client) CheckSkillUpdates(ctx context.Context, scope, root string, offl
 	if offline {
 		return out, nil
 	}
-	return c.checkFromZIP(ctx, r, reply.header, out)
+	unreached, err := c.checkFromZIP(ctx, r, reply.header, out)
+	if err != nil {
+		return nil, err
+	}
+	c.setUnreached(scope, root, unreached)
+	return out, nil
 }
 
 const (

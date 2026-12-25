@@ -36,8 +36,10 @@ type Model struct {
 	agent    *ui.Signal[string] // the agent filter; "" shows all
 	list     *page.TaggedSkillList
 	dialogs  *skillui.Dialogs
-	q        *skillsQueries // nil while the page is not shown
-	scope    scopeKey
+	// unreachedOpen shows the sources the update check could not reach.
+	unreachedOpen *ui.Signal[bool]
+	q             *skillsQueries // nil while the page is not shown
+	scope         scopeKey
 
 	// What the queries hold, copied by sync.
 	agents        page.Agents

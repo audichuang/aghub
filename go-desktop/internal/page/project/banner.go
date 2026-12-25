@@ -16,6 +16,27 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
+// unreached says that the update check of the skill detail could not get to
+// some sources, with the one action that goes through them.
+func (d *detail) unreached() {
+	t, path := d.e.T, d.project.Path
+	open := ui.NewSignal(false)
+	kit.DynamicOn(func() int { d.e.Version(); return len(d.e.API.Unreached("project", path)) }, func(n int) {
+		if n == 0 {
+			return
+		}
+		ui.Column().Style(s.Padding(kit.Space3, kit.Space3, 0, kit.Space3), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+			kit.Notice(kit.NoticeOptions{
+				Status: kit.StatusWarning, Title: t.T("unreachedSources", "count", n),
+				Action: func() {
+					kit.Button(kit.Secondary, kit.ButtonSm, "", t.T("unreachedSourcesShow"), func() { open.Set(true) })
+				},
+			})
+		})
+	})
+	d.e.UnreachedDialog(open, func() (string, string) { return "project", path })
+}
+
 func (d *detail) banner() {
 	t := d.e.T
 	preview := page.Use(d.e, query.RepairPreview(d.e.API, "project", d.project.Path))

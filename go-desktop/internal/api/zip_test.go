@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBlockedRequestsRunAgainFromTheChosenZIP(t *testing.T) {
@@ -51,7 +52,8 @@ func TestBlockedRequestsRunAgainFromTheChosenZIP(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	// A check asks, then puts the ZIP's rows over the unjudged ones.
+	// A check never asks: it says what it could not reach. With the ZIP the
+	// user then chose, its rows go over the unjudged ones.
 	c := New(server.URL)
 	asked := 0
 	c.AskZIP = func(_ context.Context, b Blocked) string {
@@ -62,7 +64,15 @@ func TestBlockedRequestsRunAgainFromTheChosenZIP(t *testing.T) {
 		return file
 	}
 	rows, err := c.CheckSkillUpdates(ctx, "global", "", false, "")
-	if err != nil || len(rows) != 2 || rows[0].Status != "updateAvailable" || rows[1].Status != "upToDate" {
+	unreached := c.Unreached("global", "")
+	if err != nil || len(rows) != 2 || rows[0].Status != "uncheckable" || len(unreached) != 1 || asked != 0 {
+		t.Fatalf("check: %+v %v, unreached %v, asked %d", rows, err, unreached, asked)
+	}
+	if _, err := c.UseZIP(ctx, unreached[0], file); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = c.CheckSkillUpdates(ctx, "global", "", false, "")
+	if err != nil || len(rows) != 2 || rows[0].Status != "updateAvailable" || rows[1].Status != "upToDate" || len(c.Unreached("global", "")) != 0 {
 		t.Errorf("check: %+v %v", rows, err)
 	}
 	// The next step takes the same ZIP unasked, and says so.
@@ -70,10 +80,10 @@ func TestBlockedRequestsRunAgainFromTheChosenZIP(t *testing.T) {
 	if _, err := c.GitScan(used.Context(ctx), GitScanRequest{URL: source}, ""); err != nil {
 		t.Errorf("scan: %v", err)
 	}
-	if asked != 1 || !used.Used() {
+	if asked != 0 || !used.Used() {
 		t.Errorf("asked %d, noted %v", asked, used.Used())
 	}
-	want := "GET /skills/check-updates  |POST /archives  |GET /skills/check-updates z1 " + source + "|POST /skills/git/scan  |POST /skills/git/scan z1 "
+	want := "GET /skills/check-updates  |POST /archives  |GET /skills/check-updates  |GET /skills/check-updates z1 " + source + "|POST /skills/git/scan  |POST /skills/git/scan z1 "
 	if got := strings.Join(seen, "|"); got != want {
 		t.Errorf("requests\n got %q\nwant %q", got, want)
 	}
@@ -92,16 +102,20 @@ func TestBlockedRequestsRunAgainFromTheChosenZIP(t *testing.T) {
 // failures arrive as a 200.
 func TestAnUnusableZIPIsAskedForAgain(t *testing.T) {
 	const source = "https://github.com/o/r"
+	deleted := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		archive := r.Header.Get(archiveHeader)
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path != "/archives" && archive == "" {
+		if !strings.HasPrefix(r.URL.Path, "/archives") && archive == "" {
 			w.Header().Set(blockedHeader, base64.StdEncoding.EncodeToString([]byte(`[{"source":"`+source+`","routes":[]}]`)))
 		}
 		switch r.URL.Path {
 		case "/archives":
 			w.WriteHeader(201)
 			io.WriteString(w, `{"id":"z1"}`)
+		case "/archives/z1":
+			deleted++
+			w.WriteHeader(204)
 		case "/skills/check-updates":
 			io.WriteString(w, `{"results":[{"name":"a","scope":"global","status":"uncheckable","reason":"network"}]}`)
 		default:
@@ -122,12 +136,66 @@ func TestAnUnusableZIPIsAskedForAgain(t *testing.T) {
 		}
 	}
 	for range 2 {
+		if _, err := c.UseZIP(ctx, Blocked{Source: source}, file); err != nil {
+			t.Fatal(err)
+		}
 		rows, err := c.CheckSkillUpdates(ctx, "global", "", false, "")
-		if err != nil || len(rows) != 1 || rows[0].Reason != "zip" {
+		if err != nil || len(rows) != 1 || rows[0].Reason != "zip" || len(c.Unreached("global", "")) != 1 {
 			t.Fatalf("check: %+v %v", rows, err)
 		}
 	}
-	if asked != 4 {
-		t.Errorf("asked %d times, want 4", asked)
+	// Each useless upload is removed from the server, not left until it closes.
+	if asked != 2 || deleted != 4 {
+		t.Errorf("asked %d times, want 2; %d deleted, want 4", asked, deleted)
+	}
+}
+
+// Opening the skills page checks by itself: whatever one source's ZIP does, no
+// question is asked and the other sources' rows arrive.
+func TestACheckNeverAsksAndOneSourceHoldsNothingBack(t *testing.T) {
+	blocked := base64.StdEncoding.EncodeToString([]byte(`[{"source":"https://github.com/o/bad","routes":[]},{"source":"https://github.com/o/good","routes":[]}]`))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch source := r.URL.Query().Get("source"); {
+		case r.URL.Path == "/archives":
+			w.WriteHeader(201)
+			io.WriteString(w, `{"id":"z1"}`)
+		case source == "https://github.com/o/bad":
+			w.WriteHeader(500)
+		case source == "https://github.com/o/good":
+			io.WriteString(w, `{"results":[{"name":"g","scope":"global","status":"updateAvailable"}]}`)
+		case r.URL.Path == "/skills/check-updates":
+			w.Header().Set(blockedHeader, blocked)
+			io.WriteString(w, `{"results":[{"name":"b","scope":"global","status":"uncheckable"},{"name":"g","scope":"global","status":"uncheckable"}]}`)
+		}
+	}))
+	defer server.Close()
+	file := filepath.Join(t.TempDir(), "r.zip")
+	if err := os.WriteFile(file, []byte("zip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	c := New(server.URL)
+	c.retryDelay = time.Millisecond
+	c.AskZIP = func(_ context.Context, b Blocked) string {
+		t.Errorf("an automatic check asked for %s", b.Source)
+		return ""
+	}
+	if _, err := c.CheckSkillUpdates(ctx, "global", "", false, ""); err != nil {
+		t.Fatal(err)
+	}
+	unreached := c.Unreached("global", "")
+	if len(unreached) != 2 {
+		t.Fatalf("unreached %v", unreached)
+	}
+	for _, b := range unreached {
+		if _, err := c.UseZIP(ctx, b, file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := c.CheckSkillUpdates(ctx, "global", "", false, "")
+	left := c.Unreached("global", "")
+	if err != nil || len(rows) != 2 || rows[1].Status != "updateAvailable" || len(left) != 1 || left[0].Source != "https://github.com/o/bad" {
+		t.Errorf("check: %+v %v, unreached %v", rows, err, left)
 	}
 }

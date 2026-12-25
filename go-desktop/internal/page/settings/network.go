@@ -4,14 +4,42 @@ package settings
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
+	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 )
+
+// adviceKeys word the server's advice codes.
+var adviceKeys = map[string]string{
+	"useApiThenGit": "networkAdviceUseApiThenGit", "useGit": "networkAdviceUseGit",
+	"useApiAndZip": "networkAdviceUseApiAndZip", "useZip": "networkAdviceUseZip",
+	"apiOnly": "networkAdviceApiOnly", "importByHand": "networkAdviceImportByHand",
+	"proxySignedIn": "networkAdviceProxySignedIn", "proxySignInRefused": "networkAdviceProxySignInRefused",
+	"proxySignInUnsupported": "networkAdviceProxySignInUnsupported", "proxyPassword": "networkAdviceProxyPassword",
+	"pacFollowed": "networkAdvicePacFollowed", "pacUnread": "networkAdvicePacUnread",
+	"pacFailed": "networkAdvicePacFailed", "interceptor": "networkAdviceInterceptor",
+}
+
+// advice is the report's advice in the app's language. A line without a code,
+// or with one this build does not know, keeps the server's English.
+func advice(t i18n.Table, r *api.NetworkReport) []string {
+	out := slices.Clone(r.Advice)
+	for i, note := range r.AdviceCodes {
+		adviceKey := adviceKeys[note.Code]
+		if adviceKey == "" || i >= len(out) {
+			continue
+		}
+		v := note.Values
+		out[i] = t.T(adviceKey, "schemes", v["schemes"], "error", v["error"], "name", v["name"]) //keys: networkAdviceUseApiThenGit networkAdviceUseGit networkAdviceUseApiAndZip networkAdviceUseZip networkAdviceApiOnly networkAdviceImportByHand networkAdviceProxySignedIn networkAdviceProxySignInRefused networkAdviceProxySignInUnsupported networkAdviceProxyPassword networkAdvicePacFollowed networkAdvicePacUnread networkAdvicePacFailed networkAdviceInterceptor
+	}
+	return out
+}
 
 func (v *view) network() {
 	t, c := v.e.T, ui.Current()
@@ -93,8 +121,7 @@ func (v *view) network() {
 					})
 				}
 			})
-			// The advice is the command's own text.
-			for _, line := range r.Advice {
+			for _, line := range advice(t, r) {
 				kit.Text(line, kit.TextSm, kit.LineSm, kit.Foreground).Selectable()
 			}
 			ui.Row().Style(s.Justify(s.End)).Children(func() {

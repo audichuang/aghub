@@ -63,6 +63,9 @@ type HTTPError struct {
 	Body        *ErrorBody
 	// Blocked names the sources no route got through to.
 	Blocked []Blocked
+	// NoToken: no token went with the request and the source refused it or did
+	// not know it, so it may be gone or private.
+	NoToken bool
 }
 
 func (e *HTTPError) Error() string {
@@ -266,7 +269,7 @@ func (c *Client) attempt(ctx context.Context, r request, target string, payload 
 	case err != nil:
 		return nil, header, &NetworkError{r.method, target, err}
 	case res.StatusCode < 200 || res.StatusCode > 299:
-		failed := &HTTPError{Method: r.method, URL: target, Status: res.StatusCode, Blocked: blockedOf(res.Header)}
+		failed := &HTTPError{Method: r.method, URL: target, Status: res.StatusCode, Blocked: blockedOf(res.Header), NoToken: res.Header.Get(noTokenHeader) != ""}
 		var parsed ErrorBody
 		if strings.Contains(res.Header.Get("Content-Type"), "json") && json.Unmarshal(data, &parsed) == nil {
 			failed.Body = &parsed

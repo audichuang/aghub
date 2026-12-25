@@ -72,6 +72,8 @@ func (m *Model) skillsPage(r *ui.Route) {
 		})
 		// A dialog is about one data root and does not follow to another.
 		m.dialogs.View()
+		m.unreachedOpen = ui.NewSignal(false)
+		m.env.UnreachedDialog(m.unreachedOpen, func() (string, string) { return k.scope, k.path })
 	})
 }
 

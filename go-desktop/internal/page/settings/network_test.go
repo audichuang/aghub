@@ -48,7 +48,8 @@ func TestNetworkCheckShowsTheReportAndCopiesTheShareableOne(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"proxy":{"source":"system","url":"http://alice:***@proxy:8080","authSchemes":["NTLM"]},"interceptor":"Corp CA",
 			"routes":[{"route":"git-https","ok":false,"detail":"fatal: blocked"},{"route":"zip-download","ok":true,"detail":"served by codeload.github.com"}],
-			"advice":["aghub will use the ZIP download automatically. Nothing to do."],"share":"Proxy: http://proxy:8080"}`)
+			"advice":["aghub will use the ZIP download automatically. Nothing to do.","The proxy asks for a sign-in (NTLM).","A newer line."],
+			"adviceCodes":[{"code":"useZip"},{"code":"proxySignedIn","values":{"schemes":"NTLM"}},{"code":"fromALaterServer"}],"share":"Proxy: http://proxy:8080"}`)
 	}))
 	defer server.Close()
 	env := page.NewEnv(i18n.Load("zh-Hant"), api.New(server.URL+"/api/v1"), store.Open(t.TempDir()+"/store.json"))
@@ -73,10 +74,16 @@ func TestNetworkCheckShowsTheReportAndCopiesTheShareableOne(t *testing.T) {
 		}
 	}
 	all := strings.Join(tt.Texts(), "|")
-	for _, want := range []string{"NTLM", "git (HTTPS)", "fatal: blocked", "ZIP 下載", "Nothing to do."} {
+	// A code is worded in the app's language; one it does not know stays the
+	// server's English.
+	for _, want := range []string{"NTLM", "git (HTTPS)", "fatal: blocked", "ZIP 下載",
+		"aghub 會自動使用 ZIP 下載。", "Proxy 要求登入（NTLM）", "A newer line."} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no %q in %s", want, all)
 		}
+	}
+	if strings.Contains(all, "Nothing to do.") {
+		t.Errorf("English advice in %s", all)
 	}
 	shot(t, tt, "network-check")
 	if err := tt.Click("複製"); err != nil {

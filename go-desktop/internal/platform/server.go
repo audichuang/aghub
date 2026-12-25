@@ -22,6 +22,10 @@ func (serverLog) Write(p []byte) (int, error) {
 // the one every aghub program shares, not the bundle identifier's directory.
 func StartServer(o server.Options) (s *server.Server, base string, err error) {
 	o.Log = serverLog{}
+	// As the Tauri build's start_server: said in the log, on every start.
+	if hint := server.LegacyInferenceHint(o.AppDataDir); hint != "" {
+		slog.Warn(hint)
+	}
 	if s, err = server.Start(context.Background(), o); err != nil {
 		slog.Error("embedded API server did not start", "error", err)
 		return nil, "", err

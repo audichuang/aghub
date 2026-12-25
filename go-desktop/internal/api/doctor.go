@@ -21,6 +21,12 @@ type NetworkReport struct {
 		Detail string `json:"detail"`
 	} `json:"routes"`
 	Advice []string `json:"advice"`
+	// AdviceCodes name the lines of Advice; a server without them has only
+	// the English.
+	AdviceCodes []struct {
+		Code   string            `json:"code"`
+		Values map[string]string `json:"values,omitzero"`
+	} `json:"adviceCodes,omitzero"`
 	// Share is the report without credentials or the user's name.
 	Share string `json:"share"`
 }

@@ -2,6 +2,7 @@ package skillimport
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strconv"
@@ -263,7 +264,13 @@ func (g *gitPanel) submitScan() {
 		g.scanning.Set(false)
 		if err != nil {
 			g.scanError.Set(reason(err))
-			g.e.Toast(kit.ToastOptions{Status: kit.StatusDanger, Title: g.e.T.T("scanFailed"), Description: g.e.T.T("scanFailedHint")})
+			// A token to check is only the advice when one was sent.
+			hint := g.e.T.T("scanFailedHint")
+			var failed *api.HTTPError
+			if errors.As(err, &failed) && failed.NoToken {
+				hint = g.e.T.T("scanSourceGoneOrPrivate")
+			}
+			g.e.Toast(kit.ToastOptions{Status: kit.StatusDanger, Title: g.e.T.T("scanFailed"), Description: hint})
 			return
 		}
 		g.show(res)

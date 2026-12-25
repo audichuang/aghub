@@ -167,6 +167,11 @@ func (m *Model) statusStrip() {
 	if m.updateErr != nil {
 		strip("ExclamationTriangle", kit.Danger, m.t.T("skillUpdateCheckError"), page.Reason(m.updateErr), retry)
 	}
+	if n := len(m.api.Unreached(m.scope.scope, m.scope.path)); n > 0 {
+		strip("ExclamationTriangle", kit.Warning, m.t.T("unreachedSources", "count", n), "", func() {
+			kit.Button(kit.Ghost, kit.ButtonSm, "", m.t.T("unreachedSourcesShow"), func() { m.unreachedOpen.Set(true) })
+		})
+	}
 	m.statusRows()
 }
 

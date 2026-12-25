@@ -301,24 +301,65 @@ func (v *view) refreshOne(name string) {
 }
 
 // refreshAll asks once, for the first one: the server updates every
-// marketplace whichever is named, and concurrent runs of the CLI deadlock.
+// marketplace whichever is named, and concurrent runs of the CLI deadlock. When
+// git did not get through, only the named one was done, or none: then each is
+// refreshed by itself, so that each is offered its ZIP as one is.
 func (v *view) refreshAll(listed []api.CCMarketplaceEntryResponse) {
 	m, t := &v.market.sources, v.e.T
 	if m.locked() || len(listed) == 0 {
 		return
 	}
+	// Those a ZIP can serve go first: claude then has fewer to reach with git.
 	rows := slices.Clone(listed)
+	slices.SortStableFunc(rows, func(a, b api.CCMarketplaceEntryResponse) int {
+		rank := func(row api.CCMarketplaceEntryResponse) int {
+			if row.Source.Kind == "github" {
+				return 0
+			}
+			return 1
+		}
+		return rank(a) - rank(b)
+	})
 	m.updatingAll = true
 	for _, row := range rows {
 		m.updating[row.Name] = true
 	}
-	v.refresh(rows[0].Name, func(err error, via *api.ZIPNote) {
-		clear(m.updating)
-		m.updatingAll = false
-		if err != nil {
-			v.danger(t.T("marketplaceUpdateFailed"), err.Error())
-			return
+	v.e.Changed()
+	client, queries := v.e.API, v.e.Queries
+	go func() {
+		start := time.Now()
+		var via api.ZIPNote
+		ctx := via.Context(context.Background())
+		var failed []string
+		var done int
+		_, err := client.UpdateMarketplace(ctx, rows[0].Name)
+		if err == nil && !via.Used() && !via.Uploaded() {
+			done = len(rows)
+		} else {
+			for i, row := range rows {
+				if i > 0 {
+					_, err = client.UpdateMarketplace(ctx, row.Name)
+				}
+				if err != nil {
+					failed = append(failed, row.Name+": "+err.Error())
+				} else {
+					done++
+				}
+			}
 		}
-		v.success(page.ViaZIP(t, t.T("marketplaceUpdated"), via), t.T("marketplaceUpdatedCount", "count", len(rows)))
-	})
+		if done > 0 {
+			queries.MarketplacesChanged()
+		}
+		time.Sleep(refreshFloor - time.Since(start))
+		v.e.Post(func() {
+			clear(m.updating)
+			m.updatingAll = false
+			if len(failed) > 0 {
+				v.danger(t.T("marketplaceUpdateFailed"), strings.Join(failed[:min(len(failed), 5)], "\n"))
+			}
+			if done > 0 {
+				v.success(page.ViaZIP(t, t.T("marketplaceUpdated"), &via), t.T("marketplaceUpdatedCount", "count", done))
+			}
+		})
+	}()
 }

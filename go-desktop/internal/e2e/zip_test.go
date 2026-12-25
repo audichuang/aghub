@@ -87,12 +87,25 @@ func TestAZIPServesOnlyItsOwnBranch(t *testing.T) {
 
 	// The dev ZIP given for both: the default branch refuses it.
 	c := client(map[string]string{"": dev2, "dev": dev2})
-	if _, err := c.CheckSkillUpdates(ctx, "global", "", false, ""); err != nil {
-		t.Fatal(err)
+	// pick is the user going through the sources the check could not reach.
+	pick := func(c *api.Client, files map[string]string) (names []string) {
+		t.Helper()
+		if _, err := c.CheckSkillUpdates(ctx, "global", "", false, ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range c.Unreached("global", "") {
+			names = append(names, b.Ref+" "+strings.TrimPrefix(b.Download, url+"/archive/"))
+			if file := files[b.Ref]; file != "" {
+				if _, err := c.UseZIP(ctx, b, file); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		slices.Sort(names)
+		return names
 	}
-	slices.Sort(asked)
-	if got := strings.Join(asked, ", "); got != " HEAD.zip, dev dev.zip" {
-		t.Errorf("asked for %q", got)
+	if got := strings.Join(pick(c, map[string]string{"": dev2, "dev": dev2}), ", "); got != " HEAD.zip, dev dev.zip" || len(asked) != 0 {
+		t.Errorf("unreached %q, asked %q", got, asked)
 	}
 	one, err := c.ApplySkillUpdate(ctx, api.ApplySkillUpdateRequest{Name: "on-main", Scope: "global", Confirm: &yes}, "")
 	if err != nil || one.Success || one.Error == nil || !strings.Contains(*one.Error, "/archive/HEAD.zip") {
@@ -111,7 +124,8 @@ func TestAZIPServesOnlyItsOwnBranch(t *testing.T) {
 
 	// Each its own ZIP: asked once each, then every step goes on with them.
 	dev3 := pack("dev", "e", "DEV-v3")
-	c = client(map[string]string{"": main2, "dev": dev3})
+	c = client(nil)
+	pick(c, map[string]string{"": main2, "dev": dev3})
 	rows, err := c.CheckSkillUpdates(ctx, "global", "", false, "")
 	for _, row := range rows {
 		if strings.HasPrefix(row.Name, "on-") && row.Status != "updateAvailable" {
@@ -131,7 +145,7 @@ func TestAZIPServesOnlyItsOwnBranch(t *testing.T) {
 	}
 	holds("on-main", "MAIN-v2")
 	holds("on-dev", "DEV-v3")
-	if len(asked) != 2 {
-		t.Errorf("asked for %q", asked)
+	if len(asked) != 0 || len(c.Unreached("global", "")) != 0 {
+		t.Errorf("asked for %q, unreached %v", asked, c.Unreached("global", ""))
 	}
 }

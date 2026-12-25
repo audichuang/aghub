@@ -113,7 +113,6 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
   （`project.ListRemoteDirectories` 是 nil），git 憑證轉送（`Forward`）也是 nil：更新檢查、套用、掃描送出的轉送 token 是空的。
 - **更新檢查與安裝、定期 skill 檢查的排程、安裝 aghub-cli**：設定頁顯示「不可用」（`settings/host.go` 的 `desktop`）。
 - 打包、簽章、正式的識別碼。
-- Tauri 版啟動時對舊版推理供應商資料庫位置的提示（`start_server` 裡）沒有移植。
 
 ## 刻意與 React 版不同
 
@@ -121,6 +120,9 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 
 | 頁              | 原生版（React）                                                                                                              | 測試                                                                                          |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| 技能            | 自動檢查不開對話框：頁面橫幅列出連不到的來源，按了才逐個匯入 ZIP（只有 CLI 的 `--archive`）                                  | `app.TestUnreachedSourcesAreABannerNotAQuestion`                                              |
+| 技能            | 沒帶 token 掃不到時說來源不存在或是私有的（一律叫人檢查 token）                                                              | `skillimport.TestScanHintWithoutAToken`                                                       |
+| 外掛            | 「全部重新整理」被擋時逐個市集提供 ZIP（只報失敗）                                                                           | `plugins.TestRefreshAllOffersEveryBlockedSourceItsZIP`                                        |
 | 外框            | Windows、Linux 用 Ctrl+, 開設定（只認 Cmd+,）                                                                                | `app.TestShortcutOpensSettings`                                                               |
 | 外框            | 連 API 失敗、偏好檔讀不了或搬移失敗：顯示錯誤卡，不用預設值蓋掉                                                              |                                                                                               |
 | 外框            | 歡迎頁影片在這台機器放不了：顯示一行說明（黑框）                                                                             | onboarding 測試                                                                               |
