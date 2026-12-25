@@ -136,7 +136,7 @@ func variantIndex(tag any) (int, error) {
 				return i, nil
 			}
 		}
-		return 0, fmt.Errorf("unknown variant `%s`, expected one of `github`, `git`, `url`, `directory`, `local`", t)
+		return 0, fmt.Errorf("unknown variant, expected one of `github`, `git`, `url`, `directory`, `local`")
 	case jsonc.Number:
 		if u, err := strconv.ParseUint(string(t), 10, 64); err == nil {
 			if u < uint64(len(marketplaceKinds)) {

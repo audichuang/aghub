@@ -315,7 +315,7 @@ func (d *Decoder) Value(path string, depth int) (*Node, error) {
 			case Int:
 				var wide string
 				if out.Value, wide, ok = integer(e.value); wide != "" {
-					return nil, fail("invalid type: integer `%s` as %s, expected any YAML value", out.Value, wide)
+					return nil, fail("invalid type: integer as %s, expected any YAML value", wide)
 				}
 				out.Tag, expected = Int, "an integer"
 			case Float:
@@ -327,11 +327,11 @@ func (d *Decoder) Value(path string, depth int) (*Node, error) {
 				ok, expected = out.Tag == Null && e.value != "", "null"
 			}
 			if expected != "" && !ok {
-				return nil, fail("invalid value: string %s, expected %s", jsonc.Quote(e.value), expected)
+				return nil, fail("invalid value: string, expected %s", expected)
 			}
 		case e.plain && (e.tag == nil || strings.HasPrefix(*e.tag, "!")):
-			if value, wide, _ := integer(e.value); wide != "" {
-				return nil, fail("invalid type: integer `%s` as %s, expected any YAML value", value, wide)
+			if _, wide, _ := integer(e.value); wide != "" {
+				return nil, fail("invalid type: integer as %s, expected any YAML value", wide)
 			}
 			out.Tag, out.Value = resolve(e.value)
 		}

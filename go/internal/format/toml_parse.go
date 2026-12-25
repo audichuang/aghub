@@ -13,7 +13,8 @@ import (
 )
 
 // The reader of the Rust toml 1.x crates (toml_parser lexer and grammar, toml
-// document builder), ported because its error text reaches the user verbatim.
+// document builder), ported because its error text reaches the user. Unlike
+// Rust, no error quotes the file: a config line may hold an API key.
 // Only the first error is reported, and every grammar error outranks every
 // decoding or duplicate-key error, so parsing runs before building.
 
@@ -53,12 +54,7 @@ func (e tomlError) render(input string) string {
 		column = utf8.RuneCountInString(part) - 1
 	}
 	column += e.start - index
-	content := strings.Split(input, "\n")[line]
-	carets := max(1, min(e.end-e.start, len(content)-column))
-	num := strconv.Itoa(line + 1)
-	gutter := strings.Repeat(" ", len(num)+1)
-	return fmt.Sprintf("TOML parse error at line %s, column %d\n%s|\n%s | %s\n%s|%s%s\n%s\n",
-		num, column+1, gutter, num, content, gutter, strings.Repeat(" ", column+1), strings.Repeat("^", carets), e.msg)
+	return fmt.Sprintf("TOML parse error at line %d, column %d\n%s\n", line+1, column+1, e.msg)
 }
 
 type tomlKind int
@@ -825,7 +821,7 @@ func tomlOverflow(x tomlInteger) string {
 	default:
 		return "integer number overflowed"
 	}
-	return fmt.Sprintf("invalid type: integer `%s` as %s, expected any valid TOML value", n, kind)
+	return fmt.Sprintf("invalid type: integer as %s, expected any valid TOML value", kind)
 }
 
 // convertTOML turns the built document into plain values, in the order the

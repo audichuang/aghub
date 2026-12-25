@@ -313,6 +313,7 @@ func check(t *testing.T, c parityCase) {
 	}
 	want := one("o", oracleBin)
 	got := one("g", goBin)
+	want.stdout, want.stderr = redacted(want.stdout), redacted(want.stderr)
 	got.stdout, got.stderr = withoutGoOnly(t, want.stdout, got.stdout), withoutGoOnly(t, want.stderr, got.stderr)
 	for _, text := range c.added {
 		if n := strings.Count(got.stdout, text); n != 1 {
