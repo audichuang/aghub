@@ -213,7 +213,9 @@ type killStats struct {
 func stale(clean, after tree) []string {
 	var out []string
 	for _, path := range slices.Sorted(maps.Keys(union(clean, after))) {
-		if is, will := resolved(path, after[path]), resolved(path, clean[path]); is != will && is != "dir" && will != "dir" {
+		// The temporary file a kill leaves behind blocks nothing.
+		if is, will := resolved(path, after[path]), resolved(path, clean[path]); is != will && is != "dir" && will != "dir" &&
+			!(will == "" && temporary.MatchString(path[strings.LastIndex(path, "/")+1:])) {
 			out = append(out, path)
 		}
 	}
