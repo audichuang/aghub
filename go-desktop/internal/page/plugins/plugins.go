@@ -84,13 +84,22 @@ func View(e *page.Env, _ *ui.Route) {
 					s.BorderWidth(0, 1, 0, 0), s.BorderColor(kit.Border),
 				).Children(func() { kit.Spinner(24) })
 			case failed:
+				// The list fails without the claude CLI, and only this route says so.
+				cli := page.Use(e, query.PluginCliStatus(e.API))
 				ui.Column().Style(s.Grow(1), s.Align(s.Stretch), s.Justify(s.Center)).Children(func() {
 					ui.Dynamic(func() {
 						if err := v.list.State().Err; err != nil {
+							why := e.T.T("errorBoundaryDescription")
+							if st := cli.State(); st.HasData && !st.Data.Installed && st.Data.Error != nil {
+								why = *st.Data.Error
+							}
 							kit.ErrorState(kit.ErrorLabels{
-								Title: e.T.T("errorBoundaryTitle"), Description: e.T.T("errorBoundaryDescription"),
+								Title: e.T.T("errorBoundaryTitle"), Description: why,
 								Retry: e.T.T("retry"), Details: e.T.T("errorBoundaryDetailsToggle"),
-							}, err.Error(), v.list.Refetch)
+							}, err.Error(), func() {
+								cli.Refetch()
+								v.list.Refetch()
+							})
 						}
 					})
 				})
