@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -162,6 +163,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer, version 
 	// Collect harder near 40 MB: a few 1 MB bodies at once would otherwise
 	// double the heap. Not in Start, whose host process is not ours to tune.
 	debug.SetMemoryLimit(40 << 20)
+	// On a busy machine with many cores the heap outruns the collector.
+	runtime.GOMAXPROCS(min(runtime.GOMAXPROCS(0), 4))
 	s, err := Start(ctx, Options{Port: f.port, Log: stderr})
 	if err == nil {
 		// Only now is the port known, and known to be free.
