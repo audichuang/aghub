@@ -80,9 +80,13 @@ Scenario 'settings-credentials' {
         Open-Settings 'Integrations'
         Press 'Add Credential' -Type Button
         Fill 'Name' 'e2e-token' -Last
-        Click-Node @(Get-Nodes | Where-Object { $_.Type -eq 'Edit' -and (Test-Visible $_) })[-1] # the token
-        Type-Text $secret
-        Press 'Create' -Type Button -Last
+        foreach ($try in 1, 2) {
+            Press 'Token' -Type Edit -Last
+            Type-Text $secret
+            Press 'Create' -Type Button -Last
+            if (Find @('e2e-token') -Type Text -Seconds 10 -Optional) { break }
+            Say '     the token field did not take the typing, again'
+        }
         Expect 'e2e-token'
         $stored = (cmdkey /list) -join "`n"
         Say "     credential targets: $(($stored -split "`n" | Select-String 'Target:.*aghub') -join ' | ')"

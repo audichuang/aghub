@@ -111,6 +111,7 @@ finally {
         '', '### Product defects seen by this run (they do not fail it)', ($script:Defects | ForEach-Object { "- $_" })
         '', '### not covered'
         '- skills.sh search and install: a public service, blocked'
+        '- What Explorer shows after "Open folder": it runs under the runner''s real profile and reads the swapped home as its own. Checked only that it was asked for ...\.claude\skills\alpha-notes.'
         '- Inference providers, Projects and Add Project: "Not ported yet" in this build'
         '- Connecting to or testing a remote host: there is none; only the dialog''s validation and saving'
         '- Confirming a skill deep link: it fetches from github.com'
@@ -127,3 +128,4 @@ finally {
 }
 if ($script:failed.Count) { Say "$($script:failed.Count) scenario(s) failed"; exit 1 }
 Say 'all scenarios passed'
+exit 0 # else the step takes the exit code of the last command that was run

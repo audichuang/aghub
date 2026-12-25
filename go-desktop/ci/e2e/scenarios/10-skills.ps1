@@ -42,22 +42,24 @@ Scenario 'skills-browse' {
         $isFolder = [Windows.Automation.PropertyCondition]::new(
             [Windows.Automation.AutomationElement]::ClassNameProperty, 'CabinetWClass')
         $folders = { @([Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $isFolder)) }
-        try {
-            $window = Wait-For { & $folders | Where-Object { $_.Current.Name -like '*alpha-notes*' } | Select-Object -First 1 } 'an Explorer window on the skill folder' 30
+        $everything = [Windows.Automation.Condition]::TrueCondition
+        # The running Explorer belongs to the real profile and reads a folder
+        # under this scenario's swapped home as its own, so what it can show is
+        # "...\.claude\skills\alpha-notes is unavailable": still the folder asked for.
+        $window = Wait-For {
+            foreach ($one in & $folders) {
+                if ($one.Current.Name -like '*alpha-notes*') { return $one }
+                $said = $one.FindAll([Windows.Automation.TreeScope]::Descendants, $everything) | ForEach-Object { $_.Current.Name }
+                if ($said -like '*\.claude\skills\alpha-notes is unavailable*') { return $one }
+            }
+        } 'Explorer to be asked for the skill folder' 30
+        Shot 'open-folder' (ScreenRect)
+        $ok = $window.FindFirst([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'OK'))
+        if ($ok) { $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+        foreach ($one in & $folders) {
+            [void][Win.Api]::PostMessage([IntPtr]$one.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
         }
-        catch {
-            # What Explorer shows, and what it shows when the test opens the
-            # folder itself, to tell the app's fault from the runner's.
-            $shown = @(& $folders | ForEach-Object {
-                    $all = $_.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-                    "'$($_.Current.Name)': " + (@($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 30) -join ' / ')
-                }) -join '; '
-            Invoke-Item -LiteralPath (P '.claude/skills/alpha-notes')
-            Start-Sleep -Seconds 10
-            $control = @(& $folders | ForEach-Object { $_.Current.Name }) -join ', '
-            throw "$_ Explorer shows: $shown. After the test opened the folder itself: $control"
-        }
-        [void][Win.Api]::PostMessage([IntPtr]$window.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
         [void][Win.Api]::SetForegroundWindow($script:Hwnd)
     }
     Expect-Unchanged $before
