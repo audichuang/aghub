@@ -167,12 +167,15 @@ jobs:
               run: |
                   bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
                   echo "AGHUB_ORACLE=$(cygpath -w "$RUNNER_TEMP/oracle/aghub-cli.exe")" >> "$GITHUB_ENV"
-            - name: Three measurements, then with a 40 MiB soft limit
+            - name: Measure with the default collector, a soft limit and a lower GOGC
               working-directory: go
               shell: bash
               run: |
-                  for i in 1 2 3; do go run ./ci/memory || true; done
-                  for i in 1 2 3; do GOMEMLIMIT=40MiB go run ./ci/memory || true; done
+                  for setting in GOGC=100 GOGC=100 GOMEMLIMIT=40MiB GOMEMLIMIT=40MiB GOGC=20 GOGC=20; do
+                      rm -rf "$USERPROFILE/.claude" "$USERPROFILE/.aghub" "$USERPROFILE/.agents"
+                      echo "== $setting"
+                      env "$setting" go run ./ci/memory || true
+                  done
 
     # Proves that the three machines of each environment ran everything once.
     shards:
