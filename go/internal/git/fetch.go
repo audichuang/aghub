@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,12 +41,16 @@ func tempDir() (string, error) {
 // TempDir makes a scratch directory. Its error reads as the Rust tempfile
 // crate's does, which names the directory it tried to create.
 func TempDir() (string, error) {
-	dir, err := os.MkdirTemp("", ".tmp*")
-	if err != nil {
-		tried := filepath.Join(os.TempDir(), ".tmp"+rand.Text()[:6])
-		return "", fmt.Errorf("%s at path %q", model.IOMessage(err), tried)
+	for {
+		dir := filepath.Join(os.TempDir(), ".tmp"+rand.Text()[:6])
+		err := os.Mkdir(dir, 0o700)
+		if err == nil {
+			return dir, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return "", fmt.Errorf("%s at path %q", model.IOMessage(err), dir)
+		}
 	}
-	return dir, nil
 }
 
 // FetchRefToTemp makes a bare depth-1 clone of ref (nil = default branch) and

@@ -69,11 +69,20 @@ func stubGit(s *sandbox, message string) {
 	}
 }
 
+// line splits args at spaces, but not at those in the sandbox's own path.
+func (s *sandbox) line(args string) []string {
+	out := line(strings.ReplaceAll(args, s.Root, "<ROOT>"))
+	for i := range out {
+		out[i] = strings.ReplaceAll(out[i], "<ROOT>", s.Root)
+	}
+	return out
+}
+
 // succeed runs the Go build and expects success.
 func succeed(s *sandbox, args string) result {
 	s.t.Helper()
 	started := time.Now()
-	r := s.exec(goBin, line(args)...)
+	r := s.exec(goBin, s.line(args)...)
 	s.t.Logf("%s: %v", args, time.Since(started).Round(time.Millisecond))
 	if r.code != 0 {
 		s.t.Fatalf("%s: exit %d\nstdout: %s\nstderr: %s", args, r.code, r.stdout, r.stderr)
@@ -187,7 +196,7 @@ func TestBlockedNetworks(t *testing.T) {
 	t.Run("proxy password missing", func(t *testing.T) {
 		s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{login: "bob:s3cret"}})
 		defer s.wipe()
-		r := s.exec(goBin, line(install)...)
+		r := s.exec(goBin, s.line(install)...)
 		if r.code != 1 {
 			t.Fatal(r)
 		}
@@ -269,7 +278,7 @@ func TestBlockedNetworks(t *testing.T) {
 			sync + filepath.Join(s.Root, "missing.zip") + " --update":          "does not exist",
 			"source sync o/r -g --archive " + download(second, "r") + " --yes": "--yes needs an action",
 		} {
-			r := s.exec(goBin, line(args)...)
+			r := s.exec(goBin, s.line(args)...)
 			if r.code != 1 {
 				t.Errorf("%s: exit %d", args, r.code)
 			}
@@ -336,7 +345,7 @@ func TestBlockedNetworks(t *testing.T) {
 		} {
 			s := g.sandbox(t, base, "g", n.network)
 			args := "-v source sync o/hidden -g --install-missing --yes"
-			r := s.exec(goBin, line(args)...)
+			r := s.exec(goBin, s.line(args)...)
 			if r.code != 1 || strings.Contains(installedTree(s), "alpha") {
 				t.Errorf("exit %d:\n%s", r.code, installedTree(s))
 			}
@@ -365,7 +374,7 @@ func TestBlockedNetworks(t *testing.T) {
 			s := g.sandbox(t, base, "g", network{git: "fails", policy: policy{block: apiBlocked}})
 			refused := func(args, want string) {
 				t.Helper()
-				r := s.exec(goBin, line(args)...)
+				r := s.exec(goBin, s.line(args)...)
 				if r.code != 1 || strings.Contains(installedTree(s), "alpha") {
 					t.Errorf("%s: exit %d:\n%s", args, r.code, installedTree(s))
 				}
