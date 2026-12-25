@@ -41,6 +41,33 @@ func copyBytes(from, to string) error {
 	return out.Close()
 }
 
+// clone gives temp, an empty file, what target holds, attributes included.
+func clone(target, temp string) error {
+	// Only a missing target can be cloned.
+	if err := os.Remove(temp); err != nil {
+		return err
+	}
+	return Copy(target, temp)
+}
+
+// carryStreams is a Windows matter; extended attributes are copyAttributes'.
+func carryStreams(_ string, temp *os.File) (*os.File, error) { return temp, nil }
+
+// writable is the error an in-place write of path would start with.
+func writable(path string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+// rename is os.Rename: nobody's open file is in its way here.
+func rename(from, to string) error { return os.Rename(from, to) }
+
+// folderHeld is a Windows matter.
+func folderHeld(error) bool { return false }
+
 // giveOwner makes temp belong to the owner and group of info.
 func giveOwner(info fs.FileInfo, temp string) error {
 	want := info.Sys().(*syscall.Stat_t)
@@ -56,14 +83,14 @@ func giveOwner(info fs.FileInfo, temp string) error {
 
 // copyAttributes carries extended attributes over, as far as the target takes
 // them.
-func copyAttributes(from string, _ fs.FileInfo, to string) {
+func copyAttributes(from string, _ fs.FileInfo, to string) error {
 	size, err := unix.Listxattr(from, nil)
 	if err != nil || size == 0 {
-		return
+		return nil
 	}
 	names := make([]byte, size)
 	if size, err = unix.Listxattr(from, names); err != nil {
-		return
+		return nil
 	}
 	for name := range strings.SplitSeq(strings.TrimRight(string(names[:size]), "\x00"), "\x00") {
 		size, err := unix.Getxattr(from, name, nil)
@@ -75,4 +102,5 @@ func copyAttributes(from string, _ fs.FileInfo, to string) {
 			_ = unix.Setxattr(to, name, value[:size], 0)
 		}
 	}
+	return nil
 }

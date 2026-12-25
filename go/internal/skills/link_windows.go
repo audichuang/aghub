@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/audichuang/aghub/go/internal/paths"
 )
 
@@ -31,11 +33,15 @@ func createLink(target, absolute, link string) error {
 	}
 	native := func(path string) string { return strings.ReplaceAll(path, "/", `\`) }
 	from, to := native(link), native(absolute)
-	cmd := exec.Command("cmd", "/C", "mklink", "/J", from, to)
+	system, err := windows.GetSystemDirectory() // where Rust finds cmd whatever PATH holds
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(system+`\cmd.exe`, "/C", "mklink", "/J", from, to)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return fmt.Errorf("mklink /J %s %s failed: %s %s", from, to,

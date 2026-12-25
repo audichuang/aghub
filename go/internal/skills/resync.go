@@ -392,7 +392,7 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 
 // setName gives a staged SKILL.md the local name, leaving its body as it is.
 func setName(path, name string) error {
-	text, err := os.ReadFile(path)
+	text, err := paths.ReadFile(path)
 	if err != nil {
 		return err
 	}

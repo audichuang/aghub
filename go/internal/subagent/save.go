@@ -165,7 +165,7 @@ func saveMarkdown(dir string, f agents.SubAgentFormat, a model.SubAgent) error {
 	// A definition that never came from a file keeps what the destination has
 	// that aghub does not model.
 	if a.ExtraFrontmatter == nil || len(a.ExtraFrontmatter.Content) == 0 {
-		if content, err := os.ReadFile(file); err == nil && utf8.Valid(content) {
+		if content, err := paths.ReadFile(file); err == nil && utf8.Valid(content) {
 			a.ExtraFrontmatter = Parse(string(content), "").ExtraFrontmatter
 		}
 	}

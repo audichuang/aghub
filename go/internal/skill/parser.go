@@ -1,11 +1,11 @@
 package skill
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
 
@@ -50,7 +50,7 @@ func findSkillMD(dir string) string {
 }
 
 func readText(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadFile(path)
 	if err != nil {
 		return "", ioError(err)
 	}

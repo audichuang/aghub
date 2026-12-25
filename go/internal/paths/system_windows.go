@@ -1,7 +1,11 @@
 package paths
 
 import (
+	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -21,6 +25,59 @@ var (
 			Data4: [8]byte{0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91}},
 	}
 )
+
+const shareAll = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
+
+// ReadFile is std::fs::read. Unlike os.ReadFile it shares delete, so a reader
+// does not block the write that renames a new file over this one, and it asks
+// for no backup semantics: a directory, or a junction whose target is gone, is
+// denied, and an enabled backup privilege opens nothing the ACL refuses.
+func ReadFile(path string) ([]byte, error) {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err == nil {
+		var h syscall.Handle
+		h, err = syscall.CreateFile(name, syscall.GENERIC_READ, shareAll, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+		if err == nil {
+			file := os.NewFile(uintptr(h), path)
+			defer file.Close()
+			return io.ReadAll(file)
+		}
+	}
+	return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+}
+
+// isDevice reports whether a path ending in a device name (CON, NUL.txt)
+// answers Stat with the device, where Rust's Path::exists, which opens the file,
+// says no. Without it `add skills --name con` took the device for a skill.
+func isDevice(path string) bool {
+	if !reservedName(filepath.Base(path)) {
+		return false
+	}
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return false
+	}
+	h, err := syscall.CreateFile(name, 0, shareAll, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return true
+	}
+	defer syscall.CloseHandle(h)
+	var info syscall.ByHandleFileInformation
+	return syscall.GetFileInformationByHandle(h, &info) != nil
+}
+
+func reservedName(base string) bool {
+	stem, _, _ := strings.Cut(base, ".")
+	switch stem = strings.ToUpper(strings.TrimRight(stem, " ")); stem {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	digit, ok := strings.CutPrefix(stem, "COM")
+	if !ok {
+		digit, ok = strings.CutPrefix(stem, "LPT")
+	}
+	return ok && len([]rune(digit)) == 1 && strings.ContainsAny(digit, "0123456789¹²³")
+}
 
 // knownFolder is what the `dirs` crate asks: USERPROFILE and APPDATA do not
 // override it.
@@ -82,7 +139,6 @@ func Canonicalize(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	const shareAll = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
 	h, err := syscall.CreateFile(name, 0, shareAll, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		return "", err

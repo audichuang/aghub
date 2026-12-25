@@ -3,7 +3,6 @@ package manage
 import (
 	"cmp"
 	"errors"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/format"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/subagent"
 )
 
@@ -392,7 +392,7 @@ func mcpRepresentable(source Locator, server model.McpServer) error {
 	if path == "" {
 		return model.InvalidConfig("MCP source path unavailable")
 	}
-	content, err := os.ReadFile(path)
+	content, err := paths.ReadFile(path)
 	if err != nil {
 		return model.IOError(err)
 	}

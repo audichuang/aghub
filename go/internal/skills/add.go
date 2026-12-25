@@ -16,7 +16,7 @@ import (
 // text of wanted.
 func losesText(master string, wanted model.Skill) bool {
 	for _, name := range []string{"SKILL.md", "skill.md"} {
-		if old, err := os.ReadFile(paths.Join(master, name)); err == nil {
+		if old, err := paths.ReadFile(paths.Join(master, name)); err == nil {
 			return string(old) != formatSkill(wanted, nil, nil)
 		}
 	}
