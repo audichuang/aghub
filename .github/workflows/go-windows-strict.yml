@@ -57,7 +57,7 @@ jobs:
                     - name: Memory with Defender
                       run: go run ./ci/memory
                     - name: Killed writes, many writers
-                      run: go test -count=1 -tags strict -timeout 50m -run '^TestStrict(Kill|Concurrency)$' ./internal/parity
+                      run: go test -count=1 -tags strict -timeout 50m -v -run '^TestStrict(Kill|Concurrency)$' ./internal/parity
                     - name: Files in use, denied access
                       run: go test -count=1 -tags strict -timeout 50m -v -run '^TestStrictObstacles$' ./internal/parity
                     - name: Full disk

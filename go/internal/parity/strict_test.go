@@ -266,6 +266,16 @@ func (b *bench) finishes(what string, stale ...string) {
 	b.t.Helper()
 	rest := func() []string {
 		return slices.DeleteFunc(changed(b.after, b.files()), func(path string) bool {
+			// Windows makes a link in two steps, an empty folder first. Killed in
+			// between, Rust and Go both leave that folder, for the user to delete.
+			if strings.HasPrefix(b.after[path], "-> ") && runtime.GOOS == "windows" {
+				entries, err := os.ReadDir(strings.ReplaceAll(path, "<ROOT>", b.s.Root))
+				info, statErr := os.Lstat(strings.ReplaceAll(path, "<ROOT>", b.s.Root))
+				if err == nil && statErr == nil && len(entries) == 0 && info.Mode().Type() == fs.ModeDir {
+					b.t.Logf("%s: half made link %s", what, path)
+					return true
+				}
+			}
 			return slices.ContainsFunc(append(stale, b.stale), func(s string) bool { return s != "" && strings.Contains(path, s) })
 		})
 	}
