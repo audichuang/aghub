@@ -494,7 +494,8 @@ function SetScale([int]$percent) {
 # The ARM image starts in the privacy page of Windows Setup, which covers the
 # desktop, does not minimize and keeps the keyboard, so its processes go.
 function CloseSetup([switch]$Look) {
-    $hosts = @(Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe, FirstLogonAnim -ErrorAction SilentlyContinue)
+    # wsl: the ARM image opens its console over the desktop some minutes in.
+    $hosts = @(Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe, FirstLogonAnim, wsl -ErrorAction SilentlyContinue)
     if ($Look) {
         New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' | New-ItemProperty -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
         $page = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants,
