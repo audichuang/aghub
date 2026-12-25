@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 func TestDiscoveryPolicy(t *testing.T) {
@@ -129,10 +131,10 @@ func TestScanNames(t *testing.T) {
 func TestScanErrors(t *testing.T) {
 	_, err := ScanSkills("/non/existent/path/12345", DefaultScanOptions(), nil)
 	var scan *ScanError
-	if !errors.As(err, &scan) || scan.Denied || err.Error() != "Path not found: /non/existent/path/12345" {
+	if !errors.As(err, &scan) || scan.Denied || err.Error() != paths.Native("Path not found: /non/existent/path/12345") {
 		t.Error(err)
 	}
-	if got := (&ScanError{Denied: true, Path: "/p"}).Error(); got != "Permission denied: /p" {
+	if got := (&ScanError{Denied: true, Path: "/p"}).Error(); got != paths.Native("Permission denied: /p") {
 		t.Error(got)
 	}
 	_ = os.PathSeparator

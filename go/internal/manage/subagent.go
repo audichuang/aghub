@@ -218,7 +218,7 @@ func (m *Manager) removeSubAgent(name string, dryRun bool, want *unchanged, chec
 	m.Res.SubAgents = rest
 	for _, t := range tombs {
 		if err := os.Remove(t.tomb); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			m.Log.Warnf("failed to clean up tombstone '%s': %s", t.tomb, model.IOMessage(err))
+			m.Log.Warnf("failed to clean up tombstone '%s': %s", paths.Native(t.tomb), model.IOMessage(err))
 			return none, model.IOError(err)
 		}
 	}
@@ -242,7 +242,7 @@ func (m *Manager) entomb(files []string) ([]parked, error) {
 		tomb := tombPath(path)
 		switch _, err := os.Lstat(tomb); {
 		case err == nil:
-			return nil, model.InvalidConfig("Sub-agent recovery tombstone already exists: " + tomb)
+			return nil, model.InvalidConfig("Sub-agent recovery tombstone already exists: " + paths.Native(tomb))
 		case !errors.Is(err, fs.ErrNotExist):
 			return nil, model.IOError(err)
 		}
@@ -261,7 +261,7 @@ func (m *Manager) entomb(files []string) ([]parked, error) {
 func (m *Manager) restore(tombs []parked) {
 	for _, t := range tombs {
 		if err := os.Rename(t.tomb, t.original); err != nil {
-			m.Log.Warnf("failed to restore tombstone '%s' -> '%s': %s", t.tomb, t.original, model.IOMessage(err))
+			m.Log.Warnf("failed to restore tombstone '%s' -> '%s': %s", paths.Native(t.tomb), paths.Native(t.original), model.IOMessage(err))
 		}
 	}
 }
