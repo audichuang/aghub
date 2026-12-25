@@ -42,12 +42,16 @@ func TestCardTagGroup(t *testing.T) {
 		CardTagGroup("Agents", []Option{{ID: "a", Label: "Alpha"}, {ID: "b", Label: "Beta"}}, chosen, true)
 	}))
 	// The background is the most common color; blue is what the accent paints.
+	// Over the whole control, not pixel by pixel: subpixel text rendering on
+	// Windows gives black text blue and orange fringes, which cancel out.
 	look := func(name string) (background color.RGBA, blue bool) {
 		count := map[color.RGBA]int{}
-		for _, c := range pixels(t, tt, name) {
+		all, lean := pixels(t, tt, name), 0
+		for _, c := range all {
 			count[c]++
-			blue = blue || int(c.B)-int(c.R) > 60
+			lean += int(c.B) - int(c.R)
 		}
+		blue = lean > 10*len(all)
 		for c, n := range count {
 			if n > count[background] {
 				background = c

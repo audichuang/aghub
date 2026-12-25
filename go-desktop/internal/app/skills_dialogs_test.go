@@ -27,7 +27,8 @@ type actions struct {
 
 func openActions(t *testing.T, prepare func(*Model), rules ...stub.SubagentsRule) actions {
 	t.Helper()
-	server := httptest.NewServer(stub.New(stub.Options{}))
+	// Another page records skills/git/* too; without Page its answers would win.
+	server := httptest.NewServer(stub.New(stub.Options{Page: "skills"}))
 	t.Cleanup(server.Close)
 	net := stub.NewSubagentsNet(nil, rules...)
 	client := api.New(server.URL + "/api/v1")
