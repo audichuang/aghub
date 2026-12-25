@@ -155,7 +155,7 @@ func (s *scanner) file(rel string) {
 		s.add(Finding{
 			Rule: "agent-instructions-file", Severity: Info, File: rel,
 			Why: "An agent that opens this folder follows the file without being asked to.",
-		})
+		}, nil)
 	}
 	if k != other && k != markdown {
 		s.report.Scripts = append(s.report.Scripts, clean(rel))
@@ -194,7 +194,7 @@ func (s *scanner) file(rel string) {
 	if rule, what := opaque(ext, head); rule != "" && (k == other || rule != "archive") {
 		r := opaqueRules[rule]
 		io.Copy(io.Discard, in)
-		s.add(Finding{Rule: rule, Severity: r.severity, File: rel, Excerpt: clean(what), Why: r.why, key: hex.EncodeToString(hash.Sum(nil))})
+		s.add(Finding{Rule: rule, Severity: r.severity, File: rel, Excerpt: clean(what), Why: r.why, key: hex.EncodeToString(hash.Sum(nil))}, nil)
 		return
 	}
 	// A NUL does not make a script binary: interpreters run it all the same.

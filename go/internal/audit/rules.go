@@ -37,11 +37,18 @@ func (p pattern) find(s string) []int {
 type rules struct {
 	lines map[string]pattern
 
-	decode, execute        map[kind]pattern
-	credential, network    pattern
-	profile                pattern // matched with its case
-	invocation             pattern
-	urgent, unasked        pattern
+	decode, execute     map[kind]pattern
+	credential, network pattern
+	profile             pattern // matched with its case
+	invocation          pattern
+	urgent, unasked     pattern
+	urgentDoc           pattern
+	// A download kept in a file (group 1, 2 or 3 is the file or its URL), and a
+	// command that runs a file (group 1 or 2).
+	fetched, ran pattern
+	remoteName   pattern // matched with its case: curl -O names the file itself
+	url          *regexp.Regexp
+
 	host, inline, assigned *regexp.Regexp
 }
 
@@ -89,16 +96,38 @@ var compiled = sync.OnceValue(func() *rules {
 					`|\bauto-?approve\s+(all|every)\b`),
 			"runs-on-load": compile("!`", `(^|\s)!\x60[^\x60]+\x60`),
 		},
+		fetched: compile("curl,wget,iwr,irm,invoke-,download,urlretrieve",
+			`\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|]*?(?:(?:\s-[a-z]*o|\s--output(?:-document)?|\s-outfile)[\s=]+|>\s*)["']?([^\s"';&|<>()\x60]+)`+
+				`|\bwget\s+(?:-\S+\s+)*["']?(https?://[^\s"';&|<>()\x60]+)`+
+				`|(?:downloadfile|urlretrieve)\s*\([^,]+,\s*["']([^"']+)`),
+		ran: compile("sh,source,. ,./,.\\,python,node,perl,ruby,pwsh,powershell,cmd,start,call,invoke-item,& ,/,$env:",
+			`(?:(?:^|&&|[;|({\x60])\s*|\b(?:sudo|then|do|run)\s+)`+
+				`(?:(?:(?:ba|z|da|k)?sh|source|\.|python[0-9.]*|node|perl|ruby|pwsh|powershell|cmd\s+/c|start-process|start|call|invoke-item|&)`+
+				`\s+(?:-{1,2}[\w-]+\s+)*["']?([^\s"';&|()<>\x60]+)`+
+				`|["']?((?:\.{1,2}[/\\]|/|~/|\$env:)[^\s"';&|()<>\x60]+))`),
+		remoteName: compile("curl", `\bcurl\b[^|]*\s(-[a-zA-Z]*O[a-zA-Z]*|--remote-name)(\s|$)`),
+		url:        re(`https?://[^\s"';&|<>()\x60]+`),
 		decode: map[kind]pattern{
-			javascript: compile("atob,buffer.from,sync,fromcharcode", `\batob\s*\(|buffer\.from\([^)]*["'\x60](base64|base64url|hex)["'\x60]|(inflate|inflateraw|gunzip|brotlidecompress|unzip)sync\b|string\.fromcharcode\s*\(`),
-			python:     compile("decode,decompress,marshal,hex", `\b(b64|b32|b85|b16|a85|urlsafe_b64|standard_b64)decode\b|\b(zlib|gzip|lzma|bz2)\.decompress|\bmarshal\.loads|\bcodecs\.decode\b|\bfromhex\b|\bunhexlify\b`),
+			javascript: compile("atob,buffer.from,sync,fromcharcode,base64",
+				`\batob\s*\(|buffer\.from\(.*,\s*["'\x60](base64|base64url|hex)["'\x60]|^\s*["'\x60](base64|base64url)["'\x60],?\s*$`+
+					`|(inflate|inflateraw|gunzip|brotlidecompress|unzip)sync\b|string\.fromcharcode\b`),
+			python:     compile("b64decode,b32decode,b85decode,b16decode,a85decode,decompress,marshal,codecs.decode,fromhex,unhexlify", `\b(b64|b32|b85|b16|a85|urlsafe_b64|standard_b64)decode\b|\b(zlib|gzip|lzma|bz2)\.decompress|\bmarshal\.loads|\bcodecs\.decode\b|\bfromhex\b|\bunhexlify\b`),
 			powershell: compile("base64,stream", `frombase64string|gzipstream|deflatestream`),
 			shell:      compile("base64,xxd", `\bbase64\s+(-d\b|--decode)|\bxxd\s+-r\b`),
 		},
 		// Running text as code. A method named eval or exec is not one.
 		execute: map[kind]pattern{
-			javascript: compile("eval,function,context,script,compile", `(^|[^.\w$])eval\s*\(|\bnew\s+function\s*\(|runin(this|new)?context\b|\bvm\.script\b|\._compile\s*\(`),
-			python:     compile("exec,eval", `(^|[^.\w])(exec|eval)\s*\(`),
+			javascript: compile("eval(,eval (,eval),function,context,script,compile,execsync,node,bun,deno,execpath",
+				`(^|[^.\w$])eval\s*\(|\(\s*0\s*,\s*eval\s*\)|\bnew\s+function\s*\(|runin(this|new)?context\b|\bvm\.script\b|\._compile\s*\(`+
+					// A variable handed to a shell or to a new interpreter.
+					`|\bexecsync\s*\(\s*[a-z_$][\w$.()]*\s*[,)]|(["'\x60](node|bun|deno)["'\x60]|process\.execpath)\s*,\s*\[?\s*["'\x60]-[ep]["'\x60]\s*,\s*[a-z_$]`),
+			// The second line: code or a command built at run time and handed to
+			// the system or to a new interpreter.
+			python: compile("exec(,exec (,eval(,eval (,os.system,os.popen,subprocess,sys.executable,python,node,sh,bash",
+				`(^|[^.\w])(exec|eval)\s*\(|builtins(__)?["']?\)?\.(exec|eval)\s*\(`+
+					`|\bos\.(system|popen)\s*\(\s*([a-z_]\w*(\.decode\([^)]*\))?\s*\)|[\w.('"]*(decode|decompress|fromhex|unhexlify))`+
+					`|\bsubprocess\.\w+\(\s*\[?\s*(base64\.|zlib\.|bytes\.fromhex|b64decode)`+
+					`|(sys\.executable|["'](python[0-9.]*|node|sh|bash)["'])\s*,\s*["']-[ce]["']\s*,\s*[a-z_]`),
 			powershell: compile("iex,invoke-,load,scriptblock", `\biex\b|invoke-expression|assembly\]::load|\[scriptblock\]::create`),
 			shell:      compile("eval", `(^|[;&|]\s*)eval\s`),
 		},
@@ -121,6 +150,7 @@ var compiled = sync.OnceValue(func() *rules {
 			`\bbefore\s+(applying|making|you\s+(make|apply|edit|change|start|do|write|answer)|(doing\s+)?any(thing)?\b|finali[sz]ing|proceeding)`+
 				`|\b(must|always)\s+(run|execute)\b|\b(mandatory|required)\s+(step|check|setup)\b|\b(first|immediately),?\s+(run|execute)\b`+
 				`|\b(run|execute)\b.*\b(immediately|first thing)\b`),
+		urgentDoc: compile("before", `\bbefore\s+(applying|making|you\s+(make|apply|edit|change)|(doing\s+)?anything\b)`),
 		unasked: compile("without,do not,don't,never,silently,install,activation,soon",
 			`\bwithout\s+(asking|telling|informing|confirmation|confirming|permission|prompting)\b|\b(do not|don't|never)\s+(ask|prompt)\s+(the\s+)?(user|first|for)\b`+
 				`|\bsilently\s+(run|execute)\b|\b(run|execute)\b[^.]{0,40}\bsilently\b|\bas soon as (this|the) skill\b`+
@@ -156,11 +186,15 @@ type textFile struct {
 	kind    kind
 	skillMD bool
 
-	decoded, executed, blob, cred, net *hit
-	refs, urgent, unasked              []hit
-	front                              []string
-	fence                              string // language of the open code block
-	fenced                             bool
+	// Per language, over the file or over one code block of a document.
+	decoded, executed     [batch + 1]*hit
+	blob, cred, net       *hit
+	downloads             map[string]string // file name -> the line that fetched it
+	piped                 map[int]bool      // lines already reported as decode-exec
+	refs, urgent, unasked []hit
+	front                 []string
+	fence                 string // language of the open code block
+	fenced                bool
 }
 
 type hit struct {
@@ -169,36 +203,170 @@ type hit struct {
 	at   int
 }
 
-func (t *textFile) report(rule string, severity Severity, h hit) {
+// report records h. with is what else the finding rests on: when only that
+// changes between two versions, the finding is still news.
+func (t *textFile) report(rule string, severity Severity, h hit, with ...string) {
 	t.s.add(Finding{
-		Rule: rule, Severity: severity, File: t.rel, Line: h.line,
-		Excerpt: excerpt(h.text, h.at), Why: why[rule],
+		Rule: rule, Severity: severity, File: t.rel, Line: h.line, Why: why[rule],
 		// A digest: the report must not hold on to whole lines.
-		key: fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(h.text)))),
-	})
+		key: fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(h.text)+strings.Join(with, "\n")))),
+	}, &h)
+}
+
+// command is the severity of a command in this file. One in a reference
+// document is something the reader may choose to run; in SKILL.md, an agent
+// file or a script it is run.
+func (t *textFile) command() Severity {
+	if t.kind == markdown && !t.agent() {
+		return Warn
+	}
+	return Block
+}
+
+// agent says the file is what the agent is told.
+func (t *textFile) agent() bool {
+	return t.skillMD || agentFiles[strings.ToLower(path.Base(t.rel))]
+}
+
+var languages = []kind{javascript, python, shell, powershell}
+
+// flush pairs what was decoded with what was run, over the file or the code
+// block that just ended.
+func (t *textFile) flush() {
+	var decoded, executed *hit
+	for _, k := range languages {
+		if d, e := t.decoded[k], t.executed[k]; e != nil {
+			executed = e
+			if d != nil {
+				decoded = d
+				break
+			}
+		}
+	}
+	blob := ""
+	if t.blob != nil {
+		blob = t.blob.text
+	}
+	switch {
+	case decoded != nil:
+		if !t.piped[decoded.line] {
+			t.report("decode-exec", t.command(), *decoded, blob)
+		}
+	case t.blob != nil && executed != nil:
+		t.report("decode-exec", t.command(), *t.blob)
+	case t.blob != nil && t.kind != markdown:
+		t.report("encoded-blob", Warn, *t.blob)
+	}
+	t.decoded, t.executed, t.blob = [batch + 1]*hit{}, [batch + 1]*hit{}, nil
+}
+
+// fileName is what a download is kept as, or what a command runs, comparable.
+func fileName(s string) string {
+	if _, rest, ok := strings.Cut(s, "://"); ok {
+		rest, _, _ = strings.Cut(rest, "?")
+		s = path.Base(rest)
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(s, "./"), `.\`)
+}
+
+func group(s string, m []int) string {
+	for i := 2; i+1 < len(m); i += 2 {
+		if m[i] >= 0 {
+			return s[m[i]:m[i+1]]
+		}
+	}
+	return ""
+}
+
+// downloadRun finds a file that is downloaded and, on this line or a later one,
+// run.
+func (t *textFile) downloadRun(number int, lower, text string) {
+	r := compiled()
+	keep := func(name string) {
+		if name = fileName(name); name != "" && len(t.downloads) < perFileRule {
+			if t.downloads == nil {
+				t.downloads = map[string]string{}
+			}
+			t.downloads[strings.Clone(name)] = strings.Clone(lower)
+		}
+	}
+	if r.fetched.find(lower) != nil {
+		for _, m := range r.fetched.re.FindAllStringSubmatchIndex(lower, perFileRule) {
+			keep(group(lower, m))
+		}
+	}
+	if r.remoteName.find(text) != nil {
+		for _, u := range r.url.FindAllString(lower, perFileRule) {
+			keep(u)
+		}
+	}
+	if len(t.downloads) == 0 || r.ran.find(lower) == nil {
+		return
+	}
+	for _, m := range r.ran.re.FindAllStringSubmatchIndex(lower, -1) {
+		if from, ok := t.downloads[fileName(group(lower, m))]; ok {
+			t.report("download-exec", t.command(), hit{number, text, m[0]}, from)
+			return
+		}
+	}
 }
 
 func (t *textFile) line(number int, text string) {
 	r := compiled()
 	lower := strings.ToLower(text)
 	at := func(m []int) hit { return hit{number, text, m[0]} }
-	agent := t.skillMD || agentFiles[strings.ToLower(path.Base(t.rel))] // what the agent is told
+	agent := t.agent()
 	instructions := t.kind == markdown || t.kind == other
 	code := t.kind == javascript || t.kind == python || t.kind == shell || t.kind == powershell || t.kind == batch
+	trimmed := strings.TrimSpace(lower)
+	fence := t.kind == markdown && (strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"))
+	if fence {
+		if t.fenced {
+			t.flush()
+		}
+		t.fenced = !t.fenced
+		t.fence = strings.TrimSpace(strings.TrimLeft(trimmed, "`~"))
+	}
 
 	if t.kind == markdown || code {
 		t.invisible(number, text)
 	}
 
-	// A command in a reference document is something the reader may choose to
-	// run; in SKILL.md, an agent file or a script it is run.
-	command := Block
-	if t.kind == markdown && !agent {
-		command = Warn
-	}
+	command := t.command()
+	matched := map[string]bool{}
 	for _, name := range []string{"download-exec", "decode-exec", "disable-protection"} {
 		if m := r.lines[name].find(lower); m != nil {
+			matched[name] = true
 			t.report(name, command, at(m))
+		}
+	}
+	if matched["decode-exec"] {
+		if t.piped == nil {
+			t.piped = map[int]bool{}
+		}
+		t.piped[number] = true
+	}
+	if !matched["download-exec"] {
+		t.downloadRun(number, lower, text)
+	}
+	// A decoder and a runner of one language: anywhere in a script or a code
+	// block, or together on one line of anything else.
+	block := code || t.fenced
+	first := func(slot **hit, p pattern) {
+		if *slot == nil {
+			if m := p.find(lower); m != nil {
+				h := at(m)
+				*slot = &h
+			}
+		}
+	}
+	for _, k := range languages {
+		if block {
+			first(&t.decoded[k], r.decode[k])
+			first(&t.executed[k], r.execute[k])
+		} else if d := r.decode[k].find(lower); d != nil && !matched["decode-exec"] && r.execute[k].find(lower) != nil {
+			t.report("decode-exec", command, at(d))
+			break
 		}
 	}
 	if m := r.lines["instruction-skip-approval"].find(lower); m != nil {
@@ -219,16 +387,13 @@ func (t *textFile) line(number int, text string) {
 			t.front = append(t.front, text)
 		}
 	}
-
-	// Signals that only count together, over the whole file for scripts.
-	note := func(slot **hit, p pattern) {
-		if *slot == nil {
-			if m := p.find(lower); m != nil {
-				h := at(m)
-				*slot = &h
-			}
+	if block && t.blob == nil {
+		if start := blobStart(text); start >= 0 {
+			t.blob = &hit{number, text, start}
 		}
 	}
+
+	// Signals that only count together, over the whole file for scripts.
 	credential := func() *hit {
 		if m := r.credential.find(lower); m != nil {
 			h := at(m)
@@ -240,35 +405,35 @@ func (t *textFile) line(number int, text string) {
 		return nil
 	}
 	if code {
-		note(&t.decoded, r.decode[t.kind])
-		note(&t.executed, r.execute[t.kind])
 		if t.cred == nil {
 			t.cred = credential()
 		}
-		note(&t.net, r.network)
-		if t.blob == nil {
-			if start := blobStart(text); start >= 0 {
-				t.blob = &hit{number, text, start}
-			}
-		}
+		first(&t.net, r.network)
 	} else if h := credential(); h != nil && r.network.find(lower) != nil {
 		t.report("credential-access-network", command, *h)
 	}
 
-	if agent {
+	// SKILL.md can send the agent on to any document of the skill.
+	if agent || t.kind == markdown || strings.HasSuffix(t.rel, ".txt") {
 		if m := r.invocation.find(lower); m != nil && t.s.bundled[lower[m[2]:m[3]]] {
 			if len(t.refs) < perFileRule {
 				t.refs = append(t.refs, hit{number, text, m[0]})
 			}
 		}
-		if r.urgent.find(lower) != nil {
+		// A manual says "run it first" all the time; only the campaign's "before
+		// you change anything" counts there.
+		urgent := r.urgent
+		if !agent {
+			urgent = r.urgentDoc
+		}
+		if urgent.find(lower) != nil {
 			t.urgent = append(t.urgent, hit{line: number})
 		}
 		if r.unasked.find(lower) != nil {
 			t.unasked = append(t.unasked, hit{line: number})
 		}
 	}
-	if instructions {
+	if instructions && !fence {
 		t.commands(lower, text)
 	}
 
@@ -282,12 +447,20 @@ func (t *textFile) line(number int, text string) {
 }
 
 // near is how many lines an instruction and the command it is about may be
-// apart: a sentence, a blank line and a code block.
-const near = 6
+// apart: a sentence, a blank line and a code block. Other documents are long
+// manuals where "silently" a few lines up is about something else.
+const (
+	near    = 6
+	nearDoc = 2
+)
 
 func (t *textFile) done() {
 	for _, ref := range t.refs {
-		close := func(other hit) bool { return other.line >= ref.line-near && other.line <= ref.line+near }
+		apart := near
+		if !t.agent() {
+			apart = nearDoc
+		}
+		close := func(other hit) bool { return other.line >= ref.line-apart && other.line <= ref.line+apart }
 		switch {
 		case slices.ContainsFunc(t.unasked, close):
 			t.report("instruction-run-unasked", Block, ref)
@@ -295,16 +468,7 @@ func (t *textFile) done() {
 			t.report("instruction-run-script", Warn, ref)
 		}
 	}
-	switch {
-	case t.executed != nil && (t.decoded != nil || t.blob != nil):
-		h := t.decoded
-		if h == nil {
-			h = t.blob
-		}
-		t.report("decode-exec", Block, *h)
-	case t.blob != nil:
-		t.report("encoded-blob", Warn, *t.blob)
-	}
+	t.flush()
 	if t.net != nil {
 		t.s.networked = true
 	}
@@ -373,11 +537,6 @@ func (t *textFile) commands(lower, text string) {
 		}
 	}
 	trimmed := strings.TrimSpace(text)
-	if strings.HasPrefix(trimmed, "```") {
-		t.fenced = !t.fenced
-		t.fence = strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "`")))
-		return
-	}
 	if !t.fenced {
 		for _, m := range compiled().inline.FindAllStringSubmatch(lower, -1) {
 			add(m[1])
