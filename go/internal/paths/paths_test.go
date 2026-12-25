@@ -88,7 +88,7 @@ func TestResolveExistingFollowsSymlinkBeforeDotDot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(root, "real", "inner"), filepath.Join(root, "link")); err != nil {
-		t.Fatal(err)
+		t.Skip("symlinks unavailable: ", err)
 	}
 	base, err := Canonicalize(root) // \\?\ form on Windows
 	if err != nil {
