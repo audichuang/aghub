@@ -115,25 +115,22 @@ Scenario 'a standard user with a Chinese name, from a read-only folder' {
 }
 
 # Sign-out and shutdown send these two to every top level window; after the
-# second the process is ended. MyGo also saves the window's place by itself
-# 300 ms after it settles, so the process is moved, told and ended within that,
-# and the control shows that without the messages the place is then lost.
-$settles = 300
+# second the process is ended. MyGo writes the window's place to disk only when
+# a window closes or the app quits, so a process that is moved and ended keeps
+# the move only if it handled the messages; the control shows that.
 function MoveThenEnd($app, [bool]$tell, [int]$x) {
     $windows = OwnWindows $app
-    $main = AppWindow $app
-    $clock = [Diagnostics.Stopwatch]::StartNew()
     [void][Env.Win]::SetWindowPos($app.hwnd, [IntPtr]::Zero, $x, 70, 1100, 700, 0x14)
     $moved = Bounds $app.hwnd
+    Start-Sleep -Seconds 1 # MyGo takes the place once it has settled
     if ($tell) {
-        $answers = @(foreach ($w in $windows) { Send $w 0x11 0 })
-        [void](Send $main 0x16 1)
+        $refused = @($windows | Where-Object { (Send $_ 0x11 0) -eq 0 })
+        Check ($refused.Count -eq 0) "$($app.run) - all $($windows.Count) windows agree to WM_QUERYENDSESSION"
+        [void](Send (AppWindow $app) 0x16 1)
     }
     if (-not $app.p.HasExited) { $app.p.Kill() } # as Windows would now
-    $took = $clock.ElapsedMilliseconds
     $null = $app.p.WaitForExit(5000)
-    if ($tell) { Check ($answers -notcontains 0) "$($app.run) - all $($windows.Count) windows agree to WM_QUERYENDSESSION" }
-    @{ took = $took; moved = $moved }
+    $moved
 }
 foreach ($hidden in $false, $true) {
     $id = if ($hidden) { 'session end in the tray' } else { 'session end' }
@@ -141,22 +138,17 @@ foreach ($hidden in $false, $true) {
         foreach ($tell in $false, $true) {
             ResetProfile
             $app = StartApp "session-$([int]$hidden)-$([int]$tell)"
-            [void][Env.Win]::SetWindowPos($app.hwnd, [IntPtr]::Zero, 60, 40, 1100, 700, 0x14)
-            Start-Sleep -Seconds 1 # this place is saved
-            $old = Bounds $app.hwnd
             if ($hidden) {
                 [void][Env.Win]::PostMessage($app.hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
                 if (-not (Until { -not [Env.Win]::IsWindowVisible($app.hwnd) })) { throw 'the window did not hide' }
             }
-            $end = MoveThenEnd $app $tell 240
-            $took = $end.took
+            $moved = MoveThenEnd $app $tell 240
             StopApp $app
-            if ($took -ge $settles) { Check $false "$id - moving, telling and ending took $took ms, over the $settles ms in which only the messages can save the place"; continue }
             $app = StartApp "session-after-$([int]$hidden)-$([int]$tell)"
             $after = Bounds $app.hwnd
             StopApp $app
-            if ($tell) { Check ($after -eq $end.moved) "$id - WM_ENDSESSION saves the window's place ($took ms after moving): the next start has it at $after, it was moved to $($end.moved) from $old" }
-            else { Check ($after -eq $old) "$id - control: ended $took ms after moving without the messages, the move is lost: $after, before the move $old" }
+            if ($tell) { Check ($after -eq $moved) "$id - WM_ENDSESSION saves the window's place: the next start has it at $after, it was moved to $moved" }
+            else { Check ($after -ne $moved) "$id - control: ended without the messages the move is lost: the next start has it at $after, it was moved to $moved" }
         }
     }
 }

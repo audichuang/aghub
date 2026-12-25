@@ -243,13 +243,13 @@ foreach ($d in $dialogs) {
 }
 
 # The forms behind the add menus and the edit buttons, which take the page's
-# place. open opens, item is then invoked in the menu that opened.
+# place. open opens, menu is then invoked in the menu that opened.
 $forms = @(
-    @{ id = 'skill-create'; nav = 'skills'; open = 'addSkill'; item = 'createCustomSkill' }
-    @{ id = 'skill-import-file'; nav = 'skills'; open = 'addSkill'; item = 'importFromFile' }
-    @{ id = 'skill-import-remote'; nav = 'skills'; open = 'addSkill'; item = 'importRemoteSource' }
-    @{ id = 'mcp-create'; nav = 'mcpServers'; open = 'addMcpServer'; item = 'manualCreation' }
-    @{ id = 'mcp-import-json'; nav = 'mcpServers'; open = 'addMcpServer'; item = 'importFromJson' }
+    @{ id = 'skill-create'; nav = 'skills'; open = 'addSkill'; menu = 'createCustomSkill' }
+    @{ id = 'skill-import-file'; nav = 'skills'; open = 'addSkill'; menu = 'importFromFile' }
+    @{ id = 'skill-import-remote'; nav = 'skills'; open = 'addSkill'; menu = 'importRemoteSource' }
+    @{ id = 'mcp-create'; nav = 'mcpServers'; open = 'addMcpServer'; menu = 'manualCreation' }
+    @{ id = 'mcp-import-json'; nav = 'mcpServers'; open = 'addMcpServer'; menu = 'importFromJson' }
     @{ id = 'mcp-edit'; nav = 'mcpServers'; open = 'editTooltip' }
     @{ id = 'subagent-create'; nav = 'subAgents'; open = 'createSubAgent' }
     @{ id = 'subagent-edit'; nav = 'subAgents'; select = 'code-reviewer'; open = 'editSubAgent' }
@@ -265,8 +265,8 @@ foreach ($d in $forms) {
         foreach ($e in (UiaAll $app.hwnd)) { $before[(Id $e)] = $true }
         Invoke (Find $app.hwnd (T $d.open) 'Button')
         Settle $app.hwnd
-        if ($d.item) {
-            Invoke (Find $app.hwnd (T $d.item) 'MenuItem')
+        if ($d.menu) {
+            Invoke (Find $app.hwnd (T $d.menu) 'MenuItem')
             Settle $app.hwnd
         }
         $new = @(UiaAll $app.hwnd | Where-Object { -not $before[(Id $_)] })
