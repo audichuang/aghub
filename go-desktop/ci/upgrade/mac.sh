@@ -57,6 +57,7 @@ cp -R "$releases"/* "$served"
 serve 2.45.0
 node "$here/server.mjs" "$served" >"$out/server.log" 2>&1 &
 server=$!
+until_ok 15 curl -fs http://127.0.0.1:8421/latest.json
 finish() {
 	shot end
 	cp "$log" "$out/app.log" || true

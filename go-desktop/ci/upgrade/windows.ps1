@@ -110,7 +110,7 @@ Scenario 'it updates itself to the Go app' {
     Expect { Shows $go 'demo' } 'the project is in the window'
     Check (Shows $go (T 'settings')) 'the window is in Traditional Chinese'
     $port = [regex]::Matches((Get-Content -Raw $log), 'embedded API server port=(\d+)')[-1].Groups[1].Value
-    $key = Invoke-RestMethod "http://127.0.0.1:$port/api/v1/inference/providers/upgrade-test/password"
+    $key = Invoke-RestMethod "http://127.0.0.1:$port/api/v1/inference/providers/upgradetest/password"
     Check ($key.api_key -eq 'sk-from-the-old-app') "the provider's key comes from the Credential Manager"
     Check ("$(RunEntry)" -match 'aghub\.exe') "start at login is still on: $(RunEntry)"
     About $go
@@ -168,6 +168,8 @@ Scenario 'from the MSI, for all users' {
     Running | Stop-Process -Force
     Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList '/P' -Wait
     Expect { -not (Test-Path $app) } "the old build's uninstaller ran"
+    # The place outlives the uninstaller, and the MSI would take it over.
+    Remove-Item 'HKCU:\Software\akrc\aghub' -Recurse -ErrorAction SilentlyContinue
     Start-Process msiexec.exe -ArgumentList '/i', "`"$Old\old.msi`"", '/passive' -Wait
     $installed = Join-Path $env:ProgramFiles 'aghub\aghub.exe'
     Say "     entries: $((Entries | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion) $($_.UninstallString)" }) -join '; ')"

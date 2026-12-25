@@ -73,10 +73,10 @@ const steps = {
 		await api("/inference/providers", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ latin_name: "upgrade-test", display_name: "Upgrade test", format: "openai_completions",
+			body: JSON.stringify({ latin_name: "upgradetest", display_name: "Upgrade test", format: "openai_completions",
 				api_base_url: "https://example.com/v1", preset: null, api_key: "sk-from-the-old-app", models: ["m"] }),
 		});
-		return api("/inference/providers/upgrade-test/password");`,
+		return api("/inference/providers/upgradetest/password");`,
 	autostart: `
 		await about();
 		await click(t.settingsAutostartToggleLabel);
@@ -93,7 +93,7 @@ const steps = {
 			starredSkills: await store.get("starredSkills"),
 			skillTags: await store.get("skillTags"),
 			projects: await store.get("projects"),
-			provider: await api("/inference/providers/upgrade-test/password").catch(String),
+			provider: await api("/inference/providers/upgradetest/password").catch(String),
 		};`,
 	update: `
 		await about();
