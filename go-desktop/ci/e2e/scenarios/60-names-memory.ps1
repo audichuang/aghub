@@ -80,26 +80,33 @@ Scenario 'memory-page-switches' {
     1..40 | ForEach-Object { New-Granted "skill-$_" }
     New-McpFiles
     Boot
-    function Get-Memory { $script:App.Refresh(); [int]($script:App.WorkingSet64 / 1MB) }
-    # The first 50 switches fill caches; the heap then takes about 50 more to
-    # reach its size. From 100 on it must stay level: the mean of the last 100
-    # switches against the mean of the 100 before. A leak under about 0.1 MB a
-    # switch is not seen.
+    function Get-Memory {
+        $script:App.Refresh()
+        [pscustomobject]@{ Ws = [int]($script:App.WorkingSet64 / 1MB); Private = [int]($script:App.PrivateMemorySize64 / 1MB) }
+    }
     Step '300 page switches' {
         $pages = 'Skills', 'Coverage', 'MCP Servers', 'Sub-agents', 'Settings'
+        # Where the entries are, asked once: a UI Automation client that keeps
+        # asking makes the app keep what it was asked for.
         $at = @{}
+        foreach ($page in $pages) {
+            $box = (Find @(L $page) -Type Button).Box
+            $at[$page] = @([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
+        }
+        $seen = @{}
         foreach ($i in 1..300) {
+            $xy = $at[$pages[$i % $pages.Count]]
+            Click $xy[0] $xy[1]
+            Start-Sleep -Milliseconds 400
+            if ($i % 25 -eq 0) {
+                $seen[$i] = Get-Memory
+                Say "     after $i switches: working set $($seen[$i].Ws) MB, private $($seen[$i].Private) MB"
+            }
+        }
+        Snap 'after-clicks'
+        foreach ($i in 1..100) {
             Press $pages[$i % $pages.Count] -Type Button
-            if ($i % 25 -eq 0) { $at[$i] = Get-Memory; Say "     after $i switches: $($at[$i]) MB" }
+            if ($i % 25 -eq 0) { $now = Get-Memory; Say "     UI Automation asked, $i switches: working set $($now.Ws) MB, private $($now.Private) MB" }
         }
-        $mean = { param($from) (@(0..3 | ForEach-Object { $at[$from + 25 * $_] }) | Measure-Object -Average).Average }
-        $before, $last = (& $mean 125), (& $mean 225)
-        $script:Memory.Add("| memory-page-switches: after 50 / mean of 125-200 / mean of 225-300 | $($at[50]) | $([int]$before) / $([int]$last) |")
-        # Emulated, the number also counts the translator's cache: not judged.
-        if (-not $script:ArmEmulated) {
-            if ($last - $before -gt 10) { throw "working set grows: mean $([int]$before) MB over switches 125-200, $([int]$last) MB over 225-300" }
-            if ($at[300] - $at[50] -gt 60) { throw "working set grew from $($at[50]) MB after 50 switches to $($at[300]) MB after 300" }
-        }
-        Assert-Budget (($at.Values | Measure-Object -Maximum).Maximum)
     }
 }

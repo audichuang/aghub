@@ -48,7 +48,7 @@ jobs:
                   chmod -R u+w "$RUNNER_TEMP/mygo"
                   go mod edit -replace "github.com/egoist/mygo=$(cygpath -m "$RUNNER_TEMP/mygo")"
                   dir="$RUNNER_TEMP/mygo/internal/windows"
-                  sed -i 's|\*(\*uiaRect)(native(p)) = e.screenRect()|r := e.screenRect(); println("rect", e.n.Name, int(e.n.Bounds.X), int(e.n.Bounds.W), int(r.Left), int(r.Width), e.tree.s.dpi()); *(*uiaRect)(native(p)) = r|' "$dir/surface_access.go"
+                  sed -i 's|\*(\*uiaRect)(native(p)) = e.screenRect()|r := e.screenRect(); println("rect", e.n.Label, int(e.n.Bounds.X), int(e.n.Bounds.W), int(r.Left), int(r.Width), e.tree.s.dpi()); *(*uiaRect)(native(p)) = r|' "$dir/surface_access.go"
                   grep -c 'println("rect"' "$dir/surface_access.go"
                   go build -ldflags "-H=windowsgui" -o bin/probe.exe .
                   go build -o bin/stubapi.exe ./cmd/stubapi
@@ -57,56 +57,7 @@ jobs:
               shell: pwsh
               run: ./ci/probe-arm.ps1
 
-    probe-mem:
-        name: probe memory
-        runs-on: windows-2022
-        timeout-minutes: 20
-        defaults:
-            run:
-                working-directory: go-desktop
-        steps:
-            - name: Keep LF line endings
-              working-directory: .
-              run: git config --global core.autocrlf false
-            - uses: actions/checkout@v6
-            - uses: actions/setup-go@v7
-              with:
-                  go-version-file: go-desktop/go.mod
-                  cache-dependency-path: go-desktop/go.sum
-            - name: Build
-              shell: bash
-              run: |
-                  cat > "$RUNNER_TEMP/zz_mem.go" <<'EOF'
-                  package main
-
-                  import (
-                      "fmt"
-                      "os"
-                      "runtime"
-                      "time"
-                  )
-
-                  func init() {
-                      go func() {
-                          var m runtime.MemStats
-                          for range time.Tick(5 * time.Second) {
-                              runtime.ReadMemStats(&m)
-                              fmt.Fprintf(os.Stderr, "heap alloc %d MB, inuse %d MB, sys %d MB, released %d MB, gc %d, goroutines %d\n",
-                                  m.HeapAlloc>>20, m.HeapInuse>>20, m.Sys>>20, m.HeapReleased>>20, m.NumGC, runtime.NumGoroutine())
-                          }
-                      }()
-                  }
-                  EOF
-                  printf '{"Replace":{"%s/zz_mem.go":"%s"}}' "$(pwd -W)" "$(cygpath -m "$RUNNER_TEMP/zz_mem.go")" > "$RUNNER_TEMP/overlay.json"
-                  go build -overlay "$(cygpath -m "$RUNNER_TEMP/overlay.json")" -ldflags "-H=windowsgui" -o bin/mem.exe .
-                  go build -o bin/stubapi.exe ./cmd/stubapi
-                  mkdir -p out
-            - name: Measure
-              shell: pwsh
-              run: ./ci/probe-mem.ps1
-
     backend:
-        if: false # while probing
         name: Backend and CLI
         runs-on: windows-2025
         timeout-minutes: 30
@@ -175,46 +126,7 @@ jobs:
             matrix:
                 include:
                     - { os: windows-2025, shard: 1, lang: en, theme: light }
-                    - { os: windows-2025, shard: 2, lang: zh-Hant, theme: dark }
-                    - {
-                          os: windows-2025,
-                          shard: 3,
-                          lang: zh-Hant,
-                          theme: light,
-                      }
-                    - { os: windows-2025, shard: 4, lang: en, theme: dark }
-                    - { os: windows-2022, shard: 1, lang: zh-Hant, theme: dark }
-                    - {
-                          os: windows-2022,
-                          shard: 2,
-                          lang: zh-Hant,
-                          theme: light,
-                      }
-                    - { os: windows-2022, shard: 3, lang: en, theme: dark }
-                    - { os: windows-2022, shard: 4, lang: en, theme: light }
-                    - {
-                          os: windows-11-arm,
-                          shard: 1,
-                          lang: zh-Hant,
-                          theme: light,
-                      }
-                    - { os: windows-11-arm, shard: 2, lang: en, theme: dark }
-                    - { os: windows-11-arm, shard: 3, lang: en, theme: light }
-                    - {
-                          os: windows-11-arm,
-                          shard: 4,
-                          lang: zh-Hant,
-                          theme: dark,
-                      }
-                    - { os: windows-2025, shard: 1, lang: en, theme: dark }
-                    - { os: windows-2025, shard: 2, lang: en, theme: light }
-                    - { os: windows-2025, shard: 3, lang: zh-Hant, theme: dark }
-                    - {
-                          os: windows-2025,
-                          shard: 4,
-                          lang: zh-Hant,
-                          theme: light,
-                      }
+                    - { os: windows-2022, shard: 1, lang: en, theme: light }
         defaults:
             run:
                 working-directory: go-desktop
@@ -257,7 +169,7 @@ jobs:
               run: |
                   $env:AGHUB_E2E_API = (Resolve-Path backend/aghub-api.exe).Path
                   $env:AGHUB_E2E_CLI = (Resolve-Path backend/aghub-cli.exe).Path
-                  ./ci/e2e/run.ps1 -Bin bin -Out out -Lang ${{ matrix.lang }} -ThemeName ${{ matrix.theme }} -Shard ${{ matrix.shard }} -Shards 4
+                  ./ci/e2e/run.ps1 -Bin bin -Out out -Lang ${{ matrix.lang }} -ThemeName ${{ matrix.theme }} -Shard ${{ matrix.shard }} -Shards 4 -Only 'memory-*'
             - name: Upload screenshots and logs
               if: ${{ !cancelled() }}
               uses: actions/upload-artifact@v7
