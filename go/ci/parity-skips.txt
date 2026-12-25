@@ -81,6 +81,7 @@ windows internal/parity TestSkillWritesDiskFull/nothing_fits # no file size limi
 windows internal/parity TestSkillWritesDiskFull/add_manually # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/add_manually_json # no file size limit to fake a full disk with
 windows internal/parity TestAddOnAFullDisk # no file size limit to fake a full disk with
+windows internal/parity TestFullDiskIsNamed # no file size limit to fake a full disk with; TestStrictDiskFull has a small volume
 windows internal/parity TestConfigWritesWhileLocked # needs a home for each write
 windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no file size limit to fake a full disk with
