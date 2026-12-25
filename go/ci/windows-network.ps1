@@ -624,9 +624,14 @@ try {
         try {
             Set-SystemProxy @{}
             Stop-Service W3SVC, WAS -Force # the image's web server has port 80
-            Add-Content $hosts "`n127.0.0.1 wpad"
+            # Windows asks for wpad in the domain of the connection.
+            $domains = @(Get-DnsClient | ForEach-Object ConnectionSpecificSuffix) + (Get-DnsClientGlobalSetting).SuffixSearchList | Where-Object { $_ } | Sort-Object -Unique
+            Add-Content $hosts ("`n127.0.0.1 wpad" + (($domains | ForEach-Object { " wpad.$_" }) -join ''))
+            Write-Host (Get-Content $hosts -Tail 1)
             netsh interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=80 connectaddress=127.0.0.1 connectport=$(($proxy -split ':')[1]) | Out-Null
             Set-Connections HKCU 9 ''
+            ipconfig /flushdns | Out-Null
+            netsh winhttp reset autoproxy # it remembers that there was none
             $served = Invoke-WebRequest -NoProxy http://wpad/wpad.dat
             Assert ($served.RawContent.Contains('FindProxyForURL')) 'something else answers for wpad'
             Set-Policy @{ Block = @('api.github.com'); Git = 'refuse' }
