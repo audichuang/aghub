@@ -24,6 +24,9 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
 
+// tour, set by the perftour build alone, drives the window to be measured.
+var tour func(*mygo.Window, func() *app.Model)
+
 func main() {
 	other := flag.String("api", "", "base URL of another aghub-api, for development; default the one inside the app")
 	noKeyring := flag.Bool("no-keyring", false, "never open the system keyring, for development")
@@ -126,6 +129,9 @@ func main() {
 			opts.TrafficLightPosition = &mygo.Point{X: 16, Y: 10}
 		}
 		w := mygo.NewWindow(opts)
+		if tour != nil {
+			tour(w, func() *app.Model { return model })
+		}
 		platform.Attach(w, i18n.Load(mygo.App.Locale()), func(route string) {
 			// Before the first frame there is no page to change.
 			if model != nil {
