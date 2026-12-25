@@ -313,7 +313,7 @@ func (s Store) Create(in Input) (Provider, error) {
 // Rust.
 func (s Store) Update(id string, patch Patch) (Provider, error) {
 	var models []string
-	if len(patch.Models) > 0 {
+	if patch.Models != nil {
 		var err error
 		if models, err = cleanModelNames(patch.Models); err != nil {
 			return Provider{}, err

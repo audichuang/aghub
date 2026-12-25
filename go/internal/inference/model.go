@@ -59,7 +59,8 @@ type Input struct {
 	Models      []string
 }
 
-// Patch is what Update takes; nil (or an empty Models) leaves a field alone.
+// Patch is what Update takes; nil leaves a field alone, an empty Models clears
+// the list.
 type Patch struct {
 	LatinName   *string
 	DisplayName *string

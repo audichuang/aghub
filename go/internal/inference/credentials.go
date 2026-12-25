@@ -32,6 +32,7 @@ func keyringUser(id string) string { return "provider:" + id + ":api_key" }
 type NativeCredentials struct {
 	Warn    io.Writer // ignored delete errors and, if Verbose, each step; nil discards them
 	Verbose bool
+	Keyring func() (keyring.Keyring, error) // nil = keyring.Open
 	stored  sync.Once
 }
 
@@ -45,7 +46,11 @@ func (c *NativeCredentials) debug(line ...string) {
 // open returns the keyring and the description of the provider's entry.
 func (c *NativeCredentials) open(id string) (keyring.Keyring, string, error) {
 	c.debug("getting the default credential store")
-	ring, err := keyring.Open()
+	open := c.Keyring
+	if open == nil {
+		open = keyring.Open
+	}
+	ring, err := open()
 	if err != nil {
 		return nil, "", keyringError(err)
 	}

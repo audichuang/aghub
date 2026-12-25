@@ -77,11 +77,11 @@ func baseDir(env, fallback string) (string, error) {
 }
 
 func invalidConfig(agentID, path, message string) error {
-	return fmt.Errorf("invalid %s provider config at %s: %s", agentID, path, message)
+	return &FileError{"provider config", agentID, path, message}
 }
 
 func invalidCredentialStore(agentID, path, message string) error {
-	return fmt.Errorf("invalid %s credential store at %s: %s", agentID, path, message)
+	return &FileError{"credential store", agentID, path, message}
 }
 
 func notFound(what string) error { return fmt.Errorf("provider not found: %s", what) }
