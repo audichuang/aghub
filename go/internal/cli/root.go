@@ -173,7 +173,7 @@ func (a *app) newRoot() *cobra.Command {
 		a.enableCmd(), a.describeCmd(), a.checkCmd(), a.applyUpdateCmd(),
 		a.pruneLockCmd(), a.repairCmd(), a.pluginCmd(), a.sourceCmd(),
 		a.inferenceCmd(), a.agentsCmd(), a.transferCmd(), a.reconcileCmd(),
-		a.coverageCmd(), a.doctorCmd(), a.skillUsageCmd(),
+		a.coverageCmd(), a.doctorCmd(), a.skillUsageCmd(), a.auditCmd(),
 	)
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
 		fmt.Fprint(cmd.OutOrStdout(), helpText(cmd, a.longHelp))

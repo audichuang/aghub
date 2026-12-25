@@ -316,6 +316,7 @@ func check(t *testing.T, c parityCase) {
 	}
 	want := one("o", oracleBin)
 	got := one("g", goBin)
+	got.stdout, got.stderr = withoutGoOnly(t, want.stdout, got.stdout), withoutGoOnly(t, want.stderr, got.stderr)
 	if got.code != want.code {
 		t.Fatalf("%q: exit %d, oracle %d\ngo stderr: %s\noracle stderr: %s", c.args, got.code, want.code, got.stderr, want.stderr)
 	}

@@ -6,6 +6,33 @@ import (
 	"testing"
 )
 
+// goOnlyText is every piece a Go-only command adds to text the oracle also
+// prints: after says which oracle text gets it. Each must be there once,
+// exactly as written; anything else still has to match.
+var goOnlyText = []struct{ after, added string }{
+	// The root help.
+	{"\n  skill-usage  ", "  audit         Look for known warning signs in installed skills or a folder (read-only)\n"},
+	// "'aghub-cli' requires a subcommand" lists them.
+	{"skill-usage, help]", "audit, "},
+	// And a typo close to it suggests it.
+	{"similar subcommands exist: 'transfer', 'enable', 'agents', ", "'audit', "},
+}
+
+// withoutGoOnly takes goOnlyText out of what the Go build printed.
+func withoutGoOnly(t *testing.T, want, got string) string {
+	t.Helper()
+	for _, text := range goOnlyText {
+		if !strings.Contains(want, text.after) {
+			continue
+		}
+		if strings.Count(got, text.added) != 1 {
+			t.Errorf("the added text %q is not there once", text.added)
+		}
+		got = strings.Replace(got, text.added, "", 1)
+	}
+	return got
+}
+
 var (
 	commandSection = regexp.MustCompile(`(?m)^Commands:\n((?:  .*\n)+)`)
 	commandName    = regexp.MustCompile(`(?m)^  (\S+)`)
