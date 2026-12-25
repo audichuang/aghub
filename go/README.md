@@ -69,7 +69,12 @@ A decoder and code execution pair up anywhere in a script or in one Markdown cod
 one line anywhere else. A download pairs with a later run of the saved file anywhere in the same
 file. Instructions to run a bundled script are looked for in every Markdown and `.txt` file; outside
 SKILL.md and agent files the two must be within 2 lines (6 there), and only "before applying …"
-counts as urgency.
+counts as urgency. Layout does not matter: blank lines, emphasis and a wrapped sentence are seen
+through, and a code block belongs to the line above it and the one before that, up to a heading.
+
+Masking goes by the name of a key or option, by the shape of known tokens, and by `-p` on lines
+naming a program that takes a password there. A password given only by position
+(`mc alias set NAME URL KEY SECRET`) is not recognised.
 
 `audit.Scan(dir)` is one folder; `audit.Compare(old, new)` is what a new version adds (files
 added, changed, removed; only the findings, scripts, commands and hosts the old one did not have).

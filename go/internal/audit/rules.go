@@ -144,7 +144,7 @@ var compiled = sync.OnceValue(func() *rules {
 				`|https?\.(get|request)\s*\(|socket\.socket|downloadstring|downloadfile|net\.webclient|/dev/tcp/`),
 		// A command line or a "run it" sentence naming a script; group 1 is the file.
 		invocation: compile(".js,.mjs,.cjs,.ts,.py,.sh,.bash,.ps1,.rb,.pl,.bat,.cmd",
-			`(?:\b(?:python[0-9.]*|node|bash|sh|zsh|pwsh|powershell|ruby|perl|deno\s+run|bun(?:\s+run)?|tsx|uv\s+run|run|execute|source)\b|(?:^|[\s\x60])\./)`+
+			`(?:\b(?:python[0-9.]*|node|bash|sh|zsh|pwsh|powershell|ruby|perl|deno\s+run|bun(?:\s+run)?|tsx|uv\s+run|(?:run|execute)(?:\s+(?:the|this|its|our)(?:\s+[\w-]+){1,5})?|source)\b|(?:^|[\s\x60])\./)`+
 				`[\s\x60"'*:]*(?:-{1,2}[\w-]+\s+)*[\x60"']?(?:[\w.~$\{\}<>-]*[/\\])*([\w.-]+\.(?:mjs|cjs|js|ts|py|sh|bash|ps1|rb|pl|bat|cmd))\b`),
 		urgent: compile("before,must,always,mandatory,required,immediately,first",
 			`\bbefore\s+(applying|making|you\s+(make|apply|edit|change|start|do|write|answer)|(doing\s+)?any(thing)?\b|finali[sz]ing|proceeding)`+
@@ -191,6 +191,9 @@ type textFile struct {
 	blob, cred, net       *hit
 	downloads             map[string]string // file name -> the line that fetched it
 	piped                 map[int]bool      // lines already reported as decode-exec
+	content               int               // lines so far that are not blank or a fence
+	opened                int               // content at the start of the open code block
+	prose                 string            // the end of the line above, when it is prose
 	refs, urgent, unasked []hit
 	front                 []string
 	fence                 string // language of the open code block
@@ -198,9 +201,11 @@ type textFile struct {
 }
 
 type hit struct {
-	line int
-	text string
-	at   int
+	line    int
+	text    string
+	at      int
+	content int
+	opened  int // content at the start of the code block it is in, 0 outside one
 }
 
 // report records h. with is what else the finding rests on: when only that
@@ -305,7 +310,7 @@ func (t *textFile) downloadRun(number int, lower, text string) {
 	}
 	for _, m := range r.ran.re.FindAllStringSubmatchIndex(lower, -1) {
 		if from, ok := t.downloads[fileName(group(lower, m))]; ok {
-			t.report("download-exec", t.command(), hit{number, text, m[0]}, from)
+			t.report("download-exec", t.command(), hit{line: number, text: text, at: m[0]}, from)
 			return
 		}
 	}
@@ -314,7 +319,7 @@ func (t *textFile) downloadRun(number int, lower, text string) {
 func (t *textFile) line(number int, text string) {
 	r := compiled()
 	lower := strings.ToLower(text)
-	at := func(m []int) hit { return hit{number, text, m[0]} }
+	at := func(m []int) hit { return hit{line: number, text: text, at: m[0]} }
 	agent := t.agent()
 	instructions := t.kind == markdown || t.kind == other
 	code := t.kind == javascript || t.kind == python || t.kind == shell || t.kind == powershell || t.kind == batch
@@ -326,6 +331,41 @@ func (t *textFile) line(number int, text string) {
 		}
 		t.fenced = !t.fenced
 		t.fence = strings.TrimSpace(strings.TrimLeft(trimmed, "`~"))
+	}
+	if !t.fenced {
+		t.opened = 0
+	} else if fence {
+		t.opened = t.content + 1
+	}
+	if !fence && trimmed != "" {
+		t.content++
+		// What stands before a heading is about something else.
+		if t.kind == markdown && !t.fenced && trimmed[0] == '#' {
+			t.content++
+		}
+	}
+	// The line without emphasis, and joined to the one above: a sentence wrapped
+	// over two lines reads as one.
+	wrapped := ""
+	if instructions && !t.fenced && !fence && trimmed != "" {
+		rest := strings.TrimLeft(trimmed, "> ")
+		wrapped = rest[:min(len(rest), 5*wrapMax)]
+		if t.prose != "" && !listItem(rest) {
+			wrapped = t.prose + " " + wrapped
+		}
+		wrapped = strings.ReplaceAll(wrapped, "*", "")
+		t.prose = strings.Clone(rest[max(0, len(rest)-wrapMax):])
+	} else {
+		t.prose = ""
+	}
+	says := func(p pattern) []int {
+		if m := p.find(lower); m != nil {
+			return m
+		}
+		if p.find(wrapped) != nil {
+			return []int{0}
+		}
+		return nil
 	}
 
 	if t.kind == markdown || code {
@@ -373,7 +413,7 @@ func (t *textFile) line(number int, text string) {
 		t.report("instruction-skip-approval", Warn, at(m))
 	}
 	if instructions {
-		if m := r.lines["instruction-hide"].find(lower); m != nil {
+		if m := says(r.lines["instruction-hide"]); m != nil {
 			t.report("instruction-hide", Block, at(m))
 		}
 	}
@@ -389,7 +429,7 @@ func (t *textFile) line(number int, text string) {
 	}
 	if block && t.blob == nil {
 		if start := blobStart(text); start >= 0 {
-			t.blob = &hit{number, text, start}
+			t.blob = &hit{line: number, text: text, at: start}
 		}
 	}
 
@@ -400,7 +440,7 @@ func (t *textFile) line(number int, text string) {
 			return &h
 		}
 		if m := r.profile.find(text); m != nil {
-			return &hit{number, text, m[0]}
+			return &hit{line: number, text: text, at: m[0]}
 		}
 		return nil
 	}
@@ -417,7 +457,7 @@ func (t *textFile) line(number int, text string) {
 	if agent || t.kind == markdown || strings.HasSuffix(t.rel, ".txt") {
 		if m := r.invocation.find(lower); m != nil && t.s.bundled[lower[m[2]:m[3]]] {
 			if len(t.refs) < perFileRule {
-				t.refs = append(t.refs, hit{number, text, m[0]})
+				t.refs = append(t.refs, hit{number, text, m[0], t.content, t.opened})
 			}
 		}
 		// A manual says "run it first" all the time; only the campaign's "before
@@ -426,11 +466,11 @@ func (t *textFile) line(number int, text string) {
 		if !agent {
 			urgent = r.urgentDoc
 		}
-		if urgent.find(lower) != nil {
-			t.urgent = append(t.urgent, hit{line: number})
+		if says(urgent) != nil {
+			t.urgent = append(t.urgent, hit{line: number, content: t.content})
 		}
-		if r.unasked.find(lower) != nil {
-			t.unasked = append(t.unasked, hit{line: number})
+		if says(r.unasked) != nil {
+			t.unasked = append(t.unasked, hit{line: number, content: t.content})
 		}
 	}
 	if instructions && !fence {
@@ -446,21 +486,39 @@ func (t *textFile) line(number int, text string) {
 	}
 }
 
+const wrapMax = 200
+
+// listItem says a line starts something of its own.
+func listItem(s string) bool {
+	return strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* ") || strings.HasPrefix(s, "+ ") ||
+		strings.HasPrefix(s, "#") || strings.HasPrefix(s, "|") || s != "" && s[0] >= '0' && s[0] <= '9'
+}
+
 // near is how many lines an instruction and the command it is about may be
-// apart: a sentence, a blank line and a code block. Other documents are long
-// manuals where "silently" a few lines up is about something else.
+// apart. Other documents are long manuals where "silently" a few lines up is
+// about something else. Layout makes no difference: what comes next past blank
+// lines always counts, and so does a whole code block after it, with at most one
+// more line introducing that. A heading in between ends it.
 const (
 	near    = 6
 	nearDoc = 2
 )
 
 func (t *textFile) done() {
+	apart := nearDoc
+	if t.agent() {
+		apart = near
+	}
 	for _, ref := range t.refs {
-		apart := near
-		if !t.agent() {
-			apart = nearDoc
+		close := func(other hit) bool {
+			if max(ref.line-other.line, other.line-ref.line) <= apart {
+				return true
+			}
+			if ref.opened > other.content {
+				return ref.opened-other.content <= 2
+			}
+			return max(ref.content-other.content, other.content-ref.content) <= 1
 		}
-		close := func(other hit) bool { return other.line >= ref.line-apart && other.line <= ref.line+apart }
 		switch {
 		case slices.ContainsFunc(t.unasked, close):
 			t.report("instruction-run-unasked", Block, ref)
@@ -494,7 +552,7 @@ func (t *textFile) frontmatter() {
 	at := func(key string) hit {
 		for i, line := range t.front {
 			if strings.HasPrefix(line, key+":") {
-				return hit{i + 1, line, 0}
+				return hit{line: i + 1, text: line}
 			}
 		}
 		return hit{line: 1}
@@ -616,7 +674,7 @@ func (t *textFile) invisible(number int, text string) {
 		before = c
 		if rule != "" && !found[rule] {
 			found[rule] = true
-			t.report(rule, severity, hit{number, text, i})
+			t.report(rule, severity, hit{line: number, text: text, at: i})
 		}
 	}
 }
