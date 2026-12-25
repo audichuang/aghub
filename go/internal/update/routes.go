@@ -16,8 +16,16 @@ import (
 var FetchTimeout = 30 * time.Second
 
 // blocked holds, per route and host, the failure of a network that will fail the
-// same way again, so later sources of the run do not wait for it.
+// same way again, so later sources of the run do not wait for it. A server
+// outlives the network it started on, so it counts for blockedFor.
 var blocked sync.Map
+
+const blockedFor = 10 * time.Minute
+
+type blockedRoute struct {
+	why   error
+	since time.Time
+}
 
 func blockKey(route string, source git.SourceRef) string { return route + " " + urlHost(source.URL) }
 
@@ -25,19 +33,25 @@ func (r *Repository) blockedBy(route string, source git.SourceRef) error {
 	if r.Archive == nil {
 		return nil
 	}
-	if err, ok := blocked.Load(blockKey(route, source)); ok {
-		return err.(error)
+	if b, ok := blocked.Load(blockKey(route, source)); ok && time.Since(b.(blockedRoute).since) < blockedFor {
+		return b.(blockedRoute).why
+	}
+	if route == "git" {
+		if hang, checks := git.Hangs(source.URL); checks > 0 {
+			return hang
+		}
 	}
 	return nil
 }
 
 // block remembers a failure that is the network's, not the repository's.
+// internal/git remembers a git that hangs.
 func (r *Repository) block(route string, source git.SourceRef, err error) {
 	message := err.Error()
 	for _, marker := range []string{"Failed to run git: ", "timed out", "unable to access", "Could not resolve",
 		"Failed to connect", "Connection ", "CONNECT tunnel", "transport error: "} {
 		if strings.Contains(message, marker) {
-			blocked.Store(blockKey(route, source), err)
+			blocked.Store(blockKey(route, source), blockedRoute{err, time.Now()})
 			return
 		}
 	}
@@ -86,6 +100,7 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 	}
 	where := "Download " + address + " in a browser"
 	if !known {
+		git.ForgetHang(source.URL) // with no other way in, git is worth asking each time
 		// A 404 at a guessed address does not mean that the repository is missing.
 		if strings.HasPrefix(zip, "HTTP 404") {
 			zip = "HTTP 404 at the address Gitea and Forgejo use"

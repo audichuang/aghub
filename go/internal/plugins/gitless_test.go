@@ -30,15 +30,19 @@ func newBlockedWorld(t *testing.T, gitMode string) *blockedWorld {
 	t.Setenv("AGHUB_DATA_DIR", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	w := &blockedWorld{PluginWorld: testhome.NewPluginWorld(t, gitMode), t: t, zips: map[string]string{}}
-	real, timeout, hung := OpenArchive, reachTimeout, hungTimeout
+	open, web, least, after, hung := OpenArchive, git.WebAnswers, git.ReachTimeout, git.WatchAfter, knownHangTimeout
+	git.WebAnswers = func(string) bool { return true }
+	git.ReachTimeout, git.WatchAfter = time.Second, 500*time.Millisecond
 	OpenArchive = func(source git.SourceRef) *git.Archive {
 		if file, ok := w.zips[source.URL]; ok {
 			return git.NewFileArchive(file)
 		}
 		return git.NewFileArchive(filepath.Join(w.Dir, "blocked.zip"))
 	}
-	lastBlocked.Store(nil)
-	t.Cleanup(func() { OpenArchive, reachTimeout, hungTimeout = real, timeout, hung; lastBlocked.Store(nil) })
+	t.Cleanup(func() {
+		OpenArchive, git.WebAnswers, git.ReachTimeout, git.WatchAfter, knownHangTimeout = open, web, least, after, hung
+		git.ForgetHang(marketURL)
+	})
 	var err error
 	if w.in, err = NewInstaller(NewSystemGit(), output.Log{}); err != nil {
 		t.Fatal(err)
@@ -95,7 +99,6 @@ func TestBlockedGitStillInstallsAndUpdates(t *testing.T) {
 	} {
 		t.Run(mode, func(t *testing.T) {
 			w := newBlockedWorld(t, mode)
-			reachTimeout = time.Second
 			w.serve("1.0.0", "1.4.0")
 			start := time.Now()
 			added := w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal})
@@ -103,9 +106,9 @@ func TestBlockedGitStillInstallsAndUpdates(t *testing.T) {
 				t.Fatalf("%+v", added)
 			}
 			if mode == "hang" {
-				// claude was never asked to clone, and only one probe was waited for.
-				if strings.Contains(strings.Join(w.Calls(), "\n"), "add acme/market") || time.Since(start) > 30*time.Second {
-					t.Fatal(w.Calls(), time.Since(start))
+				// claude, which waits for a minute, was cut short, after two checks.
+				if _, checks := git.Hangs(marketURL); checks != 2 || time.Since(start) > 30*time.Second {
+					t.Fatal(checks, w.Calls(), time.Since(start))
 				}
 			}
 			copied := w.Marketplaces()["acme"]
@@ -144,7 +147,7 @@ func TestBlockedGitStillInstallsAndUpdates(t *testing.T) {
 			}
 			// Git works again: nothing has to be undone, adding once more included.
 			w.Git("ok")
-			lastBlocked.Store(nil)
+			git.ForgetHang(marketURL)
 			w.serve("1.2.0", "2.0.0")
 			w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal})
 			w.apply(Request{Op: OpRefresh})
@@ -208,7 +211,7 @@ func TestAnthropicMarketplaceStaysWithClaude(t *testing.T) {
 // minutes, and the user gets the reason.
 func TestHangingGitWithoutAZipFailsSoon(t *testing.T) {
 	w := newBlockedWorld(t, "hang")
-	reachTimeout, hungTimeout = time.Second, 3*time.Second
+	knownHangTimeout = 3 * time.Second
 	w.Cloned("official", "anthropics/official", repoFiles("1.0.0"))
 	far := ID{Name: "far", Source: "official"}
 	for _, req := range []Request{
@@ -228,7 +231,7 @@ func TestHangingGitWithoutAZipFailsSoon(t *testing.T) {
 		}
 	}
 	// Cut short, a real install leaves the plugin enabled, so none is started.
-	if calls := strings.Join(w.Calls(), "\n"); strings.Contains(calls, "far@official") {
+	if calls := strings.Join(w.Calls(), "\n"); strings.Contains(calls, "install far@official") {
 		t.Error(calls)
 	}
 	// What claude does without git still works.
@@ -237,7 +240,6 @@ func TestHangingGitWithoutAZipFailsSoon(t *testing.T) {
 	}
 	// And a git that works again gives claude its whole time.
 	w.Git("ok")
-	lastBlocked.Load().at = time.Now().Add(-2 * time.Minute)
 	if out := w.apply(Request{Op: OpInstall, ID: far, Scope: ScopeGlobal}); out.Info.Version != "from-git" {
 		t.Fatalf("%+v", out)
 	}
@@ -259,15 +261,35 @@ func TestDownloadedZipUpdatesAPluginWithoutVersion(t *testing.T) {
 	}
 }
 
-// Once found blocked, git is not asked again in the same run.
-func TestLaterPluginsGoStraightToTheZip(t *testing.T) {
-	w := newBlockedWorld(t, "ok")
+// Once git was found to hang, claude is not kept waiting for it again, not by the
+// next command either.
+func TestAHangIsRemembered(t *testing.T) {
+	w := newBlockedWorld(t, "hang")
 	w.Cloned("acme", "acme/market", repoFiles("1.0.0"))
 	w.serve("1.0.0", "1.0.0")
-	rememberBlocked(errors.New("fatal: unable to access"), false)
-	out := w.apply(Request{Op: OpInstall, ID: id("far"), Scope: ScopeGlobal})
-	if out.Info.Version != "1.0.0" || len(out.Notes) != 1 {
-		t.Fatalf("%+v %v", out, w.Calls())
+	w.apply(Request{Op: OpInstall, ID: id("far"), Scope: ScopeGlobal})
+	calls := w.GitCalls()
+	if out := w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal}); len(out.Notes) != 1 {
+		t.Fatalf("%+v", out)
+	}
+	if got := w.GitCalls(); len(got) != len(calls) || strings.Contains(strings.Join(w.Calls(), "\n"), "add acme/market") {
+		t.Error(got, w.Calls())
+	}
+}
+
+// One answer that took too long is not worth turning a marketplace into a copy,
+// which cannot be undone.
+func TestOneSlowAnswerChangesNothing(t *testing.T) {
+	w := newBlockedWorld(t, "slow once")
+	w.Cloned("acme", "acme/market", repoFiles("1.0.0"))
+	OpenArchive = func(git.SourceRef) *git.Archive { t.Error("downloaded a ZIP"); return git.NewFileArchive("x") }
+	for _, req := range []Request{{Op: OpRefresh}, {Op: OpRefresh, Target: "acme", Args: []string{"acme"}}, {Op: OpInstall, ID: id("far"), Scope: ScopeGlobal}} {
+		w.apply(req)
+		git.ForgetHang(marketURL)
+		w.Git("slow once")
+	}
+	if got := w.Marketplaces()["acme"]; got == copyPathOf("acme") || len(testhome.Tree(copiesRoot())) != 0 {
+		t.Error(got)
 	}
 }
 
@@ -278,7 +300,12 @@ func TestClaudeAloneWhenItSucceedsOrFailsOtherwise(t *testing.T) {
 	if out := w.apply(Request{Op: OpInstall, ID: id("far"), Scope: ScopeGlobal}); out.Info.Version != "from-git" || out.Notes != nil {
 		t.Fatalf("%+v", out)
 	}
+	// Only an install asks git first, to not leave half of one behind.
+	asked := w.GitCalls()
 	w.apply(Request{Op: OpRefresh})
+	if got := w.GitCalls(); len(asked) == 0 || len(got) != len(asked) {
+		t.Error(asked, got)
+	}
 	w.Fail("plugin install")
 	if _, err := w.in.Apply(Request{Op: OpInstall, ID: id("far"), Scope: ScopeGlobal}); err == nil || err.Error() != "claude plugin install far@acme --scope user: boom" {
 		t.Fatal(err)
@@ -375,6 +402,53 @@ func TestZipFailureListsRoutesAndTheHandImport(t *testing.T) {
 	w.apply(update)
 	if w.Installed()["far@acme"] != "3.1.0" {
 		t.Fatal(w.Installed())
+	}
+}
+
+// The ZIP of a repository with several plugins brings all of them.
+func TestZipOfSeveralPlugins(t *testing.T) {
+	w := newBlockedWorld(t, "fail")
+	market := map[string]string{".claude-plugin/marketplace.json": `{"name":"acme","plugins":[
+		{"name":"one","source":{"source":"git-subdir","url":"acme/tools","path":"one"}},
+		{"name":"two","source":{"source":"git-subdir","url":"acme/tools","path":"two"}},
+		{"name":"pinned","source":{"source":"github","repo":"acme/tools","sha":"cccccccccccccccccccccccccccccccccccccccc"}},
+		{"name":"far","source":{"source":"github","repo":"acme/tool"}}]}`}
+	w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal, Archive: w.Zip("acme/market", 'a', market)})
+	w.apply(Request{Op: OpRefresh, Target: "acme", Archive: w.Zip("acme/tools", 'b', map[string]string{
+		"one/.claude-plugin/plugin.json": manifest("one", "1.0.0"), "two/.claude-plugin/plugin.json": manifest("two", "2.0.0")})})
+	for name, version := range map[string]string{"one": "1.0.0", "two": "2.0.0"} {
+		if got := w.apply(Request{Op: OpInstall, ID: id(name), Scope: ScopeGlobal}); got.Info.Version != version {
+			t.Fatalf("%+v", got)
+		}
+	}
+}
+
+// Plugins of other repositories stay behind when only the marketplace can be had:
+// the user is told, and the rest goes on.
+func TestPluginsThatNeedTheirOwnZip(t *testing.T) {
+	w := newBlockedWorld(t, "fail")
+	w.serve("1.0.0", "1.0.0")
+	w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal})
+	w.apply(Request{Op: OpInstall, ID: id("near"), Scope: ScopeGlobal})
+	w.apply(Request{Op: OpInstall, ID: id("far"), Scope: ScopeGlobal})
+	delete(w.zips, toolURL)
+	w.zips[marketURL] = w.Zip("acme/market", 'c', repoFiles("1.1.0"))
+	want := "far@acme comes from acme/tool and still needs its own ZIP to be updated. Download https://github.com/acme/tool/archive/HEAD.zip in a browser, then run:\n" +
+		"  aghub-cli plugin marketplace update acme --archive <file.zip>"
+	for _, archive := range []string{"", w.zips[marketURL]} {
+		out := w.apply(Request{Op: OpRefresh, Target: "acme", Archive: archive})
+		if len(out.Notes) != 2 || out.Notes[1] != want {
+			t.Errorf("%q", out.Notes)
+		}
+	}
+	if got := w.Installed(); got["near@acme"] != "1.1.0" || got["far@acme"] != "1.0.0" {
+		t.Error(got)
+	}
+	// The marketplace out of reach as well: the plugin's own repository is enough.
+	delete(w.zips, marketURL)
+	w.zips[toolURL] = w.Zip("acme/tool", 'd', tool("1.2.0"))
+	if out := w.apply(Request{Op: OpUpdate, ID: id("far"), Scope: ScopeGlobal}); out.Info.Version != "1.2.0" {
+		t.Errorf("%+v", out)
 	}
 }
 

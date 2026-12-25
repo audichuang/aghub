@@ -2,7 +2,6 @@ package plugins
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -283,8 +282,6 @@ func lenient[T any](values []any, what string, log output.Log, decode func(any) 
 // spawnTimeout guards against a claude process that never returns.
 const spawnTimeout = 300 * time.Second
 
-var errDeadline = errors.New("deadline has elapsed")
-
 // CLI runs the official `claude` binary.
 type CLI struct {
 	Binary string
@@ -292,8 +289,8 @@ type CLI struct {
 	// KillTree also ends what claude started, such as a hanging git, when it
 	// times out. For a server: a terminal's Ctrl-C then misses claude.
 	KillTree bool
-	// Timeout replaces spawnTimeout when it is set.
-	Timeout time.Duration
+	// ctx, when set, ends the claude that runs.
+	ctx context.Context
 }
 
 // NewCLI finds claude on PATH or in the usual install locations.
@@ -341,12 +338,18 @@ func (c *CLI) spawn(args ...string) ([]byte, error) {
 	if unsafeForBatch(c.Binary, args) {
 		return nil, wrap(errors.New("batch file arguments are invalid"), "failed to spawn claude %s", line)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(c.Timeout, spawnTimeout))
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, spawnTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.Binary, args...)
+	// claude's git goes the way ours does.
+	cmd.Env = append(os.Environ(), git.GitProxyEnv()...)
 	// Do not wait forever on a grandchild that kept the pipes.
 	cmd.WaitDelay = time.Second
-	if c.KillTree {
+	if c.KillTree || runtime.GOOS == "windows" { // where a launcher may be in front of claude
 		git.KillDescendants(cmd)
 	}
 	var stdout, stderr bytes.Buffer
@@ -355,7 +358,7 @@ func (c *CLI) spawn(args ...string) ([]byte, error) {
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
-		return nil, wrap(errDeadline, "claude %s timed out", line)
+		return nil, wrap(errors.New("deadline has elapsed"), "claude %s timed out", line)
 	case err != nil && !errors.As(err, &exit) && !errors.Is(err, exec.ErrWaitDelay):
 		return nil, wrap(osError(err), "failed to spawn claude %s", line)
 	case !cmd.ProcessState.Success():

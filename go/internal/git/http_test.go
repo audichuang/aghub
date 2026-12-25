@@ -193,7 +193,7 @@ func TestSystemGitURLUserinfoStaysOutOfArgv(t *testing.T) {
 	argv := spyGit(t)
 	full := must(InjectCredentials(url, Credentials{"u", testToken}))
 	full = strings.ReplaceAll(full, "%x@", "%25x@") // as a caller would spell a literal '%'
-	got := must(ListRemoteBranchesSystemGit(full))
+	got := must(ListRemoteBranchesSystemGit(t.Context(), full))
 	if !slices.Equal(got, []string{"dev", "main"}) {
 		t.Error(got)
 	}
@@ -201,7 +201,7 @@ func TestSystemGitURLUserinfoStaysOutOfArgv(t *testing.T) {
 	defer os.RemoveAll(dir)
 	// A username-only URL still picks up the helper's password.
 	helperConfig(t, "echo 'password="+testToken+"'")
-	must(ListRemoteBranchesSystemGit(strings.Replace(url, "https://", "https://u@", 1)))
+	must(ListRemoteBranchesSystemGit(t.Context(), strings.Replace(url, "https://", "https://u@", 1)))
 	if log := argv(); strings.Contains(log, "s3cr3t") || strings.Contains(log, "u@127") {
 		t.Errorf("userinfo in argv:\n%s", log)
 	}
@@ -235,7 +235,7 @@ func TestCredentialFillGivesUp(t *testing.T) {
 			t.Error("a password from a hung helper")
 		}
 	}
-	if took := time.Since(start); took > PipeWait {
+	if took := time.Since(start); took > 5*time.Second {
 		t.Error(took)
 	}
 }

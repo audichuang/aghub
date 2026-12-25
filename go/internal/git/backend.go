@@ -187,16 +187,18 @@ func (g *GitShallow) Close() error {
 	return nil
 }
 
-// bounded is the context of a remote command.
-func (g *GitShallow) bounded() (context.Context, context.CancelFunc) {
+// bounded is the context of the remote commands to url.
+func (g *GitShallow) bounded(url string) (context.Context, context.CancelFunc) {
 	if g.Deadline.IsZero() {
-		return context.Background(), func() {}
+		return watch(context.Background(), url)
 	}
-	return context.WithDeadline(context.WithValue(context.Background(), ownGroup{}, true), g.Deadline)
+	ctx, cancel := context.WithDeadline(context.WithValue(context.Background(), ownGroup{}, true), g.Deadline)
+	ctx, stop := watch(ctx, url)
+	return ctx, func() { stop(); cancel() }
 }
 
 func (g *GitShallow) fetchTip(source SourceRef, auth *Credentials) (shallowRepo, string, error) {
-	ctx, cancel := g.bounded()
+	ctx, cancel := g.bounded(source.URL)
 	defer cancel()
 	dir, oid, err := fetchRefToTemp(ctx, source.URL, source.Ref, auth, g.timeout)
 	if err == nil {
@@ -444,14 +446,19 @@ func loadBlobs(gitDir string, oids []string, spool string) (map[string]blobSourc
 // AdvertiseTip has no system-git tail: a miss is soft and the fetch that follows
 // has one.
 func (g *GitShallow) AdvertiseTip(source SourceRef, auth *Credentials) (string, error) {
-	return ResolveRefOID(source.URL, auth, source.Ref)
+	refs, err := g.refs(source, auth)
+	oid, _ := SelectRefOID(refs, source.Ref)
+	return oid, err
 }
 
 // ListBranches falls back to system git on the same condition as the fetch.
 func (g *GitShallow) ListBranches(source SourceRef, auth *Credentials) ([]string, error) {
-	branches, err := ListRemoteBranches(source.URL, auth)
+	ctx, cancel := g.bounded(source.URL)
+	defer cancel()
+	refs, err := discoverRemoteRefs(ctx, source.URL, auth)
+	branches := branchesFromRemoteRefs(refs)
 	if err != nil && shouldTrySystemGit(source.URL) {
-		if system, serr := ListRemoteBranchesSystemGit(source.URL); serr == nil {
+		if system, serr := ListRemoteBranchesSystemGit(ctx, source.URL); serr == nil {
 			return system, nil
 		}
 	}
@@ -459,11 +466,12 @@ func (g *GitShallow) ListBranches(source SourceRef, auth *Credentials) ([]string
 }
 
 func (g *GitShallow) DefaultBranch(source SourceRef, auth *Credentials) (string, error) {
-	ctx, cancel := g.bounded()
+	refs, err := g.refs(source, auth)
+	return DefaultBranchFromRefs(refs), err
+}
+
+func (g *GitShallow) refs(source SourceRef, auth *Credentials) ([]Ref, error) {
+	ctx, cancel := g.bounded(source.URL)
 	defer cancel()
-	refs, err := discoverRemoteRefs(ctx, source.URL, auth)
-	if err != nil {
-		return "", err
-	}
-	return DefaultBranchFromRefs(refs), nil
+	return discoverRemoteRefs(ctx, source.URL, auth)
 }
