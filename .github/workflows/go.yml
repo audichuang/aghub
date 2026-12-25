@@ -4,7 +4,7 @@ name: Go
 
 on:
     push:
-        branches: ["main", "go-scan"]
+        branches: ["main"]
         paths: ["go/**", ".github/workflows/go.yml"]
     pull_request:
         branches: ["main"]
@@ -13,7 +13,7 @@ on:
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/go-scan' }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
     contents: read
@@ -121,39 +121,6 @@ jobs:
                   AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli${{ runner.os == 'Windows' && '.exe' || '' }}
                   AGHUB_PARITY_REAL_HOME: ${{ runner.os == 'Windows' && '1' || '' }}
               run: go run ./ci/memory
-
-    # Temporary, while go-scan is built: the audit tests on more Windows images,
-    # with Defender left as the image has it.
-    audit-windows:
-        name: Audit (${{ matrix.os }})
-        runs-on: ${{ matrix.os }}
-        timeout-minutes: 20
-        strategy:
-            fail-fast: false
-            matrix:
-                os: [windows-2022, windows-2025, windows-11-arm]
-        steps:
-            - uses: actions/checkout@v6
-            - uses: actions/setup-go@v7
-              with:
-                  go-version: ${{ env.GO_VERSION }}
-                  cache: false
-            - name: Defender state
-              shell: pwsh
-              run: Get-MpComputerStatus | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled
-            - name: Audit tests
-              working-directory: go
-              run: go test -count=1 -v ./internal/audit/ ./internal/cli/ -run "TestAudit|TestCampaign|TestRules|TestUTF16|TestLongLine|TestExcerpt|TestLinks|TestScan|TestCompare|TestSplit|TestInstruction"
-            - name: Fetch the Rust oracle
-              shell: bash
-              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
-            # The x64 oracle only; arm64 runs it emulated.
-            - name: Help and usage parity, on a profile no other test has touched
-              working-directory: go
-              env:
-                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli.exe
-                  AGHUB_PARITY_REAL_HOME: "1"
-              run: go test -count=1 ./internal/parity -run "TestHelp|TestCases|TestUpdateUsageErrors"
 
     windows-shell:
         name: Windows shells
