@@ -167,6 +167,7 @@ windows internal/skills TestRemoveAtReportsAFailedDelete # mode bits do not exis
 windows internal/skills TestExecuteRemovalContinuesAfterAFailure # mode bits do not exist on Windows
 windows internal/skills TestInstallLocalRollsBackAfterTheCopy # mode bits do not exist on Windows
 windows internal/skills TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected # a junction cannot point through a file
+windows internal/skills TestPlannedKeptSharedMaster # a path through a file is only "not found" there, see parity "holder link through a file"
 windows internal/cli TestReconcileSkillRefusesAPluginOwnedRemoval # the fake claude is a shell script
 windows internal/cli TestReconcileSkillFailedMasterDeleteCreditsNoSibling # mode bits do not exist on Windows
 windows internal/cli TestReconcileSkillGoneSource/a_link_that_cannot_be_unlinked_keeps_the_Master # mode bits do not exist on Windows

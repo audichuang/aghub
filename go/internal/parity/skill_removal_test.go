@@ -1,9 +1,12 @@
 package parity
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -56,19 +59,41 @@ func every(args string) []skillStep {
 	}
 }
 
+// fileLink is what os.Symlink makes: on Windows a file link when the target does
+// not exist yet, which leads nowhere even once it is a folder.
+func fileLink(target, at string) func(*sandbox) {
+	return func(s *sandbox) { s.symlink(s.at(target), s.at(at)) }
+}
+
 // whileOpen runs steps with a handle on rel. Windows can then neither delete the
 // file nor rename over it; elsewhere the steps simply succeed, in both builds.
-func whileOpen(rel string, steps ...skillStep) []skillStep {
-	var f *os.File
+func whileOpen(rel string, steps ...skillStep) []skillStep { return holding(rel, false, steps) }
+
+// whileUnreadable also keeps Windows from reading rel.
+func whileUnreadable(rel string, steps ...skillStep) []skillStep { return holding(rel, true, steps) }
+
+func holding(rel string, exclusive bool, steps []skillStep) []skillStep {
+	var handle io.Closer
+	var before []byte
 	open := change(func(s *sandbox) {
 		var err error
-		if f, err = os.Open(s.at(rel)); err != nil {
+		if before, err = os.ReadFile(s.at(rel)); err != nil {
 			s.t.Fatal(err)
 		}
-		s.t.Cleanup(func() { f.Close() })
+		if handle, err = holdFile(s.at(rel), exclusive); err != nil {
+			s.t.Fatal(err)
+		}
+		s.t.Cleanup(func() { handle.Close() })
 	})
 	// Closed before the Windows profile is wiped for the next binary.
-	return append(append([]skillStep{open}, steps...), change(func(*sandbox) { f.Close() }))
+	closed := change(func(s *sandbox) {
+		handle.Close()
+		now, err := os.ReadFile(s.at(rel))
+		if runtime.GOOS == "windows" && (err != nil || !bytes.Equal(now, before)) {
+			s.t.Fatalf("%s changed under the handle, so no failure was provoked: %v", rel, err)
+		}
+	})
+	return append(append([]skillStep{open}, steps...), closed)
 }
 
 func TestSkillRemovals(t *testing.T) {
@@ -176,6 +201,26 @@ func TestSkillRemovals(t *testing.T) {
 		{name: "lock held open", fixture: onlyClaude, steps: whileOpen("state/skills/.skill-lock.json", run("delete skills a --yes --json"))},
 		{name: "lock held open in text", fixture: held, steps: whileOpen("state/skills/.skill-lock.json",
 			run("delete skills a --all-agents --yes"))},
+
+		{name: "lock held unreadable", fixture: onlyClaude, steps: whileUnreadable("state/skills/.skill-lock.json",
+			run("prune-lock --json"), run("prune-lock --yes --json"), run("-v prune-lock --yes"),
+			run("delete skills a --json"), run("delete skills a --yes --json"))},
+		{name: "lock held unreadable in text", fixture: held, steps: whileUnreadable("state/skills/.skill-lock.json",
+			run("-a claude,cursor delete skills a --yes"), run("delete skills a --all-agents --yes"))},
+		{name: "project lock held unreadable", fixture: all(inProjectDir, put("proj/.aghub/a/SKILL.md", manifest("a")),
+			link("proj/.aghub/a", "proj/.claude/skills/a"), put("proj/skills-lock.json", `{"version":1,"skills":{}}`)),
+			steps: whileUnreadable("proj/skills-lock.json", run("-p prune-lock --yes --json"), run("-p delete skills a --yes --json"))},
+		{name: "manifest held unreadable", fixture: held, steps: whileUnreadable("home/.aghub/a/SKILL.md",
+			run("-v -a all get skills --json"), run("doctor --verify-links --json"), run("delete skills a --yes --json"),
+			run("delete skills a --all-agents --yes --json"), run("prune-lock --yes --json"))},
+
+		{name: "a skills folder behind a mistyped link", fixture: all(fileLink("home/.claude/skills", "home/.windsurf/skills"), held),
+			steps: append([]skillStep{run("-v -a windsurf get skills --json"), run("-v -a all get skills"), run("doctor --verify-links --json"),
+				run("skill-usage -v")}, append(every("delete skills a"), every("delete skills a --all-agents")...)...)},
+		{name: "a holder's link through a file", fixture: all(onlyClaude, put("home/file", "f"),
+			put("home/.claude/skills/healthy/SKILL.md", manifest("healthy")), link("home/file/y", "home/.claude/skills/healthy/broken")),
+			steps: append([]skillStep{run("-v get skills --json"), run("doctor --verify-links --json")},
+				append(every("delete skills a"), every("delete skills a --all-agents")...)...)},
 
 		{name: "project", fixture: all(inProjectDir, put("proj/.aghub/a/SKILL.md", manifest("a")), link("proj/.aghub/a", "proj/.claude/skills/a"),
 			put("proj/skills-lock.json", `{"version":1,"skills":{"a":{"source":"o/r","sourceType":"github","computedHash":"x"},"gone":{"source":"o/r","sourceType":"github","computedHash":"y"}}}`)),
@@ -361,9 +406,7 @@ func TestSkillMoves(t *testing.T) {
 		// leads nowhere even once the folder exists.
 		{name: "a copy makes a later delete coincide", fixture: coincide(link), steps: reconcile(
 			"-p --from-agent codex --name a --add claude --remove opencode,windsurf")},
-		{name: "a copy behind a mistyped link", fixture: coincide(func(target, at string) func(*sandbox) {
-			return func(s *sandbox) { s.symlink(s.at(target), s.at(at)) }
-		}), steps: reconcile("-p --from-agent codex --name a --add claude --remove opencode,windsurf")},
+		{name: "a copy behind a mistyped link", fixture: coincide(fileLink), steps: reconcile("-p --from-agent codex --name a --add claude --remove opencode,windsurf")},
 
 		{name: "add to a list", fixture: source, steps: []skillStep{
 			run("-a claude,cursor add skills --name n --json"),

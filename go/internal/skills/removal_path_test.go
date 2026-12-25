@@ -40,9 +40,7 @@ func TestSkillDirAt(t *testing.T) {
 
 func TestSkillDirAtRefusesALoop(t *testing.T) {
 	loop := filepath.Join(tempDir(t), "loop")
-	if err := os.Symlink("loop", loop); err != nil {
-		t.Fatal(err)
-	}
+	loopLink(t, "loop", loop)
 	for _, source := range []string{loop, filepath.Join(loop, "SKILL.md")} {
 		if _, err := skillDirAt(source); !errors.Is(err, errUnresolvable) {
 			t.Errorf("%s: %v", source, err)
