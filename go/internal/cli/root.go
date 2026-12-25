@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 
 	"github.com/spf13/cobra"
 
@@ -37,6 +38,8 @@ type app struct {
 	stdout, stderr io.Writer
 	answered       bool
 	longHelp       bool // --help or the help subcommand, not -h
+	hint           func() string
+	blocked        atomic.Pointer[string] // set by the goroutines that fetch
 }
 
 // Context is what a command gets once the shared checks have passed.
@@ -84,9 +87,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	var failure runtimeError
 	switch {
 	case err == nil:
+		a.sayHint(nil)
 		return 0
 	case errors.As(err, &failure):
 		a.report(failure.err)
+		a.sayHint(failure.err)
 		return 1
 	case errors.Is(err, errHelpShown):
 		return 2

@@ -41,6 +41,9 @@ func deleteSkill(c *Context, cmd *cobra.Command, args []string) error {
 	dryRun, _ := f.GetBool("dry-run")
 	allAgents, _ := f.GetBool("all-agents")
 	preview := dryRun || !yes
+	if !preview {
+		c.hint(func() string { return copiesHint(c, resSkills, name) })
+	}
 	if !c.AgentList {
 		if _, _, err := loadAgent(c); err != nil {
 			return err

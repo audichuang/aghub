@@ -2,6 +2,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -72,9 +73,14 @@ func write(managed func(model.AgentType) bool) error {
 		}
 	}
 	slices.Sort(on)
+	var hints *bool // kept, or changing an agent would bring them back
+	if HintsOff() {
+		hints = new(bool)
+	}
 	text, err := output.Marshal(struct {
 		Enabled []string `json:"enabled"`
-	}{on})
+		Hints   *bool    `json:"hints,omitempty"`
+	}{on, hints})
 	if err != nil {
 		return err
 	}
@@ -124,11 +130,23 @@ func ReadDisabled() (disabled []model.AgentType, configured bool, err error) {
 		return ids, set
 	}
 	on, allowList := list("enabled")
-	off, _ := list("disabled")
+	off, denyList := list("disabled")
 	for _, id := range model.AllAgents {
 		if allowList && !slices.Contains(on, any(string(id))) || !allowList && slices.Contains(off, any(string(id))) {
 			disabled = append(disabled, id)
 		}
 	}
-	return disabled, true, nil
+	return disabled, allowList || denyList || !HintsOff(), nil
+}
+
+// HintsOff reports `"hints": false` in <app data>/agents.json, which switches the
+// CLI's hints off for good (Go only; the Rust build ignores it, and drops it when
+// it writes the file).
+func HintsOff() bool {
+	text, err := paths.ReadText(paths.Join(paths.AppDataDir(), "agents.json"))
+	if err != nil {
+		return false
+	}
+	var file struct{ Hints *bool }
+	return json.Unmarshal([]byte(text), &file) == nil && file.Hints != nil && !*file.Hints
 }

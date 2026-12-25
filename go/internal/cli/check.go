@@ -94,9 +94,13 @@ func updateDeps(c *Context) update.Deps {
 	log.W = &lockedWriter{w: log.W}
 	cache := paths.Join(paths.AppDataDir(), "cache")
 	return update.Deps{
-		Token:         sourceToken,
-		NewRepository: func() *update.Repository { return update.NewRepository(cache, log) },
-		Log:           log,
+		Token: sourceToken,
+		NewRepository: func() *update.Repository {
+			r := update.NewRepository(cache, log)
+			r.Observe = c.blockedHint
+			return r
+		},
+		Log: log,
 	}
 }
 
@@ -128,6 +132,7 @@ func runCheck(c *Context, online bool, result string) error {
 	}
 	started := lock.Now()
 	views := checkViews(c, locks, online)
+	c.hint(func() string { return updatesHint(views) })
 	if err := printChecks(c, views, online); err != nil {
 		return err
 	}

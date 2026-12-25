@@ -27,6 +27,9 @@ func (a *app) deleteCmd() *cobra.Command {
 }
 
 func runDelete(c *Context, cmd *cobra.Command, kind resource, name string) error {
+	if yes, _ := cmd.Flags().GetBool("yes"); yes {
+		c.hint(func() string { return copiesHint(c, kind, name) })
+	}
 	write := func(c *Context, m *manage.Manager) (outcome, error) { return deleteOne(c, cmd, m, kind, name) }
 	if !c.AgentList {
 		return runSingle(c, write)

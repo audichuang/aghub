@@ -33,7 +33,7 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
 - `internal/skills` discovery, link shapes and the health report
 - `internal/update` which installed skills differ from their source (`check`, `source list`,
   `source diff`); one source is fetched at a time to stay in the memory budget
-- `internal/settings` which agents are managed (`agents.json`)
+- `internal/settings` which agents are managed, and whether the CLI gives hints (`agents.json`)
 - `internal/audit` static checks of a skill folder for known warning signs (Go only, see below)
 - `internal/inference` the provider inventory, a SQLite database shared with the Rust build (its
   migrations are byte copies of `crates/inference/migrations`)
@@ -96,6 +96,16 @@ remembered, up to 100,000 distinct ones, past which old findings show up as new.
 Change a rule only after measuring it on real skills (mattpocock/skills, anthropics/skills,
 vercel-labs/agent-skills, mvanhorn/last30days-skill): a block on an honest skill teaches people to
 ignore it. Test fixtures put risky strings together at run time, for Windows antivirus.
+
+## Hints
+
+Not in the Rust build. After a command, at most one line on stderr names the next useful command
+(`internal/cli/hints.go`): updates found, a broken link, a blocked network, copies left after a delete,
+a skill only one agent has. Only at a terminal, never with `--json` or while `CI` is set; stdout, files
+and exit codes stay as they are. There is no `--quiet` flag. Switch them off with `AGHUB_NO_HINTS=1` in
+the environment, or for good with `"hints": false` in `<app data>/agents.json`. This build keeps that key
+when it changes the agents; the Rust build drops it. Every new hint goes into `hintLines`, where a test runs its
+command lines through the parser.
 
 ## Networks that block git (#120)
 

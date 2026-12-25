@@ -101,6 +101,9 @@ func doctor(c *Context, verifyLinks, failOnIssues bool) error {
 		return err
 	}
 	doctorNotes(c, rows)
+	if !verifyLinks { // its notes name the command
+		c.hint(func() string { return linksHint(c) })
+	}
 	return gate()
 }
 
