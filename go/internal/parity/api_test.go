@@ -222,6 +222,9 @@ func ask(t *testing.T, s *sandbox, base string, c apiCall) apiAnswer {
 			continue
 		}
 		value := strings.Join(values, " | ")
+		if name == "Content-Length" && value == strconv.Itoa(len(text)) {
+			value = strconv.Itoa(len(s.forPeople(string(text))))
+		}
 		if strings.HasPrefix(name, "Access-Control-Allow-") {
 			// Rust joins hash sets.
 			list := strings.Split(value, ", ")
@@ -230,7 +233,7 @@ func ask(t *testing.T, s *sandbox, base string, c apiCall) apiAnswer {
 		}
 		// The length of a body with sandbox paths differs only by them.
 		// Nor one with a parse error, whose excerpt the Go build leaves out.
-		if name == "Content-Length" && (strings.Contains(s.normalize(string(text)), "<ROOT>") ||
+		if name == "Content-Length" && (strings.Contains(s.printed(string(text)), "<ROOT>") ||
 			strings.Contains(string(text), "parse error") || strings.Contains(string(text), "invalid ") ||
 			strings.Contains(string(text), "unknown transport")) {
 			continue

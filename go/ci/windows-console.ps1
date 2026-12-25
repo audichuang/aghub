@@ -13,6 +13,9 @@ New-Item -ItemType Directory -Force "$work\o", "$work\g", "$work\project\.git" |
 Copy-Item (Resolve-Path $env:AGHUB_ORACLE).Path "$work\o\aghub-cli.exe"
 go build -C (Split-Path $PSScriptRoot) -trimpath -o "$work\g\aghub-cli.exe" ./cmd/aghub-cli
 if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
+# Holds the one rewriting of what the oracle prints (internal/parity/people_test.go).
+go test -C (Split-Path $PSScriptRoot) -c -o "$work\parity.exe" ./internal/parity
+if ($LASTEXITCODE -ne 0) { throw 'go test -c failed' }
 foreach ($skill in @($env:USERPROFILE, '中文技能'), @("$work\project", '專案技能')) {
     $root, $name = $skill
     New-Item -ItemType Directory -Force "$root\.aghub\$name", "$root\.claude\skills" | Out-Null
@@ -54,6 +57,12 @@ function Show([string]$build) {
     $process = Start-Process pwsh.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$work\shot.ps1`"" -PassThru
     $null = $process.Handle
     if (-not $process.WaitForExit(60000)) { $process.Kill($true); throw "hung: $env:CLI_ARGS" }
+    if ($build -eq 'o') {
+        $env:AGHUB_PARITY_FOR_PEOPLE = $env:CLI_OUT
+        & "$work\parity.exe" $env:USERPROFILE "$work\project"
+        if ($LASTEXITCODE -ne 0) { throw 'rewriting the oracle output failed' }
+        Remove-Item env:AGHUB_PARITY_FOR_PEOPLE
+    }
     "exit $($process.ExitCode)`n" + [IO.File]::ReadAllText($env:CLI_OUT).Replace("$PID\$build\", "$PID\x\")
 }
 

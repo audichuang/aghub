@@ -603,7 +603,7 @@ func (r Remover) commit(request RemovalRequest) (RemovalResponse, error) {
 			}
 			if len(result.failed) > 0 {
 				failure := model.InvalidConfig("failed to remove skill '" + name + "' for agent '" + string(agent) + "': " +
-					strconv.Itoa(len(result.failed)) + " path(s) could not be deleted: " + strings.Join(result.failed, ", "))
+					strconv.Itoa(len(result.failed)) + " path(s) could not be deleted: " + paths.Native(strings.Join(result.failed, ", ")))
 				row.verdict.kind, row.outcome = verdictPartial, removalPartial
 				row.Err = failure
 				// The row words the failure without the error's own prefix.

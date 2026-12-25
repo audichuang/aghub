@@ -276,7 +276,7 @@ func (p *skillPlan) sharedRefusal(agent model.AgentType, stillReadFrom []string)
 		message += "; this reconcile also adds the skill to another agent, so the shared master stays"
 	}
 	if len(stillReadFrom) > 0 {
-		message += "; it is still served to this agent from '" + strings.Join(stillReadFrom, "', '") + "'"
+		message += "; it is still served to this agent from '" + paths.Native(strings.Join(stillReadFrom, "', '")) + "'"
 	}
 	if len(p.unreadable) > 0 {
 		message += "; cannot verify agent '" + strings.Join(p.unreadable, "', '") +

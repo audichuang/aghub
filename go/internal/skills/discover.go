@@ -57,7 +57,7 @@ type walker struct {
 
 func (w *walker) fail(path, message string) {
 	if w.failure == nil {
-		w.failure = errors.New(path + ": " + message)
+		w.failure = errors.New(paths.Native(path) + ": " + message)
 	}
 }
 
