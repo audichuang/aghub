@@ -7,7 +7,7 @@ name: Go desktop on Windows
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "go-app-win"]
         paths:
             ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
     pull_request:
