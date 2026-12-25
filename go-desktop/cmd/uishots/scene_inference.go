@@ -154,6 +154,9 @@ func init() {
 
 	plain("edit", press("editInferenceProvider"))
 	plain("edit-models", row("OpenRouter"), press("editInferenceProvider"), bottom)
+	// Every model starts ticked.
+	plain("edit-models-delete", row("OpenRouter"), press("editInferenceProvider"), bottom,
+		click(tr.T("deleteSelectedProviderModels", "count", 5), ui.RoleButton))
 	prompt := []step{press("editInferenceProvider"), bottom, press("save")}
 	plain("sync-prompt", prompt...)
 	sync_ := append(append([]step{}, prompt...), press("saveAndSyncAgentProviders"))
