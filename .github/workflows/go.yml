@@ -144,6 +144,16 @@ jobs:
             - name: Audit tests
               working-directory: go
               run: go test -count=1 -v ./internal/audit/ ./internal/cli/ -run "TestAudit|TestCampaign|TestRules|TestUTF16|TestLongLine|TestExcerpt|TestLinks|TestScan|TestCompare"
+            - name: Fetch the Rust oracle
+              shell: bash
+              run: bash go/ci/fetch-oracle.sh "$RUNNER_TEMP/oracle"
+            # The x64 oracle only; arm64 runs it emulated.
+            - name: Help and usage parity, on a profile no other test has touched
+              working-directory: go
+              env:
+                  AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli.exe
+                  AGHUB_PARITY_REAL_HOME: "1"
+              run: go test -count=1 ./internal/parity -run "TestHelp|TestCases|TestUpdateUsageErrors"
 
     windows-shell:
         name: Windows shells
