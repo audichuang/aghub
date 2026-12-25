@@ -78,7 +78,9 @@ func Main(m *testing.M, setup ...func(home string)) {
 	}
 	code := m.Run()
 	if !inherited {
-		os.RemoveAll(home)
+		if err := os.RemoveAll(home); err != nil {
+			fmt.Fprintln(os.Stderr, "testhome: left behind:", err)
+		}
 	}
 	os.Exit(check(code))
 }
