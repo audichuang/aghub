@@ -17,6 +17,15 @@ import (
 
 const isDarwin = runtime.GOOS == "darwin"
 
+// appMod is the key of the app's shortcuts. The React app takes Cmd only,
+// which no keyboard but a Mac's sends.
+func appMod() ui.Modifiers {
+	if isDarwin {
+		return ui.Super
+	}
+	return ui.Ctrl
+}
+
 type screen int
 
 const (
@@ -38,12 +47,7 @@ func (m *Model) View() {
 	// The skills page holds its own client, which follows the connection.
 	connections.Mount(m.env, func(client *api.Client) { m.api, m.offline = client, nil })
 
-	// The React app takes Cmd+, only, which no keyboard but a Mac's sends.
-	mod := ui.Ctrl
-	if isDarwin {
-		mod = ui.Super
-	}
-	ui.Shortcut(mod, ui.KeyComma, func() { m.env.Go("/settings") })
+	ui.Shortcut(appMod(), ui.KeyComma, func() { m.env.Go("/settings") })
 
 	// Whatever the queries hold is copied before the view reads it.
 	ui.Watch(m.env.Version, func(int, int) {

@@ -77,6 +77,11 @@ type Model struct {
 	lastCheck *logic.LastSkillCheck
 	// lastCheckFile is what the scheduled CLI check writes; "" reads none.
 	lastCheckFile string
+	hints         logic.Hints
+	// wantUpdates shows the row of updates though it was dismissed, and
+	// onceShown waits for the page; both come from the overview.
+	wantUpdates bool
+	onceShown   func()
 }
 
 // New returns the state of a window reading from client, in the language of t.

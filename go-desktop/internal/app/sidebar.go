@@ -48,33 +48,36 @@ func (m *Model) sidebar() {
 			}
 			return key
 		}
-		kit.DynamicOn(entries, func(key string) {
-			path, ids, _ := strings.Cut(key, "\n")
-			ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Stretch), s.MarginTop(kit.Space2)).Children(func() {
-				for _, id := range strings.Split(ids, "\n") {
-					i := slices.IndexFunc(logic.SidebarEntries, func(x logic.SidebarEntry) bool { return x.ID == id })
-					if i < 0 {
-						continue
+		// Large text or many projects scroll here, so that the last two stay.
+		ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Scroll)).Children(func() {
+			kit.DynamicOn(entries, func(key string) {
+				path, ids, _ := strings.Cut(key, "\n")
+				ui.Column().Style(s.Gap(kit.Space0_5), s.Align(s.Stretch), s.MarginTop(kit.Space2)).Children(func() {
+					for _, id := range strings.Split(ids, "\n") {
+						i := slices.IndexFunc(logic.SidebarEntries, func(x logic.SidebarEntry) bool { return x.ID == id })
+						if i < 0 {
+							continue
+						}
+						item := logic.SidebarEntries[i]
+						el := m.navItem(m.t.T(item.LabelKey), sidebarIcons[id], func() { e.Go(item.Href) }, logic.IsSidebarHrefActive(path, item.Href))
+						if item.Tour != "" {
+							page.TourAnchor(e, item.Tour, el)
+						}
 					}
-					item := logic.SidebarEntries[i]
-					el := m.navItem(m.t.T(item.LabelKey), sidebarIcons[id], item.Href, logic.IsSidebarHrefActive(path, item.Href))
-					if item.Tour != "" {
-						page.TourAnchor(e, item.Tour, el)
-					}
-				}
+				})
 			})
-		})
 
-		m.projectList(open, adding)
-		ui.Spacer()
+			m.projectList(open, adding)
+		})
+		m.overview(func() { adding.Set(true) })
 		settings := func() bool { return logic.IsSidebarHrefActive(e.Router.Path(), "/settings") }
 		kit.DynamicOn(settings, func(active bool) {
-			page.TourAnchor(e, "nav-settings", m.navItem(m.t.T("settings"), "Cog6Tooth", "/settings", active))
+			page.TourAnchor(e, "nav-settings", m.navItem(m.t.T("settings"), "Cog6Tooth", func() { e.Go("/settings") }, active))
 		})
 	})
 }
 
-func (m *Model) navItem(label, icon, href string, active bool) ui.Element {
+func (m *Model) navItem(label, icon string, press func(), active bool) ui.Element {
 	color, weight, bg := kit.Muted, s.Regular, s.Transparent
 	if active {
 		color, weight, bg = kit.Foreground, s.Medium, kit.Surface
@@ -87,7 +90,7 @@ func (m *Model) navItem(label, icon, href string, active bool) ui.Element {
 	if !active {
 		el.Style(s.Hover(s.Background(kit.Default)))
 	}
-	el.Label(label).Selected(active).OnClick(func() { m.env.Go(href) }).Children(func() {
+	el.Label(label).Selected(active).OnClick(press).Children(func() {
 		kit.Icon(icon, 16, color)
 		kit.Line(label, kit.TextSm, kit.LineSm, color).Style(s.FontWeight(weight))
 	})
@@ -139,7 +142,7 @@ func (m *Model) projectList(open, adding *ui.Signal[bool]) {
 func (m *Model) projectItem(p logic.Project, active bool) {
 	row := ui.Column().Style(s.Align(s.Stretch)).Group()
 	row.Children(func() {
-		m.navItem(p.Name, "Folder", "/projects/"+p.ID, active)
+		m.navItem(p.Name, "Folder", func() { m.env.Go("/projects/" + p.ID) }, active)
 		ui.Box().Style(s.Position(s.Absolute), s.Right(6), s.Top(0)).Children(func() {
 			dots := ui.ButtonBase().Style(
 				s.Width(32), s.Height(32), s.Radius(16), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),

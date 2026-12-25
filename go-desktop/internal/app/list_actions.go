@@ -280,21 +280,26 @@ func (m *Model) updateAll() {
 // scheduled check found, the layout and the skills no agent reads.
 func (m *Model) statusRows() {
 	type fact struct {
-		icon          string
+		// id is what dismissing it is kept under; "" cannot be dismissed.
+		id, icon      string
 		color         s.Color
 		text, button  string
 		press         func()
 		busy, pressed bool
+		// other is a second button, which puts both below the text.
+		other      string
+		pressOther func()
 	}
 	var facts []fact
 	// The scheduled check's row stands in only while the app's own count is
 	// not already saying it.
-	if n := logic.BatchedSkillCount(m.pendingBatches().Batches); n > 0 {
-		facts = append(facts, fact{icon: "ArrowPath", color: kit.Warning, text: m.t.T("updateAllSkills", "count", n), button: m.t.T("sourceUpdateAll"), press: m.updateAll, busy: m.applyingAll})
+	if !m.hints.Shows("updates") && !m.wantUpdates {
+	} else if n := logic.BatchedSkillCount(m.pendingBatches().Batches); n > 0 {
+		facts = append(facts, fact{id: "updates", icon: "ArrowPath", color: kit.Warning, text: m.t.T("updateAllSkills", "count", n), button: m.t.T("sourceUpdateAll"), press: m.updateAll, busy: m.applyingAll})
 	} else if n := logic.BackgroundUpdateNews(m.lastCheck, m.checkedAt); n > 0 {
-		facts = append(facts, fact{icon: "ArrowPath", color: kit.Accent, text: m.t.T("backgroundCheckFoundUpdates", "count", n), button: m.t.T("refreshSkills"), press: m.refreshSkills, pressed: m.refreshing || m.checking || m.loadingSkills})
+		facts = append(facts, fact{id: "updates", icon: "ArrowPath", color: kit.Accent, text: m.t.T("backgroundCheckFoundUpdates", "count", n), button: m.t.T("refreshSkills"), press: m.refreshSkills, pressed: m.refreshing || m.checking || m.loadingSkills})
 	}
-	if n := len(m.repairs); n > 0 {
+	if n := len(m.repairs); n > 0 && m.hints.Shows("repair") {
 		hint := "skillLayoutMissingLinksRowHint"
 		switch {
 		case !slices.ContainsFunc(m.repairs, func(r api.RepairReportDto) bool { return !logic.IsBlocked(r) }):
@@ -303,12 +308,43 @@ func (m *Model) statusRows() {
 			hint = "skillLayoutOutdatedRowHint"
 		}
 		text := m.t.T(hint, "count", n) //keys: skillLayoutMissingLinksRowHint skillLayoutNeedsReviewHint skillLayoutOutdatedRowHint
-		facts = append(facts, fact{icon: "ExclamationTriangle", color: kit.Warning, text: text, button: m.t.T("skillLayoutPreviewMigration"),
+		facts = append(facts, fact{id: "repair", icon: "ExclamationTriangle", color: kit.Warning, text: text, button: m.t.T("skillLayoutPreviewMigration"),
 			press: func() { m.dialogs.Migrate(m.scope.scope, m.scope.path) }})
 	}
 	if m.withheld > 0 {
 		facts = append(facts, fact{icon: "ExclamationTriangle", color: kit.Warning, text: m.t.T("withheldSkillsRow", "count", m.withheld), button: m.t.T("withheldSkillsReview"),
 			press: func() { m.dialogs.Withheld(m.scope.scope, m.scope.path) }})
+	}
+	// What is wrong goes before what could be better, and one of those is
+	// enough. Without any skill the empty page offers the same itself.
+	if len(facts) == 0 && m.haveLock && len(m.skills) > 0 && !m.loadingSkills {
+		var holders [][]string
+		for _, g := range m.groups {
+			var ids []string
+			for _, item := range g.Items {
+				if id := deref(item.Agent); id != "" && !slices.Contains(ids, id) {
+					ids = append(ids, id)
+				}
+			}
+			holders = append(holders, ids)
+		}
+		usable := 0
+		for _, a := range m.agents.List {
+			if a.IsUsable {
+				usable++
+			}
+		}
+		agent, n := logic.OnlyAgent(holders)
+		switch {
+		case len(m.lock) == 0 && m.hints.Shows("source"):
+			facts = append(facts, fact{id: "source", icon: "Info", color: kit.Accent, text: m.t.T("hintNoSource"),
+				button: m.t.T("menu.discoverSkills"), press: func() { m.env.Go("/skills-sh") },
+				other: m.t.T("importFromGitRepository"), pressOther: func() { m.openPanel("import-github") }})
+		// The coverage page opens on the global skills.
+		case agent != "" && usable > 1 && m.scope.scope == "global" && m.hints.Shows("coverage"):
+			facts = append(facts, fact{id: "coverage", icon: "Info", color: kit.Accent, text: m.t.T("hintOneAgent", "count", n, "agent", m.agents.Name(agent)),
+				button: m.t.T("hintOneAgentOpen"), press: func() { m.env.Go("/coverage") }})
+		}
 	}
 	if len(facts) == 0 {
 		return
@@ -328,11 +364,43 @@ func (m *Model) statusRows() {
 				} else {
 					kit.Icon(f.icon, 16, f.color)
 				}
-				kit.Line(f.text, kit.TextXS, kit.LineXS, kit.Foreground).Style(s.Grow(1), s.Basis(s.Px(0)))
-				kit.Button(kit.Ghost, kit.ButtonSm, "", f.button, f.press).Disabled(f.busy || f.pressed)
+				button := func() {
+					kit.Button(kit.Ghost, kit.ButtonSm, "", f.button, f.press).Disabled(f.busy || f.pressed)
+				}
+				ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(0), s.Gap(kit.Space1)).Children(func() {
+					kit.Text(f.text, kit.TextXS, kit.LineXS, kit.Foreground)
+					if f.other != "" {
+						ui.Row().Style(s.Wrap(true), s.Gap(kit.Space1)).Children(func() {
+							button()
+							kit.Button(kit.Ghost, kit.ButtonSm, "", f.other, f.pressOther)
+						})
+					}
+				})
+				if f.other == "" {
+					button()
+				}
+				if f.id != "" && !f.busy {
+					kit.IconButton("XMark", 12, 20, kit.Muted, m.t.T("hintDismiss"), func() { m.dismissHint(f.id) })
+				}
 			})
 		}
 	})
+}
+
+// dismissHint hides the hint for good; the switch in the settings brings it
+// back.
+func (m *Model) dismissHint(id string) {
+	next := m.hints
+	next.Dismissed = append(slices.Clone(next.Dismissed), id)
+	if err := m.env.Store.Set(logic.HintsKey, next); err != nil {
+		m.env.Toast(kit.ToastOptions{Status: kit.StatusDanger, Title: err.Error()})
+		return
+	}
+	m.hints = next
+	if id == "updates" {
+		m.wantUpdates = false
+	}
+	m.changed()
 }
 
 // tagRow filters the list by tag; nothing shows until a tag exists.

@@ -47,7 +47,7 @@ func (m *Model) skillsPage(r *ui.Route) {
 	ui.Watch(func() string { return r.Query("source") }, func(name, _ string) { m.source.Set(name) })
 	m.tagFilter = ui.NewSignalFunc[[]string](nil, slices.Equal[[]string])
 	m.list = m.skillListView()
-	ui.OnCleanup(func() { m.q, m.list = nil, nil })
+	ui.OnCleanup(func() { m.q, m.list, m.wantUpdates = nil, nil, false })
 
 	scope := func() scopeKey { return scopeOf(r.Query("scope"), m.env.Projects()) }
 	kit.DynamicOn(scope, func(k scopeKey) {
@@ -74,6 +74,10 @@ func (m *Model) skillsPage(r *ui.Route) {
 		m.dialogs.View()
 		m.unreachedOpen = ui.NewSignal(false)
 		m.env.UnreachedDialog(m.unreachedOpen, func() (string, string) { return k.scope, k.path })
+		if do := m.onceShown; do != nil {
+			m.onceShown = nil
+			m.env.Post(do)
+		}
 	})
 }
 
@@ -106,6 +110,9 @@ func (m *Model) bind(k scopeKey) {
 	q.withheld = page.Use(e, withheld)
 	q.repairs = page.Use(e, query.RepairPreview(a, k.scope, k.path))
 	m.readLastCheck()
+	// A file that cannot be read hides no hint; writing to it says why.
+	m.hints = logic.Hints{}
+	_, _ = m.env.Store.Get(logic.HintsKey, &m.hints)
 	ui.Untrack(func() bool { m.sync(); return true })
 }
 

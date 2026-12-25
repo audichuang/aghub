@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/onboarding"
 )
@@ -35,6 +36,7 @@ func (v *view) application() {
 				replay(t.T("replayProjectTour"), onboarding.StartProjectTour)
 			})
 		})
+		v.hints()
 	})
 	v.network()
 	card().Children(func() {
@@ -58,6 +60,26 @@ func (v *view) application() {
 					kit.Line(member.name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.MarginTop(kit.Space2))
 					kit.Line(t.T(member.role), kit.TextXS, kit.LineXS, kit.Muted) //keys: headDev developer designer
 				})
+			}
+		})
+	})
+}
+
+// hints turns the hints above the skill list off, and on again with those
+// dismissed one by one.
+func (v *view) hints() {
+	t := v.e.T
+	var now logic.Hints
+	_, _ = v.e.Store.Get(logic.HintsKey, &now)
+	setting(t.T("hintsHeading"), t.T("hintsDescription"), func() {
+		on := ui.NewSignal(!now.Off)
+		toggle := kit.Switch(on, "").Label(t.T("hintsHeading"))
+		toggle.Style(s.AlignSelf(s.Center))
+		toggle.OnChange(func() {
+			wanted := on.Peek()
+			if err := v.e.Store.Set(logic.HintsKey, logic.Hints{Off: !wanted}); err != nil {
+				on.Set(!wanted)
+				v.failure(err.Error())
 			}
 		})
 	})
