@@ -36,7 +36,7 @@ func Load(d *agents.Descriptor, root string, scope model.ResourceScope) ([]model
 }
 
 func atPath(path string, err error) error {
-	return &model.Error{Code: model.CodeIO, Message: "IO error: " + path + ": " + model.IOMessage(err)}
+	return &model.Error{Code: model.CodeIO, Message: "IO error: " + paths.Native(path) + ": " + model.IOMessage(err)}
 }
 
 func loadMarkdown(dir string, f agents.SubAgentFormat) ([]model.SubAgent, error) {

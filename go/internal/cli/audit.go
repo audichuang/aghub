@@ -153,7 +153,7 @@ func runAudit(c *Context, args []string, path string) error {
 	for _, t := range targets {
 		report, err := audit.Scan(t.dir)
 		if err != nil {
-			return &model.ContextError{Context: "cannot read " + t.dir, Cause: errors.New(model.IOMessage(err))}
+			return &model.ContextError{Context: "cannot read " + paths.Native(t.dir), Cause: errors.New(model.IOMessage(err))}
 		}
 		if report.Count(audit.Block) > 0 {
 			blocked++
@@ -199,7 +199,7 @@ func printAudit(w io.Writer, results []auditResult, detailed bool) error {
 		if where != "" {
 			where = " (" + where + ")"
 		}
-		fmt.Fprintf(&b, "%s%s  %s\n", audit.Printable(r.Name), where, audit.Printable(r.Path))
+		fmt.Fprintf(&b, "%s%s  %s\n", audit.Printable(r.Name), where, audit.Printable(paths.Native(r.Path)))
 		shown := map[[2]string]int{}
 		for _, f := range r.Findings {
 			if !detailed && f.Severity == audit.Info {

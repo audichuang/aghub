@@ -46,7 +46,7 @@ func DiscoverRepoSkills(root string, requested []string, installAll bool) ([]Rep
 			if scan.Denied {
 				variant = "PermissionDenied"
 			}
-			return nil, errors.New("Failed to scan repository for skills: " + variant + "(" + jsonc.Quote(scan.Path) + ")")
+			return nil, errors.New("Failed to scan repository for skills: " + variant + "(" + jsonc.Quote(paths.Native(scan.Path)) + ")")
 		}
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func DiscoverRepoSkills(root string, requested []string, installAll bool) ([]Rep
 		}
 		rel, ok := paths.StripPrefix(path, root)
 		if !ok {
-			return nil, errors.New("Failed to determine repo-relative skill path '" + path + "' from '" + root + "'")
+			return nil, errors.New("Failed to determine repo-relative skill path '" + paths.Native(path) + "' from '" + paths.Native(root) + "'")
 		}
 		dir := strings.ReplaceAll(lossy(strings.Join(paths.Components(rel), "/")), `\`, "/")
 		found = append(found, RepoSkill{parsed.Name, path, dir})

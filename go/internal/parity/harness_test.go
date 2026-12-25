@@ -71,6 +71,7 @@ type sandbox struct {
 	Project string            // empty directory; add a marker to make it one
 	Dir     string            // cwd of the run
 	Vars    map[string]string // the complete child environment
+	oracle  bool              // the last run was the oracle's
 	Program string            // argv[0] of both binaries, "" = the oracle's path
 	wipe    func()            // empties the real profile (Windows only)
 }
@@ -302,6 +303,7 @@ func (s *sandbox) command(bin string, args ...string) *exec.Cmd {
 
 func (s *sandbox) exec(bin string, args ...string) result {
 	s.t.Helper()
+	s.oracle = bin == oracleBin
 	cmd := s.command(bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -334,7 +336,7 @@ func (s *sandbox) normalize(out string) string {
 		}
 	}
 	if rel, ok := strings.CutPrefix(s.Root, s.Home+string(os.PathSeparator)); ok {
-		replace("~/"+rel, "~<ROOT>")
+		replace("~"+string(os.PathSeparator)+rel, "~<ROOT>")
 	}
 	return out
 }
@@ -363,7 +365,7 @@ func check(t *testing.T, c parityCase) {
 		}
 		r := s.exec(bin, c.args...)
 		s.wipe() // the next run shares the profile
-		r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+		r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 		return r
 	}
 	want := one("o", oracleBin)

@@ -2,7 +2,6 @@ package skills
 
 import (
 	"errors"
-	"os"
 	"slices"
 	"strings"
 
@@ -22,6 +21,7 @@ type Installed struct {
 	AlreadyInstalled bool
 	Materialized
 	WroteLock bool
+	listed    bool // Skill is as discovery lists it, not a Master just looked at
 }
 
 // InstallLocal installs the skill at from (a folder or a SKILL.md) for targets
@@ -78,7 +78,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 			return none, err
 		}
 	}
-	expanded := expandTilde(from)
+	expanded := paths.Expand(from)
 	parsed, err := skill.Parse(expanded)
 	if err != nil {
 		return none, model.InvalidConfig("Failed to parse skill: " + err.Error())
@@ -169,7 +169,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 	installed, ok := masterOnDisk(master, name)
 	if !ok {
 		undo(done.CreatedMaster)
-		return none, model.InvalidConfig("the master at '" + master + "' does not parse")
+		return none, model.InvalidConfig("the master at '" + paths.Native(master) + "' does not parse")
 	}
 
 	covered := slices.ContainsFunc(done.Results, func(r AgentResult) bool { return r.Error == "" })
@@ -223,19 +223,6 @@ func lockCause(err error) error {
 	return err
 }
 
-// expandTilde replaces a leading "~" name with the home.
-func expandTilde(path string) string {
-	if path != "~" && !(len(path) > 1 && path[0] == '~' && os.IsPathSeparator(path[1])) {
-		return path
-	}
-	home := paths.Home()
-	if home == "" {
-		return path
-	}
-	rest, _ := paths.StripPrefix(path, "~")
-	return paths.Join(home, rest)
-}
-
 // skillSourceRoot is the folder to copy for a skill given as folder or marker.
 func skillSourceRoot(path string) string {
 	parent, leaf := paths.Parent(path), paths.FileName(path)
@@ -268,7 +255,7 @@ func rewriteMasterName(master, name string) error {
 	}
 	front, body, err := skill.ParseFrontmatter(string(text))
 	if err != nil {
-		return errors.New("cannot rename '" + md + "': unreadable frontmatter (" + err.Error() + ")")
+		return errors.New("cannot rename '" + paths.Native(md) + "': unreadable frontmatter (" + err.Error() + ")")
 	}
 	front.Values["name"] = serdeyaml.String(name)
 	yaml, err := marshalSorted(front.Values)

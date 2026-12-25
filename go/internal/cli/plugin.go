@@ -10,6 +10,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/plugins"
 )
 
@@ -378,7 +379,7 @@ func listMarketplaces(c *Context, _ []string) error {
 	fmt.Fprintf(c.Stdout, "%-35s %-55s Install location\n", "Name", "Source")
 	for _, m := range entries {
 		fmt.Fprintf(c.Stdout, "%-35s %-55s %s\n", plugins.Truncate(m.Name, 35),
-			plugins.Truncate(m.Source.String(), 55), m.InstallLocation)
+			plugins.Truncate(m.Source.String(), 55), paths.Native(m.InstallLocation))
 	}
 	return nil
 }

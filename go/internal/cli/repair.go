@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/plugins"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skills"
@@ -106,20 +107,20 @@ func renderRepair(w io.Writer, reports []skills.RepairReport, dryRun bool) {
 	for _, r := range reports {
 		tail := ""
 		if r.Outcome.Kind == skills.Migrated {
-			tail = "  -> " + r.Master
+			tail = "  -> " + paths.Native(r.Master)
 		}
 		fmt.Fprintf(w, "%s%s%s\n", repairLabels[r.Outcome.Kind], r.Name, tail)
 		if r.Outcome.Kind == skills.Refused || r.Outcome.Kind == skills.Failed {
 			fmt.Fprintf(w, "            why: %s\n            fix: %s\n", r.Outcome.Reason, r.Outcome.Fix)
 		}
 		for _, p := range r.Referrers {
-			fmt.Fprintf(w, "            link: %s\n", p)
+			fmt.Fprintf(w, "            link: %s\n", paths.Native(p))
 		}
 		for _, p := range r.Unlinked {
-			fmt.Fprintf(w, "            unlinked: %s\n", p)
+			fmt.Fprintf(w, "            unlinked: %s\n", paths.Native(p))
 		}
 		if r.Quarantined != nil {
-			fmt.Fprintf(w, "            kept:  %s\n", *r.Quarantined)
+			fmt.Fprintf(w, "            kept:  %s\n", paths.Native(*r.Quarantined))
 		}
 		// A refusal changed nothing, so it has nothing "still shared".
 		if len(r.Fused) > 0 && r.Outcome.Kind != skills.Refused {

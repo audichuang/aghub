@@ -535,7 +535,7 @@ func TestInferenceDeletePreviewUnknownID(t *testing.T) {
 						fixture(s)
 					}
 					r := s.exec(bin, line(args)...)
-					r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+					r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 					if _, err := os.Stat(dbPath(s)); bin == goBin && fixture == nil && err == nil {
 						t.Error("the preview created the database")
 					}

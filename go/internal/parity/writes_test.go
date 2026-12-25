@@ -115,7 +115,7 @@ func runScenario(t *testing.T, sc scenario) {
 				command, s.Dir = rest, s.Project
 			}
 			r := s.exec(bin, words(command)...)
-			r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+			r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 			r.stdout, r.stderr = tempName.ReplaceAllString(r.stdout, ".tmpXXXXXX"), tempName.ReplaceAllString(r.stderr, ".tmpXXXXXX")
 			after := s.writeTree()
 			out = append(out, step{r, trees{before, after}})

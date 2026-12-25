@@ -152,7 +152,7 @@ func convert(parsed skill.Skill, path string) model.Skill {
 		Author:      parsed.Author,
 		Version:     parsed.Version,
 		Tools:       []string{},
-		SourcePath:  tilde(paths.Join(path, "SKILL.md")),
+		SourcePath:  located(path),
 	}
 	if parsed.Content != "" {
 		out.Content = &parsed.Content
@@ -164,26 +164,20 @@ func convert(parsed skill.Skill, path string) model.Skill {
 	}
 	if isLink(path) {
 		if resolved, err := paths.Canonicalize(path); err == nil {
-			out.CanonicalPath = tilde(paths.Join(resolved, "SKILL.md"))
+			out.CanonicalPath = located(resolved)
 		}
 	}
 	return out
 }
 
-// tilde writes a path under the home as "~/…", comparing whole components as
-// Rust's Path::strip_prefix does and keeping the rest as written. nil without a
-// home.
-func tilde(path string) *string {
-	home := paths.Home()
-	if home == "" {
+// located is the marker of the skill in dir. nil without a home, as Rust, which
+// writes these paths relative to it.
+func located(dir string) *string {
+	if paths.Home() == "" {
 		return nil
 	}
-	out := path
-	if rest, ok := paths.StripPrefix(path, home); ok {
-		out = "~/" + rest
-	}
-	out = strings.ToValidUTF8(out, "\uFFFD")
-	return &out
+	path := strings.ToValidUTF8(paths.Join(dir, "SKILL.md"), "\uFFFD")
+	return &path
 }
 
 // Root is the folder a discovered skill lives in, its link followed: the inverse
@@ -196,9 +190,5 @@ func Root(s model.Skill) string {
 	if marker == nil {
 		return ""
 	}
-	path := *marker
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		path = paths.Join(paths.Home(), rest)
-	}
-	return strings.TrimSuffix(path, string(os.PathSeparator)+"SKILL.md")
+	return strings.TrimSuffix(*marker, string(os.PathSeparator)+"SKILL.md")
 }

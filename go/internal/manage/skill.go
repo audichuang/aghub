@@ -94,7 +94,7 @@ func skillSourceFolder(s model.Skill) (string, error) {
 		return "", model.InvalidConfig("Skill '" + s.Name + "' has no source path to copy from")
 	}
 	if !paths.Exists(root) {
-		return "", model.InvalidConfig("Skill source path '" + root + "' does not exist")
+		return "", model.InvalidConfig("Skill source path '" + paths.Native(root) + "' does not exist")
 	}
 	return root, nil
 }
@@ -148,7 +148,7 @@ func TransferSkill(env SkillEnv, source Locator, destinations []Target) (BatchVi
 		return none, err
 	}
 	log := env.Log
-	log.Debugf("transferring skill '%s' from '%s' to %d destination(s)", s.Name, root, len(destinations))
+	log.Debugf("transferring skill '%s' from '%s' to %d destination(s)", s.Name, paths.Native(root), len(destinations))
 	results, failures := batch.Run(CopyPlans(destinations),
 		func(p Plan) error { return ensureSkillSlot(p.Target) },
 		func(p Plan) (bool, error) {
@@ -387,9 +387,6 @@ func (p *skillPlan) unproven(m skills.Mutation, target model.AgentType) string {
 		return cannot("the target's entry records no path")
 	}
 	path := *recorded
-	if rest, ok := strings.CutPrefix(path, "~/"); ok && paths.Home() != "" {
-		path = paths.Join(paths.Home(), rest)
-	}
 	cut := strings.LastIndexAny(path, "/\\")
 	if cut < 0 {
 		return cannot("the target's recorded path has no directory")

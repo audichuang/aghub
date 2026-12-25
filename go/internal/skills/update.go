@@ -65,11 +65,6 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 		return none, model.InvalidConfig("Agent does not support persistent skill updates or source missing")
 	}
 	path := *recorded
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		if home := paths.Home(); home != "" {
-			path = paths.Join(home, rest)
-		}
-	}
 	// Read before the guard: listing plugins may run `claude`.
 	if err := RefuseOwned(roots(), skillSourceRoot(path), current.Name, "update"); err != nil {
 		return none, err
@@ -91,7 +86,7 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 	case err == nil:
 		body = &parsed.Content
 	case !errors.As(err, &failure) || failure.Kind != skill.ErrNotFound:
-		return none, model.InvalidConfig("Failed to parse existing skill '" + path + "': " + err.Error())
+		return none, model.InvalidConfig("Failed to parse existing skill '" + paths.Native(path) + "': " + err.Error())
 	}
 	// Read before a rename moves the file.
 	preserved := preservedFrontmatter(path)

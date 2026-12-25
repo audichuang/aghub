@@ -160,3 +160,35 @@ func MkdirAll(path string) error {
 	}
 	return err
 }
+
+var nativeForm = strings.NewReplacer(`\\?\UNC\`, `\\`, `\\?\`, "", "/", `\`)
+
+// Native spells the paths in text for people: on Windows with `\` only and no
+// \\?\ prefix, elsewhere as they are. Never for what is stored or read back.
+func Native(text string) string {
+	if runtime.GOOS != "windows" {
+		return text
+	}
+	return nativeForm.Replace(text)
+}
+
+// Shown is a location for people: Native, with the home as "~". Expand reads it
+// back.
+func Shown(path string) string {
+	path = Native(path)
+	if home := Home(); home != "" {
+		if rest, ok := StripPrefix(path, Native(home)); ok {
+			return "~" + string(os.PathSeparator) + rest
+		}
+	}
+	return path
+}
+
+// Expand reads a path a user or a client gave: a leading "~" is the home.
+func Expand(path string) string {
+	home := Home()
+	if rest, ok := StripPrefix(path, "~"); ok && home != "" {
+		return Join(home, rest)
+	}
+	return path
+}

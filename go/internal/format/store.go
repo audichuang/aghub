@@ -103,7 +103,7 @@ func Replace(path, content string, keep fs.FileInfo, check func() error, named b
 	}
 	failed := model.IOError(err)
 	if named && errors.As(err, &temp) {
-		failed.Message += " at path " + jsonc.Quote(temp.Name)
+		failed.Message += " at path " + jsonc.Quote(paths.Native(temp.Name))
 	}
 	return failed
 }

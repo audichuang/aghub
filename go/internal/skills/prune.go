@@ -40,7 +40,7 @@ type PruneError struct{ What, Cause string }
 func (e PruneError) Error() string { return e.What + ": " + e.Cause }
 
 func scanError(kind, dir string) error {
-	return PruneError{"disk scan failed, no pruning performed", kind + ": " + dir}
+	return PruneError{"disk scan failed, no pruning performed", kind + ": " + paths.Native(dir)}
 }
 
 // diskNames are the folder names holding a skill anywhere under dirs, leaving

@@ -122,7 +122,7 @@ func scanDir(dir string, record, known map[[sha256.Size]byte]int) (Report, error
 		return Report{}, err
 	}
 	if !info.IsDir() {
-		return Report{}, fmt.Errorf("not a directory: %s", dir)
+		return Report{}, fmt.Errorf("not a directory: %s", paths.Native(dir))
 	}
 	if _, err := paths.ReadDir(root); err != nil {
 		return Report{}, err

@@ -133,7 +133,7 @@ func (m *Manager) PatchSubAgent(name, newName string, description, instruction *
 		}
 		if !samePath(a.SourcePath, current[j].SourcePath) {
 			if err := os.Remove(*a.SourcePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				m.Log.Warnf("failed to delete stale sub-agent file '%s': %s", *a.SourcePath, model.IOMessage(err))
+				m.Log.Warnf("failed to delete stale sub-agent file '%s': %s", paths.Native(*a.SourcePath), model.IOMessage(err))
 				return none, model.IOError(err)
 			}
 		}
@@ -250,7 +250,7 @@ func (m *Manager) entomb(files []string) ([]parked, error) {
 		case err == nil:
 			out = append(out, parked{path, tomb})
 		case !errors.Is(err, fs.ErrNotExist):
-			m.Log.Warnf("failed removal of '%s': %s", path, model.IOMessage(err))
+			m.Log.Warnf("failed removal of '%s': %s", paths.Native(path), model.IOMessage(err))
 			m.restore(out)
 			return nil, model.IOError(err)
 		}

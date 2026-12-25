@@ -179,7 +179,7 @@ func ReadGlobal() *GlobalFile {
 	}
 	l, err := decodeGlobal([]byte(content))
 	if err != nil {
-		Warnf("global skill lock %s is not valid JSON (%v); reading it as empty", path, err)
+		Warnf("global skill lock %s is not valid JSON (%v); reading it as empty", paths.Native(path), err)
 		return NewGlobalFile()
 	}
 	if l.Version < GlobalVersion {

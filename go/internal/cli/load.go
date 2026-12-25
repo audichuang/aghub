@@ -5,6 +5,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/load"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 // Log writes the -v commentary and warnings.
@@ -21,7 +22,7 @@ func loadAgentFor(c *Context, id model.AgentType) (*agents.Descriptor, load.Reso
 	d := agents.Get(id)
 	log.Debugf("Resource scope: %s", load.ScopeName(c.Scope.Kind()))
 	if root != "" {
-		log.Debugf("Project root: %s", root)
+		log.Debugf("Project root: %s", paths.Native(root))
 	}
 	log.Debugf("Config manager created")
 	written := model.ProjectOnly
@@ -29,7 +30,7 @@ func loadAgentFor(c *Context, id model.AgentType) (*agents.Descriptor, load.Reso
 		written = model.GlobalOnly
 	}
 	if path := d.MCPPath(root, written); path != "" {
-		log.Debugf("Config file: %s", path)
+		log.Debugf("Config file: %s", paths.Native(path))
 	}
 	log.Debugf("Loading configuration...")
 	r, err := load.Load(d, root, c.Scope.Kind(), log)

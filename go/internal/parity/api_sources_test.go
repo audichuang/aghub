@@ -115,7 +115,7 @@ func askScan(t *testing.T, s *sandbox, base string, c apiCall, prior string) (ap
 		prior = reply.ID
 	}
 	answer := apiAnswer{res.StatusCode, res.Header.Get("Content-Type"),
-		uuidText.ReplaceAllString(s.normalize(string(body)), "<UUID>")}
+		uuidText.ReplaceAllString(s.printed(string(body)), "<UUID>")}
 	return answer, prior
 }
 

@@ -55,7 +55,7 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 				real = master
 			}
 			if target, err := paths.Canonicalize(slot); isLink(slot) && err == nil && paths.Same(target, real) {
-				return Installed{Skill: current[i], AlreadyInstalled: true}, nil
+				return Installed{Skill: current[i], AlreadyInstalled: true, listed: true}, nil
 			}
 		}
 		return none, model.ResourceExists("skill", wanted.Name)
@@ -67,7 +67,7 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 	}
 	existed := paths.Exists(master)
 	if existed {
-		m.Log.Warnf("canonical '%s' already exists; reusing without overwriting SKILL.md (use `aghub update` to refresh content)", master)
+		m.Log.Warnf("canonical '%s' already exists; reusing without overwriting SKILL.md (use `aghub update` to refresh content)", paths.Native(master))
 	} else {
 		if err := paths.MkdirAll(master); err != nil {
 			return none, ioFailure(err)
@@ -91,7 +91,7 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 		found, ok := masterOnDisk(master, wanted.Name)
 		if !ok {
 			Rollback(wanted.Name, m.Scope, done.CreatedDirs, false)
-			return none, model.InvalidConfig("the existing master at '" + master + "' does not parse, so nothing " +
+			return none, model.InvalidConfig("the existing master at '" + paths.Native(master) + "' does not parse, so nothing " +
 				"can read it and aghub cannot report what is installed. Fix or remove that master, then re-run.")
 		}
 		onDisk = found

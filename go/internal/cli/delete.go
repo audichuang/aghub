@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/audichuang/aghub/go/internal/manage"
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 func (a *app) deleteCmd() *cobra.Command {
@@ -80,7 +81,7 @@ func removalText(r manage.Removal, preview bool, word, name, target string) stri
 	if len(r.Paths) > 0 {
 		text = listed
 		for _, p := range r.Paths {
-			text += "  " + p + "\n"
+			text += "  " + paths.Native(p) + "\n"
 		}
 	}
 	if !r.Executed {

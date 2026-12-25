@@ -268,7 +268,7 @@ func refuseManagedTarget(path, root string) error {
 		resolved := paths.ResolveExisting(managed)
 		// Those filesystems ignore case.
 		if resolved == target || (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && strings.ToLower(resolved) == strings.ToLower(target) {
-			return fmt.Errorf("--write-result must not target a skill lock (%s)%s", managed, readOnly)
+			return fmt.Errorf("--write-result must not target a skill lock (%s)%s", paths.Native(managed), readOnly)
 		}
 	}
 	return nil
@@ -293,7 +293,7 @@ func writeSidecar(path string, scope Scope, started string, online bool, views [
 		}
 	}
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		return fmt.Errorf("--write-result path is a directory, not a file: %s", path)
+		return fmt.Errorf("--write-result path is a directory, not a file: %s", paths.Native(path))
 	}
 	body, err := output.Marshal(sidecar)
 	if err != nil {

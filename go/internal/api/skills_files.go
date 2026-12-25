@@ -40,7 +40,7 @@ func (r *request) readable(rootOf func(string) string, missing string) (string, 
 		return "", nil, err
 	}
 	s = s.forMCP()
-	path = rootOf(skills.ExpandTilde(path))
+	path = rootOf(paths.Expand(path))
 	roots := skills.ReadRoots(s.kind(), s.root)
 	if real, ok := skills.Contained(path, roots); ok {
 		return real, roots, nil

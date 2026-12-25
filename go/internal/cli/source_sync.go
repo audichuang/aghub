@@ -129,7 +129,7 @@ func syncTargets(c *Context, scope model.WriteScope) []model.AgentType {
 	}
 	disabled, _, err := settings.ReadDisabled()
 	if err != nil {
-		c.Log().Warnf("ignoring unreadable agent settings in %q: %v", paths.AppDataDir(), err)
+		c.Log().Warnf("ignoring unreadable agent settings in %q: %v", paths.Native(paths.AppDataDir()), err)
 	}
 	var out []model.AgentType
 	for _, d := range agents.All {

@@ -61,7 +61,7 @@ const (
 // a project (portable) and absolute for the global scope.
 func Link(master, agentDir, name string, relative bool) (LinkOutcome, error) {
 	if !filepath.IsAbs(master) {
-		return 0, fmt.Errorf("junction target must be absolute: %s", master)
+		return 0, fmt.Errorf("junction target must be absolute: %s", paths.Native(master))
 	}
 	slot := paths.Join(agentDir, name)
 	real, err := paths.Canonicalize(master)
@@ -87,7 +87,7 @@ func Link(master, agentDir, name string, relative bool) (LinkOutcome, error) {
 		requested = relativePath(agentDir, master)
 	}
 	if err := createLink(requested, master, slot); err != nil {
-		return 0, fmt.Errorf("could not link %s -> %s: %s", slot, requested, model.IOMessage(err))
+		return 0, fmt.Errorf("could not link %s -> %s: %s", paths.Native(slot), paths.Native(requested), model.IOMessage(err))
 	}
 	return Created, nil
 }
@@ -127,7 +127,7 @@ type installReport struct {
 func installUniversal(source, master string, dirs []string, relative bool) (installReport, error) {
 	report := installReport{failed: map[string]error{}}
 	if !filepath.IsAbs(master) {
-		return report, fmt.Errorf("junction target must be absolute: %s", master)
+		return report, fmt.Errorf("junction target must be absolute: %s", paths.Native(master))
 	}
 	if err := ensureStoreParent(master); err != nil {
 		return report, errors.New(model.IOMessage(err))

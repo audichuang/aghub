@@ -36,7 +36,7 @@ func TestAgentsFileDanglingLink(t *testing.T) {
 				testhome.Restrict(t, ro, 0o500)
 				s.symlink(target, path)
 				r := s.exec(bin, line("agents disable claude")...)
-				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+				r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 				info, err := os.Lstat(path)
 				if err != nil {
 					t.Fatal(err)
@@ -76,7 +76,7 @@ func TestAgentsFileReadOnlyTarget(t *testing.T) {
 				testhome.Restrict(t, file, 0o400)
 				testhome.Restrict(t, filepath.Dir(file), dirMode)
 				r = s.exec(bin, line("agents disable codex")...)
-				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+				r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 				linkInfo, err := os.Lstat(path)
 				if err != nil {
 					t.Fatal(err)
@@ -121,7 +121,7 @@ func TestAgentsFileReadOnlyDataDir(t *testing.T) {
 				s.symlink("../dotfiles/a.json", filepath.Join(dir, "agents.json"))
 				testhome.Restrict(t, dir, 0o555)
 				r := s.exec(bin, line(args)...)
-				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+				r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 				if text, err := os.ReadFile(file); err != nil || string(text) != old {
 					t.Errorf("%s: target is %q, %v", name, text, err)
 				}
@@ -180,7 +180,7 @@ func TestAgentsFileKeepsLinkAndMode(t *testing.T) {
 					s.symlink(file, path)
 				}
 				r := s.exec(bin, line("agents enable codex --json")...)
-				r.stdout, r.stderr = s.normalize(r.stdout), s.normalize(r.stderr)
+				r.stdout, r.stderr = s.printed(r.stdout), s.printed(r.stderr)
 				info, err := os.Lstat(path)
 				if err != nil {
 					t.Fatal(err)

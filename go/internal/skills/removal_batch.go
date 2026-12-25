@@ -139,9 +139,9 @@ func (r Remover) skillFor(loaded []model.Skill, name string, allAgents bool) (mo
 				if s.SourcePath == nil {
 					return "<unknown>"
 				}
-				return *s.SourcePath
+				return paths.Shown(*s.SourcePath)
 			}
-			return model.Skill{}, model.InvalidConfig("skill '" + name + "' has two Masters in " + store + ": '" +
+			return model.Skill{}, model.InvalidConfig("skill '" + name + "' has two Masters in " + paths.Native(store) + ": '" +
 				source(masters[0]) + "' and '" + source(masters[1]) + "'. Remove or rename one of them, then re-run.")
 		}
 	}
