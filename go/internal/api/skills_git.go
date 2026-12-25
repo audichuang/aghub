@@ -65,6 +65,17 @@ func credentialStatus(r *request) (any, error) {
 	}{status, name, host}, nil
 }
 
+// repoFailure also says why the uploaded ZIP would not do, which names no path
+// but its own.
+func (r *request) repoFailure(err error) error {
+	var fetch *update.FetchError
+	if r.archive != "" && errors.As(err, &fetch) && !fetch.TooLarge {
+		return fail(http.StatusBadRequest, "ARCHIVE_UNUSABLE",
+			"Cannot use this ZIP: "+strings.ReplaceAll(fetch.Detail, r.archive, "<file.zip>"))
+	}
+	return repoFailure(err)
+}
+
 // repoFailure is a fetch failure of the routes that answer for one repository.
 // The detail is dropped: it can name an internal path.
 func repoFailure(err error) error {
@@ -170,11 +181,11 @@ func scanSource(r *request) (any, error) {
 	}()
 	pinned, err := repo.Resolve(sr, token)
 	if err != nil {
-		return nil, failed(err, repoFailure(err))
+		return nil, failed(err, r.repoFailure(err))
 	}
 	catalog, err := repo.Catalog(pinned)
 	if err != nil {
-		return nil, failed(err, repoFailure(err))
+		return nil, failed(err, r.repoFailure(err))
 	}
 	current := repo.ImportRef(pinned)
 	var branches []string
@@ -232,6 +243,21 @@ func (r *request) withSession(id string, f func(*pinnedSession) (any, error)) (a
 			r.server.sessions.restore(id, s)
 		}
 	}()
+	if r.archive != "" {
+		// The install the network stopped goes on from the ZIP.
+		sr := update.SourceRef{Source: s.url}
+		if s.branch != nil {
+			sr.Ref, sr.HasRef = *s.branch, true
+		}
+		repo := r.updateDeps(nil, nil).NewRepository()
+		pinned, err := repo.Resolve(sr, "")
+		if err != nil {
+			repo.Close()
+			return nil, r.repoFailure(err)
+		}
+		s.repo.Close()
+		s.repo, s.pinned = repo, pinned
+	}
 	out, err := f(s)
 	done = err == nil
 	return out, err
@@ -443,7 +469,7 @@ func installFromSource(r *request) (any, error) {
 	case errors.Is(err, skill.ErrNoSkillsFound):
 		return nil, fail(http.StatusNotFound, "SKILLS_NOT_FOUND", "No skills found in source repository")
 	case err != nil:
-		return nil, late(deadline, "Skills installation", repoFailure(err))
+		return nil, late(deadline, "Skills installation", r.repoFailure(err))
 	}
 	defer plan.Tree.Remove()
 	m, _ := r.writer(scope)

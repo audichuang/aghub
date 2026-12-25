@@ -124,6 +124,9 @@ func diffSource(r *request) (any, error) {
 				"Source '%s' matches %d repositories (%s); name one by its clone URL",
 				git.RedactSourceCredentials(source), len(refusal.Origins), strings.Join(refusal.Origins, ", ")))
 		default:
+			if r.archive != "" {
+				return nil, r.repoFailure(&update.FetchError{Detail: refusal.Detail})
+			}
 			// The detail can name an internal host or path.
 			return nil, fail(http.StatusBadGateway, "SOURCE_FETCH_FAILED", "Failed to fetch source repository")
 		}

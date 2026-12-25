@@ -89,6 +89,11 @@ func checkUpdates(r *request) (any, error) {
 		project = update.ProjectIdentities(l)
 		entries = append(entries, deps.ProjectEntries(offline, s.root, l)...)
 	}
+	// Go only: a ZIP holds one source, so only its skills can be judged by it.
+	if r.archive != "" {
+		source, _ := r.param("source")
+		entries = slices.DeleteFunc(entries, func(e update.Entry) bool { return !e.From(source) })
+	}
 	results := deps.Check(entries, offline)
 	out := checkReply{Results: []checkRow{}}
 	// A failed heal must not discard the computed results.

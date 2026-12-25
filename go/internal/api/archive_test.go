@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/audichuang/aghub/go/internal/git"
+	"github.com/audichuang/aghub/go/internal/update"
 )
 
 // Git is blocked: the reply says why per route, and an uploaded ZIP then stands
@@ -95,6 +97,21 @@ func TestSkillRoutesWithGitBlockedTakeAZip(t *testing.T) {
 	w, body = send("GET", "/skills/sources/diff?source=https://github.com/aghub-zip-test/pack&scope=global", "", uploaded.ID)
 	if w.Code != 200 || !strings.Contains(body, `"hello"`) {
 		t.Errorf("diff: %d %s", w.Code, body)
+	}
+
+	// The check judges the named source alone, the others stay as they were.
+	for source, rows := range map[string]int{"https://github.com/aghub-zip-test/pack": 1, "https://github.com/other/repo": 0} {
+		w, body = send("GET", "/skills/check-updates?scope=global&source="+source, "", uploaded.ID)
+		if w.Code != 200 || strings.Count(body, `"name":"hello"`) != rows {
+			t.Errorf("check with a ZIP of %s: %d %s", source, w.Code, body)
+		}
+	}
+	// A blocked install goes on from the ZIP.
+	s.sessions.put("", "online", &pinnedSession{repo: &update.Repository{}, created: time.Now(), url: "https://github.com/aghub-zip-test/pack", current: "main"})
+	_, body = send("POST", "/skills/git/install",
+		`{"session_id":"online","skill_paths":["`+scan.Skills[0].Path+`"],"agents":["codex"],"scope":"global"}`, uploaded.ID)
+	if !strings.Contains(body, `"success":true`) {
+		t.Errorf("install from the ZIP: %s", body)
 	}
 
 	if w, body = send("POST", "/skills/git/scan", url, "gone"); w.Code != 404 || !strings.Contains(body, "ARCHIVE_NOT_FOUND") {
