@@ -30,12 +30,11 @@ Scenario 'skills-browse' {
     }
     Step 'open file in the editor' {
         Press 'Edit in editor' -Type Button
-        $outcome = Wait-For {
-            if ((Test-Path (P 'bin/calls.log')) -and (Read-Text 'bin/calls.log') -match 'code .*alpha-notes') { 'started' }
-            elseif ((Get-ScreenText) -match 'Failed to open editor') { 'refused' }
-        } 'the editor to be started on the skill, or the window to say why not'
-        if ($outcome -eq 'refused') {
-            Add-Defect 'Windows: "Edit in editor" fails for an editor on PATH as code.cmd (how VS Code installs): the backend runs Command::new("code"), which looks for code.exe only (crates/api/src/routes/integrations.rs, open_with_editor). The window says "Failed to open editor".'
+        $null = Wait-For { Select-String -Path (Join-Path $script:Out "$($script:Current).backend1.log") -SimpleMatch 'api request started: POST /api/v1/integrations/open-with-editor' -Quiet } 'the app to ask for the editor'
+        $started = try { Wait-For { (Read-Text 'bin/calls.log') -match 'code .*alpha-notes' } 'the editor' 15 } catch { $false }
+        if (-not $started) {
+            Shot 'edit-in-editor-nothing' (ScreenRect)
+            Add-Defect 'Windows: "Edit in editor" does nothing, without a word, for an editor on PATH as code.cmd (how VS Code installs). The route answers 200 with the reason as text, which this app and the React app drop (crates/api/src/routes/integrations.rs, open_with_editor; its Command::new("code") looks for code.exe only). Screenshot edit-in-editor-nothing.png.'
         }
     }
     Step 'open folder' {

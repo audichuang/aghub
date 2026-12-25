@@ -328,7 +328,8 @@ function Get-Snapshot {
     while ($todo.Count) {
         foreach ($item in Get-ChildItem -LiteralPath $todo.Pop() -Force) {
             $rel = $item.FullName.Substring($script:HomeDir.Length + 1).Replace('\', '/')
-            if ($rel -in 'AppData', 'bin') { continue }
+            # OneDrive: Windows 11 writes it into a profile by itself.
+            if ($rel -in 'AppData', 'bin', 'OneDrive') { continue }
             if ($item.LinkTarget) { $map[$rel] = "-> $($item.LinkTarget)" }
             elseif ($item.PSIsContainer) { $map[$rel] = 'dir'; $todo.Push($item.FullName) }
             else { $map[$rel] = (Get-FileHash -LiteralPath $item.FullName).Hash }
