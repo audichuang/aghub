@@ -423,6 +423,25 @@ func TestZipOfSeveralPlugins(t *testing.T) {
 	}
 }
 
+// A plugin claude downloads by itself: an update still brings the new marketplace,
+// an install takes the one that is there.
+func TestPluginThatIsAnArchive(t *testing.T) {
+	w := newBlockedWorld(t, "fail")
+	market := func(version string) map[string]string {
+		return map[string]string{".claude-plugin/marketplace.json": `{"name":"acme","plugins":[{"name":"packed","version":"` + version +
+			`","source":{"source":"archive","url":"https://dl.example/p.zip"}}]}`}
+	}
+	w.zips[marketURL] = w.Zip("acme/market", 'a', market("1.0.0"))
+	w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal})
+	w.zips[marketURL] = w.Zip("acme/market", 'b', market("1.1.0"))
+	if out := w.apply(Request{Op: OpInstall, ID: id("packed"), Scope: ScopeGlobal}); out.Info.Version != "1.0.0" || out.Notes != nil {
+		t.Errorf("%+v", out)
+	}
+	if out := w.apply(Request{Op: OpUpdate, ID: id("packed"), Scope: ScopeGlobal}); out.Info.Version != "1.1.0" || len(out.Notes) != 1 {
+		t.Errorf("%+v", out)
+	}
+}
+
 // Plugins of other repositories stay behind when only the marketplace can be had:
 // the user is told, and the rest goes on.
 func TestPluginsThatNeedTheirOwnZip(t *testing.T) {

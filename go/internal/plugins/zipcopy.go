@@ -543,13 +543,6 @@ func external(c catalog, plugin string, market repo) (r repo, folder string, ok 
 	return r, folder, ok
 }
 
-// onGitHub reports that the copy can hold the plugin.
-func (c catalog) onGitHub(plugin string) bool {
-	source, found := c.source(plugin)
-	_, _, ok := entryRepo(source)
-	return found && (source.Tag == "" || ok)
-}
-
 func sameRepo(entry, market repo) bool {
 	return strings.EqualFold(entry.Slug, market.Slug) && (entry.Ref == "" || entry.Ref == market.Ref)
 }
@@ -575,6 +568,7 @@ func (c catalog) unpoint(held map[string]originPlugin) {
 
 // pointAtCopy rewrites the sources of the entries the copy now holds.
 func pointAtCopy(c catalog, market repo, held map[string]originPlugin) error {
+	changed := false
 	for _, e := range c.entries() {
 		name := stringOf(e, "name")
 		source, _ := c.source(name)
@@ -584,7 +578,13 @@ func pointAtCopy(c catalog, market repo, held map[string]originPlugin) error {
 			e.Set("source", "./"+folder)
 		case ok && fetched:
 			e.Set("source", "./_aghub/"+name)
+		default:
+			continue
 		}
+		changed = true
+	}
+	if !changed {
+		return nil // the file stays byte for byte
 	}
 	text, err := output.Marshal(c.doc)
 	if err != nil {
@@ -620,6 +620,13 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	// The marketplace as claude has it, its plugins with their real sources.
 	current, _ := readCatalog(markets[name].Location)
 	current.unpoint(previous.Plugins)
+
+	if req.Op == OpInstall && current.entry(req.ID.Name) != nil {
+		source, known := current.source(req.ID.Name)
+		if _, _, ok := entryRepo(source); !ok && !(known && source.Tag == "") {
+			return Result{}, errNotHere // claude fetches it from elsewhere by itself
+		}
+	}
 
 	root := copiesRoot()
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -702,8 +709,6 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 			} else {
 				failed = err
 			}
-		} else if p == plugin && !fresh.onGitHub(p) {
-			return Result{}, errNotHere
 		}
 	}
 	if failed != nil && (plugin != "" || byItself && len(held) == 0) {
