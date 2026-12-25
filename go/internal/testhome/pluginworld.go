@@ -245,6 +245,13 @@ func fakeClaudeCLI(dir, git string, args []string) {
 		git = "none"
 	}
 	blocked := git != "ok"
+	// Like the real one, it waits for the git it started.
+	needGit := func(format string, args ...any) {
+		if git == "hang" {
+			time.Sleep(time.Minute)
+		}
+		die(format, args...)
+	}
 	catalog := func(market string) (doc struct {
 		Name    string
 		Plugins []struct {
@@ -279,13 +286,13 @@ func fakeClaudeCLI(dir, git string, args []string) {
 			break
 		}
 		if blocked {
-			die("Failed to add marketplace: Failed to clone marketplace repository: fatal: unable to access")
+			needGit("Failed to add marketplace: Failed to clone marketplace repository: fatal: unable to access")
 		}
 		die("Failed to add marketplace: this fake clones nothing")
 	case strings.HasPrefix(line, "plugin marketplace update"):
 		for name, m := range known {
 			if (len(args) < 4 || args[3] == name) && m.Source["source"] == "github" && blocked {
-				die("Failed to update marketplace(s): Failed to clone marketplace repository: fatal: unable to access")
+				needGit("Failed to update marketplace(s): Failed to clone marketplace repository: fatal: unable to access")
 			}
 		}
 	case strings.HasPrefix(line, "plugin install "), strings.HasPrefix(line, "plugin update "):
@@ -298,7 +305,7 @@ func fakeClaudeCLI(dir, git string, args []string) {
 			source, local := p.Source.(string)
 			if !local {
 				if blocked {
-					die("Failed to install plugin: Failed to clone repository: ")
+					needGit("Failed to install plugin: Failed to clone repository: ")
 				}
 				installed[args[2]] = "from-git"
 				writeState(installedPath, installed)

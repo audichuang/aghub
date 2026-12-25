@@ -121,7 +121,8 @@ plugins, their scope and enabled state. What claude 2.1.358 does by itself (prob
 always fails): `marketplace add` and `update` of a GitHub source, and `install`/`update` of a plugin
 with its own repository, all need git; a plugin that is a folder of an already cloned marketplace
 installs without. With a git that hangs, claude was still waiting after 15 minutes, so aghub asks
-git itself first (6 s) and skips claude when nothing answers. `git credential fill` (the token of a
+git itself first (6 s) and skips claude when nothing answers. Where a ZIP cannot stand in, the user
+gets the reason after those 6 s, or after 20 s more where claude may do without git. `git credential fill` (the token of a
 download) gets 10 s, then the helpers are left alone for a minute; Rust waits for them.
 
 - git is asked again after 10 minutes. Unchanged when claude succeeds.
@@ -130,10 +131,12 @@ download) gets 10 s, then the helpers are left alone for a minute; Rust waits fo
 - A plugin never goes to a lower version; one that had a version and lost it is refused. A refused or
   failed step puts the previous copy back.
 - claude reserves the official marketplaces' names for GitHub sources: a marketplace of
-  `anthropics/*` never becomes a copy, claude's own answer stands.
+  `anthropics/*` never becomes a copy, claude's own answer stands. Its plugins from other
+  repositories need a network where git works.
 - Last resort: `plugin marketplace add <owner/repo> --archive <file.zip>` and
   `plugin marketplace update <name> --archive <file.zip>`; the second also takes the ZIP of one
-  plugin's own repository.
+  plugin's own repository. It updates the installed plugins the ZIP holds; one without a version
+  always, since only claude can tell whether its files changed.
 - A GET or HEAD of the ZIP route is sent once more after a 407.
 
 Run against the real services: github.com with public repositories (install, check, diff). For

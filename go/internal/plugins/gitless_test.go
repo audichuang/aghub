@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func newBlockedWorld(t *testing.T, gitMode string) *blockedWorld {
 	t.Setenv("AGHUB_DATA_DIR", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	w := &blockedWorld{PluginWorld: testhome.NewPluginWorld(t, gitMode), t: t, zips: map[string]string{}}
-	real, timeout := OpenArchive, reachTimeout
+	real, timeout, hung := OpenArchive, reachTimeout, hungTimeout
 	OpenArchive = func(source git.SourceRef) *git.Archive {
 		if file, ok := w.zips[source.URL]; ok {
 			return git.NewFileArchive(file)
@@ -37,7 +38,7 @@ func newBlockedWorld(t *testing.T, gitMode string) *blockedWorld {
 		return git.NewFileArchive(filepath.Join(w.Dir, "blocked.zip"))
 	}
 	lastBlocked.Store(nil)
-	t.Cleanup(func() { OpenArchive, reachTimeout = real, timeout; lastBlocked.Store(nil) })
+	t.Cleanup(func() { OpenArchive, reachTimeout, hungTimeout = real, timeout, hung; lastBlocked.Store(nil) })
 	var err error
 	if w.in, err = NewInstaller(NewSystemGit(), output.Log{}); err != nil {
 		t.Fatal(err)
@@ -131,7 +132,7 @@ func TestBlockedGitStillInstallsAndUpdates(t *testing.T) {
 			// The next update goes the same way although the marketplace is local.
 			w.serve("1.1.0", "2.0.0")
 			got := w.apply(Request{Op: OpUpdate, ID: id("far"), Scope: ScopeGlobal})
-			if got.Info.Version != "2.0.0" || !strings.Contains(strings.Join(got.Notes, "|"), "far@acme moves to a new major version: 1.4.0 -> 2.0.0") {
+			if got.Info.Version != "2.0.0" || !strings.Contains(strings.Join(got.Notes, "|"), "far@acme has a new major version: 1.4.0 -> 2.0.0") {
 				t.Fatalf("%+v", got)
 			}
 			// An update of another plugin keeps the one already held.
@@ -203,12 +204,67 @@ func TestAnthropicMarketplaceStaysWithClaude(t *testing.T) {
 	}
 }
 
+// Where no ZIP can stand in, a git that hangs costs seconds, not claude's own
+// minutes, and the user gets the reason.
+func TestHangingGitWithoutAZipFailsSoon(t *testing.T) {
+	w := newBlockedWorld(t, "hang")
+	reachTimeout, hungTimeout = time.Second, 3*time.Second
+	w.Cloned("official", "anthropics/official", repoFiles("1.0.0"))
+	far := ID{Name: "far", Source: "official"}
+	for _, req := range []Request{
+		{Op: OpInstall, ID: far, Scope: ScopeGlobal},
+		{Op: OpUpdate, ID: far, Scope: ScopeGlobal},
+		{Op: OpRefresh, Target: "official", Args: []string{"official"}},
+		{Op: OpRefresh},
+	} {
+		start := time.Now()
+		_, err := w.in.Apply(req)
+		var said *ZipError
+		if !errors.As(err, &said) || !strings.Contains(err.Error(), "git got no answer within 1s") || !strings.Contains(err.Error(), "Anthropic") {
+			t.Fatalf("%+v: %v", req, err)
+		}
+		if took := time.Since(start); took > 20*time.Second {
+			t.Error(req, took)
+		}
+	}
+	// Cut short, a real install leaves the plugin enabled, so none is started.
+	if calls := strings.Join(w.Calls(), "\n"); strings.Contains(calls, "far@official") {
+		t.Error(calls)
+	}
+	// What claude does without git still works.
+	if out := w.apply(Request{Op: OpInstall, ID: ID{Name: "near", Source: "official"}, Scope: ScopeGlobal}); out.Info.Version != "1.0.0" {
+		t.Fatalf("%+v", out)
+	}
+	// And a git that works again gives claude its whole time.
+	w.Git("ok")
+	lastBlocked.Load().at = time.Now().Add(-2 * time.Minute)
+	if out := w.apply(Request{Op: OpInstall, ID: far, Scope: ScopeGlobal}); out.Info.Version != "from-git" {
+		t.Fatalf("%+v", out)
+	}
+}
+
+// A plugin without a version is refreshed by claude, which compares the files.
+func TestDownloadedZipUpdatesAPluginWithoutVersion(t *testing.T) {
+	w := newBlockedWorld(t, "fail")
+	w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal, Archive: w.Zip("acme/market", 'a', repoFiles(""))})
+	w.apply(Request{Op: OpInstall, ID: id("near"), Scope: ScopeGlobal})
+	update := Request{Op: OpRefresh, Target: "acme", Args: []string{"acme"}, Archive: w.Zip("acme/market", 'b', repoFiles(""))}
+	w.apply(update)
+	if !slices.Contains(w.Calls(), "plugin update near@acme --scope user") {
+		t.Fatal(w.Calls())
+	}
+	w.Fail("plugin update")
+	if _, err := w.in.Apply(update); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatal(err)
+	}
+}
+
 // Once found blocked, git is not asked again in the same run.
 func TestLaterPluginsGoStraightToTheZip(t *testing.T) {
 	w := newBlockedWorld(t, "ok")
 	w.Cloned("acme", "acme/market", repoFiles("1.0.0"))
 	w.serve("1.0.0", "1.0.0")
-	rememberBlocked(errors.New("fatal: unable to access"))
+	rememberBlocked(errors.New("fatal: unable to access"), false)
 	out := w.apply(Request{Op: OpInstall, ID: id("far"), Scope: ScopeGlobal})
 	if out.Info.Version != "1.0.0" || len(out.Notes) != 1 {
 		t.Fatalf("%+v %v", out, w.Calls())

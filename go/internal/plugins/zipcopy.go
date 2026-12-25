@@ -347,7 +347,7 @@ func checkVersions(next catalog, installed []InstalledPlugin, market string) (no
 		case versionLess(version, old):
 			return nil, &ZipError{fmt.Sprintf("%s@%s: the ZIP holds version %s, older than the installed %s; nothing was changed", name, market, version, old)}
 		case numbers[0] > oldNumbers[0]:
-			notes = append(notes, fmt.Sprintf("%s@%s moves to a new major version: %s -> %s", name, market, old, version))
+			notes = append(notes, fmt.Sprintf("%s@%s has a new major version: %s -> %s", name, market, old, version))
 		}
 	}
 	return notes, nil
@@ -833,7 +833,8 @@ func (in *Installer) fromCopy(cli *CLI, req Request, name string, registered boo
 		if err != nil || id.Source != name {
 			continue
 		}
-		if version, ok := at(next, id.Name); !ok || version == p.Version {
+		// Without a version only claude can tell whether the files changed.
+		if version, present := next.version(id.Name); !present || version != "" && version == p.Version {
 			continue
 		}
 		scope := InstallScope(p.Scope)
@@ -845,11 +846,6 @@ func (in *Installer) fromCopy(cli *CLI, req Request, name string, registered boo
 		}
 	}
 	return out, nil
-}
-
-func at(c catalog, plugin string) (string, bool) {
-	version, present := c.version(plugin)
-	return version, present && version != ""
 }
 
 // pluginOfZip is the plugin of another repository that the ZIP is of, "" when it

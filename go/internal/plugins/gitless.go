@@ -59,6 +59,10 @@ func (e *ZipError) Error() string { return e.Text }
 // behind a firewall that drops packets claude waits for minutes.
 var reachTimeout = 6 * time.Second
 
+// hungTimeout is what claude gets when git hangs and no ZIP can stand in: enough
+// for what it does without git (a plugin already installed, a marketplace's web mirror).
+var hungTimeout = 20 * time.Second
+
 // Once git was found blocked, later plugins go straight to the ZIP. That is
 // forgotten again, because a server outlives the network it started on.
 const blockedFor = 10 * time.Minute
@@ -66,11 +70,12 @@ const blockedFor = 10 * time.Minute
 var lastBlocked atomic.Pointer[blocked]
 
 type blocked struct {
-	why error
-	at  time.Time
+	why  error
+	hung bool // it did not answer, rather than fail at once
+	at   time.Time
 }
 
-func rememberBlocked(why error) { lastBlocked.Store(&blocked{why, time.Now()}) }
+func rememberBlocked(why error, hung bool) { lastBlocked.Store(&blocked{why, hung, time.Now()}) }
 
 func knownBlocked() error {
 	if b := lastBlocked.Load(); b != nil && time.Since(b.at) < blockedFor {
@@ -108,6 +113,32 @@ var reach = func(r repo) (hung bool, _ error) {
 	return git.Reach(reachTimeout, r.source().URL, "git@github.com:"+r.Slug+".git")
 }
 
+// blockedBefore says why claude need not be asked to use git for r; nil when git
+// answers, or fails at once as claude then will too.
+func blockedBefore(r repo) error {
+	if why := knownBlocked(); why != nil {
+		return why
+	}
+	hung, why := reach(r)
+	if !hung {
+		return nil
+	}
+	rememberBlocked(why, true)
+	return why
+}
+
+// hangs is nil unless git hangs now. Only a fresh memory counts: git may work
+// again, and then claude needs its time.
+func hangs(r repo) error {
+	if b := lastBlocked.Load(); b != nil && b.hung && time.Since(b.at) < time.Minute {
+		return b.why
+	}
+	if hung, why := reach(r); hung {
+		return why
+	}
+	return nil
+}
+
 // claudeText is what claude said, without the command line in front of it, which
 // holds names that could read as anything.
 func claudeText(err error) string {
@@ -143,6 +174,29 @@ func blockedAfter(err error, r repo) error {
 	return err
 }
 
+// withoutZip lets claude answer for a request no ZIP can stand in for. When git
+// hangs, claude would wait for minutes: it gets hungTimeout, or is not asked at
+// all when it clones for sure, because an install that is cut short leaves the
+// plugin enabled. The user gets the reason. r is what claude needs git for.
+func withoutZip(cli *CLI, r repo, clones bool, run func(*CLI) error) error {
+	why := hangs(r)
+	if why == nil {
+		return run(cli)
+	}
+	limited := *cli
+	limited.Timeout, limited.KillTree = hungTimeout, true
+	err := errDeadline
+	if !clones {
+		err = run(&limited)
+	}
+	if errors.Is(err, errDeadline) {
+		return &ZipError{"claude needs git to fetch " + r.Slug + " from GitHub, and git got " + why.Error() +
+			". The ZIP download cannot replace it here: that works only for marketplaces from GitHub, and not for Anthropic's, " +
+			"which claude takes only through git. Try again on a network where git works"}
+	}
+	return err
+}
+
 // Apply runs one claude operation, and goes by the ZIP route when git cannot
 // reach a GitHub source. Both the command line and the server go through here.
 func (in *Installer) Apply(req Request) (Result, error) {
@@ -174,19 +228,21 @@ func (in *Installer) Apply(req Request) (Result, error) {
 	// What the copy already holds, claude installs as it would from a clone.
 	need, ok := in.needsGit(req, markets)
 	if ok {
-		why := knownBlocked()
-		if why == nil {
-			if hung, err := reach(need); hung {
-				why = err
-			}
-		}
-		if why != nil {
-			rememberBlocked(why)
+		if why := blockedBefore(need); why != nil {
 			out, err := in.viaZip(cli, req, name, markets, why)
 			if !errors.Is(err, errNotHere) {
 				return out, err
 			}
-			ok = false // and claude's answer stands, whatever it is
+			clones := req.Op == OpUpdate // even when the plugin is up to date
+			if req.Op == OpInstall {
+				_, installed, _ := findInstalled(cli, req.ID, req.Scope)
+				clones = !installed
+			}
+			err = withoutZip(cli, need, clones, func(cli *CLI) (err error) {
+				out, err = in.claudeStep(cli, req)
+				return err
+			})
+			return out, err
 		}
 	}
 	out, err := in.claudeStep(cli, req)
@@ -197,7 +253,7 @@ func (in *Installer) Apply(req Request) (Result, error) {
 	if why == nil {
 		return out, err
 	}
-	rememberBlocked(why)
+	rememberBlocked(why, false)
 	viaZip, zipErr := in.viaZip(cli, req, name, markets, why)
 	if errors.Is(zipErr, errNotHere) {
 		return out, err
@@ -240,11 +296,14 @@ func (in *Installer) claudeStep(cli *CLI, req Request) (out Result, err error) {
 func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 	var out Result
 	var first error
+	var noZip []string // marketplaces only claude can refresh, though git is blocked
 	refresh := func(name string, markets map[string]market, why error) {
 		got, err := in.viaZip(cli, Request{Op: OpRefresh, Target: name, Args: []string{name}, Scope: ScopeGlobal}, name, markets, why)
 		out.Notes = append(out.Notes, got.Notes...)
 		// errNotHere: no copy can stand in for it, so claude's answer counts.
-		if err != nil && !errors.Is(err, errNotHere) && first == nil {
+		if errors.Is(err, errNotHere) {
+			noZip = append(noZip, name)
+		} else if err != nil && first == nil {
 			first = err
 		}
 	}
@@ -270,26 +329,31 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 			if why == nil {
 				return false
 			}
-			rememberBlocked(why)
 			refresh(name, markets, why)
 			converted++
 			return true
 		})
 		return converted
 	}
-	convert(func(r repo) error {
-		if why := knownBlocked(); why != nil {
-			return why
-		}
-		if hung, why := reach(r); hung {
-			return why
-		}
-		return nil
-	})
-	err := cli.MarketplaceUpdate(req.Args...)
+	convert(blockedBefore)
+	update := func(cli *CLI) error { return cli.MarketplaceUpdate(req.Args...) }
+	var err error
+	if len(noZip) > 0 {
+		r, _ := markets[noZip[0]].github()
+		err = withoutZip(cli, r, false, update)
+	} else {
+		err = update(cli)
+	}
 	if err != nil && blamesGit(err) {
-		if convert(func(r repo) error { _, why := reach(r); return why }) > 0 && first == nil {
-			err = cli.MarketplaceUpdate(req.Args...)
+		after := func(r repo) error {
+			hung, why := reach(r)
+			if why != nil {
+				rememberBlocked(why, hung)
+			}
+			return why
+		}
+		if convert(after) > 0 && first == nil {
+			err = update(cli)
 		}
 	}
 	if first == nil {
