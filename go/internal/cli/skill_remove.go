@@ -11,59 +11,28 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/audichuang/aghub/go/internal/agents"
-	"github.com/audichuang/aghub/go/internal/load"
+	"github.com/audichuang/aghub/go/internal/manage"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
-	"github.com/audichuang/aghub/go/internal/plugins"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
 func init() { skillCommands["delete"] = deleteSkill }
 
-// skillMutation is what a skill write in the scope rooted at root ("" global)
-// needs from the CLI.
-func skillMutation(c *Context, root string) skills.Mutation {
-	log, kind := c.Log(), model.GlobalOnly
-	if root != "" {
-		kind = model.ProjectOnly
-	}
-	return skills.Mutation{
-		Scope: model.WriteScope{ProjectRoot: root}, Log: log,
-		Probe: func(agent model.AgentType) {
-			if c.Verbose {
-				logAvailability(c, agents.Get(agent))
-			}
-		},
-		Load: func(agent model.AgentType) ([]model.Skill, error) {
-			r, err := load.Load(agents.Get(agent), root, kind, log)
-			return r.Skills, err
-		},
-	}
-}
-
-func skillRemover(c *Context, root string) skills.Remover {
-	m := skillMutation(c, root)
-	kind := model.GlobalOnly
-	if root != "" {
-		kind = model.ProjectOnly
-	}
-	return skills.Remover{Mutation: m, LoadAll: func() []skills.AgentSkills {
-		var out []skills.AgentSkills
-		for _, a := range load.All(kind, root, m.Log) {
-			out = append(out, skills.AgentSkills{Agent: a.Agent, Skills: a.Skills})
+// skillEnv is what the skill flows need from the CLI.
+func skillEnv(c *Context) manage.SkillEnv {
+	return manage.SkillEnv{Log: c.Log(), Probe: func(agent model.AgentType) {
+		if c.Verbose {
+			logAvailability(c, agents.Get(agent))
 		}
-		return out
 	}}
 }
 
-// pluginRoots may run claude, so it is read before any lock.
-func pluginRoots(log output.Log) []skills.PluginRoot {
-	var roots []skills.PluginRoot
-	for _, r := range plugins.OwnedRoots(log) {
-		roots = append(roots, skills.PluginRoot(r))
-	}
-	return roots
-}
+// skillMutation is what a skill write in the scope rooted at root ("" global)
+// needs from the CLI.
+func skillMutation(c *Context, root string) skills.Mutation { return skillEnv(c).Mutation(root) }
+
+func skillRemover(c *Context, root string) skills.Remover { return skillEnv(c).Remover(root) }
 
 func deleteSkill(c *Context, cmd *cobra.Command, args []string) error {
 	name, f := args[1], cmd.Flags()
@@ -83,7 +52,7 @@ func deleteSkill(c *Context, cmd *cobra.Command, args []string) error {
 	}
 	remover := skillRemover(c, scope.ProjectRoot)
 	response, err := remover.Remove(skills.RemovalRequest{
-		Name: name, Agents: c.Agents.List, DryRun: preview, AllAgents: allAgents, Plugins: pluginRoots(remover.Log),
+		Name: name, Agents: c.Agents.List, DryRun: preview, AllAgents: allAgents, Plugins: manage.PluginRoots(remover.Log),
 	})
 	if err != nil {
 		return err

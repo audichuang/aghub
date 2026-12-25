@@ -79,7 +79,7 @@ func symlink(t *testing.T, to, at string) {
 
 // slot is agent's own link folder in root.
 func slot(agent model.AgentType, root string) string {
-	return skillSlot(manage.Target{Agent: agent, Root: root})
+	return manage.SkillSlot(manage.Target{Agent: agent, Root: root})
 }
 
 // linked links the project Master name into each folder of root.
@@ -573,11 +573,9 @@ func TestEnsureRemovalsSpareRefusesAnUndeterminableSharer(t *testing.T) {
 // restoredByCopy asks which folders an agent reads, not the Master-root list.
 func TestCopyRestoresWhatTheClassifierSays(t *testing.T) {
 	transferEnv(t)
-	plan := func(added model.AgentType) *skillPlan {
-		return &skillPlan{
-			remover: skillRemover(&Context{Stderr: &bytes.Buffer{}}, ""),
-			copies:  []manage.Plan{{Target: manage.Target{Agent: added}, Action: manage.Copy}},
-		}
+	restored := func(added, removed model.AgentType) bool {
+		return manage.RestoredByCopy(skillRemover(&Context{Stderr: &bytes.Buffer{}}, ""),
+			[]manage.Plan{{Target: manage.Target{Agent: added}, Action: manage.Copy}}, manage.Target{Agent: removed})
 	}
 	for _, tc := range []struct {
 		added, removed model.AgentType
@@ -590,7 +588,7 @@ func TestCopyRestoresWhatTheClassifierSays(t *testing.T) {
 		{model.Amp, model.Kimi, true},
 		{model.Amp, model.Claude, false},
 	} {
-		if got := plan(tc.added).restoredByCopy(manage.Target{Agent: tc.removed}); got != tc.want {
+		if got := restored(tc.added, tc.removed); got != tc.want {
 			t.Errorf("copy to %s, remove %s: %v", tc.added, tc.removed, got)
 		}
 	}

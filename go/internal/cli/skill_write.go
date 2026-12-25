@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/audichuang/aghub/go/internal/batch"
+	"github.com/audichuang/aghub/go/internal/manage"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/skills"
@@ -201,7 +202,7 @@ func updateSkillFor(c *Context, cmd *cobra.Command, args []string, agent model.A
 		tools := toolList(cmd)
 		patch.Tools = &tools
 	}
-	updated, err := m.Update(agent, *current, patch, func() []skills.PluginRoot { return pluginRoots(log) })
+	updated, err := m.Update(agent, *current, patch, func() []skills.PluginRoot { return manage.PluginRoots(log) })
 	if err != nil {
 		return none, err
 	}
