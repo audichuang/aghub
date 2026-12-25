@@ -148,16 +148,15 @@ func installUniversal(source, master string, dirs []string, relative bool) (inst
 	if err := ensureStoreParent(master); err != nil {
 		return report, errors.New(model.IOMessage(err))
 	}
-	// An atomic claim: a rollback must never remove a Master someone else made.
-	switch err := os.Mkdir(master, 0o777); {
-	case err == nil:
-		report.createdMaster = true
-		if err := copyTree(source, master); err != nil {
-			// A partial Master would be taken as complete by every retry.
-			_ = paths.RemoveDirAll(master)
+	// createdMaster only for a Master this call made: a rollback must never
+	// remove someone else's.
+	switch _, err := os.Lstat(master); {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := stageMaster(source, master); err != nil {
 			return report, errors.New(model.IOMessage(err))
 		}
-	case !errors.Is(err, fs.ErrExist):
+		report.createdMaster = true
+	case err != nil:
 		return report, errors.New(model.IOMessage(err))
 	}
 	_, name := splitLeaf(master)
@@ -175,6 +174,30 @@ func installUniversal(source, master string, dirs []string, relative bool) (inst
 		}
 	}
 	return report, nil
+}
+
+// Replaced by a test to stop a copy halfway.
+var copyMaster = copyTree
+
+// stageMaster copies source beside master and renames it into place, so a
+// process killed mid-copy never leaves a partial Master that blocks every retry.
+//
+// shortcut: a killed copy leaves its hidden .aghub-stage-* folder in the store,
+// sweep them under the mutation lock if that garbage ever matters.
+func stageMaster(source, master string) error {
+	parent, _ := splitLeaf(master)
+	stage, err := uniqueTempDir(trimSeparators(parent), ".aghub-stage")
+	if err != nil {
+		return err
+	}
+	if err = copyMaster(source, stage); err == nil {
+		// Fails, rather than replaces, when a folder took the name meanwhile.
+		err = os.Rename(stage, master)
+	}
+	if err != nil {
+		_ = paths.RemoveDirAll(stage)
+	}
+	return err
 }
 
 // copyTree copies a skill source into a Master as npx does: links and the npx
