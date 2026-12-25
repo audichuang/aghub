@@ -122,6 +122,16 @@ func pluginCases() []apiCase {
 		}},
 		{name: "plugin changes", seed: pluginHome(added), calls: lifecycle},
 		{name: "plugin changes claude refuses", seed: pluginHome(failing), calls: lifecycle},
+		// The Go build looks at why claude failed when the source is on GitHub.
+		{name: "plugin changes claude refuses for a GitHub marketplace", seed: func(s *sandbox) {
+			pluginHome(failing)(s)
+			s.write(filepath.Join(s.Home, ".claude", "plugins", "known_marketplaces.json"),
+				`{"mk":{"source":{"source":"github","repo":"o/mk"},"installLocation":"`+
+					filepath.ToSlash(s.Home)+`/.claude/plugins/marketplaces/mk"}}`)
+		}, calls: []apiCall{
+			send("POST /plugins/install", body("")), send("POST /plugins/update", body(`,"scope":"user"`)),
+			send("POST /plugins/marketplaces/mk/update", ""), send("POST /plugins-market/update", ""),
+		}},
 		{name: "plugin listings claude refuses", seed: pluginHome(map[string][]reply{
 			"plugin list --json": {fails}, "plugin marketplace list --json": {fails}, "--version": {fails},
 		}), calls: []apiCall{

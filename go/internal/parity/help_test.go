@@ -40,16 +40,23 @@ const (
 		"no network at all. <SOURCE> and --ref say what it is recorded as, so a later run updates it"
 	networkHelp = "Test the ways to fetch skills (GitHub API, git over https, ZIP and release downloads) " +
 		"and show the proxy in use, instead of checking skills. Changes nothing"
+	pluginArchiveHelp = "Read the repository ZIP downloaded with a browser instead of fetching it; needs no git"
 )
 
 var addedShort = map[string]string{
 	"source sync": "      --archive <ZIP>    " + archiveHelp + "\n",
 	"doctor":      "      --network         " + networkHelp + "\n",
+
+	"plugin marketplace add":    "      --archive <ZIP>      " + pluginArchiveHelp + "\n",
+	"plugin marketplace update": "      --archive <ZIP>  " + pluginArchiveHelp + "\n",
 }
 
 var addedLong = map[string]string{
 	"source sync": "      --archive <ZIP>\n          " + archiveHelp + "\n\n",
 	"doctor":      "      --network\n          " + networkHelp + "\n\n",
+
+	"plugin marketplace add":    "      --archive <ZIP>\n          " + pluginArchiveHelp + "\n\n",
+	"plugin marketplace update": "      --archive <ZIP>\n          " + pluginArchiveHelp + "\n\n",
 }
 
 // added is what this build's answer to a help request holds beyond the oracle's.
@@ -58,6 +65,9 @@ func added(args []string) []string {
 	short := strings.HasSuffix(path, " -h")
 	path = strings.TrimPrefix(strings.TrimSuffix(strings.TrimSuffix(path, " -h"), " --help"), "help ")
 	path = strings.Replace(path, "source install", "source sync", 1)
+	if strings.HasPrefix(path, "plugin marketplace add ") {
+		path = "plugin marketplace add"
+	}
 	texts := addedLong
 	if short {
 		texts = addedShort
