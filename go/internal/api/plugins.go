@@ -844,11 +844,11 @@ func openPluginSkill(r *request) (any, error) {
 		return nil, notFound("Skill '" + name + "' not found in plugin '" + p.ID.String() + "' for scope '" + scope + "'")
 	}
 	editor := editors[slices.IndexFunc(editors, func(e editor) bool { return e.id == str(body, "editor") })]
-	cmd := exec.Command(editor.command, path)
-	if errors.Is(cmd.Err, exec.ErrDot) {
-		cmd.Err = nil
+	cmd, err := editorCommand(editor.command, path)
+	if err == nil {
+		err = cmd.Start()
 	}
-	if err := cmd.Start(); err != nil {
+	if err != nil {
 		return nil, r.pluginFailure(http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to open plugin skill in editor", err)
 	}
 	go cmd.Wait()
