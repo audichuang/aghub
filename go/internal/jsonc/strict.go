@@ -3,6 +3,7 @@ package jsonc
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -31,6 +32,8 @@ func Decode(data []byte, t *Type) (any, error) {
 type reader struct {
 	data []byte
 	pos  int
+	// discard: the value is only being checked, so containers keep nothing.
+	discard bool
 }
 
 // errAt is an error positioned before data[i], as serde_json counts it.
@@ -67,6 +70,26 @@ func (r *reader) value(t *Type, depth int) (any, error) {
 	c, ok := r.peek()
 	if !ok {
 		return nil, r.failNext("EOF while parsing a value")
+	}
+	switch {
+	case t == nil || c == 'n' && t.Optional:
+	case t.Kind == Enum:
+		return r.variant(t, c, depth)
+	case t.Kind == Raw:
+		// Checked in full, as serde buffers it, without building it.
+		start, outer := r.pos, r.discard
+		r.discard = true
+		_, err := r.value(nil, depth)
+		if r.discard = outer; err != nil {
+			return nil, err
+		}
+		raw := r.data[start:r.pos]
+		if t.Check != nil {
+			if err := t.Check(raw); err != nil {
+				return nil, r.fail("invalid value: " + err.Error())
+			}
+		}
+		return raw, nil
 	}
 	if c != '[' && c != '{' {
 		v, err := r.scalar(c)
@@ -125,6 +148,58 @@ func (r *reader) scalar(c byte) (any, error) {
 		return nil, r.fail("number out of range")
 	}
 	return n, nil
+}
+
+// variant reads a unit enum as serde_json does, "name" or {"name":null}, and
+// returns the name. c is the next byte.
+func (r *reader) variant(t *Type, c byte, depth int) (any, error) {
+	if c != '"' && c != '{' {
+		return nil, r.failNext("expected value")
+	}
+	if c == '{' {
+		r.pos++
+		if next, ok := r.peek(); ok && next != '"' {
+			return nil, r.failNext("expected value")
+		}
+	}
+	v, err := r.value(&Type{Kind: String}, depth)
+	if err != nil {
+		return nil, err
+	}
+	name := v.(string)
+	if !slices.Contains(t.Variants, name) {
+		return nil, r.fail("unknown variant `" + name + "`")
+	}
+	if c == '"' {
+		return name, nil
+	}
+	switch next, ok := r.peek(); {
+	case !ok:
+		return nil, r.failNext("EOF while parsing an object")
+	case next != ':':
+		return nil, r.failNext("expected `:`")
+	}
+	r.pos++
+	switch next, ok := r.peek(); {
+	case ok && (next == '[' || next == '{'):
+		return nil, r.fail("invalid type: expected unit")
+	default:
+		unit, err := r.value(nil, depth)
+		if err != nil {
+			return nil, err
+		}
+		if unit != nil {
+			return nil, r.fail("invalid type: " + Describe(unit) + ", expected unit")
+		}
+	}
+	switch next, ok := r.peek(); {
+	case !ok:
+		return nil, r.failNext("EOF while parsing an object")
+	case next != '}':
+		return nil, r.failNext("expected value")
+	}
+	r.pos++
+	return name, nil
 }
 
 // object reads the members of an object after its "{".
@@ -195,13 +270,15 @@ func (r *reader) object(t *Type, depth int) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		o.Set(key, v)
+		if !r.discard {
+			o.Set(key, v)
+		}
 	}
 }
 
 // positional reads a struct written as a list, after its "[".
-// shortcut: a missing field is not reported, as the one struct read here has
-// only optional ones.
+// shortcut: unless Exact, a missing field is not reported, as the structs read
+// that way have only fields with a default.
 func (r *reader) positional(t *Type, depth int) (any, error) {
 	o := NewObject()
 	for i, f := range t.Fields {
@@ -210,6 +287,9 @@ func (r *reader) positional(t *Type, depth int) (any, error) {
 			return nil, err
 		}
 		if done {
+			if t.Exact {
+				return nil, r.fail(fmt.Sprintf("invalid length %d, expected struct %s with %d elements", i, t.Name, len(t.Fields)))
+			}
 			break
 		}
 		v, err := r.value(f.Type, depth)
@@ -235,8 +315,8 @@ func (r *reader) positional(t *Type, depth int) (any, error) {
 
 func (r *reader) list(elem *Type, depth int) (any, error) {
 	out := []any{}
-	for {
-		done, err := r.element(len(out) == 0)
+	for first := true; ; first = false {
+		done, err := r.element(first)
 		if err != nil {
 			return nil, err
 		}
@@ -248,7 +328,9 @@ func (r *reader) list(elem *Type, depth int) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, v)
+		if !r.discard {
+			out = append(out, v)
+		}
 	}
 }
 
@@ -343,69 +425,90 @@ func (r *reader) skipNumber(cutOff string) error {
 	return nil
 }
 
-// ignore skips the value of an unknown key.
+// ignore skips the value of an unknown key. Like serde_json it does not
+// recurse and has no depth limit, so nesting costs a byte a level.
 func (r *reader) ignore() error {
-	c, ok := r.peek()
-	if !ok {
-		return r.failNext("EOF while parsing a value")
-	}
-	switch {
-	case c == 'n':
-		return r.ident("null")
-	case c == 't':
-		return r.ident("true")
-	case c == 'f':
-		return r.ident("false")
-	case c == '-' || c >= '0' && c <= '9':
-		return r.skipNumber("invalid number")
-	case c == '"':
-		r.pos++
-		_, err := r.str(false)
-		return err
-	case c != '[' && c != '{':
-		return r.failNext("expected value")
-	}
-	r.pos++
-	end, eof, comma := byte(']'), "EOF while parsing a list", "expected `,` or `]`"
-	if c == '{' {
-		end, eof, comma = '}', "EOF while parsing an object", "expected `,` or `}`"
-	}
-	for first := true; ; first = false {
-		next, ok := r.peek()
+	var open []byte // what closes each container around pos
+	for {
+		c, ok := r.peek()
+		if !ok {
+			return r.failNext("EOF while parsing a value")
+		}
+		var err error
 		switch {
-		case !ok:
-			return r.failNext(eof)
-		case next == end:
+		case c == 'n':
+			err = r.ident("null")
+		case c == 't':
+			err = r.ident("true")
+		case c == 'f':
+			err = r.ident("false")
+		case c == '-' || c >= '0' && c <= '9':
+			err = r.skipNumber("invalid number")
+		case c == '"':
 			r.pos++
-			return nil
-		case !first && next != ',':
-			return r.failNext(comma)
-		case !first:
+			_, err = r.str(false)
+		case c == '[' || c == '{':
 			r.pos++
+			open = append(open, c+2) // "[" + 2 is "]", "{" + 2 is "}"
+		default:
+			return r.failNext("expected value")
 		}
-		if c == '{' {
-			switch next, ok = r.peek(); {
-			case !ok:
-				return r.failNext(eof)
-			case next != '"':
-				return r.failNext("key must be a string")
-			}
-			r.pos++
-			if _, err := r.str(false); err != nil {
-				return err
-			}
-			switch next, ok = r.peek(); {
-			case !ok:
-				return r.failNext(eof)
-			case next != ':':
-				return r.failNext("expected `:`")
-			}
-			r.pos++
-		}
-		if err := r.ignore(); err != nil {
+		if err != nil {
 			return err
 		}
+		// Close what is complete, then step to the next value.
+		for first := c == '[' || c == '{'; ; first = false {
+			if len(open) == 0 {
+				return nil
+			}
+			end := open[len(open)-1]
+			eof, comma := "EOF while parsing a list", "expected `,` or `]`"
+			if end == '}' {
+				eof, comma = "EOF while parsing an object", "expected `,` or `}`"
+			}
+			next, ok := r.peek()
+			switch {
+			case !ok:
+				return r.failNext(eof)
+			case next == end:
+				r.pos++
+				open = open[:len(open)-1]
+				continue
+			case !first && next != ',':
+				return r.failNext(comma)
+			case !first:
+				r.pos++
+			}
+			if end == '}' {
+				if err := r.ignoreKey(eof); err != nil {
+					return err
+				}
+			}
+			break
+		}
 	}
+}
+
+// ignoreKey skips a member's name and its colon.
+func (r *reader) ignoreKey(eof string) error {
+	switch c, ok := r.peek(); {
+	case !ok:
+		return r.failNext(eof)
+	case c != '"':
+		return r.failNext("key must be a string")
+	}
+	r.pos++
+	if _, err := r.str(false); err != nil {
+		return err
+	}
+	switch c, ok := r.peek(); {
+	case !ok:
+		return r.failNext(eof)
+	case c != ':':
+		return r.failNext("expected `:`")
+	}
+	r.pos++
+	return nil
 }
 
 const eofString = "EOF while parsing a string"

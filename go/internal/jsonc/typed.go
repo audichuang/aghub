@@ -18,6 +18,8 @@ const (
 	List
 	Map
 	Struct
+	Enum // of unit variants
+	Raw  // any value, kept as its text (a []byte) for a second decode
 )
 
 // Type describes the serde type a document is read into; nil takes anything. The
@@ -25,11 +27,14 @@ const (
 // text, whether that is a wrong type, a repeated field or bad syntax.
 type Type struct {
 	Kind     Kind
-	Optional bool    // null, or absent
-	Elem     *Type   // of a List or Map
-	Name     string  // of a Struct
-	Fields   []Field // of a Struct, in declaration order
-	Flatten  bool    // the Struct keeps its other keys, so it cannot be a list
+	Optional bool                   // null, or absent
+	Elem     *Type                  // of a List or Map
+	Name     string                 // of a Struct
+	Fields   []Field                // of a Struct, in declaration order
+	Flatten  bool                   // the Struct keeps its other keys, so it cannot be a list
+	Variants []string               // of an Enum
+	Exact    bool                   // a Struct written as a list names every field
+	Check    func(raw []byte) error // of a Raw: refuses it where it stands
 }
 
 // Field is a named member of a Struct.
