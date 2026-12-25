@@ -100,7 +100,14 @@ func claudeAndShared(t *testing.T, root, name string) string {
 // unlistable makes windsurf's project skills dir a symlink loop.
 func unlistable(t *testing.T, root string) {
 	t.Helper()
-	symlink(t, "skills", filepath.Join(root, ".windsurf", "skills"))
+	dir := filepath.Join(root, ".windsurf", "skills")
+	if runtime.GOOS != "windows" {
+		symlink(t, "skills", dir)
+		return
+	}
+	// os.Symlink makes a file link to a missing target, which holds nothing.
+	mkdir(t, filepath.Dir(dir))
+	mklink(t, "/D", "skills", dir)
 }
 
 func isLink(path string) bool {
@@ -703,10 +710,19 @@ func windsurfOnClaude(t *testing.T, root string) string {
 	// claude's folder may not exist yet, and os.Symlink then makes a file link,
 	// which never leads anywhere. A junction does once the folder is there.
 	mkdir(t, filepath.Dir(windsurf))
-	if out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), "/c", "mklink", "/J", windsurf, claude).CombinedOutput(); err != nil {
+	mklink(t, "/J", claude, windsurf)
+	return claude
+}
+
+// mklink is Windows only; it takes a "/" for a switch, and cmd.exe by its full
+// path because these tests empty PATH.
+func mklink(t *testing.T, kind, to, at string) {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"),
+		"/c", "mklink", kind, filepath.FromSlash(at), filepath.FromSlash(to))
+	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v: %s", err, out)
 	}
-	return claude
 }
 
 func TestReconcileSkillSparesTheCopyTarget(t *testing.T) {
