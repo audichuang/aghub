@@ -20,9 +20,10 @@ in `internal/app/routes.go`. A ticket edits its package and adds the files below
 
 with `internal/stub/fixtures/subagents/list.json`, and `list.empty.json` if the
 empty state differs. Write fixtures from the DTOs in `crates/api`.
-`stub.Options.Page` picks whose recording answers a route that two pages, or a
-page and `stub.go`, record. `Fail` and `Delay` reach the page's own routes,
-`Broken` any one route.
+Every route has one owner (`serve`; registering it twice panics). A page that
+needs another answer for a route it does not own uses `override`, which applies
+only while `stub.Options.Page` is its directory. `Fail` and `Delay` reach the
+page's own routes, `Broken` any one route.
 
 ## Screenshot scenes
 

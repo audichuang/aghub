@@ -1,8 +1,9 @@
 package main
 
 // The panels of internal/page/skillimport where the skills page holds them. The
-// React baselines are the skillimport scenes of the same state, which its own
-// harness shot in the app: copy them as wired-<state>-<theme>.png.
+// React baselines are the skillimport scenes of the same state, whose harness
+// shot the panel alone, so only the right-hand side compares: copy them as
+// wired-<state>-<theme>.png.
 
 import (
 	"net/http"

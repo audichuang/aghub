@@ -7,7 +7,7 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 圖在 `.agent-work/go-rewrite/ui-shots`（`react/`、`native/*.side.png`：左 React、中原生、右差異）。
 重拍：`scripts/real-api.sh bash -c 'go run ./cmd/uishots -api "$API" -empty-api "$EMPTY_API" -outdated pdf -react <圖> -out <輸出>'`。
 
-## 像素差（1200x800，任一色版差 >16 算不同；淺色 / 深色）
+## 像素差（原型的技能頁；1200x800，任一色版差 >16 算不同；淺色 / 深色）
 
 | 狀態     | 不同像素      | 狀態          | 不同像素      |
 | -------- | ------------- | ------------- | ------------- |
@@ -31,7 +31,8 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 
 ## 風險判定
 
-- **視覺 1:1**：這一頁可行。其他頁的表單、對話框、toast、拖放沒試，不能外推工期。
+- **視覺 1:1**：各頁都移植了，多數場景像素差在 0.4–6%，剩下的主要是文字引擎差異與下面列的刻意差異。各頁的並排圖在
+  `.agent-work/go-rewrite/ui-shots/<票>/`，沒有逐張人工看完。
 - **繁中輸入法**：MyGo 原始碼有 macOS（NSTextInputClient）與 Windows（WM_IME）實作。無頭測試確認組字中的
   注音不會拿去搜尋、送出後才過濾。**沒用真的注音輸入法打過**，候選窗位置未知。上線前要人試打。
 - **Windows**：平台層、中文字型與元件庫在 CI 的 windows-latest 實跑通過（見 `ci/WINDOWS.md`）。中文輸入法、
@@ -63,14 +64,9 @@ MyGo 沒有的，與因此和現在不同的地方：
   舊項目換成 MyGo 的（只換指向這個執行檔的；在工作管理員關掉的維持關閉）。Tauri 版以系統管理員身分執行時會寫進 HKLM，那種沒處理。
 - Tauri 版沒有 window-state 外掛，不記視窗位置；原生版會記。
 
-無效的深層連結開回視窗並跳錯誤 toast（冷啟動也是）。**目前是 MyGo 的樣子**（視窗下方中央）；型別已設成 `kit.Toasts` 認得的
-`danger`，視窗呼叫它之後就是 HeroUI 的樣子。
+無效的深層連結開回視窗並跳錯誤 toast（冷啟動也是）。
 
-等別的票的畫面，接點已備好：
-
-- 有效的深層連結只開回視窗、寫 log（不含網址，MCP 連結可能帶密鑰）。匯入對話框接在 `platform.Links.Receive`。
-- 選單的關於／設定／探索技能／管理 MCP 只寫 log。`platform.Attach` 的 `navigate` 給的是 React 的路由字串，接路由的 push 即可。
-- 開機啟動的開關在設定頁：讀 `mygo.App.OpenAtLogin()`、寫 `mygo.App.SetOpenAtLogin`。在那之前用 `-autostart on|off`。
+有效的深層連結打開匯入對話框，log 只記種類（不含網址）。選單的關於／設定／探索技能／管理 MCP 會切到對應頁。開機啟動的開關在設定頁。
 
 主題與語言：啟動時呼叫 `store.Migrate`，把 Tauri 版存在 webview 的值搬進 `store.json` 再套用。**會寫入已安裝版的 `store.json`**（多兩個
 欄位，Tauri 版不理會），只搬一次；開發時要用暫存的 `HOME`（Windows 是 `APPDATA`、`LOCALAPPDATA`）執行。
@@ -88,87 +84,116 @@ MyGo 沒有的，與因此和現在不同的地方：
 - `Info.plist` 的 `CFBundleLocalizations` 沒有 `zh-Hant`（原生版的打包設定補上了）。
 - `logConfig.max_archives` 是 0 時，tauri-plugin-log 輪替算 `keep_count - 1` 會溢位：debug 版 panic，release 版那次不刪舊檔。原生版照字面不留（只讀原始碼得知，沒實測）。
 
-## 刻意沒做
+## 接線後的現況與還沒移植
 
-技能頁的多選與批次列、新增選單、所有對話框（刪除、標籤、複製、管理代理）、來源頁、全部更新／套用／從來源同步、
-憑證綁定、更新檢查的 `healError` 提示與重新整理後的 toast、編輯器開啟、
-沒有 `sourceUrl` 時由 `source` 推網址。這些按鈕照樣顯示但按了沒反應。
+整個 app 由 `internal/platform` 的 `TestEveryEntryShowsItsPage` 無頭走過每個側欄與選單項目。側欄、路由、各頁、建立與匯入面板、
+歡迎頁與導覽（含設定頁的重播）、深層連結匯入都接好了。
 
-## 外框與頁面接縫（U7）
+還沒移植（使用者看得到的缺口）：
 
-路由、側欄（可見性、順序、目前頁、專案清單）、連線選單、API 連不上時的整頁錯誤、拖曳區照 `src/App.tsx` 與
-`components/` 移植。各頁在 `internal/page/<名稱>`，寫法見 `internal/page/README.md`；技能頁改用
-`internal/logic`、`internal/api/query`、`internal/store`。偏好檔讀不了或搬移失敗時只顯示錯誤卡，不用預設值蓋掉。
-用真 aghub-api 2.44.3 重拍，選取與搜尋的像素差沒變（3.3–3.6%）。新圖在 `.agent-work/go-rewrite/ui-shots/U7-shell`。
-
-還沒做（畫面上是「Not ported yet」，這句沒翻譯）：推理 Provider 與專案頁、新增專案對話框、切換與管理連線。
-`connection-gate.tsx` 的「連線中」與「版本不相容」畫面沒做：原生版還不會自己啟動 API 或切換連線。
-
-toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-action`、`toast-lines`、`toast-error`，跟真的 HeroUI
-並排比過：不同像素 0.40–0.69%，都是文字低約 1px（圖是 U7-shell 的 `toast-*.side.png`）。不自動關閉看不出畫面差別，
-由 `internal/kit/toast_test.go` 斷言。
+- **不會自己啟動 aghub-api**：位址用 `-api` 旗標給（預設 `127.0.0.1:8899`）。也沒有對真的 aghub-api 跑過這一輪的各頁，
+  資料全是照 `crates/api` DTO 寫的 stub。
+- **SSH 遠端連線**：畫面移植了，但 `connections.Backend` 只有 `Unavailable`。缺的是 Go 版的 `Backend`（`crates/remote` 的連線、
+  部署、通道、`list_remote_directories`、斷線通知）。所以專案頁的遠端資料夾「瀏覽」按鈕隱藏
+  （`project.ListRemoteDirectories` 是 nil），git 憑證轉送（`Forward`）也是 nil：更新檢查、套用、掃描送出的轉送 token 是空的。
+- **更新檢查與安裝、定期 skill 檢查的排程、安裝 aghub-cli**：設定頁顯示「不可用」（`settings/host.go` 的 `desktop`）。
+- 打包、簽章、正式的識別碼。
 
 ## 刻意與 React 版不同
 
-外觀照舊，React 版的毛病不搬過來。上面像素差表的「沒有技能」「清單 500 錯誤」「載入中」是修正前量的。括號內是 React
-的行為；測試名稱前面是套件。標 ※ 的：行為這裡已有，但守住它的測試還在 `go-pg-project` 分支
-（`subagents/leftover_test.go`），併入前沒有測試守著。
+外觀照舊，React 版的毛病不搬過來。括號內是 React 的行為；測試名稱前面是套件，空白表示沒有逐一對應，不代表沒有測試。
 
-| 頁        | 原生版（React）                                                            | 測試                                                                                          |
-| --------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| 外框      | Windows、Linux 用 Ctrl+, 開設定（只認 Cmd+,）                              | `app.TestShortcutOpensSettings`                                                               |
-| 技能      | 空清單主按鈕是翻譯好的「探索技能」（顯示原始鍵名）                         | `app.TestEmptyList`、`app.TestEveryKeyIsTranslated`                                           |
-| 技能      | 第一次就讀不到：整頁錯誤卡與重試（顯示成空清單）                           | `app.TestFailedListAndRetry`                                                                  |
-| 技能      | 重讀或更新檢查失敗：保留內容，上方顯示原因與重試                           | `app.TestFailedRefreshAndUpdateCheck`                                                         |
-| 技能      | 清單未到只轉圈（宣稱沒有技能）                                             | `app.TestLoading`                                                                             |
-| 技能      | SKILL.md、檔案樹讀不到：原位置錯誤卡與重試                                 | `app.TestFailedDetail`                                                                        |
-| 技能      | 開資料夾、開來源連結失敗：顯示原因                                         | `app.TestOpenFolderFailure`、`app.TestOpenURLFailure`                                         |
-| 設定      | 代理讀不到：整頁錯誤卡與重試（「沒有可用的代理」）                         | `settings.TestAgentsThatCannotBeReadSayWhy`                                                   |
-| 設定      | 代理開關儲存失敗：toast 附原因（沒有任何提示）                             | `settings.TestAgentSwitchGoesBackWhenRefused`                                                 |
-| 設定      | 憑證讀取中轉圈（只畫表頭）                                                 | `settings.TestCredentialsBeingReadSpin`                                                       |
-| 設定      | 沒有編輯器：停用的下拉「不可用」（空選單，未翻譯的 Select an item）        | `settings.TestNoEditorsShowsAPlaceholder`                                                     |
-| 設定      | 排程狀態讀不到：原因與重試（顯示成關閉、沒跑過）                           | `settings.TestScheduleThatCannotBeReadSaysWhy`                                                |
-| 設定      | 日誌只清掉一部分：仍重讀清單與統計（只跳 toast）                           | `settings.TestLogsClearedOnlyPartlySaySo`                                                     |
-| 設定      | 日誌輪轉的無效值顯示範圍並擋下儲存（默默忽略輸入）                         | `settings.TestLogRotationSettings`                                                            |
-| 覆蓋      | 技能或 MCP 讀不到：原因與重試（少掉那一區，都沒有就顯示空狀態）            | `coverage.TestReadFailureAndRetry`、`coverage.TestServersFailureKeepsSkills`                  |
-| 覆蓋      | MCP 讀到才畫表（先畫出缺 MCP 區段的表）                                    | `coverage.TestWaitsForServers`                                                                |
-| skills.sh | 搜尋失敗：原因與重試（「無結果」）                                         | `skillssh.TestEmptyAndFailedSearch`                                                           |
-| skills.sh | 下一頁失敗：原因與重試（沒有提示）                                         | `skillssh.TestNextPageFailure`                                                                |
-| skills.sh | 安裝 lock 讀不到：提示與重試（只是不標「已安裝」）                         | `skillssh.TestLockFailure`                                                                    |
-| skills.sh | 安裝中關掉對話框：失敗用 toast 告知，舊結果不出現在下一個對話框            | `skillssh.TestClosedWhilePending`                                                             |
-| skills.sh | 切到專案範圍後被隱藏的代理不送出（照送）                                   | `skillssh.TestHiddenPickIsNotInstalledTo`                                                     |
-| skills.sh | 安裝請求失敗也重讀（只在成功時重讀）                                       | `skillssh.TestInstallRequestFails`                                                            |
-| MCP       | 批次管理代理部分失敗：toast 帶第一個原因（沒有說明）                       | `mcp.TestBulk`                                                                                |
-| MCP       | 刪除、編輯部分失敗：列出每個代理的原因，編輯重試只送沒成功的（只報第一個） | `mcp.TestEveryRefusalIsNamed`、`mcp.TestEdit`                                                 |
-| MCP       | 匯入部分失敗：說明成敗，只留失敗的代理重試（只報一個錯誤）                 | `mcp.TestImport`                                                                              |
-| MCP       | 匯入 JSON 的非整數逾時在前端報錯（送到伺服器）                             | `mcp.TestImport`                                                                              |
-| MCP       | 摺疊中的逾時欄位錯誤會展開「進階設定」（按鈕像沒反應）                     | `mcp.TestCreate`                                                                              |
-| MCP       | 另一種傳輸類型裡看不見的鍵值錯誤不擋送出                                   | `mcp.TestHiddenPairsDoNotBlock`                                                               |
-| MCP       | 剪貼簿匯入沒有可用內容：toast（沒反應）                                    | `mcp.TestEnvFromClipboard`                                                                    |
-| MCP       | 重新整理失敗：保留清單，顯示原因與重試                                     | `mcp.TestStates`                                                                              |
-| MCP       | 複製目的地讀不到：原因與重試（當成沒裝）                                   | `mcp.TestTransfer`                                                                            |
-| MCP       | 複製請求整個失敗：代理列顯示原因（一直轉圈）                               | `mcp.TestTransfer`                                                                            |
-| MCP       | 代理列狀態圖示的無障礙文字有翻譯（讀出原始鍵名）                           | `mcp.TestManageAgents`                                                                        |
-| 外掛      | 詳情讀取中轉圈、失敗有原因與重試（空白）                                   | `plugins.TestDetailBeingReadSpins`、`plugins.TestDetailFailureSaysWhy`                        |
-| 外掛      | 清單、市集、來源重讀失敗：保留舊資料，顯示原因                             | `plugins.TestRefresh`、`plugins.TestMarketFailsAndRetries`、`plugins.TestMarketplaceFailures` |
-| 外掛      | 市集讀完前頁尾不顯示數量                                                   | `plugins.TestMarketLoadingIsNotEmpty`                                                         |
-| 外掛      | 編輯器清單讀不到：說明原因（只藏起按鈕）                                   | `plugins.TestEditorsThatCannotBeReadSayWhy`                                                   |
-| 外掛      | 啟停、複製失敗：顯示原因                                                   | `plugins.TestToggleFailureSaysWhy`、`plugins.TestCopyServer`                                  |
-| 外掛      | 更新成功顯示裝到的版本或「已是最新」（舊版號，可能出現 vv1.0.0）           | `plugins.TestUpdate`、`plugins.TestUpdateWithNothingNewer`、`plugins.TestUpdatedTitle`        |
-| 外掛      | 解除或重裝中途失敗後重讀                                                   | `plugins.TestFailedUninstallReadsAgain`、`plugins.TestReinstallThatStopsHalfway`              |
-| 外掛      | 本機市集資料夾不存在：顯示錯誤（沒反應）；列上按鈕的無障礙名稱帶名稱       | `plugins.TestMarketplaceRows`                                                                 |
-| 外掛      | 清單搜尋框的清除鈕看得到、按得到（被欄位切掉）                             | `plugins.TestSearch`                                                                          |
-| 子代理    | 建立時沒選代理：除紅框外顯示訊息（寫了但看不到）                           | `subagents.TestCreate`                                                                        |
-| 子代理    | 刪除失敗的 toast 附原因；刪除中對話框留著、不能取消                        | `subagents.TestDeletePartly`、`subagents.TestDelete`                                          |
-| 子代理    | 複製請求整個失敗：代理列顯示原因（一直轉圈）                               | `subagents.TestTransferRefused`                                                               |
-| 子代理    | 搜尋無結果說「沒有符合的資源」（「尚無子代理」）                           | `subagents.TestListAndDetail`                                                                 |
-| 子代理    | 重讀失敗：保留清單，顯示原因與重試（沒有提示）                             | `subagents.TestErrorAndRetry`                                                                 |
-| 子代理    | 建立、編輯部分失敗：列出代理與原因，建立只重試失敗的（只報一個）           | `subagents.TestCreatePartly`、`subagents.TestEditPartly`                                      |
-| 子代理    | 取消或離開後才完成：toast 告知，不跳頁                                     | `subagents.TestCreateCancelledThenFails`、`subagents.TestSavedAfterLeavingStays ※`            |
-| 子代理    | 編輯中或顯示中的項目從清單消失：表單保留、詳情回未選取（右側空白）         | `subagents.TestGoneWhileEditing ※`、`subagents.TestGoneWhileShown ※`                          |
-| 子代理    | 複製目的地讀不到：原因與重試，停用「複製」（當成沒裝）                     | `subagents.TestTransferDestinationUnread`                                                     |
-
-子代理頁還有三處行為在程式裡、但沒有測試守著：刪除按鈕在刪除中轉圈、複製請求整個失敗後重讀清單、不只一個代理失敗時全部列出。
+| 頁 | 原生版（React） | 測試 |
+| --- | --- | --- |
+| 外框 | Windows、Linux 用 Ctrl+, 開設定（只認 Cmd+,） | `app.TestShortcutOpensSettings` |
+| 外框 | 連 API 失敗、偏好檔讀不了或搬移失敗：顯示錯誤卡，不用預設值蓋掉 |  |
+| 外框 | 歡迎頁影片在這台機器放不了：顯示一行說明（黑框） | onboarding 測試 |
+| 外框 | 深層連結匯入的 log 只記種類，不記網址（MCP 連結可能帶密鑰） |  |
+| 技能 | 空清單主按鈕是翻譯好的「探索技能」（顯示原始鍵名） | `app.TestEmptyList`、`app.TestEveryKeyIsTranslated` |
+| 技能 | 第一次就讀不到：整頁錯誤卡與重試（顯示成空清單） | `app.TestFailedListAndRetry` |
+| 技能 | 重讀或更新檢查失敗：保留內容，上方顯示原因與重試 | `app.TestFailedRefreshAndUpdateCheck` |
+| 技能 | 清單未到只轉圈（宣稱沒有技能） | `app.TestLoading` |
+| 技能 | SKILL.md、檔案樹讀不到：原位置錯誤卡與重試 | `app.TestFailedDetail` |
+| 技能 | 開資料夾、開來源連結失敗：顯示原因 | `app.TestOpenFolderFailure`、`app.TestOpenURLFailure` |
+| 技能 | 刪除、批次刪除讀不到持有者：顯示原因與重試（沒有重試） |  |
+| 技能 | 標籤對話框的關閉鈕顯示「關閉」（原始鍵名 close） |  |
+| 技能 | 代理處理狀態的文字有翻譯（`processing`、`success`、`failed` 沒有翻譯） |  |
+| 技能 | 同步回 `success:false`：顯示失敗原因（回報成功） | app.TestSyncRefused |
+| 技能 | 複製請求整個失敗：各列標成失敗並附原因（一直轉圈） |  |
+| 技能 | 管理代理讀不到涵蓋資料：原因與重試（勾選框只是失效） |  |
+| 技能 | 綁定憑證失敗附原因；憑證清單讀取失敗有重試，不當成沒有憑證 |  |
+| 技能 | 沒有編輯器時按鈕停用；開啟失敗、讀 SKILL.md／檔案樹失敗都顯示原因 |  |
+| 技能 | 遷移預覽失敗、星號儲存失敗、標籤儲存失敗：顯示原因，輸入保留 |  |
+| 技能／外掛／MCP | 搜尋框有字時看得到、按得到清除鈕（React 的被欄位切掉）；skills.sh 照 React 不顯示 |  |
+| 設定 | 代理讀不到：整頁錯誤卡與重試（「沒有可用的代理」） | `settings.TestAgentsThatCannotBeReadSayWhy` |
+| 設定 | 代理開關儲存失敗：toast 附原因（沒有任何提示） | `settings.TestAgentSwitchGoesBackWhenRefused` |
+| 設定 | 憑證讀取中轉圈（只畫表頭） | `settings.TestCredentialsBeingReadSpin` |
+| 設定 | 沒有編輯器：停用的下拉「不可用」（空選單，未翻譯的 Select an item） | `settings.TestNoEditorsShowsAPlaceholder` |
+| 設定 | 排程狀態讀不到：原因與重試（顯示成關閉、沒跑過） | `settings.TestScheduleThatCannotBeReadSaysWhy` |
+| 設定 | 日誌只清掉一部分：仍重讀清單與統計（只跳 toast） | `settings.TestLogsClearedOnlyPartlySaySo` |
+| 設定 | 日誌輪轉的無效值顯示範圍並擋下儲存（默默忽略輸入） | `settings.TestLogRotationSettings` |
+| 設定 | 編輯器偏好讀不到顯示錯誤，不當成沒設定 |  |
+| 設定 | 定期檢查的 CLI 路徑重新註冊成功才儲存 |  |
+| 設定 | 新增憑證失敗保留輸入，送出中不能重複送出 |  |
+| 設定 | 離開設定頁再回來，更新下載狀態仍在，不會重複下載 | settings.TestUpdateIsCheckedDownloadedAndRestarted |
+| 覆蓋 | 技能或 MCP 讀不到：原因與重試（少掉那一區，都沒有就顯示空狀態） | `coverage.TestReadFailureAndRetry`、`coverage.TestServersFailureKeepsSkills` |
+| 覆蓋 | MCP 讀到才畫表（先畫出缺 MCP 區段的表） | `coverage.TestWaitsForServers` |
+| 覆蓋／skills.sh | 覆蓋頁的長搜尋字看得到游標（尾端被裁掉） |  |
+| skills.sh | 搜尋失敗：原因與重試（「無結果」） | `skillssh.TestEmptyAndFailedSearch` |
+| skills.sh | 下一頁失敗：原因與重試（沒有提示） | `skillssh.TestNextPageFailure` |
+| skills.sh | 安裝 lock 讀不到：提示與重試（只是不標「已安裝」） | `skillssh.TestLockFailure` |
+| skills.sh | 安裝中關掉對話框：失敗用 toast 告知，舊結果不出現在下一個對話框 | `skillssh.TestClosedWhilePending` |
+| skills.sh | 切到專案範圍後被隱藏的代理不送出（照送） | `skillssh.TestHiddenPickIsNotInstalledTo` |
+| skills.sh | 安裝請求失敗也重讀（只在成功時重讀） | `skillssh.TestInstallRequestFails` |
+| skills.sh | 等下一頁時仍可看完已取得的列（停在第 40 列） |  |
+| MCP | 批次管理代理部分失敗：toast 帶第一個原因（沒有說明） | `mcp.TestBulk` |
+| MCP | 刪除、編輯部分失敗：列出每個代理的原因，編輯重試只送沒成功的（只報第一個） | `mcp.TestEveryRefusalIsNamed`、`mcp.TestEdit` |
+| MCP | 匯入部分失敗：說明成敗，只留失敗的代理重試（只報一個錯誤） | `mcp.TestImport` |
+| MCP | 匯入 JSON 的非整數逾時在前端報錯（送到伺服器） | `mcp.TestImport` |
+| MCP | 摺疊中的逾時欄位錯誤會展開「進階設定」（按鈕像沒反應） | `mcp.TestCreate` |
+| MCP | 另一種傳輸類型裡看不見的鍵值錯誤不擋送出 | `mcp.TestHiddenPairsDoNotBlock` |
+| MCP | 剪貼簿匯入沒有可用內容：toast（沒反應） | `mcp.TestEnvFromClipboard` |
+| MCP | 重新整理失敗：保留清單，顯示原因與重試 | `mcp.TestStates` |
+| MCP | 複製目的地讀不到：原因與重試（當成沒裝） | `mcp.TestTransfer` |
+| MCP | 複製請求整個失敗：代理列顯示原因（一直轉圈） | `mcp.TestTransfer` |
+| MCP | 代理列狀態圖示的無障礙文字有翻譯（讀出原始鍵名） | `mcp.TestManageAgents` |
+| MCP | 單筆刪除失敗後重讀清單；管理代理看不到的代理不讓「套用」可按、也不移除 |  |
+| MCP | 環境變數與 header 依鍵名排序（DTO 是 map，沒有順序） |  |
+| MCP | 複製目的地只在選定專案後讀取該專案；序列化失敗的 toast 附原因 |  |
+| 外掛 | 詳情讀取中轉圈、失敗有原因與重試（空白） | `plugins.TestDetailBeingReadSpins`、`plugins.TestDetailFailureSaysWhy` |
+| 外掛 | 清單、市集、來源重讀失敗：保留舊資料，顯示原因 | `plugins.TestRefresh`、`plugins.TestMarketFailsAndRetries`、`plugins.TestMarketplaceFailures` |
+| 外掛 | 市集讀完前頁尾不顯示數量 | `plugins.TestMarketLoadingIsNotEmpty` |
+| 外掛 | 編輯器清單讀不到：說明原因（只藏起按鈕） | `plugins.TestEditorsThatCannotBeReadSayWhy` |
+| 外掛 | 啟停、複製失敗：顯示原因 | `plugins.TestToggleFailureSaysWhy`、`plugins.TestCopyServer` |
+| 外掛 | 更新成功顯示裝到的版本或「已是最新」（舊版號，可能出現 vv1.0.0） | `plugins.TestUpdate`、`plugins.TestUpdateWithNothingNewer`、`plugins.TestUpdatedTitle` |
+| 外掛 | 解除或重裝中途失敗後重讀 | `plugins.TestFailedUninstallReadsAgain`、`plugins.TestReinstallThatStopsHalfway` |
+| 外掛 | 本機市集資料夾不存在：顯示錯誤（沒反應）；列上按鈕的無障礙名稱帶名稱 | `plugins.TestMarketplaceRows` |
+| 外掛 | 清單搜尋框的清除鈕看得到、按得到（被欄位切掉） | `plugins.TestSearch` |
+| 子代理 | 建立時沒選代理：除紅框外顯示訊息（寫了但看不到） | `subagents.TestCreate` |
+| 子代理 | 刪除失敗的 toast 附原因；刪除中對話框留著、不能取消 | `subagents.TestDeletePartly`、`subagents.TestDelete` |
+| 子代理 | 複製請求整個失敗：代理列顯示原因（一直轉圈） | `subagents.TestTransferRefused` |
+| 子代理 | 搜尋無結果說「沒有符合的資源」（「尚無子代理」） | `subagents.TestListAndDetail` |
+| 子代理 | 重讀失敗：保留清單，顯示原因與重試（沒有提示） | `subagents.TestErrorAndRetry` |
+| 子代理 | 建立、編輯部分失敗：列出代理與原因，建立只重試失敗的（只報一個） | `subagents.TestCreatePartly`、`subagents.TestEditPartly` |
+| 子代理 | 取消或離開後才完成：toast 告知，不跳頁 | `subagents.TestCreateCancelledThenFails`、`subagents.TestSavedAfterLeavingStays` |
+| 子代理 | 編輯中或顯示中的項目從清單消失：表單保留、詳情回未選取（右側空白） | `subagents.TestGoneWhileEditing`、`subagents.TestGoneWhileShown` |
+| 子代理 | 複製目的地讀不到：原因與重試，停用「複製」（當成沒裝） | `subagents.TestTransferDestinationUnread` |
+| 子代理 | 建立、編輯按取消或離開後失敗：toast 告知 |  |
+| 專案 | 清單、技能 lock 或代理讀取失敗、重讀失敗：指出哪一項、原因與重試，其餘照常可用（少掉那一段，或說沒有資源） |  |
+| 專案 | 專案清單讀不到顯示原因與重試（「找不到專案」）；只剩子代理在載入時顯示載入中（說沒有資源） |  |
+| 專案 | 遷移預覽失敗：橫幅與對話框顯示原因與重試（沒有橫幅、對話框是空的） |  |
+| 專案 | 本機新增專案沒選資料夾：顯示「請先選擇專案資料夾」（寫了但畫不出來） |  |
+| 專案 | 資料夾選擇器開啟失敗、專案存檔失敗：對話框內顯示原因（只寫 console） |  |
+| 專案 | 選另一類資源會清掉看不見的勾選（多選時重新出現，可能誤刪） |  |
+| 專案 | 編輯伺服器時再點同一列，表單保留（關掉並丟失輸入） |  |
+| 專案 | 批次刪除查不到持有者：顯示原因並停用刪除 |  |
+| 專案 | 子代理的「編輯」按鈕可以用（按了沒反應） |  |
+| 推理 | 供應商清單、Agent 面板、preset、Agent 清單讀取失敗：原因與重試（空清單或只剩「官方」使用中）；重讀失敗保留舊資料 |  |
+| 推理 | 找同步目標失敗會顯示（沒有提示） |  |
+| 推理 | 儲存失敗捲到頂端讓錯誤看得到；重開對話框不留上次的錯誤與選擇 |  |
+| 推理 | 儲存中切走，完成後不把畫面拉回來；刪除失敗也重讀（伺服器可能做了一半） |  |
+| 推理 | 錯誤訊息引用到的 API key 遮成「••••」；顯示中的 key 不放進 tooltip |  |
+| 推理 | 寫死的英文 Show/Hide 無障礙名稱改用語系檔；官網連結只開 http(s) |  |
 
 錯誤原因照 `src/lib/api.ts`：API 有回訊息就顯示訊息，沒有才是 `Request failed with status code …` 加網址（假 API 的 500
 沒標成 JSON，截圖裡是後者）。用量（`skills/usage`）讀不到仍不提示，同 React。
@@ -176,11 +201,12 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 還不一樣、不是刻意的：
 
 - 外掛清單搜尋沒照 Fuse 分數排序（`plugins/list.go`）。
+- MCP、子代理等頁用 `kit.PendingButton`／`kit.AlertDialog` 的 `Pending`，送出中換成轉圈；推理頁照 React 保留文字。
+- `kit.IconButton` 的 tooltip 靠左對齊按鈕（React 置中），重新整理鈕除外。
 - 日誌輪轉的數字欄沒有瀏覽器的上下箭頭。
 - 搜尋框清除鈕的無障礙名稱寫死英文 `Clear search`（`kit.go`）。
-- 子代理代理列的狀態（圖示、原因）不在無障礙樹裡。修正與測試（`TestOutcomeIconsAreNamed`）都在 `go-pg-project`，
-  併入後改列上表。
-- 更新檢查、定期檢查、新手導覽在正式版還沒接，按鈕停用並顯示「不可用」。
+- 長錯誤 toast 的折行、長網址與指令的斷行位置、側欄長名稱（原生加「…」，React 直接裁掉）。
+- 切換語言用 `unsafe` 原地換掉字串表（`page/language.go`），切換當下若有背景 goroutine 取字串會競態。
 
 ## 疑似 Rust 問題
 
@@ -193,6 +219,8 @@ toast 的說明、動作按鈕、多行說明在 `cmd/kitgallery` 的 `toast-act
 - `add_marketplace` 與 `plugin_error`（`routes/plugins.rs`）只把原因寫進 log，回應只有「Failed to …」，使用者看不到原因。
 - `POST /plugins/marketplaces/<name>/update` 一律更新全部市集；註解說 Claude CLI 不收名稱，但 `marketplace_update`
   本來就收 `Option<&str>`（沒有驗證 CLI 本身）。
+- `PUT sub-agents/{name}` 改名後回傳舊的 `source_path`。
+- 刪除推理供應商時伺服器先移除 Agent 的引用再刪供應商，中途失敗可能只做一半。
 
 ## 共用元件（internal/kit）
 
