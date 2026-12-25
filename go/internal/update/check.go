@@ -25,6 +25,8 @@ type Deps struct {
 	Unavailable   func(source string) bool
 	NewRepository func() *Repository
 	Log           output.Log // written to by several goroutines
+
+	imported bool // everything comes from one ZIP, which holds one ref
 }
 
 // Statuses of a Result, in the wire spelling.
@@ -324,7 +326,7 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 			return all(StatusUncheckable, ReasonAuth)
 		}
 		// The rows only say "network"; the way out is in the report.
-		if fetch != nil && fetch.Routes {
+		if fetch != nil && fetch.Blocked != nil {
 			d.Log.Warnf("%s: %s", git.RedactSourceCredentials(sr.Source), fetch.Detail)
 		}
 		return all(StatusUncheckable, ReasonNetwork)

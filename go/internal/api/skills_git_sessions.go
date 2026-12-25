@@ -92,5 +92,6 @@ func (s *sessionStore) close() {
 // Close frees what the server keeps between requests.
 func (s *server) Close() error {
 	s.sessions.close()
+	s.archives.close()
 	return nil
 }

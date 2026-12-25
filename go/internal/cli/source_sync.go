@@ -152,7 +152,7 @@ func syncSource(c *Context, o syncOptions) error {
 	shown := git.RedactSourceCredentials(o.source)
 	deps := updateDeps(c)
 	if o.archive != nil {
-		deps = deps.FromArchive(*o.archive)
+		deps = deps.FromArchive(*o.archive, false)
 	}
 	plan, err := deps.PlanSync(o.source, m.Scope, o.ref)
 	var multiple *update.MultipleRefs

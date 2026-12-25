@@ -89,6 +89,13 @@ func checkUpdates(r *request) (any, error) {
 		project = update.ProjectIdentities(l)
 		entries = append(entries, deps.ProjectEntries(offline, s.root, l)...)
 	}
+	// Go only: a ZIP holds one source at one ref, so only its skills can be
+	// judged by it.
+	if r.archive != "" {
+		source, _ := r.param("source")
+		ref, _ := r.param("git_ref")
+		entries = slices.DeleteFunc(entries, func(e update.Entry) bool { return !e.From(source, ref) })
+	}
 	results := deps.Check(entries, offline)
 	out := checkReply{Results: []checkRow{}}
 	// A failed heal must not discard the computed results.
@@ -186,6 +193,10 @@ func (r *request) appliedOutcome(v update.Applied, scope, label string) appliedR
 	var resync *skills.ResyncError
 	message, code := "Failed to sync skill", model.CodeIO
 	switch {
+	case r.archive != "" && errors.As(v.Err, &fetch):
+		message, code = r.zipUnusable(fetch.Detail), codeArchiveUnusable
+	case r.archive != "" && errors.Is(v.Err, update.ErrSkillNotFound):
+		message, code = r.zipUnusable("it does not have the locked skill's folder"), codeArchiveUnusable
 	case errors.Is(v.Err, update.ErrCredentialsUnavailable):
 		message, code = "Credential backend unavailable", model.CodeKeychainUnavailable
 	case errors.Is(v.Err, update.ErrEntryNotFound):
@@ -279,6 +290,14 @@ func applyUpdates(r *request) (any, error) {
 		}
 	}
 	group := str(body, "source")
+	// A ZIP holds one ref: the skills that follow another are not its to write.
+	if r.archive != "" {
+		ref, _ := r.param("git_ref")
+		names = slices.DeleteFunc(names, func(name string) bool {
+			c := update.CaptureCoordinates(name, scope)
+			return c != nil && !c.Follows(ref)
+		})
+	}
 	m, scan := r.writer(scope)
 	out := []appliedRow{}
 	for _, v := range r.updateDeps(auth.token, auth.blocked).ApplyLockedFrom(m, &group, names, judged, scan) {
@@ -327,6 +346,8 @@ func acceptRename(r *request) (any, error) {
 	switch {
 	case errors.Is(err, update.ErrCredentialsUnavailable):
 		return nil, errKeychain
+	case errors.As(err, &fetch) && r.archive != "":
+		return refuse(r.zipUnusable(fetch.Detail), codeArchiveUnusable)
 	case errors.As(err, &fetch):
 		return refuse(fetchText(fetch), codeFetchFailed)
 	case errors.Is(err, update.ErrCatalogScan):

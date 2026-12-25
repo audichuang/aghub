@@ -65,6 +65,24 @@ func credentialStatus(r *request) (any, error) {
 	}{status, name, host}, nil
 }
 
+// codeArchiveUnusable tells the client to forget the ZIP and ask for another.
+const codeArchiveUnusable = "ARCHIVE_UNUSABLE"
+
+// zipUnusable words why the uploaded ZIP would not do, which names no path but
+// its own.
+func (r *request) zipUnusable(why string) string {
+	return "Cannot use this ZIP: " + strings.ReplaceAll(why, r.archive, "<file.zip>")
+}
+
+// repoFailure also says why the uploaded ZIP would not do.
+func (r *request) repoFailure(err error) error {
+	var fetch *update.FetchError
+	if r.archive != "" && errors.As(err, &fetch) && !fetch.TooLarge {
+		return fail(http.StatusBadRequest, codeArchiveUnusable, r.zipUnusable(fetch.Detail))
+	}
+	return repoFailure(err)
+}
+
 // repoFailure is a fetch failure of the routes that answer for one repository.
 // The detail is dropped: it can name an internal path.
 func repoFailure(err error) error {
@@ -140,9 +158,12 @@ func scanSource(r *request) (any, error) {
 	if strPtr(body, "session_id") != nil {
 		prior = r.server.sessions.active(old)
 	}
-	token, blocked, err := r.scanToken(url, strPtr(body, "credential_id"), prior)
-	if err != nil {
-		return nil, err
+	var token string
+	var blocked bool
+	if r.archive == "" {
+		if token, blocked, err = r.scanToken(url, strPtr(body, "credential_id"), prior); err != nil {
+			return nil, err
+		}
 	}
 	// The keyring is named only once the source asks for a credential.
 	failed := func(err error, otherwise error) error {
@@ -167,16 +188,18 @@ func scanSource(r *request) (any, error) {
 	}()
 	pinned, err := repo.Resolve(sr, token)
 	if err != nil {
-		return nil, failed(err, repoFailure(err))
+		return nil, failed(err, r.repoFailure(err))
 	}
 	catalog, err := repo.Catalog(pinned)
 	if err != nil {
-		return nil, failed(err, repoFailure(err))
+		return nil, failed(err, r.repoFailure(err))
 	}
 	current := repo.ImportRef(pinned)
 	var branches []string
 	if prior != nil {
 		branches = prior.branches // no extra request on a branch switch
+	} else if r.archive != "" {
+		// A ZIP holds one branch.
 	} else if branches, err = repo.Branches(update.SourceRef{Source: url}, token); err != nil {
 		reason := "NETWORK"
 		var fetch *update.FetchError
@@ -218,6 +241,7 @@ func (r *request) withSession(id string, f func(*pinnedSession) (any, error)) (a
 	if !ok {
 		return nil, errNoSession
 	}
+	s.repo.Observe = r.note.observe
 	done := false
 	defer func() {
 		if done {
@@ -226,6 +250,21 @@ func (r *request) withSession(id string, f func(*pinnedSession) (any, error)) (a
 			r.server.sessions.restore(id, s)
 		}
 	}()
+	if r.archive != "" {
+		// The install the network stopped goes on from the ZIP.
+		sr := update.SourceRef{Source: s.url}
+		if s.branch != nil {
+			sr.Ref, sr.HasRef = *s.branch, true
+		}
+		repo := r.updateDeps(nil, nil).NewRepository()
+		pinned, err := repo.Resolve(sr, "")
+		if err != nil {
+			repo.Close()
+			return nil, r.repoFailure(err)
+		}
+		s.repo.Close()
+		s.repo, s.pinned = repo, pinned
+	}
 	out, err := f(s)
 	done = err == nil
 	return out, err
@@ -296,7 +335,7 @@ func installScanned(r *request) (any, error) {
 		defer s.repo.Until(time.Time{})
 		tree, err := s.repo.FetchSkills(s.pinned, plan.Folders())
 		if err != nil {
-			return nil, late(deadline, "Skills installation", repoFailure(err))
+			return nil, late(deadline, "Skills installation", r.repoFailure(err))
 		}
 		defer tree.Remove()
 		plan.Tree = tree
@@ -336,7 +375,7 @@ func syncScanned(r *request) (any, error) {
 		defer s.repo.Until(time.Time{})
 		tree, err := s.repo.FetchSkills(s.pinned, []update.Folder{{Path: folder}})
 		if err != nil {
-			return nil, late(deadline, "Skills sync", repoFailure(err))
+			return nil, late(deadline, "Skills sync", r.repoFailure(err))
 		}
 		defer tree.Remove()
 		missing := fail(http.StatusNotFound, codePathNotFound,
@@ -404,7 +443,7 @@ func installFromSource(r *request) (any, error) {
 	}
 	source := str(body, "source")
 	auth := r.sourceAuth()
-	if auth.blocked(source) {
+	if r.archive == "" && auth.blocked(source) {
 		return nil, errKeychain
 	}
 	token := auth.token(source)
@@ -437,7 +476,7 @@ func installFromSource(r *request) (any, error) {
 	case errors.Is(err, skill.ErrNoSkillsFound):
 		return nil, fail(http.StatusNotFound, "SKILLS_NOT_FOUND", "No skills found in source repository")
 	case err != nil:
-		return nil, late(deadline, "Skills installation", repoFailure(err))
+		return nil, late(deadline, "Skills installation", r.repoFailure(err))
 	}
 	defer plan.Tree.Remove()
 	m, _ := r.writer(scope)

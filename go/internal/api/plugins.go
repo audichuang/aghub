@@ -89,7 +89,16 @@ func (r *request) pluginFailure(status int, code, message string, cause error) e
 func (r *request) applyPlugins(installer *plugins.Installer, req plugins.Request) (plugins.Result, error) {
 	// The keyring is read only when a ZIP has to be downloaded.
 	installer.Token = func(source string) string { return r.sourceAuth().token(source) }
-	return installer.Apply(req)
+	req.Archive, req.StrictArchive = r.archive, true
+	out, err := installer.Apply(req)
+	if out.ViaZip {
+		r.note.observe(nil)
+	}
+	var zip *plugins.ZipError
+	if errors.As(err, &zip) && zip.Blocked != nil {
+		r.note.observe(zip.Blocked)
+	}
+	return out, err
 }
 
 // withNotes is message and what the user should know about how it went.
@@ -835,11 +844,11 @@ func openPluginSkill(r *request) (any, error) {
 		return nil, notFound("Skill '" + name + "' not found in plugin '" + p.ID.String() + "' for scope '" + scope + "'")
 	}
 	editor := editors[slices.IndexFunc(editors, func(e editor) bool { return e.id == str(body, "editor") })]
-	cmd := exec.Command(editor.command, path)
-	if errors.Is(cmd.Err, exec.ErrDot) {
-		cmd.Err = nil
+	cmd, err := editorCommand(editor.command, path)
+	if err == nil {
+		err = cmd.Start()
 	}
-	if err := cmd.Start(); err != nil {
+	if err != nil {
 		return nil, r.pluginFailure(http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to open plugin skill in editor", err)
 	}
 	go cmd.Wait()

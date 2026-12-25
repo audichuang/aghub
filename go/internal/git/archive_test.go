@@ -172,6 +172,24 @@ func TestFileArchiveRef(t *testing.T) {
 	}
 }
 
+// Asked for the default branch, a ZIP named after another one is refused where
+// nobody could be warned.
+func TestStrictFileArchiveOfTheDefaultBranch(t *testing.T) {
+	for top, ok := range map[string]bool{
+		"r-main": true, "r-master": true, "r-HEAD": true, "r-HEAD-" + zipSHA: true, "r-" + zipSHA: true, "r": true,
+		"r-dev": false, "r-1.2.0": false,
+	} {
+		file := writeZip(t, zipSHA, zipFile{name: top + "/SKILL.md"})
+		for a, ok := range map[*Archive]bool{NewStrictFileArchive(file): ok, NewFileArchive(file): true} {
+			_, err := a.Resolve(SourceRef{URL: "https://github.com/o/r"}, nil)
+			if (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "https://github.com/o/r/archive/HEAD.zip") {
+				t.Errorf("%s, strict %v: %v", top, a.strict, err)
+			}
+			a.Close()
+		}
+	}
+}
+
 // A ZIP cannot show a .gitattributes that was itself left out of it.
 func TestAttributesLeftOutOfZip(t *testing.T) {
 	answerFor := func(path, content string) http.HandlerFunc {

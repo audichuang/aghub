@@ -6,10 +6,17 @@ import (
 )
 
 // FromArchive serves every fetch from one ZIP the user downloaded. Nothing goes
-// over the network, not even a credential helper is asked.
-func (d Deps) FromArchive(file string) Deps {
+// over the network, not even a credential helper is asked. strict is for a caller
+// that cannot warn, see git.NewStrictFileArchive.
+func (d Deps) FromArchive(file string, strict bool) Deps {
+	open := git.NewFileArchive
+	if strict {
+		open = git.NewStrictFileArchive
+	}
+	d.imported = true
 	d.Token = func(string) string { return "" }
-	d.NewRepository = func() *Repository { return &Repository{Git: git.NewFileArchive(file), Log: d.Log} }
+	d.Unavailable = nil
+	d.NewRepository = func() *Repository { return &Repository{Git: open(file), Log: d.Log} }
 	return d
 }
 

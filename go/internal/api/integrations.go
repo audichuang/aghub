@@ -222,14 +222,11 @@ func editorIDs() *jsonc.Type {
 
 // startEditor runs command on path; the answer is why it did not start, or "".
 func startEditor(command, path string) plainText {
-	if runtime.GOOS == "windows" {
-		command += ".exe" // Rust appends only this, never the rest of PATHEXT
+	cmd, err := editorCommand(command, path)
+	if err == nil {
+		err = cmd.Start()
 	}
-	cmd := exec.Command(command, path)
-	if errors.Is(cmd.Err, exec.ErrDot) {
-		cmd.Err = nil
-	}
-	if err := cmd.Start(); err != nil {
+	if err != nil {
 		reason := model.IOMessage(err)
 		if errors.Is(err, exec.ErrNotFound) {
 			reason = model.IOMessage(syscall.ENOENT)

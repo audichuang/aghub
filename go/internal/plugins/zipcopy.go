@@ -364,9 +364,9 @@ func checkVersions(next catalog, installed map[string]string, market string) (no
 		numbers, _, is := parseVersion(version)
 		switch {
 		case !is:
-			return nil, &ZipError{fmt.Sprintf("%s@%s: the ZIP gives no version, so it cannot be told whether it is older than the installed %s; nothing was changed", name, market, old)}
+			return nil, &ZipError{Text: fmt.Sprintf("%s@%s: the ZIP gives no version, so it cannot be told whether it is older than the installed %s; nothing was changed", name, market, old)}
 		case versionLess(version, old):
-			return nil, &ZipError{fmt.Sprintf("%s@%s: the ZIP holds version %s, older than the installed %s; nothing was changed", name, market, version, old)}
+			return nil, &ZipError{Text: fmt.Sprintf("%s@%s: the ZIP holds version %s, older than the installed %s; nothing was changed", name, market, version, old)}
 		case numbers[0] > oldNumbers[0]:
 			notes = append(notes, fmt.Sprintf("%s@%s has a new major version: %s -> %s", name, market, old, version))
 		}
@@ -385,7 +385,10 @@ type fetcher struct {
 }
 
 func (f *fetcher) open(r repo) (*git.Archive, *git.Credentials) {
-	if f.req.Archive != "" {
+	switch {
+	case f.req.Archive != "" && f.req.StrictArchive:
+		return git.NewStrictFileArchive(f.req.Archive), nil
+	case f.req.Archive != "":
 		return git.NewFileArchive(f.req.Archive), nil
 	}
 	var auth *git.Credentials
@@ -432,7 +435,7 @@ func (f *fetcher) add(p, market string, r repo, folder, stage, tree string) (ori
 		return originPlugin{}, osError(err)
 	}
 	if err := os.Rename(filepath.Join(scratch, filepath.FromSlash(folder)), to); err != nil {
-		return originPlugin{}, &ZipError{fmt.Sprintf("%s holds no folder %q for %s@%s", r.Slug, folder, p, market)}
+		return originPlugin{}, &ZipError{Text: fmt.Sprintf("%s holds no folder %q for %s@%s", r.Slug, folder, p, market)}
 	}
 	return originPlugin{r.Slug, r.Ref, folder, commit}, nil
 }
@@ -447,7 +450,7 @@ func (f *fetcher) failure(r repo, name string, zipErr error) error {
 		reason = archive.Msg
 	}
 	if f.req.Archive != "" {
-		return &ZipError{fmt.Sprintf("could not import %s from the ZIP: %s", r.Slug, strings.ReplaceAll(reason, f.req.Archive, "<file.zip>"))}
+		return &ZipError{Text: fmt.Sprintf("could not import %s from the ZIP: %s", r.Slug, strings.ReplaceAll(reason, f.req.Archive, "<file.zip>"))}
 	}
 	tried := ""
 	if f.why != nil {
@@ -468,7 +471,13 @@ func (f *fetcher) failure(r repo, name string, zipErr error) error {
 	case OpInstall:
 		then += "\n  aghub-cli plugin install " + f.req.ID.String() + scope
 	}
-	return &ZipError{git.RedactURLUserinfo("could not fetch " + r.Slug + ". Routes tried:" + tried + "\n  ZIP download: " + reason + "\nDownload " + then)}
+	address, _ := git.DownloadURL(r.source())
+	blocked := &git.Blocked{Source: "https://github.com/" + r.Slug, Ref: r.Ref, Marketplace: name, Download: address}
+	if f.why != nil {
+		blocked.Routes = append(blocked.Routes, git.BlockedRoute{Route: "git-https", Reason: git.RedactURLUserinfo(gitReason(f.why))})
+	}
+	blocked.Routes = append(blocked.Routes, git.BlockedRoute{Route: "zip-download", Reason: git.RedactURLUserinfo(reason)})
+	return &ZipError{Text: git.RedactURLUserinfo("could not fetch " + r.Slug + ". Routes tried:" + tried + "\n  ZIP download: " + reason + "\nDownload " + then), Blocked: blocked}
 }
 
 func download(r repo) string {
@@ -606,9 +615,9 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	case req.Archive == "" && (!ok || src.anthropic()):
 		return Result{}, errNotHere
 	case !ok:
-		return Result{}, &ZipError{"--archive takes a ZIP of a GitHub marketplace, and " + strconv.Quote(cmp.Or(name, req.Source)) + " is not one"}
+		return Result{}, &ZipError{Text: "--archive takes a ZIP of a GitHub marketplace, and " + strconv.Quote(cmp.Or(name, req.Source)) + " is not one"}
 	case src.anthropic():
-		return Result{}, &ZipError{"claude takes Anthropic's marketplaces from GitHub only, so " + src.Slug + " cannot be imported from a ZIP"}
+		return Result{}, &ZipError{Text: "claude takes Anthropic's marketplaces from GitHub only, so " + src.Slug + " cannot be imported from a ZIP"}
 	}
 	copyOf := func(name string) (o origin) { // else a leftover of a marketplace removed since
 		if managed(name, markets) {
@@ -660,7 +669,7 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 		if asItIs = err != nil; !asItIs {
 			commit = got
 			if fresh, err = readCatalog(tree); err != nil {
-				return Result{}, &ZipError{src.Slug + " holds no readable .claude-plugin/marketplace.json: it is not a marketplace"}
+				return Result{}, &ZipError{Text: src.Slug + " holds no readable .claude-plugin/marketplace.json: it is not a marketplace"}
 			}
 		}
 	}
@@ -672,7 +681,7 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	}
 	declared := stringOf(fresh.doc, "name")
 	if !safeName(declared) || name != "" && declared != name {
-		return Result{}, &ZipError{fmt.Sprintf("the marketplace in %s calls itself %q, expected %q", src.Slug, declared, name)}
+		return Result{}, &ZipError{Text: fmt.Sprintf("the marketplace in %s calls itself %q, expected %q", src.Slug, declared, name)}
 	}
 	if name == "" {
 		name = declared
@@ -680,7 +689,7 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 			return Result{}, err
 		}
 		if previous = copyOf(name); previous.Repo != "" && !strings.EqualFold(previous.Repo, src.Slug) {
-			return Result{}, &ZipError{fmt.Sprintf("the marketplace %s is a local copy of %s; remove it first", name, previous.Repo)}
+			return Result{}, &ZipError{Text: fmt.Sprintf("the marketplace %s is a local copy of %s; remove it first", name, previous.Repo)}
 		}
 	}
 	installed, err := cli.PluginList()
@@ -786,6 +795,7 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 		in.log.Warnf("Failed to remove the replaced copy of %s: %s", name, err)
 	}
 	out.Notes = append(append([]string{f.note()}, jumps...), notes...)
+	out.ViaZip = req.Archive == "" && len(f.fetched) > 0
 	return out, nil
 }
 
