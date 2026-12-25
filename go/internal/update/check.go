@@ -208,6 +208,13 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		return all(StatusUncheckable, ReasonTimeout)
 	}
 
+	// The ZIP download comes after the other routes have run out their own
+	// timeouts, and is one itself.
+	limit := perFetch
+	if repo.Archive != nil {
+		limit = 3 * perFetch
+	}
+
 	var pinned *Pinned
 	if canSkip(members) {
 		started := time.Now()
@@ -216,7 +223,7 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 			pinned *Pinned
 		}
 		current := repo
-		t, err, expired := within(perFetch, func() (tip, error) {
+		t, err, expired := within(limit, func() (tip, error) {
 			oid, pinned, err := current.Tip(sr, token)
 			return tip{oid, pinned}, err
 		}, func(tip) { current.Close() })
@@ -268,7 +275,7 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		}
 	}
 	current := repo
-	fetched, err, expired := within(perFetch, func() (*Fetched, error) {
+	fetched, err, expired := within(limit, func() (*Fetched, error) {
 		p := pinned
 		if p == nil {
 			var err error
@@ -290,6 +297,10 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		var fetch *FetchError
 		if errors.As(err, &fetch) && fetch.Auth {
 			return all(StatusUncheckable, ReasonAuth)
+		}
+		// The rows only say "network"; the way out is in the report.
+		if fetch != nil && fetch.Routes {
+			d.Log.Warnf("%s: %s", git.RedactSourceCredentials(sr.Source), fetch.Detail)
 		}
 		return all(StatusUncheckable, ReasonNetwork)
 	}

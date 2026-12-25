@@ -294,6 +294,8 @@ type parityCase struct {
 	args     []string
 	fixture  func(*sandbox) // may be nil
 	unixOnly bool           // needs to choose HOME, which the Windows oracle ignores
+	added    []string       // exact text only this build prints on stdout, once each
+	addedErr string         // the same for stderr
 }
 
 // check runs the case against both binaries and compares exit code, stdout and
@@ -316,6 +318,18 @@ func check(t *testing.T, c parityCase) {
 	}
 	want := one("o", oracleBin)
 	got := one("g", goBin)
+	for _, text := range c.added {
+		if n := strings.Count(got.stdout, text); n != 1 {
+			t.Fatalf("%q: %d copies of the added text %q in\n%s", c.args, n, text, got.stdout)
+		}
+		got.stdout = strings.Replace(got.stdout, text, "", 1)
+	}
+	if c.addedErr != "" {
+		if n := strings.Count(got.stderr, c.addedErr); n != 1 {
+			t.Fatalf("%q: %d copies of the added text %q in\n%s", c.args, n, c.addedErr, got.stderr)
+		}
+		got.stderr = strings.Replace(got.stderr, c.addedErr, "", 1)
+	}
 	if got.code != want.code {
 		t.Fatalf("%q: exit %d, oracle %d\ngo stderr: %s\noracle stderr: %s", c.args, got.code, want.code, got.stderr, want.stderr)
 	}

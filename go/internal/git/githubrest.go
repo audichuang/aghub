@@ -74,6 +74,7 @@ var sharedClient = &http.Client{Transport: pooledTransport(), CheckRedirect: fun
 // redials for most of an HTTP/1.1 (proxied) download.
 func pooledTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = Proxy
 	t.MaxIdleConnsPerHost = DefaultConcurrency
 	return t
 }
@@ -103,7 +104,10 @@ func (netTransport) Execute(r HTTPRequest) (HTTPResponse, error) {
 	if r.Headers != nil {
 		req.Header = r.Headers.Clone()
 	}
+	// A network that swallows requests is given up on early, not at the deadline.
+	stall := time.AfterFunc(StallTimeout, cancel)
 	res, err := sharedClient.Do(req)
+	stall.Stop()
 	if err != nil {
 		cancel()
 		return HTTPResponse{}, restFallback("HTTP request failed: " + err.Error())

@@ -245,6 +245,15 @@ func everyVerdict(s *sandbox) {
 	installProject(s, "beta", skillMD("beta", "v2"))
 }
 
+// The report of every route, exact but for the reasons and the temp paths.
+const routeBlock = `could not fetch the source\. Routes tried:(?:\n|\\n)  git: [^\n]*?(?:\n|\\n)  ZIP download: [^\n]*?` +
+	`(?:\n|\\n)Download https://fixture\.invalid/o/r/archive/HEAD\.zip in a browser, then run:(?:\n|\\n)` +
+	`  aghub-cli <-g\|-p> source sync https://fixture\.invalid/o/r --archive <file\.zip> --install-missing --yes`
+
+var routeReport = regexp.MustCompile(routeBlock)
+var warnedRoutes = regexp.MustCompile(`warning: https://fixture\.invalid/o/r\.git: ` + routeBlock + `\n`)
+var transportWhy = regexp.MustCompile(`Git clone failed: Fetch failed: [A-Za-z ]+`)
+
 var durations = regexp.MustCompile(`(took|total)=[0-9.]+[^0-9 \n]+`)
 var tempNames = regexp.MustCompile(`\.lock\.\w+`)
 var timestamps = regexp.MustCompile(`"(updatedAt|startedAt|finishedAt)": *"[^"]*"`)
@@ -259,6 +268,9 @@ type netCase struct {
 	// unordered: several sources are fetched, in no fixed order in either build,
 	// so the -v lines are compared as a set.
 	unordered bool
+	// routes: the server is unreachable over https, so this build also tries the
+	// ZIP download and reports every route (#120); exactly that block differs.
+	routes bool
 }
 
 // compare is check plus the whole stderr and the files a run leaves behind.
@@ -301,6 +313,15 @@ func compare(t *testing.T, c netCase, rewrite map[string]string) {
 	}
 	want, wantFiles := one("o", oracleBin)
 	got, gotFiles := one("g", goBin)
+	if c.routes {
+		for _, out := range []*string{&got.stdout, &got.stderr} {
+			*out = warnedRoutes.ReplaceAllString(*out, "")
+			*out = routeReport.ReplaceAllString(*out, "<WHY>")
+		}
+		for _, out := range []*string{&want.stdout, &want.stderr} {
+			*out = transportWhy.ReplaceAllString(*out, "<WHY>")
+		}
+	}
 	if want.code != c.code {
 		t.Errorf("oracle exit %d, the case expects %d: %s", want.code, c.code, want.stderr)
 	}
@@ -615,7 +636,9 @@ func TestUpdateTransport(t *testing.T) {
 				code = 1
 			}
 			t.Run(name+" "+args, func(t *testing.T) {
-				compare(t, netCase{args: args, fixture: fixture, code: code}, map[string]string{"https://fixture.invalid/": url})
+				// A 404 is an answer the ZIP cannot improve on; the rest are not.
+				compare(t, netCase{args: args, fixture: fixture, code: code, routes: name != "http 404"},
+					map[string]string{"https://fixture.invalid/": url})
 			})
 		}
 	}

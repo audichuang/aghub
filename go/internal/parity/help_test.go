@@ -6,6 +6,41 @@ import (
 	"testing"
 )
 
+// The options this build has and the oracle does not (#120), exactly as help
+// prints them: one line under -h, a paragraph under --help.
+const (
+	archiveHelp = "Read the source from a repository ZIP downloaded with a browser instead of fetching it: " +
+		"no network at all. <SOURCE> and --ref say what it is recorded as, so a later run updates it"
+	networkHelp = "Test the ways to fetch skills (GitHub API, git over https, ZIP and release downloads) " +
+		"and show the proxy in use, instead of checking skills. Changes nothing"
+)
+
+var addedShort = map[string]string{
+	"source sync": "      --archive <ZIP>    " + archiveHelp + "\n",
+	"doctor":      "      --network         " + networkHelp + "\n",
+}
+
+var addedLong = map[string]string{
+	"source sync": "      --archive <ZIP>\n          " + archiveHelp + "\n\n",
+	"doctor":      "      --network\n          " + networkHelp + "\n\n",
+}
+
+// added is what this build's answer to a help request holds beyond the oracle's.
+func added(args []string) []string {
+	path := strings.Join(args, " ")
+	short := strings.HasSuffix(path, " -h")
+	path = strings.TrimPrefix(strings.TrimSuffix(strings.TrimSuffix(path, " -h"), " --help"), "help ")
+	path = strings.Replace(path, "source install", "source sync", 1)
+	texts := addedLong
+	if short {
+		texts = addedShort
+	}
+	if text, ok := texts[path]; ok {
+		return []string{text}
+	}
+	return nil
+}
+
 var (
 	commandSection = regexp.MustCompile(`(?m)^Commands:\n((?:  .*\n)+)`)
 	commandName    = regexp.MustCompile(`(?m)^  (\S+)`)
@@ -24,7 +59,7 @@ func TestHelp(t *testing.T) {
 			append(path[:len(path):len(path)], "--help"),
 			append([]string{"help"}, path...),
 		} {
-			t.Run(strings.Join(args, " "), func(t *testing.T) { check(t, parityCase{args: args}) })
+			t.Run(strings.Join(args, " "), func(t *testing.T) { check(t, parityCase{args: args, added: added(args)}) })
 		}
 		section := commandSection.FindStringSubmatch(tree.exec(oracleBin, append(path[:len(path):len(path)], "-h")...).stdout)
 		if section == nil {
@@ -62,6 +97,6 @@ func TestHelp(t *testing.T) {
 		"check skills --write-result= -h", "help -- coverage", "agents --help list", "agents -h list",
 		"plugin install --scope bogus -h", "source diff --online -h",
 	} {
-		t.Run(args, func(t *testing.T) { check(t, parityCase{args: line(args)}) })
+		t.Run(args, func(t *testing.T) { check(t, parityCase{args: line(args), added: added(line(args))}) })
 	}
 }
