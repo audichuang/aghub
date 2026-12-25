@@ -16,14 +16,24 @@ import (
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
-// Patch is what `update skills` changes; nil keeps the current value. Tools
-// that are empty or blank clear the list.
+// Patch is what an update changes; nil keeps the current value. Tools that are
+// empty or blank clear the list. Enabled is answered but never stored.
 type Patch struct {
-	Description, Author, Version *string
-	Tools                        *[]string
+	Name, Description, Author, Version, Content *string
+	Tools                                       *[]string
+	Enabled                                     *bool
 }
 
 func (p Patch) apply(s model.Skill) model.Skill {
+	if p.Name != nil {
+		s.Name = *p.Name
+	}
+	if p.Content != nil {
+		s.Content = p.Content
+	}
+	if p.Enabled != nil {
+		s.Enabled = *p.Enabled
+	}
 	if p.Description != nil {
 		s.Description = p.Description
 	}
@@ -45,7 +55,8 @@ func (p Patch) apply(s model.Skill) model.Skill {
 }
 
 // Update rewrites the SKILL.md of current, a skill agent loaded, and returns it
-// patched. Renaming is not ported: only the HTTP API renames.
+// patched, its paths as before the write. A new name moves the folder or file
+// that carries the old one.
 func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch, roots PluginRoots) (model.Skill, error) {
 	var none model.Skill
 	next := patch.apply(current)
@@ -85,7 +96,14 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 	case !errors.As(err, &failure) || failure.Kind != skill.ErrNotFound:
 		return none, model.InvalidConfig("Failed to parse existing skill '" + path + "': " + err.Error())
 	}
-	content := formatSkill(next, body, preservedFrontmatter(path))
+	// Read before a rename moves the file.
+	preserved := preservedFrontmatter(path)
+	if next.Name != current.Name {
+		if path, err = m.renameFiles(path, current, next.Name); err != nil {
+			return none, err
+		}
+	}
+	content := formatSkill(next, body, preserved)
 	if parent, _ := splitLeaf(path); parent != "" {
 		if err := lock.MkdirAll(parent); err != nil {
 			return none, ioFailure(err)

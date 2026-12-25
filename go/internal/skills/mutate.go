@@ -19,6 +19,11 @@ type Mutation struct {
 	// Probe logs an agent's availability, which Rust does while it plans a link.
 	Probe func(agent model.AgentType)
 	Log   output.Log
+	// KeepText makes Add refuse a name whose Master holds other text than the
+	// one given, where the Rust build answers success and drops the new text.
+	// The same text is let through: one create per picked agent is how a client
+	// grants a new skill to several.
+	KeepText bool
 }
 
 func lockScope(scope model.WriteScope) lock.Scope {

@@ -693,6 +693,8 @@ type verdict struct {
 	kind   verdictKind
 	held   []string // what a kept skill is still read from
 	reason string   // why a removal is refused
+	cause  string   // "git" or "shared", and the path it was refused for
+	path   string
 }
 
 func (v verdict) masterKept() bool { return v.kind == verdictKept || v.kind == verdictRefused }
@@ -729,7 +731,7 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 
 	if blocks {
 		where := strings.Join(still, ", ")
-		hint := ""
+		hint, hinted := "", ""
 		for _, path := range append(slices.Clone(effect.survivors), plan.skipped...) {
 			var kind keepKind
 			if allAgents {
@@ -738,7 +740,7 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 				kind, _ = r.keepReason(path, dirs, name, requested)
 			}
 			if h, ok := gitKeepHint(kind, path); ok {
-				hint = h
+				hint, hinted = h, path
 				break
 			}
 		}
@@ -782,7 +784,14 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 		}
 		plan.masterKept = true
 		plan.stillReadFrom = still
-		return verdict{kind: verdictRefused, reason: reason}
+		refused := verdict{kind: verdictRefused, reason: reason, cause: "git", path: hinted}
+		if hint == "" {
+			refused.cause = "shared"
+			if len(still) > 0 {
+				refused.path = still[0]
+			}
+		}
+		return refused
 	}
 
 	if sparedAll || plan.masterKept && len(plan.paths) == 0 {
@@ -793,12 +802,30 @@ func (r Remover) evaluate(plan *removalPlan, name string, readDirs, prior, dirs 
 	return verdict{kind: verdictRemoved}
 }
 
-func refusedError(reason string, allAgents bool, agent model.AgentType) error {
+// refusedError is the one wording of a refusal. rejected are the agents it is
+// about; requested are left out of the readers it names.
+func (r Remover) refusedError(v verdict, allAgents bool, agent model.AgentType, rejected, requested []model.AgentType) error {
 	operation := "remove for this agent alone"
 	if allAgents {
 		operation = "remove from every agent"
 	}
-	return model.Unsupported("Cannot " + operation + " " + reason + " for " + string(agent) + " agent")
+	var readers []model.RejectedTargetReader
+	var path *string
+	if v.path != "" {
+		path = &v.path
+		if v.cause == "shared" {
+			readers = []model.RejectedTargetReader{}
+			for _, id := range r.readersOutside(v.path, requested, true) {
+				readers = append(readers, model.RejectedTargetReader{Agent: string(id), Managed: r.Managed(id)})
+			}
+		}
+	}
+	err := model.Unsupported("Cannot " + operation + " " + v.reason + " for " + string(agent) + " agent")
+	for _, id := range rejected {
+		err.Rejected = append(err.Rejected, model.RejectedTarget{Agent: string(id), Reason: v.reason,
+			Kind: &v.cause, Path: path, Readers: readers})
+	}
+	return err
 }
 
 // ── shape guard ─────────────────────────────────────────────────────────────
@@ -965,9 +992,9 @@ func (r Remover) preview(plan removalPlan, v verdict, name string) (removalOutco
 // settle turns a judged plan into a preview, a refusal or a committed removal.
 // The caller holds the mutation lock when executed.
 func (r Remover) settle(plan removalPlan, v verdict, executed, allAgents bool, agent model.AgentType, roots []string,
-	name string) (removalOutcome, error) {
+	name string, requested ...model.AgentType) (removalOutcome, error) {
 	if executed && v.kind == verdictRefused {
-		return removalOutcome{}, refusedError(v.reason, allAgents, agent)
+		return removalOutcome{}, r.refusedError(v, allAgents, agent, requested, requested)
 	}
 	if v.kind == verdictKept || !executed {
 		return r.preview(plan, v, name)

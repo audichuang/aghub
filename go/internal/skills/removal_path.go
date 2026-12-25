@@ -203,7 +203,7 @@ func (r Remover) RemoveAt(source string, request RemovalRequest) (RemovalRespons
 		copied := model.Skill{Name: name, SourcePath: &dir}
 		plan := r.planCopy(copied, sanitize.Name(name), dirs, unmanaged, roots, false, request.Agents)
 		v := r.evaluate(&plan, name, readPaths(first, r.root(), r.resources()), nil, dirs, false, request.Agents)
-		result, err = r.settle(plan, v, !request.DryRun, false, first, roots, name)
+		result, err = r.settle(plan, v, !request.DryRun, false, first, roots, name, request.Agents...)
 	}
 	if err != nil {
 		return none, err

@@ -11,6 +11,17 @@ import (
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
+// losesText reports whether an existing Master would be kept in place of the
+// text of wanted.
+func losesText(master string, wanted model.Skill) bool {
+	for _, name := range []string{"SKILL.md", "skill.md"} {
+		if old, err := os.ReadFile(paths.Join(master, name)); err == nil {
+			return string(old) != formatSkill(wanted, nil, nil)
+		}
+	}
+	return false
+}
+
 // Add creates a skill from its fields: the Master once, then agent's link to
 // it. An existing Master is left as it is.
 func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, error) {
@@ -32,6 +43,10 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 
 	safe := sanitize.Name(wanted.Name)
 	master := paths.Join(store, safe)
+	if m.KeepText && losesText(master, wanted) {
+		return none, &model.Error{Code: model.CodeResourceExists, Message: "A skill named '" + wanted.Name +
+			"' already exists with different content, so nothing was changed. Edit that skill, or choose another name."}
+	}
 	if i := slices.IndexFunc(current, func(s model.Skill) bool { return s.Name == wanted.Name }); i >= 0 {
 		if dir := referrerDir(agent, m.Scope); dir != "" {
 			slot := paths.Join(dir, safe)

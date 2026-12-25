@@ -203,7 +203,7 @@ func (r Remover) plannedAt(loaded []model.Skill, agent model.AgentType, name, at
 		readDirs = readPaths(agent, r.root(), r.resources())
 	}
 	v := r.evaluate(&plan, s.Name, readDirs, prior, dirs, allAgents, requested)
-	return r.settle(plan, v, !dryRun, allAgents, agent, roots, name)
+	return r.settle(plan, v, !dryRun, allAgents, agent, roots, name, requested...)
 }
 
 // holders are the agents that discover name, an unreadable one included. With
@@ -354,7 +354,8 @@ func (r Remover) planRows(request RemovalRequest, t removalTargets, order []mode
 			row.needsConfirm = needs
 			out.rows = append(out.rows, row)
 			if result.verdict.kind == verdictRefused {
-				out.failures = append(out.failures, errorRow(agent, refusedError(result.verdict.reason, request.AllAgents, agent)))
+				out.failures = append(out.failures, errorRow(agent, r.refusedError(result.verdict, request.AllAgents, agent,
+					[]model.AgentType{agent}, request.Agents)))
 			} else if canCredit {
 				taken = append(taken, result.plan.paths...)
 			}
@@ -494,15 +495,26 @@ func (r Remover) Remove(request RemovalRequest) (RemovalResponse, error) {
 	if len(planned.failures) > 0 {
 		unsupported := true
 		var lines []string
+		var rejected []model.RejectedTarget // only the API answers with these
 		for _, f := range planned.failures {
 			unsupported = unsupported && wireCode(f.Err) == model.CodeUnsupportedOperation
 			lines = append(lines, "delete "+string(f.Agent)+" ("+scopeName(r.Scope)+"): "+f.Err.Error())
+			target := model.RejectedTarget{Agent: string(f.Agent)}
+			var coded *model.Error
+			if errors.As(f.Err, &coded) && len(coded.Rejected) > 0 {
+				target = coded.Rejected[0]
+				target.Agent = string(f.Agent)
+			}
+			target.Reason = f.Err.Error()
+			rejected = append(rejected, target)
 		}
 		message := "skill removal preflight failed; no removal was performed (nothing was written): " + strings.Join(lines, "; ")
+		failure := model.InvalidConfig(message)
 		if unsupported {
-			return none, model.Unsupported(message)
+			failure = model.Unsupported(message)
 		}
-		return none, model.InvalidConfig(message)
+		failure.Rejected = rejected
+		return none, failure
 	}
 	beforeCommit()
 	out, err := r.commit(request)
@@ -730,6 +742,15 @@ func (resp RemovalResponse) Batch(name string, dryRun bool) (batch.AgentView, er
 		view.Results = append(view.Results, entry)
 	}
 	return view, nil
+}
+
+// Refusal is the message of the first refused row, and whether there is one.
+func (resp RemovalResponse) Refusal() (string, bool) {
+	i := slices.IndexFunc(resp.Rows, func(row RemovalRow) bool { return row.verdict.kind == verdictRefused })
+	if i < 0 {
+		return "", false
+	}
+	return resp.Rows[i].message, true
 }
 
 // Single folds the rows into the one answer of a single-agent delete.
