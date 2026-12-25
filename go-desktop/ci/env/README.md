@@ -2,7 +2,7 @@
 
 workflow 是 `.github/workflows/go-desktop-e2e.yml`（push main、對 main 的 PR、手動）：build job 編一次 amd64 與 arm64，每個 suite × 映像一個 job，截圖與記錄存成 artifact `go-desktop-e2e-<suite>-<映像>`，保留 14 天。
 App 跑內建的 Go server，資料是腳本在 runner 的家目錄裡現種的（`lib.ps1` 的 `SeedHome`）。
-`ci/windows-smoke.ps1`（在 `go-desktop.yml` 裡）另外管系統匣、aghub://、開機啟動的命令列與視窗狀態。
+`ci/windows-smoke.ps1`（在 `go-desktop.yml` 裡，同樣用 `lib.ps1`）另外管系統匣、aghub://、開機啟動的命令列與視窗狀態。
 
 只能在用完即丟的機器上跑：腳本會清掉家目錄的 `.aghub`、`.claude`、`.agents`、`.codex`、`.claude.json`，改解析度、縮放、高對比、安裝語言、建使用者帳號、解除安裝 WebView2、重啟 Explorer。`SeedHome` 沒有 `GITHUB_ACTIONS` 就拒絕執行。
 

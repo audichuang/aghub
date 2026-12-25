@@ -1,4 +1,4 @@
-# Shared by the suites of ci/env, which dot-source it after param(). Everything
+# Shared by the suites of ci/env and ci/windows-smoke.ps1, which dot-source it after param(). Everything
 # here drives a throwaway runner: it changes the registry, the display and the
 # system's settings.
 $ErrorActionPreference = 'Stop'
@@ -53,6 +53,7 @@ namespace Env {
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
     [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuString(IntPtr menu, uint item, char[] text, int max, uint flags);
     // The items of a popup menu window of any process (MN_GETHMENU).
