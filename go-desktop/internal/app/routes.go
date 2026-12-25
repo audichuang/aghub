@@ -24,7 +24,7 @@ func (m *Model) route(r *ui.Route) {
 	e := m.env
 	// The router gives the keyboard to the page it shows, which a screen reader
 	// then reads by this name.
-	path := e.Router.Path()
+	path := ui.Untrack(e.Router.Path) // the route's own, for as long as it is kept
 	r.Title(func() string { return m.pageName(path) })
 	switch {
 	case r.Match("/skills"):

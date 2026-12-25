@@ -262,6 +262,10 @@ func logRow(e logEntry) {
 			if !ok {
 				colors = [2]s.Color{s.Transparent, kit.Muted}
 			}
+			// Tailwind's pairs read 2.6:1 on a contrast theme.
+			if c := ui.Current(); ui.Untrack(func() bool { return c.Preferences().HighContrast }) {
+				colors = [2]s.Color{kit.SurfaceTertiary, kit.Foreground}
+			}
 			ui.Row().Style(
 				s.Width(51), s.NoShrink(true), s.PaddingX(kit.Space1), s.Radius(4), s.Justify(s.Center), s.Background(colors[0]),
 			).Children(func() { kit.Line(e.Level, kit.TextXS, kit.LineXS, colors[1]).Style(s.FontWeight(s.Semibold)) })

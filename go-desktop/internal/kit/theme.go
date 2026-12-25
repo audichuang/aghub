@@ -180,7 +180,8 @@ func Themes(c *ui.Context) {
 	// itself. Text size scales everything there, so it zooms here; a theme the
 	// app sets gets neither from MyGo.
 	ui.Watch(func() float32 { return c.Preferences().TextScale }, func(z, _ float32) { c.SetZoom(z) })
-	if c.Preferences().HighContrast {
+	// Read once: the app builds the view again when it changes.
+	if ui.Untrack(func() bool { return c.Preferences().HighContrast }) {
 		recolor(systemContrast())
 	} else {
 		recolor(nil)
