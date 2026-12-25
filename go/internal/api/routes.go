@@ -21,6 +21,7 @@ type route struct {
 var table = []route{
 	// Go only, see archive.go.
 	{method: "POST", pattern: "/archives", stream: true},
+	{method: "GET", pattern: "/doctor/network"},
 
 	{method: "GET", pattern: "/agents"},
 	{method: "GET", pattern: "/agents/availability"},
