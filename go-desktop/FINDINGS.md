@@ -125,12 +125,13 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 | 外框            | 連 API 失敗、偏好檔讀不了或搬移失敗：顯示錯誤卡，不用預設值蓋掉                                                              |                                                                                               |
 | 外框            | 歡迎頁影片在這台機器放不了：顯示一行說明（黑框）                                                                             | onboarding 測試                                                                               |
 | 外框            | 深層連結匯入的 log 只記種類，不記網址（MCP 連結可能帶密鑰）                                                                  |                                                                                               |
+| 外框            | 摺疊區標題用鍵盤聚焦時一定有焦點框（安靜版摺疊沒有）                                                                         | `kit.TestTitlesShowTheFocusRing`                                                              |
 | 技能            | 空清單主按鈕是翻譯好的「探索技能」（顯示原始鍵名）                                                                           | `app.TestEmptyList`、`app.TestEveryKeyIsTranslated`                                           |
 | 技能            | 第一次就讀不到：整頁錯誤卡與重試（顯示成空清單）                                                                             | `app.TestFailedListAndRetry`                                                                  |
 | 技能            | 重讀或更新檢查失敗：保留內容，上方顯示原因與重試                                                                             | `app.TestFailedRefreshAndUpdateCheck`                                                         |
 | 技能            | 清單未到只轉圈（宣稱沒有技能）                                                                                               | `app.TestLoading`                                                                             |
 | 技能            | SKILL.md、檔案樹讀不到：原位置錯誤卡與重試                                                                                   | `app.TestFailedDetail`                                                                        |
-| 技能            | 開資料夾、開來源連結失敗：顯示原因                                                                                           | `app.TestOpenFolderFailure`、`app.TestOpenURLFailure`                                         |
+| 技能            | 開資料夾、用編輯器開、開來源連結失敗：顯示原因                                                                               | `app.TestOpenFolderFailure`、`app.TestOpenURLFailure`、`api.TestOpenSaysWhyItFailed`          |
 | 技能            | 刪除、批次刪除讀不到持有者：顯示原因與重試（沒有重試）                                                                       |                                                                                               |
 | 技能            | 標籤對話框的關閉鈕顯示「關閉」（原始鍵名 close）                                                                             |                                                                                               |
 | 技能            | 代理處理狀態的文字有翻譯（`processing`、`success`、`failed` 沒有翻譯）                                                       |                                                                                               |
@@ -229,6 +230,12 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 `POST skills/open`（`skills/edit` 同樣寫法）回傳 `Result<(), String>`，Rocket 對 `Err` 也回 200、原因放內文，React 版因此當成功。
 2.44.3 實測：不存在的路徑回 200 與 `Failed to open folder: …`。原生版以「內文非空」判定失敗。
 
+Go 版伺服器在 Windows 實機上的缺陷（**這個分支還有**）：沒設 `XDG_STATE_HOME` 時，全域的 MCP 與子代理寫入全部失敗
+（畫面顯示 Request timed out，log 是 `skill mutation lock held, 'sub-agent write' gave up`）：全域鎖與
+`Project(home)` 是同一個檔案的兩種寫法（後者有 `\\?\` 前綴），被鎖了兩次。`crates/skill/src/lock/guard.rs` 是同樣的寫法
+（沒在 Windows 實跑 Rust 版）。`go-cli` 分支的 `f2d3373f` 用解析後的路徑當 key，併進來就修掉；併之前 `ci/env/flows.ps1`
+靠 `XDG_STATE_HOME` 繞過。
+
 Go 版伺服器照 Rust 行為、app 裡看得到的兩個：
 
 - 沒有 claude CLI 時 `GET /plugins` 回 500「Failed to initialize plugin manager」，原因只進 log。原生版另外問
@@ -243,6 +250,16 @@ Go 版伺服器照 Rust 行為、app 裡看得到的兩個：
   本來就收 `Option<&str>`（沒有驗證 CLI 本身）。
 - `PUT sub-agents/{name}` 改名後回傳舊的 `source_path`。
 - 刪除推理供應商時伺服器先移除 Agent 的引用再刪供應商，中途失敗可能只做一半。
+
+## Windows 實機測出的 MyGo 缺陷（可回報上游，尚未回報）
+
+- **組字中移開焦點**：微軟拼音打 nihao、不選字就點別的欄位，欄位留下 `ni'hao`；Windows 原生文字框留下轉換後的字。
+  `ui` 的 `textEdit.blur()` 直接把 preedit 原文送出，app 的回呼拿到焦點變化時已經太晚，沒有幾行能繞的做法。
+  最小程式 `ci/upstream/imeblur`（`go test` 不需要輸入法就看得到）。實機比對在 `ci/env/ime.ps1`。
+- **Windows 11 ARM64 原生版的元素座標全是 0**：UI Automation 讀到的視窗矩形正確，裡面每個元素是 0,0,0,0，
+  螢幕閱讀器的框與放大鏡跟隨因此失效；同一台跑 x64 版（模擬）正常。最小程式 `ci/upstream/arm64rect`（一顆按鈕：
+  arm64 版 0x0，amd64 版 384x32，CI 的 a11y arm job 每次讀一次）。原因沒查出來（`get_BoundingRectangle` 在
+  callback 裡寫的值是對的）。打包時可考慮在 ARM 上出 x64 版。
 
 ## 共用元件（internal/kit）
 
