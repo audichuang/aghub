@@ -229,7 +229,8 @@ func TestCommentedConfigs(t *testing.T) {
 // The same through the server the desktop app uses, project files included.
 func TestAPICommentedConfigs(t *testing.T) {
 	seeds := map[string]string{
-		"@.codex/config.toml": commentedConfigs["codex"].content,
+		// Servers as sections and on lines of [mcp_servers], which toml allows together.
+		"@.codex/config.toml": "# c1\nmodel = 'm' # c2\n\n# c3\n[mcp_servers.old]\ncommand = 'old' # c4\n# [mcp_servers.parked]\n# command = 'p'\n\n[mcp_servers]\ndb = { command = 'db' } # c5\nweb.url = 'http://h'\n",
 		"@.mcp.json":          commentedConfigs["claude"].content,
 	}
 	for _, seed := range commentedConfigs {
@@ -243,7 +244,8 @@ func TestAPICommentedConfigs(t *testing.T) {
 			send("PUT "+at+"/old", `{"transport":{"type":"stdio","command":"other","args":["b"]}}`),
 			send("PUT "+at+"/web", `{"name":"web2","transport":{"type":"streamable_http","url":"http://i"}}`),
 			send("POST "+at+"/old/disable", ""), send("POST "+at+"/old/enable", ""),
-			get(at+"/web2"), send("DELETE "+at+"/new", ""), send("DELETE "+at+"/old", ""),
+			get(at+"/web2"), send("DELETE "+at+"/new?confirm=true", ""),
+			send("PUT "+at+"/old", `{"name":"old 2"}`), send("PUT "+at+"/old%202", `{"name":"old"}`), send("DELETE "+at+"/old?confirm=true", ""),
 		)
 	}
 	for _, id := range []string{"codex", "claude"} {
@@ -251,7 +253,8 @@ func TestAPICommentedConfigs(t *testing.T) {
 		const project = "?scope=project&project_root={PROJ}"
 		calls = append(calls,
 			send("POST "+at+project, `{"name":"new","transport":{"type":"stdio","command":"run"}}`),
-			send("DELETE "+at+"/old"+project, ""), get(at+project))
+			send("PUT "+at+"/old"+project, `{"name":"old2"}`), send("PUT "+at+"/web"+project, `{"name":"web2"}`),
+			send("DELETE "+at+"/old2"+project+"&confirm=true", ""), get(at+"/web2"+project))
 	}
 	runAPICase(t, apiCase{name: "commented configs", seed: seededFiles(seeds), calls: calls})
 }
