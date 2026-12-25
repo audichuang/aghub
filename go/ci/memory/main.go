@@ -1,7 +1,7 @@
 // Command memory measures the peak resident set of `check skills --online`,
 // `source diff`, `source sync` (first install and refresh) and `apply-update
 // --outdated --yes` against 13 sources served from this process, over git and
-// over GitHub REST with an empty cache, for the Go build and, when AGHUB_ORACLE
+// over GitHub REST with an empty cache, and against a 100 MB repository ZIP, for the Go build and, when AGHUB_ORACLE
 // is set, the released Rust binary. It fails when the Go build exceeds the budget.
 // Run it from the module root: go run ./ci/memory
 //
@@ -118,6 +118,15 @@ func main() {
 		run(work, "git", append(git, "commit", "-qm", "commit")...)
 		run(root, "git", "clone", "-q", "--bare", work, filepath.Join(served, "o", fmt.Sprintf("r%d.git", s)))
 	}
+	var zipLock []string
+	zipNames := api.addZip(filepath.Join(root, "big.zip"))
+	for _, name := range zipNames {
+		zipLock = append(zipLock, fmt.Sprintf(`%q:{"source":"o/big","sourceType":"github","sourceUrl":"https://github.com/o/big.git","skillPath":"skills/%s/SKILL.md","skillFolderHash":"","installedAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}`,
+			name, name))
+	}
+	names = append(names, zipNames...)
+	noGit := filepath.Join(root, "no-git")
+	check(os.MkdirAll(noGit, 0o755))
 	write(filepath.Join(root, "gitconfig"), fmt.Sprintf("[url %q]\n\tinsteadOf = https://fixture.invalid/\n", url))
 
 	env := os.Environ()
@@ -157,6 +166,10 @@ func main() {
 		{"source sync install", "rest", "source sync o/r0" + install, restBins, nil, applied, skills, skills * 3},
 		{"source sync refresh", "rest", "source sync o/r0" + refresh, restBins, restLock, applied, skills, skills * 3},
 		{"apply-update --outdated", "rest", apply, restBins, restLock, updated, sources * skills, sources * skills * 3},
+		{"check skills", "zip", "check skills --online --json -g", restBins[:1], zipLock, `"status": "updateAvailable"`, zipSkills, 0},
+		{"source sync install", "zip", "source sync o/big" + install, restBins[:1], nil, applied, zipSkills, 0},
+		{"source sync refresh", "zip", "source sync o/big" + refresh, restBins[:1], zipLock, applied, zipSkills, 0},
+		{"apply-update --outdated", "zip", apply, restBins[:1], zipLock, updated, zipSkills, 0},
 	} {
 		for _, bin := range c.bins {
 			// Every build starts from the same world: a run heals or rewrites the
@@ -173,10 +186,15 @@ func main() {
 			write(filepath.Join(root, "state", "skills", ".skill-lock.json"), `{"version":3,"skills":{`+strings.Join(c.lock, ",")+"}}")
 			check(os.RemoveAll(filepath.Join(root, "app")))
 			api.blobs.Store(0)
+			api.zips.Store(0)
 			cmd := exec.Command(bin.path, strings.Fields(c.args)...)
 			cmd.Env, cmd.Dir = env, root
 			if c.from == "rest" {
 				cmd.Env = append(slices.Clone(env), "GITHUB_TOKEN=fixture", "AGHUB_MEMORY_CA="+caFile, "SSL_CERT_FILE="+caFile,
+					"HTTPS_PROXY="+api.proxy, "https_proxy="+api.proxy, "NO_PROXY=", "no_proxy=")
+			}
+			if c.from == "zip" { // no token, and no git on PATH
+				cmd.Env = append(slices.Clone(env), "PATH="+noGit, "AGHUB_MEMORY_CA="+caFile,
 					"HTTPS_PROXY="+api.proxy, "https_proxy="+api.proxy, "NO_PROXY=", "no_proxy=")
 			}
 			var out, errs strings.Builder
@@ -194,6 +212,9 @@ func main() {
 					continue
 				}
 				log.Fatalf("%s %s: %s\n%s%s", bin.label, c.args, why, out.String(), errs.String())
+			}
+			if c.from == "zip" && api.zips.Load() == 0 {
+				log.Fatalf("%s %s: the ZIP was never downloaded\n%s%s", bin.label, c.args, out.String(), errs.String())
 			}
 			fmt.Printf("%-24s %-5s %-6s %7.1f MB %s\n", c.label, c.from, bin.label, mb(process), column(tree))
 			if bin.label == "go" && (mb(process) > budgetMB || mb(tree) > budgetMB) {

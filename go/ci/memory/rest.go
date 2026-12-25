@@ -27,8 +27,11 @@ type github struct {
 	proxy string // HTTPS_PROXY for the CLI; it connects every host to this server
 	ca    []byte // PEM
 	blobs atomic.Int64
-	trees map[string][]byte // tree oid -> response
-	files map[string][]byte // blob oid -> content
+	zips  atomic.Int64
+	// The ZIP of o/big, see zip.go.
+	archive string
+	trees   map[string][]byte // tree oid -> response
+	files   map[string][]byte // blob oid -> content
 }
 
 func oid(kind string, data []byte) string {
@@ -61,6 +64,12 @@ func (g *github) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	last := parts[len(parts)-1]
 	switch {
+	case r.Host == "github.com" || r.Host == "codeload.github.com":
+		g.web(w, r)
+		return
+	case strings.HasPrefix(r.URL.Path, "/repos/o/big/"):
+		http.Error(w, "blocked", http.StatusForbidden)
+		return
 	case r.Host != "api.github.com":
 	case len(parts) == 5 && parts[3] == "commits":
 		var n int
@@ -89,7 +98,7 @@ func newGithub() *github {
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
 	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
 	check(err)
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"api.github.com", "github.com"},
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"api.github.com", "github.com", "codeload.github.com"},
 		NotBefore: ca.NotBefore, NotAfter: ca.NotAfter,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, key)
