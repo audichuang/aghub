@@ -553,6 +553,15 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 		}
 		return Result{}, errNotHere
 	}
+	// claude takes the names of Anthropic's marketplaces from GitHub only, so a
+	// local copy could not be registered.
+	// shortcut: the whole owner, not claude's list of reserved names.
+	if owner, _, _ := strings.Cut(src.Slug, "/"); strings.EqualFold(owner, "anthropics") {
+		if req.Archive != "" {
+			return Result{}, &ZipError{"claude takes Anthropic's marketplaces from GitHub only, so " + src.Slug + " cannot be imported from a ZIP"}
+		}
+		return Result{}, errNotHere
+	}
 	// Before a download: claude may be asked again about an unknown plugin.
 	if req.Op == OpInstall || req.Op == OpUpdate {
 		if c, err := readCatalog(markets[name].Location, in.log); err == nil && c.entry(req.ID.Name) == nil && !managed(name, markets) {

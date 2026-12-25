@@ -2,11 +2,14 @@ package git
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 	"unicode"
 )
 
@@ -45,6 +48,14 @@ func ProbeCredential(url string) bool {
 	return ok
 }
 
+// HelperTimeout is how long git's credential helpers get: a hung one must not
+// keep a download waiting for a token it may not need.
+var HelperTimeout = 10 * time.Second
+
+// helpersHung is when a helper last ran into HelperTimeout. One run asks once per
+// repository, so they are left alone for a minute.
+var helpersHung atomic.Pointer[time.Time]
+
 // CredentialFillPassword asks git's credential helpers for url's password,
 // never interactively.
 func CredentialFillPassword(url string) (string, bool) {
@@ -52,10 +63,18 @@ func CredentialFillPassword(url string) (string, bool) {
 	if strings.IndexFunc(url, unicode.IsControl) >= 0 {
 		return "", false
 	}
-	cmd := systemCommand(context.Background(), []string{"GCM_INTERACTIVE=Never"},
+	if at := helpersHung.Load(); at != nil && time.Since(*at) < time.Minute {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), ownGroup{}, true), HelperTimeout)
+	defer cancel()
+	cmd := systemCommand(ctx, []string{"GCM_INTERACTIVE=Never"},
 		"-c", "credential.interactive=false", "credential", "fill")
 	out, err := run(cmd, strings.NewReader("url="+url+"\n\n"))
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			helpersHung.Store(new(time.Now()))
+		}
 		return "", false
 	}
 	for _, line := range strings.Split(lossy(string(out)), "\n") {

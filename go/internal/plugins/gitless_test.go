@@ -176,6 +176,33 @@ func TestClonedMarketplaceFallsBack(t *testing.T) {
 	}
 }
 
+// Anthropic's marketplaces cannot become copies: claude answers for them, and
+// the others are still converted.
+func TestAnthropicMarketplaceStaysWithClaude(t *testing.T) {
+	w := newBlockedWorld(t, "fail")
+	const official = "claude-plugins-official"
+	w.Cloned(official, "anthropics/"+official, repoFiles("1.0.0"))
+	w.Cloned("acme", "acme/market", repoFiles("1.0.0"))
+	w.serve("1.1.0", "1.0.0")
+	OpenArchive = func(open func(git.SourceRef) *git.Archive) func(git.SourceRef) *git.Archive {
+		return func(source git.SourceRef) *git.Archive {
+			if strings.Contains(source.URL, "anthropics") {
+				t.Error("downloaded", source.URL)
+			}
+			return open(source)
+		}
+	}(OpenArchive)
+	for _, req := range []Request{{Op: OpRefresh}, {Op: OpRefresh, Target: official, Args: []string{official}}} {
+		_, err := w.in.Apply(req)
+		if err == nil || !strings.HasPrefix(err.Error(), "claude plugin marketplace update") {
+			t.Fatal(req, err)
+		}
+	}
+	if w.Marketplaces()["acme"] != copyPathOf("acme") {
+		t.Fatal(w.Marketplaces(), w.Calls())
+	}
+}
+
 // Once found blocked, git is not asked again in the same run.
 func TestLaterPluginsGoStraightToTheZip(t *testing.T) {
 	w := newBlockedWorld(t, "ok")
