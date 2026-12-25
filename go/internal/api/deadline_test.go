@@ -4,9 +4,30 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
+
+func TestMarketRefreshTimesOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake claude is a shell script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nsleep 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := marketUpdateTimeout
+	marketUpdateTimeout = 100 * time.Millisecond
+	defer func() { marketUpdateTimeout = old }()
+	s, _ := testServer(t, nil)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	expect(t, s, "POST", "/plugins-market/update", "", http.StatusGatewayTimeout,
+		`"code":"PLUGIN_MARKET_UPDATE_TIMEOUT"`, "Timed out while updating plugin marketplaces")
+	time.Sleep(3 * time.Second) // let the fake finish before its home goes
+}
 
 // A source that answers nothing ends at the deadline, git process and all.
 func TestInstallFromASilentSourceTimesOut(t *testing.T) {
