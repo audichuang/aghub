@@ -6,7 +6,7 @@ name: Go, strict Windows
 
 on:
     push:
-        branches: ["go-cli", "go-w9"]
+        branches: ["go-cli"]
         paths: ["go/**", ".github/workflows/go-windows-strict.yml"]
     workflow_dispatch:
 
