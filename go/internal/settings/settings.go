@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/jsonc"
@@ -21,6 +22,10 @@ var (
 		{Name: "enabled", Type: agentList}, {Name: "disabled", Type: agentList},
 	}}
 )
+
+// writing keeps two requests off the one temp file; like Rust, a write does not
+// take the mutation lock.
+var writing sync.Mutex
 
 // WriteDisabled stores the selection as the allow-list of every other agent, by
 // a temp file and a rename: a half-written file would read as "manage
@@ -43,6 +48,8 @@ func WriteDisabled(disabled []string) error {
 	if err != nil {
 		return err
 	}
+	writing.Lock()
+	defer writing.Unlock()
 	path := paths.Join(dir, "agents.json")
 	if err := os.WriteFile(path+".tmp", text, 0o666); err != nil {
 		return err

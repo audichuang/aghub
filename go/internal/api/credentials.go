@@ -10,14 +10,14 @@ import (
 	"github.com/audichuang/aghub/go/internal/git"
 )
 
-// These routes have their own lock and can wait on a keychain dialog, so they
-// stay out of the mutation gate.
+// These routes have their own lock: they can wait on a keychain dialog, which
+// must not hold up the mutations.
 func init() {
 	handle("GET /credentials", listCredentials)
 	handle("GET /credentials/source-bindings", listBindings)
-	handleUngated("PUT /credentials/source-bindings", bindSource)
-	handleUngated("POST /credentials", createCredential)
-	handleUngated("DELETE /credentials/{id}", deleteCredential)
+	handle("PUT /credentials/source-bindings", bindSource)
+	handle("POST /credentials", createCredential)
+	handle("DELETE /credentials/{id}", deleteCredential)
 }
 
 // credentialView leaves the token out: it is write only.

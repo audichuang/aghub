@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/keyring"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // fakeRing is a keyring in memory.
@@ -67,7 +70,7 @@ func (f *fakeRing) Close() {}
 func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	for _, name := range []string{"HOME", "USERPROFILE", "AGHUB_DATA_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"} {
+	for _, name := range []string{"HOME", "USERPROFILE", "AGHUB_DATA_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"} {
 		t.Setenv(name, home)
 	}
 	return home
@@ -141,58 +144,74 @@ func match2(t *testing.T, r route) route {
 	return found
 }
 
-// A mutation that skips the gate has to say why here.
-func TestMutationsAreGated(t *testing.T) {
-	ungated := []string{
-		// The credential store has its own lock and may wait on a dialog.
-		"PUT /credentials/source-bindings", "POST /credentials", "DELETE /credentials/{id}",
-		// Writes nothing.
-		"POST /integrations/open-with-editor",
-	}
-	for r, b := range handlers {
-		key := r.method + " " + r.pattern
-		if want := r.method != http.MethodGet && !slices.Contains(ungated, key); b.gated != want {
-			t.Errorf("%s: gated %v", key, b.gated)
-		}
-	}
-}
-
-func TestReadsAnswerWhileMutationsWait(t *testing.T) {
+// However many mutations wait for the lock, whatever takes none still answers,
+// and the waiting ones then run one after the other instead of timing out.
+func TestOnlyLockedWorkWaits(t *testing.T) {
 	s, _ := testServer(t, nil)
-	s.gate <- struct{}{} // a mutation that does not finish
-	var waiting sync.WaitGroup
-	codes := make(chan int, 64)
-	for range cap(codes) {
-		waiting.Go(func() {
-			code, _ := call(s, "PUT", "/agents/disabled", `{"agents":["pi"]}`)
-			codes <- code
-		})
+	s.cfg.Log = nil // a bytes.Buffer is not for concurrent use
+	root := t.TempDir()
+	writes := "/agents/cursor/mcps?scope=project&project_root=" + url.QueryEscape(root)
+	held, err := lock.Acquire("test", lock.Project(root))
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer held.Release()
+	const queued = 64
+	codes := make(chan int, queued)
+	for i := range queued {
+		go func() {
+			code, _ := call(s, "POST", writes, fmt.Sprintf(`{"name":"s%d","transport":{"type":"stdio","command":"x"}}`, i))
+			codes <- code
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
 	for range 20 {
-		start := time.Now()
-		if code, body := call(s, "GET", "/agents/disabled", ""); code != 200 || !strings.Contains(body, `"agents":[]`) {
-			t.Fatalf("read: %d %s", code, body)
-		}
-		if took := time.Since(start); took > time.Second {
-			t.Fatal("a read waited ", took)
+		for _, c := range []struct {
+			method, path, body string
+			code               int
+		}{
+			{"GET", writes, "", 200},
+			{"POST", writes, "{", 400},
+			{"PUT", "/agents/disabled", `{"agents":["pi"]}`, 200},
+		} {
+			start := time.Now()
+			if code, body := call(s, c.method, c.path, c.body); code != c.code {
+				t.Fatalf("%s %s: %d %s", c.method, c.path, code, body)
+			}
+			if took := time.Since(start); took > 2*time.Second {
+				t.Fatalf("%s %s waited %v", c.method, c.path, took)
+			}
 		}
 	}
 	if len(codes) != 0 {
-		t.Fatal("a mutation ran past the held gate")
+		t.Fatal("a mutation ran past the held lock")
 	}
-	<-s.gate
-	waiting.Wait()
-	for range cap(codes) {
-		if code := <-codes; code != 200 {
+	held.Release()
+	for range queued {
+		if code := <-codes; code != http.StatusCreated {
 			t.Fatal("a queued mutation: ", code)
 		}
 	}
+	if _, body := call(s, "GET", writes, ""); strings.Count(body, `"command"`) != queued {
+		t.Fatal("a write was lost: ", body)
+	}
+}
 
-	s.gate <- struct{}{}
-	s.wait = 10 * time.Millisecond
-	code, body := call(s, "PUT", "/agents/disabled", `{"agents":[]}`)
-	if code != http.StatusConflict || !strings.Contains(body, model.CodeMutationLockBusy) {
-		t.Fatalf("a mutation that cannot wait: %d %s", code, body)
+// Two selections at once share a temp file.
+func TestConcurrentSelections(t *testing.T) {
+	s, _ := testServer(t, nil)
+	s.cfg.Log = nil
+	codes := make(chan int, 32)
+	for range cap(codes) {
+		go func() {
+			code, _ := call(s, "PUT", "/agents/disabled", `{"agents":[]}`)
+			codes <- code
+		}()
+	}
+	for range cap(codes) {
+		if code := <-codes; code != 200 {
+			t.Error(code)
+		}
 	}
 }
 

@@ -145,25 +145,12 @@ var table = []route{
 	{method: "POST", pattern: "/plugins-market/update"},
 }
 
-type binding struct {
-	serve handler
-	// gated runs under the server's one mutation gate.
-	gated bool
-}
+var handlers = map[route]handler{}
 
-var handlers = map[route]binding{}
-
-// handle gives the table's route "METHOD /pattern" its handler. Anything but a
-// GET runs one at a time, behind the mutation gate: the mutation lock of
-// internal/skill/lock is reentrant within a process, so it does not keep two
-// requests apart.
-func handle(key string, h handler) { bind(key, h, true) }
-
-// handleUngated is handle for a non-GET route that writes nothing the gate
-// protects, or does slow work first. One that writes must hold r.lockGate().
-func handleUngated(key string, h handler) { bind(key, h, false) }
-
-func bind(key string, h handler, gated bool) {
+// handle gives the table's route "METHOD /pattern" its handler. Requests run
+// concurrently: a flow that writes agent config or skills takes the mutation
+// lock (internal/skill/lock), which also keeps two requests apart.
+func handle(key string, h handler) {
 	method, pattern, _ := strings.Cut(key, " ")
 	i := slices.IndexFunc(table, func(r route) bool { return r.method == method && r.pattern == pattern })
 	if i < 0 {
@@ -172,7 +159,7 @@ func bind(key string, h handler, gated bool) {
 	if _, dup := handlers[table[i]]; dup {
 		panic("api: two handlers for " + key)
 	}
-	handlers[table[i]] = binding{h, gated && method != "GET"}
+	handlers[table[i]] = h
 }
 
 // match finds the route of a request path, already split and decoded. A static

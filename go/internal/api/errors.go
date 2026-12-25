@@ -33,9 +33,6 @@ func internal(message string) error {
 	return fail(http.StatusInternalServerError, "INTERNAL_ERROR", message)
 }
 
-var errBusy = fail(http.StatusConflict, model.CodeMutationLockBusy,
-	"another aghub mutation is still in progress, so this request timed out waiting for it; retry once it finishes")
-
 // statusReply is what Rocket's catchers answer for a bare status.
 func statusReply(status int) errorBody {
 	switch status {

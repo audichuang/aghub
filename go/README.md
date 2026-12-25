@@ -72,11 +72,10 @@ To add a surface, write one file in `internal/api` whose `init` binds routes of
 the table in `routes.go`: `handle("POST /x/{id}", serve)`. A handler returns a
 value to send as JSON (`created`, `noContent`, `plainText` for the other
 shapes) or an error (`errors.go`); the guard, CORS, `{agent}` and the body limit
-are applied before it. Every bound route but a GET runs one at a time behind the
-mutation gate (the skill lock is reentrant within a process, so it cannot keep
-two requests apart): a GET that writes must take `lockGate` itself, and
-`handleUngated` is for a route with its own lock or no write. A route nobody
-bound answers 501.
+are applied before it. Requests run concurrently. What keeps two mutations apart
+is the mutation lock (`internal/skill/lock`), which the flows below the handlers
+take: it is reentrant per goroutine, so a flow must not take it in a goroutine it
+waits for, and a handler takes no lock itself. A route nobody bound answers 501.
 
 Known differences, all on requests no client of ours sends: net/http answers
 some itself with a plain-text 400 where Rust goes on or answers otherwise (a

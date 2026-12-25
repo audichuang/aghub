@@ -14,13 +14,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/keyring"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
-	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // Config is what a server serves with. The zero value is the real thing.
@@ -39,9 +37,6 @@ type server struct {
 	cfg   Config
 	log   output.Log
 	creds *credentialStore
-	// gate serializes the mutations; reads never take it.
-	gate chan struct{}
-	wait time.Duration // for the gate
 }
 
 // Handler serves the API.
@@ -61,8 +56,6 @@ func newServer(cfg Config) *server {
 		cfg:   cfg,
 		log:   output.Log{W: cfg.Log},
 		creds: &credentialStore{open: cfg.Keyring, log: output.Log{W: cfg.Log}},
-		gate:  make(chan struct{}, 1),
-		wait:  lock.DefaultTimeout,
 	}
 }
 
@@ -192,7 +185,7 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	bound, ok := handlers[found]
+	serve, ok := handlers[found]
 	if !ok {
 		writeJSON(w, http.StatusNotImplemented, errorBody{
 			Error: found.method + " " + found.pattern + " is not implemented in the Go build yet",
@@ -200,18 +193,9 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if method != http.MethodGet {
-		// Read before the gate, so a slow upload holds up nobody else.
 		req.body, req.bodyErr = io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
 	}
-	if bound.gated {
-		release, err := req.lockGate()
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		defer release()
-	}
-	reply, err := bound.serve(req)
+	reply, err := serve(req)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -229,21 +213,6 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, string(v))
 	default:
 		writeJSON(w, http.StatusOK, v)
-	}
-}
-
-// lockGate waits for the other mutations as long as a mutation waits for
-// another process, then reports the same busy conflict.
-func (r *request) lockGate() (release func(), err error) {
-	timer := time.NewTimer(r.server.wait)
-	defer timer.Stop()
-	select {
-	case r.server.gate <- struct{}{}:
-		return func() { <-r.server.gate }, nil
-	case <-r.Context().Done():
-		return nil, r.Context().Err()
-	case <-timer.C:
-		return nil, errBusy
 	}
 }
 

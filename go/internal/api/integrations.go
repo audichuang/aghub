@@ -17,7 +17,7 @@ import (
 
 func init() {
 	handle("GET /integrations/code-editors", codeEditors)
-	handleUngated("POST /integrations/open-with-editor", openWithEditor)
+	handle("POST /integrations/open-with-editor", openWithEditor)
 	handle("GET /integrations/preferences", preferences)
 }
 
