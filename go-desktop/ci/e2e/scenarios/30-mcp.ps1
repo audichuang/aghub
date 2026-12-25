@@ -24,7 +24,7 @@ function Set-McpAgents([string]$only) {
     }
 }
 function Set-Transport([string]$kind) {
-    Press 'Transport Type'
+    Press 'Transport Type' -Type ComboBox
     Press $kind -Last
 }
 

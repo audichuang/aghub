@@ -163,10 +163,10 @@ function Press {
 # The wheel over a node until what is wanted shows.
 function Scroll-To([string]$Text, [string]$Over, [string]$Type) {
     $names = @(L $Text)
+    $area = Find @(L $Over) -Seconds 5 # once: it may scroll away
     foreach ($try in 1..25) {
         $node = Find $names -Type $Type -Seconds 1 -Optional
         if ($node) { return $node }
-        $area = Find @(L $Over) -Seconds 5
         [void][Win.Api]::SetCursorPos([int]($area.Box.X + $area.Box.Width / 2), [int]($area.Box.Y + $area.Box.Height / 2))
         [Win.Api]::mouse_event(0x0800, 0, 0, -360, [IntPtr]::Zero)
         Start-Sleep -Milliseconds 400
@@ -183,9 +183,16 @@ function Type-Text([string]$text) {
 }
 # Replaces what a field holds, by clicking it and typing.
 function Fill([string]$Field, [string]$Text, [switch]$Last, [string]$Type = 'Edit') {
-    Press $Field -Type $Type -Last:$Last
-    Send '^a'
-    if ($Text) { Type-Text $Text } else { Send '{DEL}' }
+    foreach ($try in 1..3) {
+        Press $Field -Type $Type -Last:$Last
+        Send '^a'
+        if ($Text) { Type-Text $Text } else { Send '{DEL}' }
+        # A panel still sliding in takes the click somewhere else.
+        $value = Get-Value (Find @(L $Field) -Type $Type -Last:$Last)
+        if ($null -eq $value -or $value -ceq $Text) { return }
+        Say "     '$Field' holds '$value' after typing, again"
+    }
+    throw "'$Field' does not take the text"
 }
 
 # The state of a checkbox, switch, radio or selectable row, $null without one.
@@ -229,9 +236,9 @@ function Expect([string]$Text, [int]$Seconds = 20, [hashtable]$Values) {
 function Expect-Match([string]$Pattern, [int]$Seconds = 20) {
     $null = Wait-For { (Get-ScreenText) -match $Pattern } "text matching '$Pattern'" $Seconds
 }
-function Expect-Gone([string]$Text, [int]$Seconds = 20) {
+function Expect-Gone([string]$Text, [int]$Seconds = 20, [string]$Type) {
     $names = @(L $Text)
-    $null = Wait-For { @(Find-Now $names).Count -eq 0 } "'$Text' to go" $Seconds
+    $null = Wait-For { @(Find-Now $names $Type).Count -eq 0 } "'$Text' to go" $Seconds
 }
 
 function Expect-Responsive {
@@ -355,7 +362,10 @@ function Set-Home([string]$dir) {
     $script:HomeDir = $dir
     $null = [IO.Directory]::CreateDirectory("$dir\AppData\Roaming\aghub")
     $null = [IO.Directory]::CreateDirectory("$dir\AppData\Local\Temp")
+    # Without them a file dialog opens on "Location is not available".
+    foreach ($folder in 'Desktop', 'Documents', 'Downloads') { $null = [IO.Directory]::CreateDirectory("$dir\$folder") }
     Set-ItemProperty -LiteralPath $script:ProfileKey ProfileImagePath $dir
+    Remove-Item Env:XDG_STATE_HOME -ErrorAction SilentlyContinue # see -StateHome
     $env:USERPROFILE = $env:HOME = $dir
     $env:HOMEDRIVE = Split-Path -Qualifier $dir
     $env:HOMEPATH = Split-Path -NoQualifier $dir
@@ -452,6 +462,9 @@ function Invoke-Scenario($scenario) {
         if ($scenario.StateHome) { $env:XDG_STATE_HOME = "$script:HomeDir\.state" }
         Set-Prefs
         & $scenario.Body
+        # An app that asks the backend again and again would pass every check.
+        $asked = @(Select-String -Path (Join-Path $script:Out "$($script:Current).backend*.log") -SimpleMatch 'api request started').Count
+        if ($asked -gt 1000) { throw "the app made $asked requests of the backend" }
         if ($script:App -and -not $script:App.HasExited) {
             $script:App.Refresh()
             $end = [int]($script:App.WorkingSet64 / 1MB)

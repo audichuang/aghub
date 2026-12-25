@@ -4,15 +4,42 @@
 package app
 
 import (
-	"context"
+	"github.com/egoist/mygo/ui"
 
-	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/api/query"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 	"github.com/audichuang/aghub/go-desktop/internal/page/skillimport"
 )
+
+// panel is the app's own, except that an open page of skillimport is made anew
+// only when what it shows changes: the app remakes the panel on every change of
+// its model, which would empty a half filled form and read its data again.
+func (m *Model) panel() {
+	ui.DynamicOn(func() [3]string {
+		m.version.Get()
+		title, source := "", ""
+		switch mode := m.panelMode.Get(); {
+		case !m.scope.ready():
+		case m.source.Get() != "":
+			title, source = "viewSkillSource", m.source.Get()+"\x00"+mode
+		case mode == "create":
+			title = "createCustomSkill"
+		case mode == "import":
+			title = "importFromFile"
+		case mode == "import-github":
+			title = "importRemoteSource"
+		}
+		return [3]string{title, source, m.scope.path}
+	}, func(key [3]string) {
+		if key[0] == "" {
+			m.panelSeam()
+			return
+		}
+		m.skillImportPanel(key[0])
+	})
+}
 
 func (m *Model) skillImportPanel(titleKey string) {
 	done := func() { m.panelMode.Set(""); m.changed() }
@@ -29,28 +56,33 @@ func (m *Model) skillImportPanel(titleKey string) {
 }
 
 func (m *Model) wiredSource() {
-	coordinate, scope, root := m.source.Get(), m.scope.scope, m.scope.path
-	rows := page.Use(m.env, query.Options[[]api.SourceSummaryResponse]{
-		Key: query.Key{"sources", "wired", scope, root},
-		Fetch: func(ctx context.Context) ([]api.SourceSummaryResponse, error) {
-			res, err := m.env.API.SkillSources(ctx, scope, root)
-			return res.Sources, err
-		},
-	})
-	importing := m.panelMode.Get() == "import-github"
-	row := logic.ResolveSourceRow(rows.State().Data, coordinate)
-	switch {
-	case row == nil:
-		kit.Centered().Children(func() { kit.Text(m.t.T("sourceNotInCurrentScope"), kit.TextSm, kit.LineSm, kit.Muted) })
-	case importing:
-		skillimport.ImportGitPanel(m.env, skillimport.GitOptions{ProjectPath: root, InitialURL: row.SourceURL, OnDone: func() { m.panelMode.Set(""); m.changed() }})
-	default:
-		skillimport.SourceDetail(m.env, skillimport.SourceOptions{
-			Row: skillimport.SourceRow{
-				Source: row.Source, SourceURL: row.SourceURL, SourceType: row.SourceType, IsPrivate: row.IsPrivate,
-				Scope: scope, ProjectRoot: root,
-			},
-			OnImport: func() { m.panelMode.Set("import-github"); m.changed() },
-		})
+	coordinate, scope, root := m.source.Peek(), m.scope.scope, m.scope.path
+	importing := m.panelMode.Peek() == "import-github"
+	rows := page.Use(m.env, query.SkillSources(m.env.API, scope, root))
+	type found struct {
+		row skillimport.SourceRow
+		ok  bool
 	}
+	ui.DynamicOn(func() found {
+		row := logic.ResolveSourceRow(rows.State().Data.Sources, coordinate)
+		if row == nil {
+			return found{}
+		}
+		return found{skillimport.SourceRow{
+			Source: row.Source, SourceURL: row.SourceURL, SourceType: row.SourceType, IsPrivate: row.IsPrivate,
+			Scope: scope, ProjectRoot: root,
+		}, true}
+	}, func(f found) {
+		switch {
+		case !f.ok:
+			kit.Centered().Children(func() { kit.Text(m.t.T("sourceNotInCurrentScope"), kit.TextSm, kit.LineSm, kit.Muted) })
+		case importing:
+			skillimport.ImportGitPanel(m.env, skillimport.GitOptions{ProjectPath: root, InitialURL: f.row.SourceURL, OnDone: func() { m.panelMode.Set(""); m.changed() }})
+		default:
+			skillimport.SourceDetail(m.env, skillimport.SourceOptions{
+				Row:      f.row,
+				OnImport: func() { m.panelMode.Set("import-github"); m.changed() },
+			})
+		}
+	})
 }

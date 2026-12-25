@@ -54,7 +54,7 @@ Scenario 'settings-theme-language' {
         $name = K ($to -eq 'en' ? 'english' : 'chineseTraditional')
         Press (K 'language') -Type ComboBox
         Press $name -Last
-        $null = Wait-For { (Read-Prefs).language -ceq ($to -eq 'en' ? 'en' : 'zh-TW') } 'the language in store.json'
+        $null = Wait-For { (Read-Prefs).language -ceq $to } 'the language in store.json'
         $want = $to -eq 'en' ? 'Appearance' : '外觀'
         $null = Find @($want)
     }
@@ -172,10 +172,9 @@ Scenario 'deeplink-cancel-confirm' -Wired -StateHome {
         Expect 'Review Import' 30
         Expect-Match 'linked-docs'
         Expect-Unchanged $before
-        foreach ($agent in 'Claude Code', 'OpenAI Codex', 'OpenCode', 'Gemini CLI', 'Cursor') {
-            if (Find @($agent) -Seconds 1 -Optional) { Set-Check $agent ($agent -eq 'Claude Code') }
-        }
         Set-Check 'I understand this import can persist an executable command for agents to run later.' $true
+        $null = Scroll-To 'Claude Code' -Over 'linked-docs' -Type ListItem
+        Set-Check 'Claude Code' $true
         Press 'Install' -Type Button -Last
         Expect 'Installed successfully'
         Expect-File '.claude.json' 'linked-docs'

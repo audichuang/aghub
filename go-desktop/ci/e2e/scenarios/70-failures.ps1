@@ -170,6 +170,7 @@ Scenario 'failure-concurrent-cli' -StateHome {
 # works, or exactly that failure shows and nothing changes; anything else fails.
 Scenario 'mcp-global-write-real-home' {
     New-McpFiles
+    if (Test-Path Env:XDG_STATE_HOME) { throw 'XDG_STATE_HOME is set: this is not a real home' }
     Boot
     $hash = (Get-FileHash (P '.claude.json')).Hash
     Step 'a global MCP server is added, or the lock defect is reported' {
@@ -181,7 +182,10 @@ Scenario 'mcp-global-write-real-home' {
             if ((Read-Text '.claude.json') -match 'on-a-real-home') { 'written' }
             elseif (@((Get-ScreenText) -split "`n" | Where-Object { $seen -cnotcontains $_ -and $_ -match 'deadline exceeded|still in progress|mutation lock' })) { 'refused' }
         } 'the server to be written or refused' 60
-        if ($outcome -eq 'written') { Expect-Kept; Expect-Cli claude mcps 'on-a-real-home'; return }
+        if ($outcome -eq 'written') {
+            Say '     the server was written: the lock defect did not show'
+            Expect-Kept; Expect-Cli claude mcps 'on-a-real-home'; return
+        }
         if ((Get-FileHash (P '.claude.json')).Hash -ne $hash) { throw '.claude.json changed although the save failed' }
         Expect-Complaint $seen 'on-a-real-home'
         $log = Join-Path $script:Out "$($script:Current).backend1.log"

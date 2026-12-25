@@ -39,6 +39,14 @@ $script:Memory = [Collections.Generic.List[string]]::new()
 $script:Defects = [Collections.Generic.List[string]]::new()
 $script:StepName = ''
 
+# windows-11-arm starts with the first logon privacy screen over the desktop.
+$oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
+$null = New-Item -Force $oobe
+Set-ItemProperty $oobe DisablePrivacyExperience 1 -Type DWord
+Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | ForEach-Object {
+    Write-Host "closing $($_.ProcessName), which covers the desktop"
+    Stop-Process $_ -Force -ErrorAction SilentlyContinue
+}
 Set-BestResolution
 Theme ($ThemeName -eq 'light' ? 1 : 0)
 $os = (Get-CimInstance Win32_OperatingSystem).Caption
@@ -51,6 +59,15 @@ foreach ($name in 'USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LO
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 $profilePath = (Get-ItemProperty -LiteralPath $script:ProfileKey).ProfileImagePath
+function Restore-Account {
+    Set-ItemProperty -LiteralPath $script:ProfileKey ProfileImagePath $profilePath
+    # PowerShell hands SetEnvironmentVariable "" for $null, which would leave
+    # an empty variable where there was none.
+    foreach ($name in $saved.Keys) {
+        if ($null -eq $saved[$name]) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    }
+}
 $git = $null
 try {
     # One git server and certificate for the run.
@@ -75,17 +92,16 @@ try {
     if (-not $mine) { throw 'no scenario selected' }
     foreach ($scenario in $mine) {
         Invoke-Scenario $scenario
-        Set-ItemProperty -LiteralPath $script:ProfileKey ProfileImagePath $profilePath
-        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+        Restore-Account
     }
 }
 finally {
-    Set-ItemProperty -LiteralPath $script:ProfileKey ProfileImagePath $profilePath
-    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    Restore-Account
     if ($cert) { Remove-Item "Cert:\LocalMachine\Root\$($cert.Thumbprint)" -ErrorAction SilentlyContinue }
     if ($git -and -not $git.HasExited) { $git.Kill() }
     Remove-Item 'HKCU:\Software\Classes\aghub' -Recurse -ErrorAction SilentlyContinue
 
+    foreach ($defect in $script:Defects) { Say "defect: $defect" }
     $summary = @(
         "## e2e: $os ($arch), $Lang, $ThemeName, shard $Shard/$Shards", ''
         (Get-Content $script:ReportFile | Where-Object { $_ -match '^(ok |FAIL |== )' } | ForEach-Object { "- $_" })

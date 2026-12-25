@@ -18,7 +18,9 @@ app=$root/internal/app
 if grep -q 'page.NotPorted' "$app/list_actions.go"; then
 	# The seam keeps its body under another name, so its imports stay used.
 	sed 's/^func (m \*Model) skillImportPanel(/func (m *Model) skillImportSeam(/' "$app/list_actions.go" >"$work/list_actions.go"
+	sed 's/^func (m \*Model) panel() {/func (m *Model) panelSeam() {/' "$app/panel.go" >"$work/panel.go"
 	cp "$here/wiring.go.txt" "$work/zz_wired.go"
+	replace "$app/panel.go" "$work/panel.go"
 	replace "$app/list_actions.go" "$work/list_actions.go"
 	replace "$app/zz_wired.go" "$work/zz_wired.go"
 fi
