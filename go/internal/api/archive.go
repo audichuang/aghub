@@ -118,7 +118,9 @@ func (n *routeNote) observe(b *git.Blocked) {
 		n.viaZip = true
 		return
 	}
-	if !slices.ContainsFunc(n.blocked, func(x git.Blocked) bool { return x.Source == b.Source && x.Marketplace == b.Marketplace }) {
+	if !slices.ContainsFunc(n.blocked, func(x git.Blocked) bool {
+		return x.Source == b.Source && x.Ref == b.Ref && x.Marketplace == b.Marketplace
+	}) {
 		n.blocked = append(n.blocked, *b)
 	}
 }

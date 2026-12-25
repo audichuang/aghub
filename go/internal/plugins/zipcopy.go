@@ -385,7 +385,10 @@ type fetcher struct {
 }
 
 func (f *fetcher) open(r repo) (*git.Archive, *git.Credentials) {
-	if f.req.Archive != "" {
+	switch {
+	case f.req.Archive != "" && f.req.StrictArchive:
+		return git.NewStrictFileArchive(f.req.Archive), nil
+	case f.req.Archive != "":
 		return git.NewFileArchive(f.req.Archive), nil
 	}
 	var auth *git.Credentials
@@ -469,7 +472,7 @@ func (f *fetcher) failure(r repo, name string, zipErr error) error {
 		then += "\n  aghub-cli plugin install " + f.req.ID.String() + scope
 	}
 	address, _ := git.DownloadURL(r.source())
-	blocked := &git.Blocked{Source: "https://github.com/" + r.Slug, Marketplace: name, Download: address}
+	blocked := &git.Blocked{Source: "https://github.com/" + r.Slug, Ref: r.Ref, Marketplace: name, Download: address}
 	if f.why != nil {
 		blocked.Routes = append(blocked.Routes, git.BlockedRoute{Route: "git-https", Reason: git.RedactURLUserinfo(gitReason(f.why))})
 	}

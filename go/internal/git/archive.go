@@ -48,8 +48,9 @@ func archiveErr(format string, args ...any) error {
 // Archive serves snapshots out of repository ZIPs. Create it with NewArchive or
 // NewFileArchive and Close it.
 type Archive struct {
-	file  string     // a ZIP the user downloaded; no network at all
-	etags *ETagStore // URL -> commit, for conditional tip checks
+	file   string     // a ZIP the user downloaded; no network at all
+	strict bool       // see NewStrictFileArchive
+	etags  *ETagStore // URL -> commit, for conditional tip checks
 
 	// Deadline, when set, ends every download still running at it.
 	Deadline time.Time
@@ -67,6 +68,10 @@ func NewArchive(etags *ETagStore) *Archive {
 
 // NewFileArchive reads one local ZIP instead.
 func NewFileArchive(file string) *Archive { return &Archive{file: file} }
+
+// NewStrictFileArchive is NewFileArchive for a caller that cannot warn: asked
+// for the default branch, it refuses a ZIP that is named after another ref.
+func NewStrictFileArchive(file string) *Archive { return &Archive{file: file, strict: true} }
 
 type zipEntry struct {
 	file *zip.File
@@ -363,9 +368,20 @@ func (a *Archive) Resolve(source SourceRef, auth *Credentials) (RepoSnapshot, er
 		if source.Ref != nil && isSHA(*source.Ref) && !strings.EqualFold(*source.Ref, commit) {
 			return none, archiveErr("the ZIP holds commit %s, not %s", commit, *source.Ref)
 		}
-		if suffix := ZipSuffix(a.file, source.URL); source.Ref != nil && suffix != "" && !suffixIsOf(suffix, *source.Ref, commit) {
+		switch suffix := ZipSuffix(a.file, source.URL); {
+		case suffix == "":
+		case source.Ref != nil && !suffixIsOf(suffix, *source.Ref, commit):
 			return none, archiveErr("the ZIP's folder is '%s', which is not how a download of '%s' at '%s' is named: "+
 				"it is of another ref or another repository", repo.top, repoName(source.URL), *source.Ref)
+		case source.Ref == nil && a.strict && !slices.ContainsFunc([]string{"HEAD", "main", "master"},
+			func(ref string) bool { return suffixIsOf(suffix, ref, commit) }):
+			// A default branch of another name still imports from the HEAD address.
+			from := ""
+			if address, ok := DownloadURL(source); ok {
+				from = "; download it from " + address
+			}
+			return none, archiveErr("the ZIP's folder is '%s', a download of '%s' or of another repository, "+
+				"but the default branch of '%s' is wanted%s", repo.top, suffix, repoName(source.URL), from)
 		}
 		return snapshotOf(commit), nil
 	}

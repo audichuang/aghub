@@ -99,8 +99,10 @@ func TestSkillRoutesWithGitBlockedTakeAZip(t *testing.T) {
 		t.Errorf("diff: %d %s", w.Code, body)
 	}
 
-	// The check judges the named source alone, the others stay as they were.
-	for source, rows := range map[string]int{"https://github.com/aghub-zip-test/pack": 1, "https://github.com/other/repo": 0} {
+	// The check judges the named source and ref alone, the others stay as they were.
+	for source, rows := range map[string]int{"https://github.com/aghub-zip-test/pack&git_ref=main": 1,
+		"https://github.com/aghub-zip-test/pack&git_ref=dev": 0, "https://github.com/aghub-zip-test/pack": 0,
+		"https://github.com/other/repo&git_ref=main": 0} {
 		w, body = send("GET", "/skills/check-updates?scope=global&source="+source, "", uploaded.ID)
 		if w.Code != 200 || strings.Count(body, `"name":"hello"`) != rows {
 			t.Errorf("check with a ZIP of %s: %d %s", source, w.Code, body)

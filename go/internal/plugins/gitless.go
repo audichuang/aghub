@@ -46,6 +46,9 @@ type Request struct {
 	// Archive is a repository ZIP the user downloaded, read instead of fetching
 	// (OpAdd, OpRefresh).
 	Archive string
+	// StrictArchive refuses a ZIP named after another ref than the default
+	// branch that is wanted.
+	StrictArchive bool
 }
 
 // Result is what an operation left behind.

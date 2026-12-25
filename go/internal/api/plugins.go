@@ -89,7 +89,7 @@ func (r *request) pluginFailure(status int, code, message string, cause error) e
 func (r *request) applyPlugins(installer *plugins.Installer, req plugins.Request) (plugins.Result, error) {
 	// The keyring is read only when a ZIP has to be downloaded.
 	installer.Token = func(source string) string { return r.sourceAuth().token(source) }
-	req.Archive = r.archive
+	req.Archive, req.StrictArchive = r.archive, true
 	out, err := installer.Apply(req)
 	if out.ViaZip {
 		r.note.observe(nil)

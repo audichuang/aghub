@@ -4,6 +4,8 @@ package git
 // browser gets the ZIP instead (Go only).
 type Blocked struct {
 	Source string `json:"source"`
+	// Ref is the branch, tag or commit wanted, "" for the default branch.
+	Ref string `json:"ref,omitempty"`
 	// Marketplace is the plugin marketplace the ZIP is for, "" when claude has
 	// none yet or this is a skill source.
 	Marketplace string         `json:"marketplace,omitempty"`

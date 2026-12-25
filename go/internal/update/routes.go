@@ -123,6 +123,9 @@ func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials,
 func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zipErr error) error {
 	var b strings.Builder
 	blocked := &git.Blocked{Source: git.RedactURLUserinfo(strings.TrimSuffix(source.URL, ".git"))}
+	if source.Ref != nil {
+		blocked.Ref = *source.Ref
+	}
 	tried := func(route, reason string) {
 		blocked.Routes = append(blocked.Routes, git.BlockedRoute{Route: route, Reason: git.RedactURLUserinfo(reason)})
 	}

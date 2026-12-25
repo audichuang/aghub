@@ -25,6 +25,8 @@ type Deps struct {
 	Unavailable   func(source string) bool
 	NewRepository func() *Repository
 	Log           output.Log // written to by several goroutines
+
+	imported bool // everything comes from one ZIP, which holds one ref
 }
 
 // Statuses of a Result, in the wire spelling.

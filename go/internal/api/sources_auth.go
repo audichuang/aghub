@@ -162,7 +162,7 @@ func (r *request) updateDeps(token func(string) string, blocked func(string) boo
 		Log: log,
 	}
 	if r.archive != "" {
-		deps = deps.FromArchive(r.archive)
+		deps = deps.FromArchive(r.archive, true)
 	}
 	return deps
 }

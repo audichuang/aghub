@@ -24,7 +24,7 @@ const (
 	viaZipHeader  = "X-Aghub-Via-Zip"
 	blockedHeader = "X-Aghub-Blocked"
 
-	// zipTTL is how long a chosen ZIP answers for its source without asking
+	// zipTTL is how long a chosen ZIP answers for its zipKey without asking
 	// again; the server keeps an upload longer.
 	zipTTL       = 10 * time.Minute
 	uploadBudget = 10 * time.Minute
@@ -32,11 +32,27 @@ const (
 
 // Blocked is a source no route got through to, and where a browser gets its ZIP.
 type Blocked struct {
-	Source      string         `json:"source"`
+	Source string `json:"source"`
+	// Ref is the branch, tag or commit wanted, "" for the default branch.
+	Ref         string         `json:"ref,omitzero"`
 	Marketplace string         `json:"marketplace,omitzero"`
 	Download    string         `json:"download,omitzero"`
 	Routes      []BlockedRoute `json:"routes"`
 }
+
+// Name tells the source and its ref to the user.
+func (b Blocked) Name() string {
+	if b.Ref == "" {
+		return b.Source
+	}
+	return b.Source + " (" + b.Ref + ")"
+}
+
+// zipKey is what one ZIP answers for: a source at one ref. A ZIP of another
+// branch would put that branch's content into the installed skills.
+type zipKey struct{ source, ref string }
+
+func (b Blocked) key() zipKey { return zipKey{b.Source, b.Ref} }
 
 // BlockedRoute is one way tried: github-api, git-https or zip-download.
 type BlockedRoute struct {
@@ -80,28 +96,28 @@ type chosenZIP struct {
 
 type zipState struct {
 	mu       sync.Mutex
-	chosen   map[string]chosenZIP // by source
-	declined map[string]time.Time
+	chosen   map[zipKey]chosenZIP
+	declined map[zipKey]time.Time
 	asking   sync.Mutex // one question at a time
 }
 
-func (c *Client) chosen(source string) string {
+func (c *Client) chosen(key zipKey) string {
 	c.zips.mu.Lock()
 	defer c.zips.mu.Unlock()
-	if z, ok := c.zips.chosen[source]; ok && time.Since(z.at) < zipTTL {
+	if z, ok := c.zips.chosen[key]; ok && time.Since(z.at) < zipTTL {
 		return z.id
 	}
 	return ""
 }
 
-func (c *Client) forgetZIP(source string) {
+func (c *Client) forgetZIP(key zipKey) {
 	c.zips.mu.Lock()
 	defer c.zips.mu.Unlock()
-	delete(c.zips.chosen, source)
+	delete(c.zips.chosen, key)
 }
 
-// UseZIP uploads the ZIP at path and has it answer for source from now on.
-func (c *Client) UseZIP(ctx context.Context, source, path string) (string, error) {
+// UseZIP uploads the ZIP at path and has it answer for b from now on.
+func (c *Client) UseZIP(ctx context.Context, b Blocked, path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -147,10 +163,10 @@ func (c *Client) UseZIP(ctx context.Context, source, path string) (string, error
 	c.zips.mu.Lock()
 	defer c.zips.mu.Unlock()
 	if c.zips.chosen == nil {
-		c.zips.chosen = map[string]chosenZIP{}
+		c.zips.chosen = map[zipKey]chosenZIP{}
 	}
-	c.zips.chosen[source] = chosenZIP{out.ID, time.Now()}
-	delete(c.zips.declined, source)
+	c.zips.chosen[b.key()] = chosenZIP{out.ID, time.Now()}
+	delete(c.zips.declined, b.key())
 	return out.ID, nil
 }
 
@@ -158,7 +174,7 @@ func (c *Client) UseZIP(ctx context.Context, source, path string) (string, error
 // when the request may ask, the one the user picks now. "" means none. A check
 // that runs again by itself does not ask anew right after a "no".
 func (c *Client) zipFor(ctx context.Context, b Blocked, method string, ask bool) (string, error) {
-	if id := c.chosen(b.Source); id != "" {
+	if id := c.chosen(b.key()); id != "" {
 		noteZIP(ctx) // the user chose it for another step
 		return id, nil
 	}
@@ -167,11 +183,11 @@ func (c *Client) zipFor(ctx context.Context, b Blocked, method string, ask bool)
 	}
 	c.zips.asking.Lock()
 	defer c.zips.asking.Unlock()
-	if id := c.chosen(b.Source); id != "" {
+	if id := c.chosen(b.key()); id != "" {
 		return id, nil
 	}
 	c.zips.mu.Lock()
-	at, no := c.zips.declined[b.Source]
+	at, no := c.zips.declined[b.key()]
 	c.zips.mu.Unlock()
 	if no && method == http.MethodGet && time.Since(at) < time.Minute {
 		return "", nil
@@ -181,12 +197,12 @@ func (c *Client) zipFor(ctx context.Context, b Blocked, method string, ask bool)
 		c.zips.mu.Lock()
 		defer c.zips.mu.Unlock()
 		if c.zips.declined == nil {
-			c.zips.declined = map[string]time.Time{}
+			c.zips.declined = map[zipKey]time.Time{}
 		}
-		c.zips.declined[b.Source] = time.Now()
+		c.zips.declined[b.key()] = time.Now()
 		return "", nil
 	}
-	return c.UseZIP(ctx, b.Source, path)
+	return c.UseZIP(ctx, b, path)
 }
 
 // orFromZIP runs a blocked request again with the source's ZIP. Only a write
@@ -209,30 +225,47 @@ func (c *Client) orFromZIP(ctx context.Context, r request, target string, payloa
 	data, header, err = c.retrying(ctx, r, target, payload)
 	// A write of installed skills fails inside a 200, see go/internal/api.
 	if err != nil || bytes.Contains(data, []byte(`"ARCHIVE_UNUSABLE"`)) {
-		c.forgetZIP(blocked[0].Source)
+		c.forgetZIP(blocked[0].key())
 	}
 	return data, header, err
+}
+
+// eachFromZIP runs r again for every blocked source and ref, with the ZIP of
+// just that one. again reports that the ZIP was of no use.
+func (c *Client) eachFromZIP(ctx context.Context, r request, header http.Header, again func(request) (useless bool, err error)) error {
+	for _, b := range blockedOf(header) {
+		id, err := c.zipFor(ctx, b, r.method, true)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			continue
+		}
+		one := r
+		one.archive = id
+		one.query = cloneValues(r.query)
+		one.query.Set("source", b.Source)
+		if b.Ref != "" {
+			one.query.Set("git_ref", b.Ref)
+		}
+		useless, err := again(one)
+		if err != nil || useless {
+			c.forgetZIP(b.key())
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkFromZIP judges the blocked sources of a check by their ZIPs and puts
 // those rows in place of the ones the network left unjudged.
 func (c *Client) checkFromZIP(ctx context.Context, r request, header http.Header, rows []SkillUpdateResponse) ([]SkillUpdateResponse, error) {
-	for _, b := range blockedOf(header) {
-		id, err := c.zipFor(ctx, b, r.method, true)
-		if err != nil {
-			return rows, err
-		}
-		if id == "" {
-			continue
-		}
-		again := r
-		again.archive = id
-		again.query = cloneValues(r.query)
-		again.query.Set("source", b.Source)
+	return rows, c.eachFromZIP(ctx, r, header, func(r request) (bool, error) {
 		var judged updateList
-		if err := c.call(ctx, again, &judged); err != nil {
-			c.forgetZIP(b.Source)
-			return rows, err
+		if err := c.call(ctx, r, &judged); err != nil {
+			return false, err
 		}
 		// A ZIP that judged nothing is the wrong or a broken file. One row among
 		// several may just be gone from the source.
@@ -247,9 +280,24 @@ func (c *Client) checkFromZIP(ctx context.Context, r request, header http.Header
 				rows[i] = row
 			}
 		}
-		if useless {
-			c.forgetZIP(b.Source)
+		return useless, nil
+	})
+}
+
+// applyFromZIP is checkFromZIP for a batch of updates, whose skills may follow
+// several refs of their source.
+func (c *Client) applyFromZIP(ctx context.Context, r request, header http.Header, rows []ApplySkillUpdateResponse) error {
+	return c.eachFromZIP(ctx, r, header, func(r request) (useless bool, err error) {
+		var applied ApplySkillUpdatesResponse
+		if err := c.call(ctx, r, &applied); err != nil {
+			return false, err
 		}
-	}
-	return rows, nil
+		for _, row := range applied.Results {
+			useless = useless || row.Code != nil && *row.Code == "ARCHIVE_UNUSABLE"
+			if i := slices.IndexFunc(rows, func(x ApplySkillUpdateResponse) bool { return x.Name == row.Name }); i >= 0 {
+				rows[i] = row
+			}
+		}
+		return useless, nil
+	})
 }

@@ -289,7 +289,10 @@ func (c *Client) CheckSkillUpdates(ctx context.Context, scope, root string, offl
 	return c.checkFromZIP(ctx, r, reply.header, out)
 }
 
-const checkPath = "skills/check-updates"
+const (
+	checkPath = "skills/check-updates"
+	applyPath = "skills/apply-updates"
+)
 
 func cloneValues(v url.Values) url.Values {
 	out := url.Values{}
@@ -306,7 +309,13 @@ func (c *Client) AcceptSkillRename(ctx context.Context, body AcceptRenameRequest
 }
 
 func (c *Client) ApplySkillUpdates(ctx context.Context, body ApplySkillUpdatesRequest, forward string) (ApplySkillUpdatesResponse, error) {
-	return fetch[ApplySkillUpdatesResponse](ctx, c, request{method: "POST", path: "skills/apply-updates", body: body, timeout: BulkApplyTimeout(len(body.Names)), forward: forward})
+	r := request{method: "POST", path: applyPath, body: body, timeout: BulkApplyTimeout(len(body.Names)), forward: forward}
+	var out ApplySkillUpdatesResponse
+	reply := answer{out: &out}
+	if err := c.call(ctx, r, &reply); err != nil {
+		return out, err
+	}
+	return out, c.applyFromZIP(ctx, r, reply.header, out.Results)
 }
 
 func (c *Client) SkillSources(ctx context.Context, scope, root string) (SourcesListResponse, error) {

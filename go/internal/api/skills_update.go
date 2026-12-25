@@ -89,10 +89,12 @@ func checkUpdates(r *request) (any, error) {
 		project = update.ProjectIdentities(l)
 		entries = append(entries, deps.ProjectEntries(offline, s.root, l)...)
 	}
-	// Go only: a ZIP holds one source, so only its skills can be judged by it.
+	// Go only: a ZIP holds one source at one ref, so only its skills can be
+	// judged by it.
 	if r.archive != "" {
 		source, _ := r.param("source")
-		entries = slices.DeleteFunc(entries, func(e update.Entry) bool { return !e.From(source) })
+		ref, _ := r.param("git_ref")
+		entries = slices.DeleteFunc(entries, func(e update.Entry) bool { return !e.From(source, ref) })
 	}
 	results := deps.Check(entries, offline)
 	out := checkReply{Results: []checkRow{}}
@@ -288,6 +290,14 @@ func applyUpdates(r *request) (any, error) {
 		}
 	}
 	group := str(body, "source")
+	// A ZIP holds one ref: the skills that follow another are not its to write.
+	if r.archive != "" {
+		ref, _ := r.param("git_ref")
+		names = slices.DeleteFunc(names, func(name string) bool {
+			c := update.CaptureCoordinates(name, scope)
+			return c != nil && !c.Follows(ref)
+		})
+	}
 	m, scan := r.writer(scope)
 	out := []appliedRow{}
 	for _, v := range r.updateDeps(auth.token, auth.blocked).ApplyLockedFrom(m, &group, names, judged, scan) {

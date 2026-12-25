@@ -32,11 +32,15 @@ func TestPluginRoutesWithGitBlocked(t *testing.T) {
 	t.Cleanup(func() { plugins.OpenArchive = real })
 
 	var reply http.Header
+	archive := ""
 	check := func(method, path, body string, status int, wants ...string) {
 		t.Helper()
 		r := httptest.NewRequest(method, "http://127.0.0.1/api/v1"+path, strings.NewReader(body))
 		if body != "" {
 			r.Header.Set("Content-Type", "application/json")
+		}
+		if archive != "" {
+			r.Header.Set(archiveHeader, archive)
 		}
 		recorded := httptest.NewRecorder()
 		s.ServeHTTP(recorded, r)
@@ -59,6 +63,12 @@ func TestPluginRoutesWithGitBlocked(t *testing.T) {
 	if reply.Get(blockedHeader) == "" {
 		t.Error("a marketplace no route reached is not reported")
 	}
+	// The ZIP of another branch does not become the default one's content.
+	s.archives.add("dev", w.ZipOf("acme/market", "dev", 'd', map[string]string{
+		".claude-plugin/marketplace.json": `{"name":"acme","plugins":[]}`}))
+	archive = "dev"
+	check("POST", "/plugins/marketplaces", `{"source":"acme/market"}`, 400, "'market-dev'", "the default branch")
+	archive = ""
 	serve("1.0.0")
 	check("POST", "/plugins/marketplaces", `{"source":"acme/market"}`, 200,
 		"Added marketplace 'acme'. git could not reach github.com; used the ZIP download: acme/market@aaaaaaa")

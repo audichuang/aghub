@@ -93,7 +93,7 @@ func (e *Env) ZIPDialog() {
 			return
 		}
 		t := e.T
-		options := kit.ModalOptions{Title: t.T("blockedTitle", "source", ask.blocked.Source), Width: 520, Close: t.T("menu.close")}
+		options := kit.ModalOptions{Title: t.T("blockedTitle", "source", ask.blocked.Name()), Width: 520, Close: t.T("menu.close")}
 		kit.Modal(open, options, func() {
 			e.blockedRoutes(ask.blocked)
 		}, func() {

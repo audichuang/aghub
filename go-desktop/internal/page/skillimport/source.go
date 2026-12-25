@@ -492,7 +492,7 @@ func (v *sourceView) zipWays(b api.Blocked) {
 	e.Blocked(b, func(path string) {
 		client, diff := e.API, v.diff
 		async(e, func(ctx context.Context) (string, error) {
-			return client.UseZIP(ctx, b.Source, path)
+			return client.UseZIP(ctx, b, path)
 		}, func(_ string, err error) {
 			if err != nil {
 				v.fail(reason(err), "")

@@ -212,6 +212,7 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 | 推理            | 錯誤訊息引用到的 API key 遮成「••••」；顯示中的 key 不放進 tooltip                                                           |                                                                                               |
 | 推理            | 寫死的英文 Show/Hide 無障礙名稱改用語系檔；官網連結只開 http(s)                                                              |                                                                                               |
 | 技能、外掛      | 沒有路徑連得到來源：各路徑原因、開下載頁、匯入下載的 ZIP 接續原本的動作（只有 CLI 的 `--archive`）                           | `page.TestBlockedSourceOffersTheZIP`、`api.TestBlockedRequestsRunAgainFromTheChosenZIP`       |
+| 技能、外掛      | 選過的 ZIP 只用在同一個來源的同一個分支，各分支分開問；要預設分支卻選到以別的分支命名的 ZIP 會拒絕（CLI 只警告）             | `e2e.TestAZIPServesOnlyItsOwnBranch`                                                          |
 | 設定            | 「網路檢查」卡，複製的內容去掉帳密與使用者名稱（只有 `doctor --network`）                                                    | `settings.TestNetworkCheckShowsTheReportAndCopiesTheShareableOne`                             |
 | 外框            | 文字放大到版面放不下時，頁面維持可讀寬度、水平捲動（沒跟 React 比）                                                          | `app.TestPagesStayReadableAtLargeTextSizes`                                                   |
 | 技能            | Windows「用編輯器開啟」能啟動 PATH 上的 `.cmd`，如 VS Code 的 `code.cmd`（Rust 只啟動 `.exe`，回「program not found」）      | `go/internal/api` 的 `TestEditorScriptGetsThePathAsItIs`（Windows 才跑）                      |

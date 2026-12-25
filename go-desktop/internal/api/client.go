@@ -158,8 +158,8 @@ func (c *Client) call(ctx context.Context, r request, out any) error {
 		target += "?" + r.query.Encode()
 	}
 	data, header, err := c.retrying(ctx, r, target, payload)
-	// A check is judged source by source, see CheckSkillUpdates.
-	if r.archive == "" && r.path != checkPath {
+	// These two go on per source and ref, see eachFromZIP.
+	if r.archive == "" && r.path != checkPath && r.path != applyPath {
 		data, header, err = c.orFromZIP(ctx, r, target, payload, data, header, err)
 	}
 	if header.Get(viaZipHeader) != "" {

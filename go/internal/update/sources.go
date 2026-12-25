@@ -376,6 +376,13 @@ func (d *Differ) diff(source string, ref *string, scopes []model.WriteScope) (p 
 			if errors.Is(err, ErrCredentialsUnavailable) {
 				return p, nil, err
 			}
+			if d.imported && index > 0 {
+				for _, path := range slices.Sorted(maps.Keys(cohort)) {
+					verdicts = append(verdicts, SkillDiff{Name: cohort[path].name, SkillPath: path, State: StateUncheckable,
+						Reason: ReasonNetwork, Installed: true, InstalledIn: cohort[path].scope})
+				}
+				continue
+			}
 			return p, nil, &Refusal{Kind: FetchFailed, Detail: err.Error()}
 		}
 		classifyStarted := time.Now()
