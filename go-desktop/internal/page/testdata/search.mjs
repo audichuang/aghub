@@ -27,8 +27,20 @@ const agents = ["claude", "codex", "cursor"];
 const groups = names.map((name, i) => ({
 	mergeKey: String(i),
 	items: [
-		{ name, source: i % 4 === 3 ? undefined : i % 2 ? "project" : "global", agent: agents[i % 3] },
-		...(i % 5 === 0 ? [{ name: `${name} copy`, source: "global", agent: agents[(i + 1) % 3] }] : []),
+		{
+			name,
+			source: i % 4 === 3 ? undefined : i % 2 ? "project" : "global",
+			agent: agents[i % 3],
+		},
+		...(i % 5 === 0
+			? [
+					{
+						name: `${name} copy`,
+						source: "global",
+						agent: agents[(i + 1) % 3],
+					},
+				]
+			: []),
 	],
 }));
 const queries = [
@@ -65,5 +77,11 @@ const fuse = new Fuse(groups, {
 	threshold: 0.4,
 	includeScore: true,
 });
-const want = queries.map((query) => ({ query, keys: fuse.search(query).map((r) => r.item.mergeKey) }));
-writeFileSync(new URL("search.json", import.meta.url), `${JSON.stringify({ groups, want }, null, "\t")}\n`);
+const want = queries.map((query) => ({
+	query,
+	keys: fuse.search(query).map((r) => r.item.mergeKey),
+}));
+writeFileSync(
+	new URL("search.json", import.meta.url),
+	`${JSON.stringify({ groups, want }, null, "\t")}\n`,
+);

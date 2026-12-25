@@ -1,4 +1,4 @@
 {
-  "success": true,
-  "message": "Plugin 'code-review@claude-plugins-official' installed successfully (version: 1.0.0)"
+	"success": true,
+	"message": "Plugin 'code-review@claude-plugins-official' installed successfully (version: 1.0.0)"
 }

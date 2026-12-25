@@ -1,28 +1,28 @@
 {
-  "marketplaces": [
-    {
-      "name": "claude-plugins-official",
-      "source": {
-        "kind": "github",
-        "repo": "anthropics/claude-plugins-official"
-      },
-      "install_location": "~/.claude/plugins/marketplaces/claude-plugins-official"
-    },
-    {
-      "name": "superpowers-marketplace",
-      "source": {
-        "kind": "git",
-        "url": "https://github.com/obra/superpowers-marketplace.git"
-      },
-      "install_location": "~/.claude/plugins/marketplaces/superpowers-marketplace"
-    },
-    {
-      "name": "本機社群市集",
-      "source": {
-        "kind": "local",
-        "path": "/Users/dev/社群市集"
-      },
-      "install_location": "/Users/dev/社群市集"
-    }
-  ]
+	"marketplaces": [
+		{
+			"name": "claude-plugins-official",
+			"source": {
+				"kind": "github",
+				"repo": "anthropics/claude-plugins-official"
+			},
+			"install_location": "~/.claude/plugins/marketplaces/claude-plugins-official"
+		},
+		{
+			"name": "superpowers-marketplace",
+			"source": {
+				"kind": "git",
+				"url": "https://github.com/obra/superpowers-marketplace.git"
+			},
+			"install_location": "~/.claude/plugins/marketplaces/superpowers-marketplace"
+		},
+		{
+			"name": "本機社群市集",
+			"source": {
+				"kind": "local",
+				"path": "/Users/dev/社群市集"
+			},
+			"install_location": "/Users/dev/社群市集"
+		}
+	]
 }

@@ -18,17 +18,13 @@
 		"scope": "global",
 		"needs_link": true,
 		"supported": true,
-		"shared_with": [
-			"opencode"
-		]
+		"shared_with": ["opencode"]
 	},
 	{
 		"id": "opencode",
 		"scope": "global",
 		"needs_link": true,
 		"supported": true,
-		"shared_with": [
-			"cursor"
-		]
+		"shared_with": ["cursor"]
 	}
 ]

@@ -13,9 +13,7 @@
 			"state": "installedOutdated",
 			"previousName": null,
 			"reason": null,
-			"installedPaths": [
-				"/Users/demo/.aghub/pdf-tools"
-			],
+			"installedPaths": ["/Users/demo/.aghub/pdf-tools"],
 			"upstreamCommitTime": null
 		},
 		{
@@ -51,9 +49,7 @@
 			"state": "renamed",
 			"previousName": "old-notes",
 			"reason": "renamed upstream",
-			"installedPaths": [
-				"/Users/demo/.aghub/old-notes"
-			],
+			"installedPaths": ["/Users/demo/.aghub/old-notes"],
 			"upstreamCommitTime": null
 		},
 		{
@@ -65,9 +61,7 @@
 			"state": "removed",
 			"previousName": null,
 			"reason": "no longer in the source",
-			"installedPaths": [
-				"/Users/demo/.aghub/legacy-helper"
-			],
+			"installedPaths": ["/Users/demo/.aghub/legacy-helper"],
 			"upstreamCommitTime": null
 		},
 		{
@@ -79,9 +73,7 @@
 			"state": "uncheckable",
 			"previousName": null,
 			"reason": "auth",
-			"installedPaths": [
-				"/Users/demo/.aghub/private-notes"
-			],
+			"installedPaths": ["/Users/demo/.aghub/private-notes"],
 			"upstreamCommitTime": null
 		},
 		{
@@ -93,9 +85,7 @@
 			"state": "uncheckable",
 			"previousName": null,
 			"reason": "network",
-			"installedPaths": [
-				"/Users/demo/.aghub/offline-skill"
-			],
+			"installedPaths": ["/Users/demo/.aghub/offline-skill"],
 			"upstreamCommitTime": null
 		},
 		{
@@ -107,9 +97,7 @@
 			"state": "installedCurrent",
 			"previousName": null,
 			"reason": null,
-			"installedPaths": [
-				"/Users/demo/.aghub/a"
-			],
+			"installedPaths": ["/Users/demo/.aghub/a"],
 			"upstreamCommitTime": null
 		}
 	]

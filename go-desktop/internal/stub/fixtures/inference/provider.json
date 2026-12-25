@@ -6,9 +6,5 @@
 	"api_base_url": "https://api.openai.com/v1",
 	"preset": "openai",
 	"masked_api_key": "sk-pro**************************Qx9f",
-	"models": [
-		"gpt-5.2",
-		"gpt-5.2-codex",
-		"gpt-5-mini"
-	]
+	"models": ["gpt-5.2", "gpt-5.2-codex", "gpt-5-mini"]
 }

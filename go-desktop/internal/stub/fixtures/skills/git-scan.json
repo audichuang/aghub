@@ -16,9 +16,6 @@
 			"path": "skills/docx"
 		}
 	],
-	"branches": [
-		"main",
-		"next"
-	],
+	"branches": ["main", "next"],
 	"current_branch": "main"
 }

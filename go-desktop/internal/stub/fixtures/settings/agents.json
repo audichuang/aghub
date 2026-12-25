@@ -29,13 +29,9 @@
 			}
 		},
 		"skills_paths": {
-			"global_read": [
-				"/Users/demo/.claude/skills"
-			],
+			"global_read": ["/Users/demo/.claude/skills"],
 			"global_write": "/Users/demo/.claude/skills",
-			"project_read": [
-				".claude/skills"
-			],
+			"project_read": [".claude/skills"],
 			"project_write": ".claude/skills"
 		}
 	},
@@ -69,13 +65,9 @@
 			}
 		},
 		"skills_paths": {
-			"global_read": [
-				"/Users/demo/.codex/skills"
-			],
+			"global_read": ["/Users/demo/.codex/skills"],
 			"global_write": "/Users/demo/.codex/skills",
-			"project_read": [
-				".codex/skills"
-			],
+			"project_read": [".codex/skills"],
 			"project_write": ".codex/skills"
 		}
 	},
@@ -109,13 +101,9 @@
 			}
 		},
 		"skills_paths": {
-			"global_read": [
-				"/Users/demo/.cursor/skills"
-			],
+			"global_read": ["/Users/demo/.cursor/skills"],
 			"global_write": "/Users/demo/.cursor/skills",
-			"project_read": [
-				".cursor/skills"
-			],
+			"project_read": [".cursor/skills"],
 			"project_write": ".cursor/skills"
 		}
 	},
@@ -149,13 +137,9 @@
 			}
 		},
 		"skills_paths": {
-			"global_read": [
-				"/Users/demo/.gemini/skills"
-			],
+			"global_read": ["/Users/demo/.gemini/skills"],
 			"global_write": "/Users/demo/.gemini/skills",
-			"project_read": [
-				".gemini/skills"
-			],
+			"project_read": [".gemini/skills"],
 			"project_write": ".gemini/skills"
 		}
 	},
@@ -189,13 +173,9 @@
 			}
 		},
 		"skills_paths": {
-			"global_read": [
-				"/Users/demo/.opencode/skills"
-			],
+			"global_read": ["/Users/demo/.opencode/skills"],
 			"global_write": "/Users/demo/.opencode/skills",
-			"project_read": [
-				".opencode/skills"
-			],
+			"project_read": [".opencode/skills"],
 			"project_write": ".opencode/skills"
 		}
 	},
@@ -229,13 +209,9 @@
 			}
 		},
 		"skills_paths": {
-			"global_read": [
-				"/Users/demo/.windsurf/skills"
-			],
+			"global_read": ["/Users/demo/.windsurf/skills"],
 			"global_write": "/Users/demo/.windsurf/skills",
-			"project_read": [
-				".windsurf/skills"
-			],
+			"project_read": [".windsurf/skills"],
 			"project_write": ".windsurf/skills"
 		}
 	},
@@ -269,13 +245,9 @@
 			}
 		},
 		"skills_paths": {
-			"global_read": [
-				"/Users/demo/.acme-internal/skills"
-			],
+			"global_read": ["/Users/demo/.acme-internal/skills"],
 			"global_write": "/Users/demo/.acme-internal/skills",
-			"project_read": [
-				".acme-internal/skills"
-			],
+			"project_read": [".acme-internal/skills"],
 			"project_write": ".acme-internal/skills"
 		}
 	}

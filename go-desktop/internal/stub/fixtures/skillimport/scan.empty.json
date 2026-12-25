@@ -1,8 +1,6 @@
 {
 	"session_id": "session-1",
 	"skills": [],
-	"branches": [
-		"main"
-	],
+	"branches": ["main"],
 	"current_branch": "main"
 }

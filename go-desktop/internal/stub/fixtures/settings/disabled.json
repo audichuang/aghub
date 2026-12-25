@@ -1,6 +1,4 @@
 {
-	"agents": [
-		"windsurf"
-	],
+	"agents": ["windsurf"],
 	"configured": true
 }

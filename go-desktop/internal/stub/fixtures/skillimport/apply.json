@@ -3,8 +3,6 @@
 	"name": "pdf-tools",
 	"scope": "global",
 	"updatedHash": "9f2c1a",
-	"paths": [
-		"/Users/demo/.aghub/pdf-tools"
-	],
+	"paths": ["/Users/demo/.aghub/pdf-tools"],
 	"error": null
 }

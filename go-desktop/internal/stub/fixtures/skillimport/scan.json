@@ -37,10 +37,6 @@
 			"path": "skills/pdf-tools-extra"
 		}
 	],
-	"branches": [
-		"main",
-		"next",
-		"release/2026-12"
-	],
+	"branches": ["main", "next", "release/2026-12"],
 	"current_branch": "main"
 }

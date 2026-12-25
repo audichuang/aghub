@@ -27,7 +27,8 @@ for (let code = 0x80; code <= 0x3ffff; code++) {
 	if (code >= 0xd800 && code <= 0xdfff) continue;
 	const char = String.fromCodePoint(code);
 	const reading = latin(char);
-	if (reading) bySyllable.set(reading, (bySyllable.get(reading) ?? "") + char);
+	if (reading)
+		bySyllable.set(reading, (bySyllable.get(reading) ?? "") + char);
 }
 write(
 	"pinyin.txt",

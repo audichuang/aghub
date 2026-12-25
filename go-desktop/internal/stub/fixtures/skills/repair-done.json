@@ -15,9 +15,7 @@
 			],
 			"unlinked": [],
 			"quarantined": null,
-			"fused": [
-				"cursor"
-			]
+			"fused": ["cursor"]
 		},
 		{
 			"name": "docx",
@@ -26,9 +24,7 @@
 			"reason": null,
 			"fix": null,
 			"master": "/Users/demo/.aghub/docx",
-			"referrers": [
-				"/Users/demo/.claude/skills/docx"
-			],
+			"referrers": ["/Users/demo/.claude/skills/docx"],
 			"unlinked": [],
 			"quarantined": null,
 			"fused": []
@@ -41,9 +37,7 @@
 			"fix": null,
 			"master": "/Users/demo/.aghub/dataviz",
 			"referrers": [],
-			"unlinked": [
-				"/Users/demo/.agents/skills/dataviz"
-			],
+			"unlinked": ["/Users/demo/.agents/skills/dataviz"],
 			"quarantined": null,
 			"fused": []
 		},
