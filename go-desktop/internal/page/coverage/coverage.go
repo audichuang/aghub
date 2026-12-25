@@ -20,8 +20,7 @@ import (
 
 // Tokens of theme.css that kit does not have.
 var (
-	surfaceTertiary = s.LightDark(s.Oklch(.9373, .0016, 253.83), s.Oklch(.2721, .003, 253.83))
-	shadowXS        = []s.BoxShadow{{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}}
+	shadowXS = []s.BoxShadow{{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}}
 )
 
 const (
@@ -420,10 +419,10 @@ func (v *view) resourceRow(r row, cols []column) {
 	if r.Even {
 		bg = kit.SurfaceSecondary
 	}
-	line := ui.Row().Role(ui.RoleRow).Style(s.Align(s.Stretch), s.Background(bg), s.Hover(s.Background(surfaceTertiary)))
+	line := ui.Row().Role(ui.RoleRow).Style(s.Align(s.Stretch), s.Background(bg), s.Hover(s.Background(kit.SurfaceTertiary)))
 	line.Group()
 	line.Children(func() {
-		nameCell().Role(ui.RoleCell).Style(s.Background(bg), s.GroupHover(s.Background(surfaceTertiary))).Children(func() {
+		nameCell().Role(ui.RoleCell).Style(s.Background(bg), s.GroupHover(s.Background(kit.SurfaceTertiary))).Children(func() {
 			// The span sits on the cell's 24px lines.
 			kit.Text(r.Name, kit.TextSm, kit.LineBase, kit.Foreground).Style(s.FontWeight(s.Medium), s.MinWidth(s.Px(0)))
 		})

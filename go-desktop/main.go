@@ -116,7 +116,10 @@ func main() {
 						return model
 					})
 				}
-				content()
+				// The colors are taken as the view is built, so a contrast theme
+				// switched on or off builds it anew.
+				c := ui.Current()
+				ui.DynamicOn(func() bool { return c.Preferences().HighContrast }, func(bool) { content() })
 			}),
 		}
 		// The view draws the title bar; MyGo keeps the system's window buttons
