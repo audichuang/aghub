@@ -39,6 +39,8 @@ The Rust CLI in `../crates` is the spec; the released `aghub-cli` binary is the 
   migrations are byte copies of `crates/inference/migrations`)
 - `internal/keyring` the native keyring backends, items laid out as the Rust build's; their tests
   write to the real keyring and run only in CI (`ci/native-keyring.sh`)
+- `internal/remote` aghub-api on other machines over the system's ssh, for the desktop app, which
+  reaches it through `remote`
 - `internal/parity` differential tests
 
 ## audit
@@ -200,6 +202,32 @@ scenario installs, checks and updates with `aghub-cli` and through `aghub-api` a
 files git leaves; the plugin scenarios do so with the real claude program from npm, without a login. `bash ci/real-github.sh` runs install, check and diff against the real github.com
 with a git that always fails (macOS, Linux). `.github/workflows/go-windows-network.yml` runs them all
 on every push to go-cli and on pull requests that touch these packages.
+
+## Other machines over ssh
+
+`internal/remote` is `crates/remote` with the Tauri commands that use it; the incidents behind the
+flags are in `docs/history/remote.md`. Every script reaches the machine as one base64 word in a fixed
+`bash -lc` command, whatever the login shell. The API there may be this build or Rust's: a Rust 2.44.3
+one answers 404 "Route … not found" to `POST /doctor/network`, which the network check shows, and lacks `POST /archives`,
+which the app asks for only after a server said that a source is blocked, as Rust's never does.
+
+What differs from Rust:
+
+- One ssh carries the tunnel and a script that ends the server when the ssh loses its input, and the ssh
+  when the server ends. So nothing is left on the machine when the app is killed, on any system, and a
+  server that dies is noticed. A link that drops in silence is noticed after 45 to 60 s (`ServerAliveInterval`).
+- A host such as `-oProxyCommand=…` is a host, never an option.
+- Connecting twice joins the attempt under way. `Disconnect` ends one too.
+- A connection edited to lead elsewhere is made anew, not served by the old tunnel.
+- The new binary goes over ssh's own input, not scp. It is run before it replaces the old one.
+- The only sources of an install are `$AGHUB_REMOTE_API_BINARY` for machines like this one, the release's
+  Linux package, and `cargo install` from the release's tag (`$AGHUB_REMOTE_INSTALL_GIT_URL`, `_TAG`,
+  `_BRANCH`). Rust also takes the git remote and branch of the folder the app was started in.
+- `Include` in an included ssh configuration starts at `~/.ssh`, as ssh has it.
+
+`vm_test.go` runs a real sshd, unprivileged, with its own port, keys and home, and the user's ssh with
+a configuration of its own (macOS, Linux). On ubuntu it also connects to the Rust server
+(`$AGHUB_API_ORACLE`).
 
 ## Files the user wrote
 
