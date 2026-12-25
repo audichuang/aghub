@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,10 +74,10 @@ func TestTheMessagesLeadToTheInstalledPlugin(t *testing.T) {
 				w.Cloned("acme", "acme/market", browser["https://github.com/acme/market/archive/HEAD.zip"])
 			}
 			// follow runs a command, and what a failure says to run.
-			var follow func(line string, depth int)
-			follow = func(line string, depth int) {
+			var follow func(args []string, depth int)
+			follow = func(args []string, depth int) {
 				t.Helper()
-				code, stdout, stderr := runCLI(strings.Fields(line)...)
+				code, stdout, stderr := runCLI(args...)
 				if code == 0 {
 					return
 				}
@@ -84,21 +85,24 @@ func TestTheMessagesLeadToTheInstalledPlugin(t *testing.T) {
 				address, rest, _ := strings.Cut(advice, " in a browser, then run:\n")
 				files := browser[address]
 				if !ok || files == nil || depth > 2 {
-					t.Fatalf("%s: exit %d\n%s%s", line, code, stdout, stderr)
+					t.Fatalf("%q: exit %d\n%s%s", args, code, stdout, stderr)
 				}
 				file := w.Zip(strings.Join(strings.Split(address, "/")[3:5], "/"), 'a', files)
 				if strings.HasSuffix(address, "/v1.zip") {
 					file = w.ZipOf("acme/tools", "1", 'a', files)
 				}
 				for _, next := range strings.Split(strings.TrimSpace(rest), "\n") {
-					next = strings.TrimPrefix(strings.TrimSpace(next), "aghub-cli ")
-					follow(strings.Replace(next, "<file.zip>", file, 1), depth+1)
+					args := strings.Fields(strings.TrimPrefix(strings.TrimSpace(next), "aghub-cli "))
+					if i := slices.Index(args, "<file.zip>"); i >= 0 {
+						args[i] = file
+					}
+					follow(args, depth+1)
 				}
 			}
 			if !cloned {
-				follow("plugin marketplace add acme/market", 0)
+				follow([]string{"plugin", "marketplace", "add", "acme/market"}, 0)
 			}
-			follow("plugin install "+plugin+"@acme", 0)
+			follow([]string{"plugin", "install", plugin + "@acme"}, 0)
 			if got := w.Installed()[plugin+"@acme"]; got != version {
 				t.Errorf("%s (cloned: %t): %q\n%s", plugin, cloned, got, strings.Join(w.Calls(), "\n"))
 			}
