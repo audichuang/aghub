@@ -11,4 +11,4 @@ import (
 // the system has no way to.
 var systemSignIn func(*http.Request, *url.URL) (*http.Response, error)
 
-func pacProxy(string, *url.URL) (*url.URL, error) { return nil, ErrPACUnsupported }
+func pacProxy(SystemProxy, *url.URL) (*url.URL, error) { return nil, ErrPACUnsupported }

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -49,7 +50,9 @@ const (
 	accessNoProxy    = 1
 	accessNamedProxy = 3
 
+	autoProxyDetect    = 1
 	autoProxyConfigURL = 2
+	detectByDHCPAndDNS = 1 | 2
 
 	flagSecure     = 0x00800000
 	flagKeepEscape = 0x40 | 0x80 // the path is escaped already
@@ -138,32 +141,40 @@ type proxyInfo struct {
 type pacAnswer struct {
 	proxy *url.URL
 	err   error
+	at    time.Time
 }
 
-// pacAnswers keeps what the script said per origin, for the life of the process.
+// pacAnswers keeps what the script said per origin for settingsFor, failures too:
+// the desktop app may start before the network does.
 var pacAnswers sync.Map
 
-// pacProxy is the proxy the script at address picks for target, nil for none.
+// pacProxy is the proxy the system's script picks for target, nil for none.
 // shortcut: the first one it lists, add failover when a script needs it.
-func pacProxy(address string, target *url.URL) (*url.URL, error) {
+func pacProxy(p SystemProxy, target *url.URL) (*url.URL, error) {
 	origin := target.Scheme + "://" + target.Host + "/"
-	key := address + "\n" + origin
-	if known, ok := pacAnswers.Load(key); ok {
+	key := fmt.Sprint(p.Detect, p.PAC, "\n", origin)
+	if known, ok := pacAnswers.Load(key); ok && time.Since(known.(pacAnswer).at) < settingsFor {
 		return known.(pacAnswer).proxy, known.(pacAnswer).err
 	}
-	proxy, err := askPAC(address, origin)
-	pacAnswers.Store(key, pacAnswer{proxy, err})
+	proxy, err := askPAC(p, origin)
+	pacAnswers.Store(key, pacAnswer{proxy, err, time.Now()})
 	return proxy, err
 }
 
-func askPAC(address, target string) (*url.URL, error) {
+func askPAC(p SystemProxy, target string) (*url.URL, error) {
 	h, err := session("")
 	if err != nil {
 		return nil, err
 	}
-	options := autoProxyOptions{flags: autoProxyConfigURL}
-	if options.config, err = windows.UTF16PtrFromString(address); err != nil {
-		return nil, err
+	var options autoProxyOptions
+	if p.Detect { // tried first, as Windows does
+		options.flags, options.detect = autoProxyDetect, detectByDHCPAndDNS
+	}
+	if p.PAC != "" {
+		options.flags |= autoProxyConfigURL
+		if options.config, err = windows.UTF16PtrFromString(p.PAC); err != nil {
+			return nil, err
+		}
 	}
 	to, err := windows.UTF16PtrFromString(target)
 	if err != nil {
@@ -173,12 +184,8 @@ func askPAC(address, target string) (*url.URL, error) {
 	if _, err := winCall(winHTTPProxyForURL, h, uintptr(unsafe.Pointer(to)), uintptr(unsafe.Pointer(&options)), uintptr(unsafe.Pointer(&info))); err != nil {
 		return nil, err
 	}
-	list := windows.UTF16PtrToString(info.proxy)
-	for _, p := range []*uint16{info.proxy, info.bypass} {
-		if p != nil {
-			globalFree.Call(uintptr(unsafe.Pointer(p)))
-		}
-	}
+	list := takeUTF16(info.proxy)
+	takeUTF16(info.bypass)
 	if info.access != accessNamedProxy || list == "" {
 		return nil, nil
 	}

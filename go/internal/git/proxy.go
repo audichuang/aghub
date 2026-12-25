@@ -25,9 +25,8 @@ type SystemProxy struct {
 	HTTP, HTTPS string   // "host:port", "" when unset
 	Bypass      []string // patterns of hosts reached directly
 	PAC         string   // an automatic configuration script, followed on Windows only
+	Detect      bool     // the network says where such a script is (WPAD), Windows only
 }
-
-var readSystemProxy = sync.OnceValue(systemProxy)
 
 // EnvProxy is the first proxy variable set, "" when there is none.
 func EnvProxy() string {
@@ -39,8 +38,25 @@ func EnvProxy() string {
 	return ""
 }
 
-// ReadSystemProxy is the system settings, read once.
-func ReadSystemProxy() SystemProxy { return readSystemProxy() }
+// settingsFor is how long the system's settings and a script's answers are good
+// for: a server outlives the network it started on.
+const settingsFor = time.Minute
+
+var settingsRead struct {
+	sync.Mutex
+	SystemProxy
+	at time.Time
+}
+
+// ReadSystemProxy is the system settings.
+func ReadSystemProxy() SystemProxy {
+	settingsRead.Lock()
+	defer settingsRead.Unlock()
+	if time.Since(settingsRead.at) > settingsFor {
+		settingsRead.SystemProxy, settingsRead.at = systemProxy(), time.Now()
+	}
+	return settingsRead.SystemProxy
+}
 
 // Proxy is the Proxy function of every HTTP client of the CLI: the environment
 // wins, else the system settings.
@@ -62,8 +78,8 @@ func systemProxyFor(p SystemProxy, target *url.URL) (*url.URL, error) {
 		return nil, nil
 	}
 	// As Windows does, the other settings only count when the script is unusable.
-	if p.PAC != "" {
-		if picked, err := pacProxy(p.PAC, target); err == nil {
+	if p.PAC != "" || p.Detect {
+		if picked, err := pacProxy(p, target); err == nil {
 			return picked, nil
 		}
 	}
@@ -90,7 +106,7 @@ func PACFailure(target *url.URL) error {
 	if p.PAC == "" {
 		return nil
 	}
-	_, err := pacProxy(p.PAC, target)
+	_, err := pacProxy(p, target)
 	return err
 }
 
