@@ -24,9 +24,9 @@ type DirectoryListing struct {
 	Entries []DirectoryEntry
 }
 
-// ListRemoteDirectories stands for that command, which reads over SSH. Whoever
-// ports connections sets it; until then no connection is remote and the dialog
-// is not offered.
+// ListRemoteDirectories stands for that command, which reads over SSH. Nothing
+// in this build speaks SSH (connections.Unavailable is the only Backend), so it
+// stays nil and the dialog is not offered.
 var ListRemoteDirectories func(ctx context.Context, c logic.Connection, path string) (DirectoryListing, error)
 
 func startPath(path string) string {
