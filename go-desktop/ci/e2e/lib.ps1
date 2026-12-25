@@ -449,13 +449,18 @@ function Select-ArmBuild {
         Set-Prefs
         Start-Backend
         Start-App ''
+        # The first logon Start menu can still be over the window: a click on
+        # the title bar closes it, so that it cannot be what is measured.
+        Start-Sleep -Seconds 3
+        Click 600 16
+        [void][Win.Api]::SetForegroundWindow($script:Hwnd)
         $names = @(L 'Skills')
-        $skills = Wait-For {
-            Get-Nodes | Where-Object { $_.Type -eq 'Button' -and $_.Name -cin $names } | Select-Object -First 1
-        } 'the native arm64 app to name its Skills entry' 40
+        $entry = { Get-Nodes | Where-Object { $_.Type -eq 'Button' -and $_.Name -cin $names } | Select-Object -First 1 }
+        $skills = Wait-For $entry 'the native arm64 app to name its Skills entry' 40
+        $placed = try { Wait-For { $now = & $entry; if ($now.Box.Width -gt 0) { $now } } 'a rectangle' 20 } catch { $null }
         Shot 'arm64-native' (ScreenRect)
         Stop-App
-        if ($skills.Box.Width -gt 0) { Say 'ok arm64-native: the elements have rectangles'; return }
+        if ($placed) { Say "ok arm64-native: the elements have rectangles ('Skills' at $($placed.Box))"; return }
         Say "     arm64-native: 'Skills' is at $($skills.Box)"
         Add-Defect 'Native arm64 build: UI Automation gives the elements of the window empty rectangles (MyGo v1.0.0-beta.15), so a screen reader or UI tool cannot locate them. Screenshot arm64-native.png.'
         $script:ArmEmulated = $true
