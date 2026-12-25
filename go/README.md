@@ -48,7 +48,7 @@ the profile.
 ## Windows
 
 `.github/workflows/go-windows.yml` is the only proof that the port works on Windows: parity and unit
-tests with Defender on, on three Windows images and as a standard user (name and profile in Chinese,
+tests with Defender fully on (arm64 keeps its image's settings), on three Windows images and as a standard user (name and profile in Chinese,
 with and without Developer Mode), plus path, git, console and memory scenarios. `ci/paritygate -shard`
 splits the suite over machines and `-merge` proves each test ran once. The `ci/windows-*.ps1` scripts
 change the registry, Defender and local users: disposable runners only.
@@ -58,7 +58,9 @@ change the registry, Defender and local users: disposable runners only.
     AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli go run ./ci/memory
 
 Peak RSS of `check --online` and `source diff` against 13 local sources, next to Rust's; it
-fails above 64 MB, and CI runs it on every OS.
+fails above 64 MB, and CI runs it on every OS. On Windows that limit holds under the runner image's
+Defender settings only: with Defender fully on `check --online` peaks at about 64.5 MB over git and
+73 to 104 MB over REST, so `go-windows.yml` reports that measurement without failing on it.
 
 ## Adding a case
 
