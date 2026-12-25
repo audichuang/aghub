@@ -36,7 +36,17 @@ jobs:
             matrix:
                 include:
                     # The HTTP cases need a built aghub-api and run in go.yml.
-                    - name: Standard user, the whole suite
+                    - name: Standard user, rest
+                      part: rest
+                      run: ./ci/windows-user.ps1 -Command 'go run ./ci/paritygate -skip ^TestAPI'
+                    - name: Standard user, 1/3
+                      part: 1/3
+                      run: ./ci/windows-user.ps1 -Command 'go run ./ci/paritygate -skip ^TestAPI'
+                    - name: Standard user, 2/3
+                      part: 2/3
+                      run: ./ci/windows-user.ps1 -Command 'go run ./ci/paritygate -skip ^TestAPI'
+                    - name: Standard user, 3/3
+                      part: 3/3
                       run: ./ci/windows-user.ps1 -Command 'go run ./ci/paritygate -skip ^TestAPI'
                     - name: Paths near MAX_PATH
                       run: ./ci/windows-paths.ps1 -Variant long
@@ -83,6 +93,8 @@ jobs:
             - name: ${{ matrix.name }}
               shell: pwsh
               working-directory: go
+              env:
+                  AGHUB_CI_PART: ${{ matrix.part }}
               run: |
                   ${{ matrix.run }}
                   exit $LASTEXITCODE

@@ -38,7 +38,7 @@ $vars = [ordered]@{
     CI             = 'true'
     AGHUB_CI_SKIPS = (@($env:AGHUB_CI_SKIPS, 'windows-nosymlink') | Where-Object { $_ }) -join ','
 }
-foreach ($item in Get-ChildItem env:AGHUB_PARITY_*) { $vars[$item.Name] = $item.Value }
+foreach ($item in Get-ChildItem env:AGHUB_PARITY_*, env:AGHUB_CI_PART*) { $vars[$item.Name] = $item.Value }
 
 # A process started with another user's credentials inherits the administrator's
 # environment: point it at its own profile and drop what only the runner has.

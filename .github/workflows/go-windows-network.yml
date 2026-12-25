@@ -5,8 +5,6 @@ name: Go, blocked networks
 # proxy, and the lighter checks for macOS and Linux.
 
 on:
-    push:
-        branches: ["go-cli"]
     pull_request:
         paths:
             - "go/internal/git/**"

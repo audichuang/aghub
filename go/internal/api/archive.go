@@ -10,9 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,17 +26,25 @@ const (
 	archiveHeader = "X-Aghub-Archive"
 	viaZipHeader  = "X-Aghub-Via-Zip"
 	blockedHeader = "X-Aghub-Blocked" // base64 of a JSON list of git.Blocked
-	// A scan's session reads the file for up to sessionTTL after it named it.
-	archiveTTL = 3 * sessionTTL
+	noTokenHeader = "X-Aghub-No-Token"
+	uploadPrefix  = "aghub-upload-" // then digits and ".zip"
 )
 
-func init() { handle("POST /archives", uploadArchive) }
+// archiveTTL is how long an upload is kept: the client stops naming it after 10
+// minutes, and one more lets a request sent at the last moment find it. A test
+// shortens it.
+var archiveTTL = 11 * time.Minute
+
+func init() {
+	handle("POST /archives", uploadArchive)
+	handle("DELETE /archives/{id}", removeArchive)
+}
 
 var errNoArchive = fail(http.StatusNotFound, "ARCHIVE_NOT_FOUND", "The uploaded ZIP is gone. Choose the file again")
 
 type upload struct {
-	path string
-	used time.Time
+	path  string
+	added time.Time
 }
 
 type archiveStore struct {
@@ -41,11 +52,22 @@ type archiveStore struct {
 	m  map[string]upload
 }
 
+// drop keeps an entry whose file will not go, as Windows holds an open one, for
+// the next try.
+func (s *archiveStore) drop(id string) {
+	v, ok := s.m[id]
+	if !ok {
+		return
+	}
+	if err := os.Remove(v.path); err == nil || errors.Is(err, fs.ErrNotExist) {
+		delete(s.m, id)
+	}
+}
+
 func (s *archiveStore) evict() {
 	for id, v := range s.m {
-		if time.Since(v.used) >= archiveTTL {
-			delete(s.m, id)
-			os.Remove(v.path)
+		if time.Since(v.added) >= archiveTTL {
+			s.drop(id)
 		}
 	}
 }
@@ -58,6 +80,11 @@ func (s *archiveStore) add(id, path string) {
 		s.m = map[string]upload{}
 	}
 	s.m[id] = upload{path, time.Now()}
+	time.AfterFunc(archiveTTL, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.evict()
+	})
 }
 
 func (s *archiveStore) path(id string) (string, bool) {
@@ -65,10 +92,13 @@ func (s *archiveStore) path(id string) (string, bool) {
 	defer s.mu.Unlock()
 	s.evict()
 	v, ok := s.m[id]
-	if ok {
-		s.m[id] = upload{v.path, time.Now()}
-	}
-	return v.path, ok
+	return v.path, ok && time.Since(v.added) < archiveTTL
+}
+
+func (s *archiveStore) remove(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drop(id)
 }
 
 func (s *archiveStore) close() {
@@ -80,9 +110,39 @@ func (s *archiveStore) close() {
 	s.m = nil
 }
 
+// sweepUploads removes the uploads a killed program left in dir. Only the names
+// uploadArchive gives, and a young one, which another running server may still
+// serve, only once its time is up.
+func sweepUploads(dir string) {
+	entries, _ := os.ReadDir(dir) // nothing to sweep in a folder that cannot be read
+	for _, e := range entries {
+		digits, ours := strings.CutPrefix(e.Name(), uploadPrefix)
+		digits, isZip := strings.CutSuffix(digits, ".zip")
+		if !ours || !isZip || digits == "" || strings.Trim(digits, "0123456789") != "" || !e.Type().IsRegular() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		if left := archiveTTL - time.Since(info.ModTime()); left > 0 {
+			time.AfterFunc(left, func() { os.Remove(path) })
+		} else {
+			os.Remove(path)
+		}
+	}
+}
+
+// removeArchive is the client saying it will not name the upload again.
+func removeArchive(r *request) (any, error) {
+	r.server.archives.remove(r.params["id"])
+	return noContent{}, nil
+}
+
 // uploadArchive streams the body to a file, bounded as a downloaded ZIP is.
 func uploadArchive(r *request) (any, error) {
-	f, err := os.CreateTemp("", "aghub-upload-*.zip")
+	f, err := os.CreateTemp("", uploadPrefix+"*.zip")
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +168,15 @@ type routeNote struct {
 	mu      sync.Mutex
 	viaZip  bool
 	blocked []git.Blocked
+	// noToken: the source refused, or did not know, a request without a
+	// token, so that it may be gone or private.
+	noToken bool
+}
+
+func (n *routeNote) refusedWithoutToken() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.noToken = true
 }
 
 // observe is update.Repository.Observe.
@@ -130,6 +199,9 @@ func (n *routeNote) write(h http.Header) {
 	defer n.mu.Unlock()
 	if n.viaZip {
 		h.Set(viaZipHeader, "1")
+	}
+	if n.noToken {
+		h.Set(noTokenHeader, "1")
 	}
 	if len(n.blocked) > 0 {
 		if text, err := json.Marshal(n.blocked); err == nil {
