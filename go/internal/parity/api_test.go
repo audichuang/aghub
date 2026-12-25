@@ -260,7 +260,7 @@ func runAPICase(t *testing.T, c apiCase) {
 		x := start(name, bin, as)
 		var out []step
 		for _, call := range c.calls {
-			out = append(out, step{ask(t, x.s, x.url, call), x.s.writeTree()})
+			out = append(out, step{ask(t, x.s, x.url, call), timestamp.ReplaceAllString(x.s.writeTree(), "<TIME>")})
 		}
 		x.s.wipe()
 		return out

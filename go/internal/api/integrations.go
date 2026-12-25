@@ -204,20 +204,28 @@ func editorPath(path string) string {
 // openWithEditor starts the editor and does not wait for it. A failure to start
 // is a 200 with the reason as text, as the Rust route answers it.
 func openWithEditor(r *request) (any, error) {
-	ids := &jsonc.Type{Kind: jsonc.Enum}
-	for _, e := range editors {
-		ids.Variants = append(ids.Variants, e.id)
-	}
-	body, err := r.decode(object("OpenWithEditorRequest", field("path", jsonString), field("editor", ids)))
+	body, err := r.decode(object("OpenWithEditorRequest", field("path", jsonString), field("editor", editorIDs())))
 	if err != nil {
 		return nil, err
 	}
 	i := slices.IndexFunc(editors, func(e editor) bool { return e.id == str(body, "editor") })
-	command := editors[i].command
+	return startEditor(editors[i].command, editorPath(str(body, "path"))), nil
+}
+
+func editorIDs() *jsonc.Type {
+	ids := &jsonc.Type{Kind: jsonc.Enum}
+	for _, e := range editors {
+		ids.Variants = append(ids.Variants, e.id)
+	}
+	return ids
+}
+
+// startEditor runs command on path; the answer is why it did not start, or "".
+func startEditor(command, path string) plainText {
 	if runtime.GOOS == "windows" {
 		command += ".exe" // Rust appends only this, never the rest of PATHEXT
 	}
-	cmd := exec.Command(command, editorPath(str(body, "path")))
+	cmd := exec.Command(command, path)
 	if errors.Is(cmd.Err, exec.ErrDot) {
 		cmd.Err = nil
 	}
@@ -229,10 +237,10 @@ func openWithEditor(r *request) (any, error) {
 				reason = "program not found"
 			}
 		}
-		return plainText("Failed to open editor: " + reason), nil
+		return plainText("Failed to open editor: " + reason)
 	}
 	go cmd.Wait()
-	return plainText(""), nil
+	return ""
 }
 
 // preferences has nothing stored yet.
