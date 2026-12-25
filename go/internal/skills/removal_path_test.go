@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -41,7 +42,11 @@ func TestSkillDirAt(t *testing.T) {
 func TestSkillDirAtRefusesALoop(t *testing.T) {
 	loop := filepath.Join(tempDir(t), "loop")
 	loopLink(t, "loop", loop)
-	for _, source := range []string{loop, filepath.Join(loop, "SKILL.md")} {
+	sources := []string{loop, filepath.Join(loop, "SKILL.md")}
+	if runtime.GOOS == "windows" {
+		sources = sources[:1] // Windows calls a path through a looped link "not found"
+	}
+	for _, source := range sources {
 		if _, err := skillDirAt(source); !errors.Is(err, errUnresolvable) {
 			t.Errorf("%s: %v", source, err)
 		}

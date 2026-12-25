@@ -217,6 +217,12 @@ func TestSkillRemovals(t *testing.T) {
 		{name: "a skills folder behind a mistyped link", fixture: all(fileLink("home/.claude/skills", "home/.windsurf/skills"), held),
 			steps: append([]skillStep{run("-v -a windsurf get skills --json"), run("-v -a all get skills"), run("doctor --verify-links --json"),
 				run("skill-usage -v")}, append(every("delete skills a"), every("delete skills a --all-agents")...)...)},
+		// Both shapes of a skills folder that leads to itself; on Windows the file
+		// link holds nothing and the directory one cannot be read.
+		{name: "a holder behind a looped file link", fixture: all(held, fileLink("home/.windsurf/skills", "home/.windsurf/skills")),
+			steps: append([]skillStep{run("-v -a all get skills --json")}, every("delete skills a --all-agents")...)},
+		{name: "a holder behind a looped folder link", fixture: all(held, link("home/.windsurf/skills", "home/.windsurf/skills")),
+			steps: append([]skillStep{run("-v -a all get skills --json")}, every("delete skills a --all-agents")...)},
 		{name: "a holder's link through a file", fixture: all(onlyClaude, put("home/file", "f"),
 			put("home/.claude/skills/healthy/SKILL.md", manifest("healthy")), link("home/file/y", "home/.claude/skills/healthy/broken")),
 			steps: append([]skillStep{run("-v get skills --json"), run("doctor --verify-links --json")},
