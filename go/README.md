@@ -119,17 +119,29 @@ installing from them is untested, and so is Gitea's or Forgejo's behaviour elsew
 repositories only `curl` showed that GitHub's ZIP address accepts a token; aghub has not been run
 against one. Other hosts get an error naming the manual import.
 
-Proxy: the environment, else Windows' Internet Settings or `scutil --proxy`. PAC scripts and NTLM
-are not supported and `doctor --network` says when they are in the way. Its `--json` is
+Proxy: the environment, else Windows' Internet Settings or `scutil --proxy`. On Windows a PAC script
+is followed, and a proxy that asks for NTLM or Negotiate (Kerberos) gets the logged-in user, both
+through Windows' own WinHTTP (`internal/git/winhttp_windows.go`); the user is offered to the proxy
+only, never to a web server. Elsewhere neither is supported and `doctor --network` says when they
+are in the way. A GET or HEAD is repeated once after a 407, which some proxies answer now and then.
+Every HTTP client wraps its transport in `git.ThroughProxy` for this. Not covered: proxies found by
+"Automatically detect settings" (WPAD) alone, and a second proxy of a PAC answer when the first is
+down. The settings are read once per process. `doctor --network --json` is
 
     {"proxy": {"source": "environment|system|none", "url": "…", "pacUrl": "…", "authSchemes": ["NTLM"]},
+     "interceptor": "CN=…",
      "routes": [{"route": "github-api|git-https|zip-download|release-download", "ok": true, "url": "…", "detail": "…"}],
      "advice": ["…"]}
 
-`url`, `pacUrl` and `authSchemes` are absent when empty; `detail` and `advice` are prose.
+`url`, `pacUrl`, `authSchemes` and `interceptor` (the company authority that signs what a proxy
+opened) are absent when empty; `detail` and `advice` are prose.
 
-`bash ci/real-github.sh` runs install, check and diff against the real github.com with a git that
-always fails; CI runs it and `ci/system-proxy.sh` by hand (workflow_dispatch).
+`ci/windows-network.ps1` rebuilds a company Windows PC on a CI runner: a firewall that stops git and
+aghub, a proxy known to the Windows settings only (`ci/blockproxy`), a company certificate. Each
+scenario installs, checks and updates with `aghub-cli` and through `aghub-api` and must leave the
+files git leaves. `bash ci/real-github.sh` runs install, check and diff against the real github.com
+with a git that always fails (macOS, Linux). `.github/workflows/go-windows-network.yml` runs them all
+on every push to go-cli and on pull requests that touch these packages.
 
 ## Parity
 
