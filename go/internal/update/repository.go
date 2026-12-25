@@ -163,21 +163,13 @@ func (r *Repository) defaultBranch(source git.SourceRef, auth *git.Credentials) 
 	if !ok {
 		return ""
 	}
-	gitErr := r.blockedBy("git", source)
-	if gitErr == nil {
-		branch, err := lister.DefaultBranch(source, auth)
-		if err == nil {
-			return branch
-		}
-		gitErr = err
+	branch, _, err := gitOrZip(r, source, auth, nil,
+		func() (string, error) { return lister.DefaultBranch(source, auth) },
+		func() (string, error) { return r.Archive.DefaultBranch(source, auth) })
+	if err != nil {
+		return ""
 	}
-	if r.archiveCanHelp(source, auth, gitErr) {
-		r.block("git", source, gitErr)
-		if branch, err := r.Archive.DefaultBranch(source, auth); err == nil {
-			return branch
-		}
-	}
-	return ""
+	return branch
 }
 
 // NewRepository caches REST responses under cacheDir.
@@ -222,6 +214,7 @@ type Pinned struct {
 	rest     bool
 	source   git.SourceRef
 	auth     *git.Credentials
+	gitErr   error // why it is a ZIP's
 }
 
 func (r *Repository) coordinates(sr SourceRef, token string) (git.SourceRef, *git.Credentials, bool, error) {
@@ -276,7 +269,7 @@ func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
 			snapshot, restErr = r.REST.Resolve(source, auth)
 			if restErr == nil {
 				r.Log.Debugf("skill repo resolve: backend=rest ref=%s took=%v", debugRef(sr.refPtr()), time.Since(started))
-				return &Pinned{snapshot, r.REST, true, source, auth}, nil
+				return &Pinned{snapshot, r.REST, true, source, auth, nil}, nil
 			}
 			if !git.IsRestFallback(restErr) {
 				return nil, mapGitError(restErr)
@@ -287,25 +280,21 @@ func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
 		r.noteRestFallback(restErr)
 	}
 	gitStarted := time.Now()
-	gitErr := r.blockedBy("git", source)
-	if gitErr == nil {
-		var snapshot git.RepoSnapshot
-		if snapshot, gitErr = r.Git.Resolve(source, auth); gitErr == nil {
-			r.Log.Debugf("skill repo resolve: backend=gix ref=%s took=%v total=%v", debugRef(sr.refPtr()), time.Since(gitStarted), time.Since(started))
-			return &Pinned{snapshot, r.Git, false, source, auth}, nil
-		}
-	}
-	if !r.archiveCanHelp(source, auth, gitErr) {
-		return nil, mapGitError(gitErr)
-	}
-	r.block("git", source, gitErr)
-	r.Log.Debugf("skill repo resolve: git failed after %v, falling back to the ZIP download", time.Since(gitStarted))
-	snapshot, err := r.Archive.Resolve(source, auth)
+	snapshot, gitErr, err := gitOrZip(r, source, auth, restErr,
+		func() (git.RepoSnapshot, error) { return r.Git.Resolve(source, auth) },
+		func() (git.RepoSnapshot, error) {
+			r.Log.Debugf("skill repo resolve: git failed after %v, falling back to the ZIP download", time.Since(gitStarted))
+			return r.Archive.Resolve(source, auth)
+		})
 	if err != nil {
-		return nil, r.everyRouteFailed(source, restErr, gitErr, err)
+		return nil, err
+	}
+	if gitErr == nil {
+		r.Log.Debugf("skill repo resolve: backend=gix ref=%s took=%v total=%v", debugRef(sr.refPtr()), time.Since(gitStarted), time.Since(started))
+		return &Pinned{snapshot, r.Git, false, source, auth, nil}, nil
 	}
 	r.Log.Debugf("skill repo resolve: backend=zip ref=%s total=%v", debugRef(sr.refPtr()), time.Since(started))
-	return &Pinned{snapshot, r.Archive, false, source, auth}, nil
+	return &Pinned{snapshot, r.Archive, false, source, auth, gitErr}, nil
 }
 
 // Tip is the tip commit without downloading objects (a ZIP download may have to,
@@ -328,7 +317,7 @@ func (r *Repository) Tip(sr SourceRef, token string) (oid string, pinned *Pinned
 			snapshot, restErr = r.REST.Resolve(source, auth)
 			if restErr == nil {
 				r.Log.Debugf("skill repo tip: backend=rest ref=%s took=%v", debugRef(sr.refPtr()), time.Since(started))
-				return snapshot.CommitOID, &Pinned{snapshot, r.REST, true, source, auth}, nil
+				return snapshot.CommitOID, &Pinned{snapshot, r.REST, true, source, auth, nil}, nil
 			}
 			if !git.IsRestFallback(restErr) {
 				return "", nil, mapGitError(restErr)
@@ -338,21 +327,15 @@ func (r *Repository) Tip(sr SourceRef, token string) (oid string, pinned *Pinned
 		}
 	}
 	lsStarted := time.Now()
-	var tip string
-	gitErr := r.blockedBy("git", source)
-	if gitErr == nil {
-		tip, gitErr = r.Git.AdvertiseTip(source, auth)
+	tip, gitErr, err := gitOrZip(r, source, auth, restErr,
+		func() (string, error) { return r.Git.AdvertiseTip(source, auth) },
+		func() (string, error) { return r.Archive.AdvertiseTip(source, auth) })
+	if err != nil {
+		return "", nil, err
 	}
 	backend := "ls-refs"
 	if gitErr != nil {
-		if !r.archiveCanHelp(source, auth, gitErr) {
-			return "", nil, mapGitError(gitErr)
-		}
-		r.block("git", source, gitErr)
 		backend = "zip"
-		if tip, err = r.Archive.AdvertiseTip(source, auth); err != nil {
-			return "", nil, r.everyRouteFailed(source, restErr, gitErr, err)
-		}
 	}
 	r.Log.Debugf("skill repo tip: backend=%s ref=%s found=%t took=%v total=%v",
 		backend, debugRef(sr.refPtr()), tip != "", time.Since(lsStarted), time.Since(started))
@@ -427,6 +410,9 @@ func (r *Repository) Fetch(pinned *Pinned, installed []Folder, catalog bool) (*F
 	if root := fixtureRoot(); root != "" {
 		return fixtureFetch(root, pinned.source.URL)
 	}
+	if pinned.gitErr != nil {
+		return r.fetchZip(pinned, pinned.Snapshot, pinned.gitErr, installed, catalog)
+	}
 	fetched, err := r.fetchOn(pinned.Snapshot, pinned.backend, installed, catalog)
 	if err == nil || !git.IsRestFallback(err) || !pinned.rest {
 		return fetched, asFetchError(err)
@@ -437,17 +423,14 @@ func (r *Repository) Fetch(pinned *Pinned, installed []Folder, catalog bool) (*F
 	r.noteREST(pinned.source, restErr)
 	r.Log.Debugf("skill repo fetch: rest declined after resolve (%s), re-resolving over gix", restReason(err))
 	started := time.Now()
-	var tip git.RepoSnapshot
-	gitErr := r.blockedBy("git", pinned.source)
-	if gitErr == nil {
-		tip, gitErr = r.Git.Resolve(pinned.source, pinned.auth)
+	tip, gitErr, err := gitOrZip(r, pinned.source, pinned.auth, restErr,
+		func() (git.RepoSnapshot, error) { return r.Git.Resolve(pinned.source, pinned.auth) },
+		func() (git.RepoSnapshot, error) { return r.pinnedZip(pinned) })
+	if err != nil {
+		return nil, err
 	}
 	if gitErr != nil {
-		if !r.archiveCanHelp(pinned.source, pinned.auth, gitErr) {
-			return nil, mapGitError(gitErr)
-		}
-		r.block("git", pinned.source, gitErr)
-		return r.fetchArchive(pinned, installed, catalog, restErr, gitErr)
+		return r.fetchZip(pinned, tip, gitErr, installed, catalog)
 	}
 	r.Log.Debugf("skill repo resolve: backend=gix ref=%s took=%v", debugRef(pinned.source.Ref), time.Since(started))
 	if tip.CommitOID != pinned.Snapshot.CommitOID {
@@ -462,9 +445,29 @@ func (r *Repository) Fetch(pinned *Pinned, installed []Folder, catalog bool) (*F
 	return fetched, nil
 }
 
-// fetchArchive takes the ZIP of the commit REST pinned, verified blob by blob
-// against REST's listing when REST can still give it.
-func (r *Repository) fetchArchive(pinned *Pinned, installed []Folder, catalog bool, restErr, gitErr error) (*Fetched, error) {
+// fetchZip is fetchOn a ZIP. One that is refused, for what .gitattributes may have
+// left out of it, is no help either: a git that was cut short gets all its time.
+func (r *Repository) fetchZip(pinned *Pinned, zip git.RepoSnapshot, gitErr error, installed []Folder, catalog bool) (*Fetched, error) {
+	fetched, err := r.fetchOn(zip, r.Archive, installed, catalog)
+	if err != nil && git.CutShort(pinned.source.URL, gitErr) {
+		var tip git.RepoSnapshot
+		if git.Unhurried(pinned.source.URL, func() (err error) {
+			tip, err = r.Git.Resolve(pinned.source, pinned.auth)
+			return err
+		}) == nil && tip.CommitOID == pinned.Snapshot.CommitOID {
+			fetched, err = r.fetchOn(tip, r.Git, installed, catalog)
+		}
+	}
+	if err != nil {
+		return nil, asFetchError(err)
+	}
+	fetched.Snapshot = pinned.Snapshot
+	return fetched, nil
+}
+
+// pinnedZip takes the ZIP of the commit REST pinned, verified blob by blob against
+// REST's listing when REST can still give it.
+func (r *Repository) pinnedZip(pinned *Pinned) (git.RepoSnapshot, error) {
 	commit := pinned.Snapshot.CommitOID
 	if tree, err := r.REST.ReadTree(pinned.Snapshot); err == nil {
 		r.Archive.Expect(commit, tree)
@@ -472,16 +475,10 @@ func (r *Repository) fetchArchive(pinned *Pinned, installed []Folder, catalog bo
 		r.Log.Debugf("skill repo fetch: no REST listing to verify the ZIP against: %s", restReason(err))
 	}
 	snapshot, err := r.Archive.Resolve(git.SourceRef{URL: pinned.source.URL, Ref: &commit}, pinned.auth)
-	if err != nil {
-		return nil, r.everyRouteFailed(pinned.source, restErr, gitErr, err)
+	if err == nil {
+		r.Log.Debugf("skill repo resolve: backend=zip commit=%s", commit)
 	}
-	r.Log.Debugf("skill repo resolve: backend=zip commit=%s", commit)
-	fetched, err := r.fetchOn(snapshot, r.Archive, installed, catalog)
-	if err != nil {
-		return nil, asFetchError(err)
-	}
-	fetched.Snapshot = pinned.Snapshot
-	return fetched, nil
+	return snapshot, err
 }
 
 func restReason(err error) string {
@@ -672,22 +669,25 @@ func (r *Repository) Branches(sr SourceRef, token string) ([]string, error) {
 			return branches, asFetchError(err)
 		}
 	}
-	gitErr := r.blockedBy("git", source)
-	if gitErr == nil {
-		var branches []string
-		if branches, gitErr = r.Git.ListBranches(source, auth); gitErr == nil {
-			return branches, nil
-		}
+	branches, gitErr, err := gitOrZip(r, source, auth, nil,
+		func() ([]string, error) { return r.Git.ListBranches(source, auth) },
+		func() ([]string, error) {
+			name, err := r.Archive.DefaultBranch(source, auth)
+			if err == nil && name == "" {
+				err = errNoBranches
+			}
+			return []string{name}, err
+		})
+	switch {
+	case err != nil:
+		return nil, mapGitError(gitErr) // no ZIP would answer this
+	case gitErr != nil:
+		r.Log.Warnf("git cannot list the branches here (%s): only the default one is offered", gitReason(gitErr))
 	}
-	if r.archiveCanHelp(source, auth, gitErr) {
-		r.block("git", source, gitErr)
-		if name, err := r.Archive.DefaultBranch(source, auth); err == nil && name != "" {
-			r.Log.Warnf("git cannot list the branches here (%s): only the default one is offered", gitReason(gitErr))
-			return []string{name}, nil
-		}
-	}
-	return nil, asFetchError(gitErr)
+	return branches, nil
 }
+
+var errNoBranches = errors.New("the server states no default branch")
 
 // ImportRef is the branch pinned was asked for, else the remote's default
 // branch name, else "".

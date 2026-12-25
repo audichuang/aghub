@@ -76,6 +76,9 @@ func installFakeClaude(s *sandbox, says map[string]string) {
 		copyExecutable(s.t, self, bin)
 	}
 	s.Vars[fakeClaudeEnv] = dir
+	// The Go build asks git whether it reaches github.com before an add; keep
+	// that off the network.
+	s.Vars["HTTPS_PROXY"], s.Vars["GIT_SSH_COMMAND"] = "http://127.0.0.1:9", "false"
 	if runtime.GOOS == "windows" {
 		s.Vars["PATHEXT"] = ".COM;.EXE;.BAT;.CMD" // the oracle finds nothing without it
 	}

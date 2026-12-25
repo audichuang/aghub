@@ -13,6 +13,7 @@ import (
 const fakeClaude = "AGHUB_TEST_CLAUDE_STDOUT"
 
 func actAsClaude() {
+	actInPluginWorld()
 	if out, ok := os.LookupEnv(fakeClaude); ok && strings.HasPrefix(filepath.Base(os.Args[0]), "claude") {
 		os.Stdout.WriteString(out)
 		os.Exit(0)

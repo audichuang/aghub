@@ -98,7 +98,7 @@ func Env() []string {
 }
 
 // PipeWait bounds the wait for a child of git that still holds its pipes.
-var PipeWait = 5 * time.Second
+var PipeWait = time.Second
 
 func command(ctx context.Context, config, env, args []string) *exec.Cmd {
 	var argv []string
@@ -114,15 +114,9 @@ func command(ctx context.Context, config, env, args []string) *exec.Cmd {
 	}
 	cmd.WaitDelay = PipeWait
 	hideWindow(cmd)
-	if ctx.Value(ownGroup{}) != nil {
-		KillDescendants(cmd)
-	}
+	KillDescendants(cmd)
 	return cmd
 }
-
-// ownGroup marks a context whose cancel must also end what git started, such as
-// git-remote-https. Not every command: a group of its own would miss Ctrl-C.
-type ownGroup struct{}
 
 // plumbing builds a command standing in for gix: no prompts, no OS credential
 // helpers, no hooks, no eol conversion, only the protocols gix speaks.
@@ -203,9 +197,12 @@ func runTo(cmd *exec.Cmd, stdin io.Reader, stdout io.Writer) error {
 // as an auth failure ("credential"), as gix's did: callers classify on the text.
 func runPlumbing(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
 	out, err := run(cmd, nil)
+	var hang Hang
 	switch {
 	case err == nil:
 		return out, nil
+	case errors.As(context.Cause(ctx), &hang):
+		return nil, hang
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return nil, errors.New("operation timed out")
 	}

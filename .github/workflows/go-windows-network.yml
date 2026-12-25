@@ -38,7 +38,7 @@ jobs:
     windows:
         name: Company Windows PC
         runs-on: windows-latest
-        timeout-minutes: 30
+        timeout-minutes: 45
         steps:
             - uses: actions/checkout@v6
             - uses: actions/setup-go@v7
@@ -59,6 +59,10 @@ jobs:
                   AGHUB_ORACLE: ${{ runner.temp }}/oracle/aghub-cli.exe
                   AGHUB_PARITY_REAL_HOME: "1"
               run: go test -count=1 -v -run 'BlockedNetworks|TestHelp/source|TestHelp/doctor' ./internal/parity
+            - name: The claude program, before its network is closed
+              if: "!cancelled()"
+              shell: bash
+              run: npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code
             - name: Install, check and update behind a firewall and a proxy
               if: "!cancelled()"
               shell: pwsh

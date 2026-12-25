@@ -12,21 +12,22 @@ import (
 
 // Every git run in this package sees a throwaway HOME and no real config, so no
 // test can reach the developer's credential helpers.
-func TestMain(m *testing.M) {
-	testhome.Main(m, func(home string) {
-		empty := filepath.Join(home, "gitconfig")
-		if err := os.WriteFile(empty, nil, 0o600); err != nil {
-			panic(err)
-		}
-		for k, v := range map[string]string{
-			"XDG_CONFIG_HOME": home, "GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1",
-			"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
-			"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
-			UsernameEnv: "", PasswordEnv: "",
-		} {
-			os.Setenv(k, v)
-		}
-	})
+func TestMain(m *testing.M) { testhome.Main(m, throwawayGit) }
+
+func throwawayGit(home string) {
+	empty := filepath.Join(home, "gitconfig")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		panic(err)
+	}
+	for k, v := range map[string]string{
+		"XDG_CONFIG_HOME":   home,
+		"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+		UsernameEnv: "", PasswordEnv: "",
+	} {
+		os.Setenv(k, v)
+	}
 }
 
 func gitT(t *testing.T, dir string, args ...string) string {

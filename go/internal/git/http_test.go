@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const testToken = "s3cr3t-tok:@/%x"
@@ -192,7 +193,7 @@ func TestSystemGitURLUserinfoStaysOutOfArgv(t *testing.T) {
 	argv := spyGit(t)
 	full := must(InjectCredentials(url, Credentials{"u", testToken}))
 	full = strings.ReplaceAll(full, "%x@", "%25x@") // as a caller would spell a literal '%'
-	got := must(ListRemoteBranchesSystemGit(full))
+	got := must(ListRemoteBranchesSystemGit(t.Context(), full))
 	if !slices.Equal(got, []string{"dev", "main"}) {
 		t.Error(got)
 	}
@@ -200,7 +201,7 @@ func TestSystemGitURLUserinfoStaysOutOfArgv(t *testing.T) {
 	defer os.RemoveAll(dir)
 	// A username-only URL still picks up the helper's password.
 	helperConfig(t, "echo 'password="+testToken+"'")
-	must(ListRemoteBranchesSystemGit(strings.Replace(url, "https://", "https://u@", 1)))
+	must(ListRemoteBranchesSystemGit(t.Context(), strings.Replace(url, "https://", "https://u@", 1)))
 	if log := argv(); strings.Contains(log, "s3cr3t") || strings.Contains(log, "u@127") {
 		t.Errorf("userinfo in argv:\n%s", log)
 	}
@@ -218,6 +219,46 @@ func TestCredentialFill(t *testing.T) {
 	}
 	if _, ok := CredentialFillPassword("https://h/\nhost=evil"); ok {
 		t.Error("control characters")
+	}
+}
+
+// A helper that hangs, with a child holding the pipes, is given up on and then
+// not asked again. The next process gives it little time, but enough for one that
+// works again.
+func TestCredentialFillGivesUp(t *testing.T) {
+	old, short := HelperTimeout, HungHelperTimeout
+	t.Setenv("AGHUB_DATA_DIR", t.TempDir())
+	t.Cleanup(func() {
+		HelperTimeout, HungHelperTimeout = old, short
+		helpersHung.Store(nil)
+		hangs.hosts = nil
+	})
+	helperConfig(t, "sleep 60")
+	HelperTimeout, HungHelperTimeout = 4*time.Second, time.Second
+	start := time.Now()
+	for range 3 {
+		if _, ok := CredentialFillPassword("https://example.test/o/r.git"); ok {
+			t.Error("a password from a hung helper")
+		}
+	}
+	if took := time.Since(start); took > 8*time.Second {
+		t.Error(took)
+	}
+	anotherProcess := func() { hangs.hosts = nil; helpersHung.Store(nil) }
+	anotherProcess()
+	start = time.Now()
+	CredentialFillPassword("https://example.test/o/r.git")
+	if took := time.Since(start); took > 3500*time.Millisecond {
+		t.Error("the full time again: ", took)
+	}
+	anotherProcess()
+	HungHelperTimeout = 4 * time.Second // for a busy test machine
+	helperConfig(t, "echo username=u; echo password=tok")
+	if _, ok := CredentialFillPassword("https://example.test/o/r.git"); !ok {
+		t.Error("not asked again")
+	}
+	if hang, _ := hangOf(helpersKey); hang.After != 0 {
+		t.Error("not forgotten")
 	}
 }
 

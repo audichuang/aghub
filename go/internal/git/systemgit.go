@@ -2,11 +2,14 @@ package git
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 	"unicode"
 )
 
@@ -45,6 +48,19 @@ func ProbeCredential(url string) bool {
 	return ok
 }
 
+// HelperTimeout is how long git's credential helpers get: a hung one must not
+// keep a download waiting for a token it may not need. HungHelperTimeout is for
+// the commands after that: enough for one that only waited for the user to unlock
+// something.
+var (
+	HelperTimeout     = 10 * time.Second
+	HungHelperTimeout = 2 * time.Second
+)
+
+// helpersHung is when a helper last ran out of time. One run asks once per
+// repository, so they are left alone for a minute.
+var helpersHung atomic.Pointer[time.Time]
+
 // CredentialFillPassword asks git's credential helpers for url's password,
 // never interactively.
 func CredentialFillPassword(url string) (string, bool) {
@@ -52,9 +68,27 @@ func CredentialFillPassword(url string) (string, bool) {
 	if strings.IndexFunc(url, unicode.IsControl) >= 0 {
 		return "", false
 	}
-	cmd := systemCommand(context.Background(), []string{"GCM_INTERACTIVE=Never"},
+	if at := helpersHung.Load(); at != nil && time.Since(*at) < time.Minute {
+		return "", false
+	}
+	timeout := HelperTimeout
+	hang, _ := hangOf(helpersKey)
+	if hang.After > 0 {
+		timeout = min(timeout, HungHelperTimeout)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := systemCommand(ctx, []string{"GCM_INTERACTIVE=Never"},
 		"-c", "credential.interactive=false", "credential", "fill")
 	out, err := run(cmd, strings.NewReader("url="+url+"\n\n"))
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		helpersHung.Store(new(time.Now()))
+		if hang.After == 0 { // not again and again: a slow one gets its full time some day
+			rememberHang(helpersKey, timeout, false)
+		}
+		return "", false
+	}
+	forgetHang(helpersKey)
 	if err != nil {
 		return "", false
 	}
@@ -103,9 +137,9 @@ func systemFailure(err error) error {
 }
 
 // ListRemoteBranchesSystemGit lists branches with the system helpers.
-func ListRemoteBranchesSystemGit(url string) ([]string, error) {
+func ListRemoteBranchesSystemGit(ctx context.Context, url string) ([]string, error) {
 	r := remoteFor(url)
-	out, err := run(systemRemote(context.Background(), r, "ls-remote", "--heads", "--", r.url), nil)
+	out, err := run(systemRemote(ctx, r, "ls-remote", "--heads", "--", r.url), nil)
 	if err != nil {
 		return nil, systemFailure(err)
 	}

@@ -93,20 +93,26 @@ func (a *app) pluginCmd() *cobra.Command {
 
 	addScope := plugins.ScopeGlobal
 	var sparse *[]string
+	var addArchive, updateArchive *string
 	add := change("add <SOURCE>", "Add a marketplace (owner/repo, git URL, local path, or marketplace.json URL)",
 		cobra.ExactArgs(1), func(c *Context, args []string) error {
-			return addMarketplace(c, args[0], addScope, *sparse)
+			return addMarketplace(c, args[0], addScope, *sparse, *addArchive)
 		})
 	scoped(add, &addScope)
 	sparse = add.Flags().StringArray("sparse", nil, "Limit checkout to specific directories via git sparse-checkout (for monorepos). Example: --sparse .claude-plugin plugins")
 	valued(add, "sparse", "<PATHS>...")
 	greedy(add, "sparse")
+	addArchive = archiveFlag(add)
+
+	refresh := change("update [NAME]", "Refresh marketplaces (no name = refresh all)", cobra.MaximumNArgs(1),
+		func(c *Context, args []string) error { return updateMarketplaces(c, args, *updateArchive) })
+	updateArchive = archiveFlag(refresh)
 
 	marketplace := a.group(&cobra.Command{Use: "marketplace", Short: "Manage plugin marketplaces"},
 		leaf("list", "List configured marketplaces", cobra.NoArgs, listMarketplaces),
 		add,
 		change("remove <NAME>", "Remove a marketplace by name", cobra.ExactArgs(1), removeMarketplace),
-		change("update [NAME]", "Refresh marketplaces (no name = refresh all)", cobra.MaximumNArgs(1), updateMarketplaces),
+		refresh,
 	)
 
 	return a.group(&cobra.Command{Use: "plugin", Short: "Manage Claude Code plugins"},
@@ -114,6 +120,15 @@ func (a *app) pluginCmd() *cobra.Command {
 		change("validate <PATH>", "Validate a plugin or marketplace manifest at the given path", pathArg, validatePlugin),
 		marketplace,
 	)
+}
+
+// The last resort of a network that only lets a browser download (Go only).
+const pluginArchiveHelp = "Read the repository ZIP downloaded with a browser instead of fetching it; needs no git"
+
+func archiveFlag(cmd *cobra.Command) *string {
+	value := cmd.Flags().String("archive", "", pluginArchiveHelp)
+	valued(cmd, "archive", "<ZIP>")
+	return value
 }
 
 // `--json` reaches every plugin action but only the two listings have a JSON
@@ -131,19 +146,24 @@ func newPluginManager(c *Context) (*plugins.Manager, error) {
 	return manager, nil
 }
 
-// changeInstalled runs an install or an update and returns what claude left.
-func changeInstalled(c *Context, id plugins.ID, scope plugins.InstallScope,
-	run func(*plugins.Installer, plugins.ID, plugins.InstallScope) (plugins.InstalledInfo, error),
-) (plugins.InstalledInfo, error) {
+// apply runs a claude operation that may need git, and prints what the user
+// should know about how it went.
+func apply(c *Context, req plugins.Request) (plugins.Result, error) {
 	installer, err := plugins.NewInstaller(plugins.NewSystemGit(), c.Log())
 	if err != nil {
-		return plugins.InstalledInfo{}, err
+		return plugins.Result{}, err
 	}
-	return run(installer, id, scope)
+	installer.Token = sourceToken
+	out, err := installer.Apply(req)
+	for _, note := range out.Notes {
+		fmt.Fprintln(c.Stdout, note)
+	}
+	return out, err
 }
 
 func installPlugin(c *Context, id plugins.ID, scope plugins.InstallScope) error {
-	info, err := changeInstalled(c, id, scope, (*plugins.Installer).Install)
+	out, err := apply(c, plugins.Request{Op: plugins.OpInstall, ID: id, Scope: scope})
+	info := out.Info
 	if err != nil {
 		return err
 	}
@@ -152,7 +172,8 @@ func installPlugin(c *Context, id plugins.ID, scope plugins.InstallScope) error 
 }
 
 func updatePlugin(c *Context, id plugins.ID, scope plugins.InstallScope) error {
-	info, err := changeInstalled(c, id, scope, (*plugins.Installer).Update)
+	out, err := apply(c, plugins.Request{Op: plugins.OpUpdate, ID: id, Scope: scope})
+	info := out.Info
 	if err != nil {
 		return err
 	}
@@ -217,15 +238,12 @@ func validatePlugin(c *Context, args []string) error {
 	return claudeDo(c, "Validation passed: "+path, func(cli *plugins.CLI) error { return cli.PluginValidate(path) })
 }
 
-func addMarketplace(c *Context, source string, scope plugins.InstallScope, sparse []string) error {
-	cli, err := plugins.NewCLI(c.Log())
+func addMarketplace(c *Context, source string, scope plugins.InstallScope, sparse []string, archive string) error {
+	out, err := apply(c, plugins.Request{Op: plugins.OpAdd, Source: source, Scope: scope, Sparse: sparse, Archive: archive})
 	if err != nil {
 		return err
 	}
-	entry, err := cli.MarketplaceAdd(source, scope, sparse)
-	if err != nil {
-		return err
-	}
+	entry := out.Marketplace
 	fmt.Fprintf(c.Stdout, "Added marketplace %s (%s)\n", entry.Name, entry.Source)
 	return nil
 }
@@ -234,12 +252,20 @@ func removeMarketplace(c *Context, args []string) error {
 	return claudeDo(c, "Removed marketplace "+args[0], func(cli *plugins.CLI) error { return cli.MarketplaceRemove(args[0]) })
 }
 
-func updateMarketplaces(c *Context, args []string) error {
+func updateMarketplaces(c *Context, args []string, archive string) error {
+	req := plugins.Request{Op: plugins.OpRefresh, Args: args, Archive: archive}
 	done := "Updated all marketplaces"
 	if len(args) > 0 {
-		done = "Updated marketplace " + args[0]
+		req.Target, done = args[0], "Updated marketplace "+args[0]
 	}
-	return claudeDo(c, done, func(cli *plugins.CLI) error { return cli.MarketplaceUpdate(args...) })
+	if archive != "" && req.Target == "" {
+		return errors.New("--archive needs the NAME of the marketplace the ZIP is for")
+	}
+	if _, err := apply(c, req); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.Stdout, done)
+	return nil
 }
 
 func listInstalled(c *Context) error {

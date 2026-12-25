@@ -286,9 +286,8 @@ const spawnTimeout = 300 * time.Second
 type CLI struct {
 	Binary string
 	Log    output.Log
-	// KillTree also ends what claude started, such as a hanging git, when it
-	// times out. For a server: a terminal's Ctrl-C then misses claude.
-	KillTree bool
+	// ctx, when set, ends the claude that runs.
+	ctx context.Context
 }
 
 // NewCLI finds claude on PATH or in the usual install locations.
@@ -336,14 +335,18 @@ func (c *CLI) spawn(args ...string) ([]byte, error) {
 	if unsafeForBatch(c.Binary, args) {
 		return nil, wrap(errors.New("batch file arguments are invalid"), "failed to spawn claude %s", line)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), spawnTimeout)
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, spawnTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.Binary, args...)
+	// claude's git goes the way ours does.
+	cmd.Env = append(os.Environ(), git.GitProxyEnv()...)
 	// Do not wait forever on a grandchild that kept the pipes.
 	cmd.WaitDelay = time.Second
-	if c.KillTree {
-		git.KillDescendants(cmd)
-	}
+	git.KillDescendants(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

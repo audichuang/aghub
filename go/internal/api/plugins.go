@@ -78,7 +78,23 @@ func (r *request) pluginFailure(status int, code, message string, cause error) e
 	if errors.As(cause, new(*model.Error)) {
 		return cause // the mutation lock, which names no path
 	}
+	var zip *plugins.ZipError
+	if errors.As(cause, &zip) {
+		message += ". " + zip.Text // made for users, without local paths
+	}
 	return fail(status, code, message)
+}
+
+// applyPlugins runs a claude operation that may need git.
+func (r *request) applyPlugins(installer *plugins.Installer, req plugins.Request) (plugins.Result, error) {
+	// The keyring is read only when a ZIP has to be downloaded.
+	installer.Token = func(source string) string { return r.sourceAuth().token(source) }
+	return installer.Apply(req)
+}
+
+// withNotes is message and what the user should know about how it went.
+func withNotes(message string, notes []string) string {
+	return strings.Join(append([]string{message}, notes...), ". ")
 }
 
 func (r *request) pluginManager() (*plugins.Manager, error) {
@@ -418,11 +434,11 @@ func installPlugin(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := installer.Install(id, scope)
+	out, err := r.applyPlugins(installer, plugins.Request{Op: plugins.OpInstall, ID: id, Scope: scope})
 	if err != nil {
 		return nil, r.pluginFailure(http.StatusBadRequest, "PLUGIN_INSTALL_FAILED", "Failed to install plugin", err)
 	}
-	return outcome{true, "Plugin '" + str(body, "plugin_id") + "' installed successfully (version: " + info.Version + ")"}, nil
+	return outcome{true, withNotes("Plugin '"+str(body, "plugin_id")+"' installed successfully (version: "+out.Info.Version+")", out.Notes)}, nil
 }
 
 func updatePlugin(r *request) (any, error) {
@@ -438,14 +454,14 @@ func updatePlugin(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := installer.Update(id, scope)
+	out, err := r.applyPlugins(installer, plugins.Request{Op: plugins.OpUpdate, ID: id, Scope: scope})
 	if err != nil {
 		return nil, r.pluginFailure(http.StatusBadRequest, "PLUGIN_UPDATE_FAILED", "Failed to update plugin", err)
 	}
 	return struct {
 		outcome
 		RestartRequired bool `json:"restart_required"`
-	}{outcome{true, "Plugin '" + str(body, "plugin_id") + "' updated successfully (version: " + info.Version + ")"}, true}, nil
+	}{outcome{true, withNotes("Plugin '"+str(body, "plugin_id")+"' updated successfully (version: "+out.Info.Version+")", out.Notes)}, true}, nil
 }
 
 func uninstallPlugin(r *request) (any, error) {
@@ -890,6 +906,7 @@ func updatePluginMarket(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	installer.Token = func(source string) string { return r.sourceAuth().token(source) }
 	type refreshed struct {
 		names []string
 		err   error
@@ -975,18 +992,21 @@ func addMarketplace(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cli, err := r.claudeCLI()
+	if _, err := r.claudeCLI(); err != nil {
+		return nil, err
+	}
+	installer, err := r.pluginInstaller()
 	if err != nil {
 		return nil, err
 	}
 	source := str(body, "source")
-	entry, err := cli.MarketplaceAdd(source, scope, strList(body, "sparse"))
+	out, err := r.applyPlugins(installer, plugins.Request{Op: plugins.OpAdd, Source: source, Scope: scope, Sparse: strList(body, "sparse")})
 	if err != nil {
 		return nil, r.pluginFailure(http.StatusBadRequest, "PLUGIN_MARKETPLACE_ADD_FAILED",
 			"Failed to add marketplace '"+source+"'", err)
 	}
-	v := viewMarketplace(entry)
-	return marketplaceOutcome{outcome{true, "Added marketplace '" + entry.Name + "'"}, &v}, nil
+	v := viewMarketplace(out.Marketplace)
+	return marketplaceOutcome{outcome{true, withNotes("Added marketplace '"+out.Marketplace.Name+"'", out.Notes)}, &v}, nil
 }
 
 func removeMarketplace(r *request) (any, error) {
@@ -1016,13 +1036,17 @@ func updateMarketplace(r *request) (any, error) {
 	if !slices.ContainsFunc(entries, func(m plugins.Marketplace) bool { return m.Name == name }) {
 		return nil, fail(http.StatusNotFound, "PLUGIN_MARKETPLACE_NOT_FOUND", "Marketplace '"+name+"' not found")
 	}
-	// claude cannot update one marketplace, so all are refreshed.
-	cli.KillTree = true
-	if err := cli.MarketplaceUpdate(); err != nil {
+	installer, err := r.pluginInstaller()
+	if err != nil {
+		return nil, err
+	}
+	// claude is given no name, so all are refreshed, as the Rust build does.
+	out, err := r.applyPlugins(installer, plugins.Request{Op: plugins.OpRefresh, Target: name})
+	if err != nil {
 		return nil, r.pluginFailure(http.StatusBadGateway, "PLUGIN_MARKETPLACE_UPDATE_FAILED",
 			"Failed to update marketplace '"+name+"'", err)
 	}
-	return marketplaceOutcome{outcome: outcome{true, "Updated marketplace '" + name + "'"}}, nil
+	return marketplaceOutcome{outcome: outcome{true, withNotes("Updated marketplace '"+name+"'", out.Notes)}}, nil
 }
 
 // ── prune, validate, status ─────────────────────────────────────────────────

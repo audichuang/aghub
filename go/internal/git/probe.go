@@ -4,7 +4,6 @@ package git
 
 import (
 	"bufio"
-	"context"
 	"crypto/tls"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -55,19 +54,6 @@ func Probe(method, address, token string) (Answer, error) {
 	}
 	defer res.Body.Close()
 	return Answer{res.StatusCode, res.Request.URL.Host, res.Header, interceptor(res.TLS)}, nil
-}
-
-// ProbeGit lists the refs of an https remote with the git program.
-func ProbeGit(address string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), StallTimeout)
-	defer cancel()
-	if _, err := lsRemote(ctx, remoteFor(address)); err != nil {
-		if ctx.Err() != nil {
-			return archiveErr("no answer within %s", StallTimeout)
-		}
-		return archiveErr("%s", err)
-	}
-	return nil
 }
 
 // ProxyAuthSchemes is what the proxy asks for when it refuses a tunnel to

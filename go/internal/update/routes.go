@@ -17,8 +17,16 @@ import (
 var FetchTimeout = 30 * time.Second
 
 // blocked holds, per route and host, the failure of a network that will fail the
-// same way again, so later sources of the run do not wait for it.
+// same way again, so later sources of the run do not wait for it. A server
+// outlives the network it started on, so it counts for blockedFor.
 var blocked sync.Map
+
+const blockedFor = 10 * time.Minute
+
+type blockedRoute struct {
+	why   error
+	since time.Time
+}
 
 func blockKey(route string, source git.SourceRef) string { return route + " " + urlHost(source.URL) }
 
@@ -26,19 +34,25 @@ func (r *Repository) blockedBy(route string, source git.SourceRef) error {
 	if r.Archive == nil {
 		return nil
 	}
-	if err, ok := blocked.Load(blockKey(route, source)); ok {
-		return err.(error)
+	if b, ok := blocked.Load(blockKey(route, source)); ok && time.Since(b.(blockedRoute).since) < blockedFor {
+		return b.(blockedRoute).why
+	}
+	if route == "git" {
+		if hang, _ := git.Hangs(source.URL); hang.After > 0 {
+			return hang
+		}
 	}
 	return nil
 }
 
 // block remembers a failure that is the network's, not the repository's.
+// internal/git remembers a git that hangs.
 func (r *Repository) block(route string, source git.SourceRef, err error) {
 	message := err.Error()
 	for _, marker := range []string{"Failed to run git: ", "timed out", "unable to access", "Could not resolve",
 		"Failed to connect", "Connection ", "CONNECT tunnel", "transport error: "} {
 		if strings.Contains(message, marker) {
-			blocked.Store(blockKey(route, source), err)
+			blocked.Store(blockKey(route, source), blockedRoute{err, time.Now()})
 			return
 		}
 	}
@@ -52,8 +66,7 @@ func (r *Repository) noteREST(source git.SourceRef, err error) {
 	}
 }
 
-// archiveCanHelp: git was stopped by something a plain download gets around. A
-// refused credential or a ref that does not exist are answers, not obstacles.
+// archiveCanHelp: git was stopped by something a plain download gets around.
 func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials, err error) bool {
 	if r.Archive == nil || !strings.HasPrefix(source.URL, "https://") {
 		return false
@@ -62,29 +75,48 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 	if errors.As(err, &local) && local.Kind == git.KindTempDirFailed {
 		return false
 	}
-	// Not with quoted parts cut out, as mapGitError does: git's "didn't" would
-	// open a quote and swallow the words looked for.
-	text := strings.ToLower(err.Error())
-	has := func(markers ...string) bool {
-		return slices.ContainsFunc(markers, func(m string) bool { return strings.Contains(text, m) })
+	var downloads func() bool
+	if auth != nil {
+		downloads = func() bool {
+			_, err := r.Archive.AdvertiseTip(source, auth)
+			return err == nil
+		}
 	}
-	switch {
-	case has("connect tunnel failed", "from proxy", "after connect"), git.AsksForProxyPassword(source.URL, err):
-		return true
-	case auth != nil && has("error: 403"):
-		// A proxy that refuses git says what a server that refuses the token does.
-		// Only the server refuses the download as well.
-		_, err := r.Archive.AdvertiseTip(source, auth)
-		return err == nil
-	case has("authentication failed", "could not obtain credentials", "could not read username",
-		"could not read password", "error: 401"):
-		return false
-	case has("any ref that matched", "couldn't find remote ref", "not found in upstream", "invalid ref name",
-		"repository not found", "not exported", "does not appear to be a git repository"),
-		has("fatal: repository") && has(" not found"):
-		return false
+	return git.Obstructed(source.URL, err, downloads)
+}
+
+// gitOrZip asks git, and the web's ZIP when git was stopped by something a plain
+// download gets around. A git that was cut short may just be slow: where the ZIP
+// is no help, it gets all its time after all. gitErr is why the ZIP was needed.
+func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials, restErr error,
+	viaGit, viaZip func() (T, error)) (out T, gitErr, err error) {
+	if gitErr = r.blockedBy("git", source); gitErr == nil {
+		if out, gitErr = viaGit(); gitErr == nil {
+			return out, nil, nil
+		}
 	}
-	return true
+	var zipErr error // nil when a ZIP was never the answer
+	if r.archiveCanHelp(source, auth, gitErr) {
+		r.block("git", source, gitErr)
+		if out, zipErr = viaZip(); zipErr == nil {
+			return out, gitErr, nil
+		}
+	}
+	if git.CutShort(source.URL, gitErr) {
+		r.Log.Debugf("skill repo: git was cut short and nothing else helps, giving it all its time")
+		if gitErr = git.Unhurried(source.URL, func() (err error) { out, err = viaGit(); return err }); gitErr == nil {
+			return out, nil, nil
+		}
+		if r.archiveCanHelp(source, auth, gitErr) {
+			r.block("git", source, gitErr)
+		} else {
+			zipErr = nil
+		}
+	}
+	if zipErr == nil {
+		return out, gitErr, mapGitError(gitErr)
+	}
+	return out, gitErr, r.everyRouteFailed(source, restErr, gitErr, zipErr)
 }
 
 // everyRouteFailed says what was tried and how to get the skills anyway.

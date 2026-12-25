@@ -29,6 +29,9 @@ type Installer struct {
 	git             Git
 	log             output.Log
 
+	// Token gives the credential of a source, for the ZIP download; nil is none.
+	Token func(source string) string
+
 	mu   sync.Mutex
 	urls map[string]map[string]string // marketplace → plugin → repository
 }
@@ -67,32 +70,16 @@ func (in *Installer) IsInstalled(id ID, scope InstallScope) (bool, error) {
 	return found, err
 }
 
-func (in *Installer) change(id ID, scope InstallScope, run func(*CLI) error) (InstalledInfo, error) {
-	cli, err := NewCLI(in.log)
-	if err != nil {
-		return InstalledInfo{}, err
-	}
-	if err := run(cli); err != nil {
-		return InstalledInfo{}, err
-	}
-	p, found, err := findInstalled(cli, id, scope)
-	if err == nil && !found {
-		err = fmt.Errorf("plugin %s not found in CLI list after operation", id)
-	}
-	if err != nil {
-		return InstalledInfo{}, err
-	}
-	return InstalledInfo{string(scope), p.InstallPath, p.Version, p.InstalledAt, p.LastUpdated}, nil
-}
-
 // Install installs id.
 func (in *Installer) Install(id ID, scope InstallScope) (InstalledInfo, error) {
-	return in.change(id, scope, func(c *CLI) error { return c.PluginInstall(id, scope) })
+	out, err := in.Apply(Request{Op: OpInstall, ID: id, Scope: scope})
+	return out.Info, err
 }
 
 // Update updates id.
 func (in *Installer) Update(id ID, scope InstallScope) (InstalledInfo, error) {
-	return in.change(id, scope, func(c *CLI) error { return c.PluginUpdate(id, scope) })
+	out, err := in.Apply(Request{Op: OpUpdate, ID: id, Scope: scope})
+	return out.Info, err
 }
 
 // Uninstall removes id.
@@ -106,12 +93,15 @@ func (in *Installer) Uninstall(id ID, scope InstallScope, keepData, prune bool) 
 
 // UpdateMarketplaces refreshes all marketplaces and names them.
 func (in *Installer) UpdateMarketplaces() ([]string, error) {
-	cli, err := NewCLI(in.log)
+	out, err := in.Apply(Request{Op: OpRefresh})
+	for _, note := range out.Notes {
+		in.log.Warnf("%s", note)
+	}
 	if err != nil {
 		return nil, err
 	}
-	cli.KillTree = true // only the server refreshes through here
-	if err := cli.MarketplaceUpdate(); err != nil {
+	cli, err := NewCLI(in.log)
+	if err != nil {
 		return nil, err
 	}
 	entries, err := cli.MarketplaceList()

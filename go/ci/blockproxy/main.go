@@ -122,10 +122,10 @@ func (p *proxy) serve(down net.Conn) {
 		answer := func(status int, header, body string) {
 			fmt.Fprintf(down, "HTTP/1.1 %d %s\r\n%sContent-Length: %d\r\n\r\n%s", status, http.StatusText(status), header, len(body), body)
 		}
-		if r.URL.Path == "/proxy.pac" {
+		if r.URL.Path == "/proxy.pac" || r.URL.Path == "/wpad.dat" {
 			p.note("PAC")
 			answer(http.StatusOK, "Content-Type: application/x-ns-proxy-autoconfig\r\n", "function FindProxyForURL(url, host) {\n"+
-				"  if (isPlainHostName(host)) return \"DIRECT\";\n  return \"PROXY "+r.Host+"\";\n}\n")
+				"  if (isPlainHostName(host)) return \"DIRECT\";\n  return \"PROXY "+down.LocalAddr().String()+"\";\n}\n")
 			continue
 		}
 		if r.Method != http.MethodConnect {
