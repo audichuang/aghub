@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/audichuang/aghub/go/internal/model"
 )
 
 // RepoSnapshot pins a resolved repository state. CommitOID is the only value a
@@ -119,7 +121,7 @@ func stageSelected(tree RepoTree, paths []string, dest string, load func(oids []
 			// A link's target is validated before anything is written.
 			if e.Mode == Symlink {
 				if blob.data, err = os.ReadFile(blob.file); err != nil {
-					return cloneFailed("Staging materialize failed: " + stageErr(StageIO, err.Error()).Error())
+					return cloneFailed("Staging materialize failed: " + stageErr(StageIO, model.IOMessage(err)).Error())
 				}
 			} else {
 				files[e.Path] = blob.file
