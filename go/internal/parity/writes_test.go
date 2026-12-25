@@ -75,7 +75,8 @@ func (s *sandbox) writeTree() string {
 				line += " -> " + s.normalize(target)
 			case info.Mode().IsRegular():
 				content, _ := os.ReadFile(path)
-				if strings.HasPrefix(entry.Name(), inference.FileName) {
+				// Anything that is not a database is compared by its bytes.
+				if strings.HasPrefix(entry.Name(), inference.FileName) && strings.HasPrefix(string(content), "SQLite format 3") {
 					content = []byte(databaseRows(s.t, path))
 				}
 				line += " " + strings.ReplaceAll(s.normalize(string(content)), "\n", "\\n")
