@@ -126,6 +126,10 @@ func runScenario(t *testing.T, sc scenario) {
 	}
 	want := one("o", oracleBin)
 	got := one("g", goBin)
+	if os.Getenv(baseVar) != "" && slices.ContainsFunc(want, func(s step) bool { return strings.Contains(s.stderr, "Access is denied. (os error 5)") }) {
+		// Rust does not wait out a scanner that holds a file; ask it once more.
+		want = one("o", oracleBin)
+	}
 	if os.Getenv("PDUMP") != "" {
 		for i, command := range sc.steps {
 			t.Logf("DUMP %d %q exit %d\n%s%s\n%s", i, command, want[i].code, want[i].stdout, want[i].stderr, want[i].tree)

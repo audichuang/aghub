@@ -32,6 +32,8 @@ func native(t *testing.T) {
 	if os.Getenv("CI") == "" {
 		t.Fatal("refusing to touch a real keyring: CI is not set")
 	}
+	// The home stays the real one, for its keyring; the mutation lock goes here.
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	disallowPrompts(t)
 }
 

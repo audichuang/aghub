@@ -104,6 +104,19 @@ windows internal/api TestMarketRefreshTimesOut # the fake claude is a shell scri
 windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_exists # needs a file symlink
 windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_missing # needs a file symlink
 windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_read_only # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileKeepsLinkAndMode/symlinked # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_disable_all_--json # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_disable_codex # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_enable_cursor # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyTarget/file # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyTarget/file_and_folder # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_disable_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_enable_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_install_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestWriteScenarios/dangling_mcp_config_link # needs a file symlink
+windows-nosymlink internal/plugins TestUpdateSettingsReadOnlyTarget/file # needs a file symlink
+windows-nosymlink internal/plugins TestUpdateSettingsReadOnlyTarget/file_and_folder # needs a file symlink
+windows-nosymlink internal/skills TestRenameInAProjectReachedThroughALink # needs a symlink
 windows-nosymlink internal/parity TestInferenceDelete/symlinked_configs # needs a file symlink
 windows-nosymlink internal/parity TestSkillUpdates/linked_manifest_stays_a_link # needs a file symlink
 windows-nosymlink internal/parity TestWriteScenarios/sub-agent_behind_a_link # needs a file symlink
