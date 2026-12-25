@@ -57,6 +57,9 @@ func (m *Model) skillsPage(r *ui.Route) {
 				m.speedHint()
 			}
 		})
+		// Made before the columns: the detail keeps the one it is made with, and a
+		// cached list shows it at once.
+		m.dialogs = skillui.New(m.env)
 		ui.DynamicOn(func() bool { m.version.Get(); return m.fatal() != nil }, func(failed bool) {
 			if failed {
 				m.loadFailed()
@@ -65,7 +68,6 @@ func (m *Model) skillsPage(r *ui.Route) {
 			m.skillsColumns()
 		})
 		// A dialog is about one data root and does not follow to another.
-		m.dialogs = skillui.New(m.env)
 		m.dialogs.View()
 	})
 }

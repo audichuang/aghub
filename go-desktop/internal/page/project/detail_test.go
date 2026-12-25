@@ -20,6 +20,19 @@ func TestProjectSkillDetail(t *testing.T) {
 	}
 }
 
+// Coming back, the cached resources show the detail at once; its dialogs must
+// be the page's own.
+func TestProjectSkillDeleteAfterComingBack(t *testing.T) {
+	const at = "?type=skill&resource=deploy"
+	h := open(t, at, stub.Options{})
+	for _, to := range []string{"/", "/projects/" + h.id + at} {
+		h.Env.Go(to)
+		h.Settle(t)
+	}
+	h.button(h.tr("deleteSkill"))
+	h.shows(h.tr("cancel"))
+}
+
 func TestProjectAddSkillPanels(t *testing.T) {
 	h := open(t, "", stub.Options{})
 	for menu, title := range map[string]string{

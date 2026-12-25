@@ -132,13 +132,14 @@ func show(e *page.Env, r *ui.Route, project logic.Project) {
 		}
 	})
 
+	// Made before the panel: the skill detail keeps the one it is made with.
+	d.dialogs = skillui.New(e)
 	d.banner()
 	ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
 		d.list()
 		page.TourAnchor(d.e, "project-detail-panel", ui.Column()).Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(d.panel)
 	})
 	d.bulkDelete()
-	d.dialogs = skillui.New(e)
 	d.dialogs.View()
 }
 
