@@ -102,6 +102,7 @@ function TabWalk($app, [string]$where, $inside) {
         if (-not $c.IsKeyboardFocusable -or -not $c.IsEnabled -or $c.IsOffscreen) { continue }
         if ($visited[(Id $e)] -or ($inside -and -not $inside[(Id $e)])) { continue }
         if ($arrowed -contains (TypeOf $e) -or (InList $e)) { continue }
+        if ((TypeOf $e) -eq 'MenuBar') { continue } # Windows' own, in the title bar: Alt+Space opens it
         # A box that holds stops, as a dialog itself, takes focus without
         # being one, as in the browser.
         if ('Pane', 'Group', 'Window' -contains (TypeOf $e) -and ($e.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $visited[(Id $_)] })) { continue }
