@@ -181,7 +181,7 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusForbidden)
 		return
 	}
-	req := &request{Request: r, server: s, params: params, query: parseQuery(r.URL.RawQuery)}
+	req := &request{Request: r, server: s, params: params, query: parseQuery(r.URL.RawQuery), note: &routeNote{}}
 	if name, ok := params["agent"]; ok {
 		if err := req.parseAgent(name); err != nil {
 			writeStatus(w, http.StatusUnprocessableEntity)
