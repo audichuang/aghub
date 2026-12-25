@@ -242,7 +242,6 @@ func TestResources(t *testing.T) {
 	}
 }
 
-// Permission failures need unix modes.
 func TestUnreadable(t *testing.T) {
 	// deny removes every permission.
 	deny := func(path, content string) func(*sandbox) {

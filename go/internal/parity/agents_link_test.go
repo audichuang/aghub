@@ -96,8 +96,12 @@ func TestAgentsFileReadOnlyTarget(t *testing.T) {
 			if got != want || got.code != 0 || text != rustText {
 				t.Errorf("got %+v %q\nwant %+v %q", got, text, want, rustText)
 			}
+			readOnly := os.FileMode(0o400)
+			if runtime.GOOS == "windows" {
+				readOnly = 0o444 // all it reports of a read-only file
+			}
 			// Windows cannot rename over a read-only file, so the link goes there too.
-			if kept := dirMode == 0o700 && runtime.GOOS != "windows"; !rustLink.IsRegular() || kept != (link&os.ModeSymlink != 0) || !kept && link&0o222 != 0 || target&0o222 != 0 {
+			if kept := dirMode == 0o700 && runtime.GOOS != "windows"; !rustLink.IsRegular() || kept != (link&os.ModeSymlink != 0) || !kept && link != readOnly || target != readOnly {
 				t.Errorf("modes: go %v and %v, rust %v", link, target, rustLink)
 			}
 		})

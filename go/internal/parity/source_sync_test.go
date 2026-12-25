@@ -1,7 +1,6 @@
 package parity
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -168,13 +167,7 @@ func TestSourceSync(t *testing.T) {
 		{name: "unwritable lock rename", fixture: with(renamed, skillReadOnly("state/skills", 0o500)), steps: []skillStep{
 			run("source accept-rename older newer -g --yes --json"),
 		}},
-		{name: "unwritable master", fixture: with(behind, func(s *sandbox) {
-			path := filepath.Join(s.Home, ".aghub")
-			if err := os.Chmod(path, 0o500); err != nil {
-				s.t.Fatal(err)
-			}
-			s.t.Cleanup(func() { os.Chmod(path, 0o755) })
-		}), steps: []skillStep{
+		{name: "unwritable master", fixture: with(behind, skillReadOnly("home/.aghub", 0o500)), steps: []skillStep{
 			run("source sync o/r -g --update --yes --json"),
 			run("source sync o/r -g --install-missing --yes --json"),
 		}},
