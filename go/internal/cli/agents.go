@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -77,6 +78,12 @@ func writeEnabled(on []string) error {
 		return err
 	}
 	path := paths.Join(dir, "agents.json")
+	// On Windows a temporary file of its own, unlike Rust: two processes sharing
+	// one can rename each other's and lose agents.json, which manages every
+	// agent again. A folder of Rust's name still fails the write, as there.
+	if info, err := os.Stat(path + ".tmp"); runtime.GOOS == "windows" && (err != nil || !info.IsDir()) {
+		return atomicfile.Replace(path, text, nil, 0o666, nil)
+	}
 	if err := paths.WriteFile(path+".tmp", text); err != nil {
 		return err
 	}
