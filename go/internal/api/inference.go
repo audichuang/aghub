@@ -718,7 +718,7 @@ var vendoredPresets []byte
 
 var (
 	presetsURL    = "https://models.dev/api.json"
-	presetsClient = &http.Client{Timeout: 8 * time.Second}
+	presetsClient = webClient(8 * time.Second)
 )
 
 // catalogLimit bounds an answer the server holds in memory.

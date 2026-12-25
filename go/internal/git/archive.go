@@ -265,7 +265,7 @@ func statusError(res *http.Response) error {
 	case http.StatusNotFound:
 		return archiveErr("HTTP 404: no such repository or ref, or it is private and no token was accepted")
 	case http.StatusProxyAuthRequired:
-		return archiveErr("HTTP 407: the proxy asks for a password; set HTTPS_PROXY=http://<user>:<password>@<host>:<port>")
+		return archiveErr("HTTP 407: %s", &proxyRefusal{&url.URL{}, challengeSchemes(res.Header)})
 	}
 	return archiveErr("HTTP %d", res.StatusCode)
 }

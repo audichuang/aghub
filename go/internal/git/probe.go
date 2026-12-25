@@ -6,12 +6,14 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
+	"slices"
 	"time"
 )
 
@@ -20,6 +22,24 @@ type Answer struct {
 	Status  int
 	Host    string // where the redirects ended
 	Headers http.Header
+	// Interceptor is the authority that signed the certificate, when it is not a
+	// public one: a proxy that reads the traffic.
+	Interceptor string
+}
+
+// Browsers want proof from public authorities that a certificate was logged; a
+// company's own authority has none to give.
+var signedCertificateTimestamps = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 11129, 2, 4, 2}
+
+func interceptor(state *tls.ConnectionState) string {
+	if state == nil || len(state.PeerCertificates) == 0 || len(state.SignedCertificateTimestamps) > 0 {
+		return ""
+	}
+	leaf := state.PeerCertificates[0]
+	if slices.ContainsFunc(leaf.Extensions, func(e pkix.Extension) bool { return e.Id.Equal(signedCertificateTimestamps) }) {
+		return ""
+	}
+	return leaf.Issuer.String()
 }
 
 // Probe requests address the way the downloads do, following redirects and
@@ -34,7 +54,7 @@ func Probe(method, address, token string) (Answer, error) {
 		return Answer{}, err
 	}
 	defer res.Body.Close()
-	return Answer{res.StatusCode, res.Request.URL.Host, res.Header}, nil
+	return Answer{res.StatusCode, res.Request.URL.Host, res.Header, interceptor(res.TLS)}, nil
 }
 
 // ProbeGit lists the refs of an https remote with the git program.
@@ -87,10 +107,5 @@ func ProxyAuthSchemes(proxy *url.URL, target string) []string {
 	if res.StatusCode != http.StatusProxyAuthRequired {
 		return nil
 	}
-	var schemes []string
-	for _, value := range res.Header.Values("Proxy-Authenticate") {
-		scheme, _, _ := strings.Cut(value, " ")
-		schemes = append(schemes, scheme)
-	}
-	return schemes
+	return challengeSchemes(res.Header)
 }

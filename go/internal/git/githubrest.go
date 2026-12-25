@@ -58,7 +58,7 @@ type HTTPTransport interface {
 
 // One client per process so the connection pool is shared. No cookie jar and no
 // default headers: one source's token must not ride on another's request.
-var sharedClient = &http.Client{Transport: pooledTransport(), CheckRedirect: func(req *http.Request, via []*http.Request) error {
+var sharedClient = &http.Client{Transport: ThroughProxy(pooledTransport()), CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("too many redirects")
 	}
@@ -75,7 +75,6 @@ var sharedClient = &http.Client{Transport: pooledTransport(), CheckRedirect: fun
 // redials for most of an HTTP/1.1 (proxied) download.
 func pooledTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = Proxy
 	t.MaxIdleConnsPerHost = DefaultConcurrency
 	return t
 }
