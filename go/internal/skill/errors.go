@@ -3,6 +3,7 @@ package skill
 import (
 	"fmt"
 
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
@@ -36,7 +37,7 @@ type Error struct {
 
 func (e *Error) Error() string {
 	if e.Kind == ErrMissingSkillMD {
-		return "SKILL.md not found in " + e.Detail
+		return "SKILL.md not found in " + paths.Native(e.Detail)
 	}
 	return errorPrefix[e.Kind] + e.Detail
 }

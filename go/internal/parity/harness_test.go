@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 		fakeNetworkHooks()
 		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
+	if file := os.Getenv(filePeople); file != "" {
+		os.Exit(rewriteForPeople(file, os.Args[1:]))
+	}
 	if oracleBin != "" {
 		out, err := exec.Command(oracleBin, "--version").Output()
 		if err != nil {

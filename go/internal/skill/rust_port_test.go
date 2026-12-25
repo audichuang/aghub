@@ -186,7 +186,7 @@ func TestRustScan(t *testing.T) {
 	})
 	t.Run("test_scan_error_display", func(t *testing.T) {
 		for want, e := range map[string]*ScanError{"Path not found: /some/path": {Path: "/some/path"}, "Permission denied: /some/path": {Denied: true, Path: "/some/path"}} {
-			if e.Error() != want {
+			if e.Error() != filepath.FromSlash(want) {
 				t.Error(e)
 			}
 		}

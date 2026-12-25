@@ -12,6 +12,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/manage"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
@@ -118,7 +119,7 @@ func addSkillFor(c *Context, cmd *cobra.Command, agent model.AgentType) (skills.
 	var added skills.Installed
 	from := flagValue(cmd, "from")
 	if from != nil {
-		log.Debugf("Importing skill from: %s", strings.ToValidUTF8(*from, "\uFFFD"))
+		log.Debugf("Importing skill from: %s", paths.Native(strings.ToValidUTF8(*from, "\uFFFD")))
 		if added, err = m.InstallLocal(*from, []model.AgentType{agent}, name); err != nil {
 			return none, err
 		}

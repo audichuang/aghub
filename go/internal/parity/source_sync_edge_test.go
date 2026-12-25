@@ -116,9 +116,9 @@ func TestSourceSyncLeftovers(t *testing.T) {
 				s.write(filepath.Join(s.Home, ".aghub", "alpha", "assets", "a"), "x")
 				skillReadOnly("home/.aghub/alpha/assets", 0o500)(s)
 				r := s.exec(bin, line(command)...)
-				clean := func(out string) string { return swapTemp.ReplaceAllString(s.printed(out), "$1-PID-$2") }
-				r.stdout, r.stderr = clean(r.stdout), clean(r.stderr)
-				files := clean(tree(s))
+				clean := func(out string) string { return swapTemp.ReplaceAllString(out, "$1-PID-$2") }
+				r.stdout, r.stderr = clean(s.printed(r.stdout)), clean(s.printed(r.stderr))
+				files := clean(s.normalize(tree(s)))
 				s.wipe() // the next run shares the profile
 				return r, files
 			}
