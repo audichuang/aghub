@@ -10,7 +10,14 @@ import (
 	"testing"
 )
 
-func TestMain(m *testing.M) { Main(m) }
+func TestMain(m *testing.M) {
+	// go list below would download every module into the throwaway home, as
+	// read-only directories that Main cannot remove.
+	if dir, err := exec.Command("go", "env", "GOMODCACHE").Output(); err == nil {
+		os.Setenv("GOMODCACHE", strings.TrimSpace(string(dir)))
+	}
+	Main(m)
+}
 
 func TestGuardFailsOnNewAgentState(t *testing.T) {
 	home := t.TempDir()
