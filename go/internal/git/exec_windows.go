@@ -1,7 +1,10 @@
 package git
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"syscall"
 )
 
@@ -12,6 +15,16 @@ func hideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
 }
 
-// shortcut: a cancel ends git alone, not its helpers; a job object would end
-// them too.
-func KillDescendants(*exec.Cmd) {}
+// KillDescendants makes a cancel end what cmd started too. The git on PATH is a
+// launcher there: ending it alone leaves the real git running and connected.
+func KillDescendants(cmd *exec.Cmd) {
+	cmd.Cancel = func() error {
+		kill := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "taskkill.exe"),
+			"/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))
+		hideWindow(kill)
+		if kill.Run() == nil {
+			return nil
+		}
+		return cmd.Process.Kill()
+	}
+}

@@ -72,11 +72,13 @@ func TestRenameCarriesTheLockEntry(t *testing.T) {
 // mixes the resolved path in, and the renamed skill vanishes from every list.
 func TestRenameInAProjectReachedThroughALink(t *testing.T) {
 	m, root := project(t)
-	link := filepath.Join(t.TempDir(), "deep", "er", "linked")
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+	// Deeper than the link, so that the wrong number of ".." cannot work by luck.
+	real := filepath.Join(root, "a", "b", "c")
+	if err := os.MkdirAll(real, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(root, link); err != nil {
+	link := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(real, link); err != nil {
 		t.Skip("cannot make a symlink: ", err)
 	}
 	m.Scope.ProjectRoot = link
