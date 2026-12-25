@@ -2,4 +2,8 @@
 
 package platform
 
-func adoptLogin() error { return nil }
+func repairLogin() error { return nil }
+
+func loginEntry() bool { return false }
+
+func setLoginEntry(bool) error { return nil }

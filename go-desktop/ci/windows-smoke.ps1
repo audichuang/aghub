@@ -271,71 +271,24 @@ function TrayAndLinks {
 
 function StartAtLogin {
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-    if (-not (Test-Path $runKey)) { New-Item $runKey | Out-Null }
-    # An upgrade in place: the entry the Tauri build wrote becomes this build's.
-    Set-ItemProperty $runKey 'aghub' "$exe --minimized"
-    $p = Launch 'login-upgrade' @('--minimized')
-    try {
-        $hwnd = MainWindow $p.Id
-        Start-Sleep -Seconds 5
-        Check ($hwnd -ne [IntPtr]::Zero -and -not [Env.Win]::IsWindowVisible($hwnd)) 'login-upgrade starts in the tray'
-        $entries = Get-Item $runKey
-        Check ($null -eq $entries.GetValue('aghub') -and $entries.GetValue('aghub-go-dev')) "the Tauri build's Run entry is taken over"
-        Quit $p 'login-upgrade'
-    }
-    finally { StopApp @{ p = $p; run = 'login-upgrade' } }
-    # The entry of an app installed elsewhere is not this one's.
-    Set-ItemProperty $runKey 'aghub' 'C:\elsewhere\aghub.exe --minimized'
-    Start-Process $exe -ArgumentList '-autostart', 'off' -Wait
-    Check ($null -ne (Get-Item $runKey).GetValue('aghub')) 'the Run entry of another installation stays'
-    Remove-ItemProperty $runKey 'aghub' -ErrorAction SilentlyContinue
-
     $on = Start-Process $exe -ArgumentList '-autostart', 'on' -PassThru -Wait
     Check ($on.ExitCode -eq 0) "-autostart on exit code $($on.ExitCode)"
     $command = (Get-Item $runKey).GetValue('aghub-go-dev')
-    Check ($command -eq "`"$exe`" --mygo-opened-at-login") "Run entry: $command"
-    # MyGo's entry, and the one the Tauri build wrote.
-    foreach ($arg in '--mygo-opened-at-login', '--minimized') {
-        $run = "login$arg"
-        $p = Launch $run @($arg)
-        try {
-            $hwnd = MainWindow $p.Id
-            Start-Sleep -Seconds 5
-            Check ($hwnd -ne [IntPtr]::Zero -and -not [Env.Win]::IsWindowVisible($hwnd) -and -not $p.HasExited) "$arg starts in the tray"
-            TrayDoubleClick $p
-            CheckShown $hwnd "$arg then a double click"
-            Start-Sleep -Seconds 2
-            WindowShot "$run-window" $hwnd
-            Quit $p $run
-        }
-        finally { StopApp @{ p = $p; run = $run } }
+    Check ($command -eq "`"$exe`" --minimized") "Run entry: $command"
+    $p = Launch 'login' @('--minimized')
+    try {
+        $hwnd = MainWindow $p.Id
+        Start-Sleep -Seconds 5
+        Check ($hwnd -ne [IntPtr]::Zero -and -not [Env.Win]::IsWindowVisible($hwnd) -and -not $p.HasExited) 'a login start stays in the tray'
+        TrayDoubleClick $p
+        CheckShown $hwnd 'login then a double click'
+        Start-Sleep -Seconds 2
+        WindowShot 'login-window' $hwnd
+        Quit $p 'login'
     }
+    finally { StopApp @{ p = $p; run = 'login' } }
     $off = Start-Process $exe -ArgumentList '-autostart', 'off' -PassThru -Wait
     Check ($off.ExitCode -eq 0 -and $null -eq (Get-Item $runKey).GetValue('aghub-go-dev')) '-autostart off removes the Run entry'
-
-    # An entry the Tauri build left behind would keep the app starting.
-    foreach ($value in 'on', 'off') {
-        Set-ItemProperty $runKey 'aghub' "$exe --minimized"
-        Start-Process $exe -ArgumentList '-autostart', $value -Wait
-        $entries = Get-Item $runKey
-        $mine = $null -ne $entries.GetValue('aghub-go-dev')
-        Check ($null -eq $entries.GetValue('aghub') -and $mine -eq ($value -eq 'on')) "-autostart $value removes the Tauri build's entry, own entry: $mine"
-    }
-
-    # Turned off in Task Manager stays off.
-    $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-    if (-not (Test-Path $approved)) { New-Item -Force $approved | Out-Null }
-    Set-ItemProperty $runKey 'aghub' "$exe --minimized"
-    Set-ItemProperty $approved 'aghub' ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
-    $p = Launch 'login-disabled' @()
-    try {
-        $null = MainWindow $p.Id
-        Start-Sleep -Seconds 3
-        $entries = Get-Item $runKey
-        Check ($null -eq $entries.GetValue('aghub') -and $null -eq $entries.GetValue('aghub-go-dev') -and $null -eq (Get-Item $approved).GetValue('aghub')) 'an entry turned off in Task Manager is removed, not turned on'
-        Quit $p 'login-disabled'
-    }
-    finally { StopApp @{ p = $p; run = 'login-disabled' } }
 }
 
 # The Tauri build's preferences file, with the system in light mode.

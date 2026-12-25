@@ -22,6 +22,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
+	"github.com/audichuang/aghub/go-desktop/internal/updater"
 )
 
 // tour, set by the perftour build alone, drives the window to be measured.
@@ -31,7 +32,7 @@ func main() {
 	other := flag.String("api", "", "base URL of another aghub-api, for development; default the one inside the app")
 	noKeyring := flag.Bool("no-keyring", false, "never open the system keyring, for development")
 	lang := flag.String("lang", "", "interface language: en, zh-Hant or zh-Hans; default the system's")
-	minimized := flag.Bool("minimized", false, "start in the tray (Windows), as the Tauri build's login item asks")
+	minimized := flag.Bool("minimized", false, "start in the tray (Windows), as the login item asks")
 	autostart := flag.String("autostart", "", "turn start at login \"on\" or \"off\" and exit (Windows)")
 	flag.Parse()
 
@@ -50,6 +51,7 @@ func main() {
 	if !platform.Prepare(logs, links.Receive) {
 		return
 	}
+	updater.CleanUp()
 	if prefsErr == nil {
 		var theme mygo.ThemeSource
 		var stored string

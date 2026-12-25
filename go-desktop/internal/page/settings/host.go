@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"context"
 	"errors"
 	"os/exec"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
+	"github.com/audichuang/aghub/go-desktop/internal/updater"
 )
 
 // Schedule is the scheduled skill check as the desktop knows it.
@@ -70,12 +72,7 @@ func (desktop) ApplyTheme(theme string) { mygo.Theme.SetSource(mygo.ThemeSource(
 // SetLocale would also keep an override of its own beside the preferences.
 func (desktop) ApplyLanguage(tag string) { mygo.App.SetLanguages(tag) }
 
-func (desktop) Autostart() (bool, bool) {
-	if runtime.GOOS != "windows" {
-		return false, false
-	}
-	return mygo.App.OpenAtLogin(), true
-}
+func (desktop) Autostart() (bool, bool) { return platform.Autostart() }
 
 func (desktop) SetAutostart(on bool) error {
 	if on {
@@ -99,13 +96,35 @@ func (desktop) OpenURL(url string) error { return mygo.Shell.OpenExternal(url) }
 
 func (desktop) Picture(url string) func() ui.ImageSource { return netimage.Load(url).Get }
 
-// shortcut: neither the updater nor the registration of the scheduled check is
-// ported, so their controls are disabled; wire them when the packaging does.
-func (desktop) CanUpdate() bool               { return false }
-func (desktop) CheckUpdate() (string, error)  { return "", errors.ErrUnsupported }
-func (desktop) InstallUpdate(func(int)) error { return errors.ErrUnsupported }
-func (desktop) Restart()                      {}
+// offered is the update of the last check. The page never checks and installs at
+// the same time.
+var offered *updater.Update
 
+func (desktop) CanUpdate() bool { return updater.Enabled() }
+
+func (d desktop) CheckUpdate() (string, error) {
+	var err error
+	if offered, err = updater.Check(context.Background(), d.Version()); offered == nil || err != nil {
+		return "", err
+	}
+	return offered.Version, nil
+}
+
+func (desktop) InstallUpdate(progress func(percent int)) error {
+	err := offered.Install(context.Background(), progress)
+	if err == nil && runtime.GOOS == "windows" {
+		// The installer replaces this exe once it is gone and starts the new
+		// one, so there is no restart to offer.
+		mygo.App.Quit()
+		select {}
+	}
+	return err
+}
+
+func (desktop) Restart() { mygo.App.Relaunch() }
+
+// shortcut: the registration of the scheduled check is not ported, so its
+// control is disabled.
 func (desktop) Schedule() (Schedule, error) {
 	path, err := exec.LookPath("aghub-cli")
 	if err != nil {
