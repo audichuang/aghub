@@ -17,6 +17,7 @@ import (
 // Entry is a lock entry with what the installed copy says about it.
 type Entry struct {
 	Name, Scope     string // "global" or "project"
+	UpstreamName    string // the source's name, for a skill renamed here
 	Source          SourceRef
 	SourceType      string
 	SkillPath       *string
@@ -169,6 +170,7 @@ func (d Deps) GlobalEntries(offline bool, l *lock.GlobalFile) ([]Entry, Identiti
 		entry := local.entry(name, "global")
 		entry.Source = sourceRef(entryCloneSource(e.Source, &e.SourceURL, e.SourceType), e.Ref)
 		entry.SourceType, entry.SkillPath, entry.StoredHash, entry.RefCommit = e.SourceType, e.SkillPath, e.ContentHash, e.RefCommit
+		entry.UpstreamName = lock.UpstreamName(e.Extra)
 		entry.AmbiguousHost = hostIsGuessed(e.Source, &e.SourceURL, e.SourceType)
 		entries = append(entries, entry)
 	}
@@ -185,6 +187,7 @@ func (d Deps) ProjectEntries(offline bool, root string, l *lock.LocalFile) []Ent
 		entry := local.entry(name, "project")
 		entry.Source = sourceRef(entryCloneSource(e.Source, e.SourceURL, e.SourceType), e.Ref)
 		entry.SourceType, entry.SkillPath, entry.StoredHash, entry.RefCommit = e.SourceType, e.SkillPath, &e.ComputedHash, e.RefCommit
+		entry.UpstreamName = lock.UpstreamName(e.Extra)
 		entry.AmbiguousHost = hostIsGuessed(e.Source, e.SourceURL, e.SourceType)
 		entries = append(entries, entry)
 	}

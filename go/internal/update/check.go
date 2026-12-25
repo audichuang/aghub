@@ -1,6 +1,7 @@
 package update
 
 import (
+	"cmp"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -95,8 +96,19 @@ func classify(m Entry, p probe) Result {
 		return m.terminal(StatusUncheckable, p.reason)
 	}
 	out := m.terminal(StatusUpToDate, "")
-	if p.name != nil && *p.name != m.Name {
+	if p.name != nil && *p.name != m.Name && *p.name != cmp.Or(m.UpstreamName, m.Name) {
 		out.Status, out.NewName = StatusRenamed, *p.name
+		return out
+	}
+	// A copy renamed here differs from its source by that name, so only the
+	// stored hash says whether the source moved.
+	if m.UpstreamName != "" {
+		switch {
+		case skill.LockHashUnknown(m.StoredHash):
+			out.Status, out.Reason = StatusUncheckable, ReasonLocal
+		case *m.StoredHash != p.raw:
+			out.Status, out.Current, out.Available = StatusUpdateAvailable, *m.StoredHash, p.raw
+		}
 		return out
 	}
 	if skill.LockHashUnknown(m.StoredHash) {

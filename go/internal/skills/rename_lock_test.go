@@ -3,6 +3,7 @@ package skills_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/model"
@@ -77,6 +78,51 @@ func TestRenameOfACopyLeavesTheLockEntry(t *testing.T) {
 	}
 	if read(t, path) != before {
 		t.Fatal(read(t, path))
+	}
+}
+
+// Until SKILL.md is written the skill has its old name, so the entry must too.
+func TestRenameLockWhenTheWriteFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes a read-only file")
+	}
+	m, root := project(t)
+	if _, err := m.Add(model.Claude, model.Skill{Name: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	path := lockWith(t, root, "demo")
+	current := named(t, m, "demo")
+	marker := filepath.Join(root, ".aghub", "demo", "SKILL.md")
+	if err := os.Chmod(marker, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	// Windows cannot delete a read-only file when the test cleans up.
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, ".aghub", "mine", "SKILL.md"), 0o644) })
+	if _, err := m.Update(model.Claude, current, skills.Patch{Name: ptr("mine")}, noRoots); err == nil {
+		t.Fatal("the write of a read-only SKILL.md succeeded")
+	}
+	if !exists(filepath.Join(root, ".aghub", "mine", "SKILL.md")) {
+		t.Fatal("the failure came before the folder moved")
+	}
+	if !locked(m, "demo") || locked(m, "mine") || strings.Contains(read(t, path), "upstreamName") {
+		t.Fatal(read(t, path))
+	}
+}
+
+// The source's name is kept while the two differ.
+func TestRenameRecordsTheSourceName(t *testing.T) {
+	m, root := project(t)
+	if _, err := m.Add(model.Claude, model.Skill{Name: "My Skill"}); err != nil {
+		t.Fatal(err)
+	}
+	lockWith(t, root, "My Skill")
+	for _, step := range [][3]string{{"My Skill", "my-skill", "My Skill"}, {"my-skill", "Other", "My Skill"}, {"Other", "My Skill", ""}} {
+		if _, err := m.Update(model.Claude, named(t, m, step[0]), skills.Patch{Name: &step[1]}, noRoots); err != nil {
+			t.Fatal(step, err)
+		}
+		if got := skills.UpstreamName(step[1], m.Scope); got != step[2] {
+			t.Fatal(step, got)
+		}
 	}
 }
 

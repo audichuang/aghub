@@ -12,6 +12,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/agents"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
+	"github.com/audichuang/aghub/go/internal/serdeyaml"
 	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
@@ -341,7 +342,8 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 	if err != nil {
 		return nil, "", parseFailed(err.Error())
 	}
-	if parsed.Name != r.Name {
+	// A skill renamed here is updated by the source's name for it.
+	if parsed.Name != r.Name && parsed.Name != UpstreamName(r.Name, m.Scope) {
 		return nil, "", &ResyncError{Code: CodeRenamedInSource, Message: "source skill was renamed to '" + parsed.Name + "'", NewName: parsed.Name}
 	}
 	if hash, err = skill.FolderHash(r.SourceDir); err != nil {
@@ -366,6 +368,13 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 		}
 		return cause
 	}
+	if parsed.Name != r.Name {
+		for _, s := range swaps {
+			if err := setName(paths.Join(s.staged, "SKILL.md"), r.Name); err != nil {
+				return nil, "", swapFailed(undo(s.target + ": " + model.IOMessage(err)))
+			}
+		}
+	}
 	for _, s := range swaps {
 		if err := s.commit(); err != nil {
 			return nil, "", swapFailed(undo(s.target + ": " + model.IOMessage(err)))
@@ -379,6 +388,24 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 		m.cleanup(s.stageRoot)
 	}
 	return targets, hash, nil
+}
+
+// setName gives a staged SKILL.md the local name, leaving its body as it is.
+func setName(path, name string) error {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	front, _, err := skill.ParseFrontmatter(string(text))
+	if err != nil {
+		return err
+	}
+	front.Values["name"] = serdeyaml.String(name)
+	yaml, err := marshalSorted(front.Values)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte("---\n"+yaml+"---"+strings.SplitN(string(text), "---", 3)[2]), 0o666)
 }
 
 func swapFailed(detail string) error {

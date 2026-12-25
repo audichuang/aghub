@@ -1,6 +1,8 @@
 package skills
 
 import (
+	"cmp"
+
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
@@ -61,12 +63,17 @@ func (m Mutation) carryLock(path, name, renamed string) (undo func(), err error)
 	}, nil
 }
 
-// moveEntry renames a lock entry in one write.
+// moveEntry renames a lock entry in one write, keeping the source's name for it.
+// Moving it back restores the entry.
 func moveEntry(from, to string, scope model.WriteScope) error {
+	carried := func(extra map[string]any) map[string]any {
+		return lock.WithUpstreamName(extra, cmp.Or(lock.UpstreamName(extra), from), to)
+	}
 	if scope.ProjectRoot == "" {
 		return lock.ModifyGlobal(func(f *lock.GlobalFile) {
 			if e, ok := f.Skills[from]; ok {
 				delete(f.Skills, from)
+				e.Extra = carried(e.Extra)
 				f.Skills[to] = e
 			}
 		})
@@ -74,7 +81,35 @@ func moveEntry(from, to string, scope model.WriteScope) error {
 	return lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) {
 		if e, ok := f.Skills[from]; ok {
 			delete(f.Skills, from)
+			e.Extra = carried(e.Extra)
 			f.Skills[to] = e
+		}
+	})
+}
+
+// UpstreamName is the source's name for the locked skill name, "" when it is
+// the same.
+func UpstreamName(name string, scope model.WriteScope) string {
+	if scope.ProjectRoot == "" {
+		return lock.UpstreamName(lock.ReadGlobal().Skills[name].Extra)
+	}
+	return lock.UpstreamName(lock.ReadLocal(scope.ProjectRoot).Skills[name].Extra)
+}
+
+// recordUpstreamName marks the entry of name as one renamed from upstream.
+func recordUpstreamName(name, upstream string, scope model.WriteScope) error {
+	if scope.ProjectRoot == "" {
+		return lock.ModifyGlobal(func(f *lock.GlobalFile) {
+			if e, ok := f.Skills[name]; ok {
+				e.Extra = lock.WithUpstreamName(e.Extra, upstream, name)
+				f.Skills[name] = e
+			}
+		})
+	}
+	return lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) {
+		if e, ok := f.Skills[name]; ok {
+			e.Extra = lock.WithUpstreamName(e.Extra, upstream, name)
+			f.Skills[name] = e
 		}
 	})
 }

@@ -30,6 +30,7 @@ type lockEntry struct {
 	name, source, sourceType string
 	sourceURL, ref, path     *string
 	hash                     string
+	upstream                 string // the source's name, for a skill renamed here
 }
 
 // entriesOf reads a scope's lock, fail-open, in name order.
@@ -43,14 +44,14 @@ func entriesOf(s model.WriteScope) []lockEntry {
 			if e.ContentHash != nil {
 				hash = *e.ContentHash
 			}
-			out = append(out, lockEntry{name, e.Source, e.SourceType, &e.SourceURL, e.Ref, e.SkillPath, hash})
+			out = append(out, lockEntry{name, e.Source, e.SourceType, &e.SourceURL, e.Ref, e.SkillPath, hash, lock.UpstreamName(e.Extra)})
 		}
 		return out
 	}
 	l := lock.ReadLocal(s.ProjectRoot)
 	for _, name := range slices.Sorted(maps.Keys(l.Skills)) {
 		e := l.Skills[name]
-		out = append(out, lockEntry{name, e.Source, e.SourceType, e.SourceURL, e.Ref, e.SkillPath, e.ComputedHash})
+		out = append(out, lockEntry{name, e.Source, e.SourceType, e.SourceURL, e.Ref, e.SkillPath, e.ComputedHash, lock.UpstreamName(e.Extra)})
 	}
 	return out
 }
@@ -136,6 +137,7 @@ type baselineEntry struct {
 	scope                             string
 	manifest                          *Manifest
 	ref                               *string
+	upstream                          string // the source's name, for a skill renamed here
 }
 
 // baseline is one scope's installed skills of source, by lock skillPath.
@@ -154,7 +156,7 @@ func (d Deps) baseline(scope model.WriteScope, source string) map[string]baselin
 	out := map[string]baselineEntry{}
 	for _, e := range matching {
 		if e.path != nil {
-			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.ref}
+			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.ref, e.upstream}
 		}
 	}
 	return out
@@ -426,15 +428,24 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 			if slices.Contains(strings.Split(row.SkillPath, "/"), "deprecated") {
 				row.State = StateDeprecated
 			}
-		case d.Name != entry.name:
+		case d.Name != entry.name && d.Name != cmp.Or(entry.upstream, entry.name):
 			row.State, row.PreviousName, row.Installed = StateRenamed, entry.name, true
 		default:
-			row.Installed = true
+			// The writes a row drives go by the name installed here.
+			row.Installed, row.Name = true, entry.name
 			folder, _ := folderOf(row.SkillPath)
 			raw, comparison, err := repo.FolderHashes(folder, d.FullPath)
 			state := uncheckable
-			if err == nil {
+			switch {
+			case err != nil:
+			case entry.upstream == "":
 				state, _, _ = judge(&entry.storedHash, entry.localComparison, raw, comparison)
+			// As in classify: the copy differs by its name, so the stored hash decides.
+			case skill.LockHashUnknown(&entry.storedHash):
+			case entry.storedHash != raw:
+				state = updateAvailable
+			default:
+				state = upToDate
 			}
 			switch state {
 			case upToDate:
@@ -458,7 +469,7 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 			continue
 		}
 		name := baseline[path].name
-		if successor, ok := successors[name]; ok && !ambiguous[successor] {
+		if successor, ok := successors[cmp.Or(baseline[path].upstream, name)]; ok && !ambiguous[successor] {
 			if i, ok := byName[successor]; ok && !out[i].Installed && out[i].State != StateDeprecated {
 				out[i].State, out[i].PreviousName, out[i].Reason, out[i].Installed = StateRenamed, name, "", true
 				out[i].InstalledIn = baseline[path].scope

@@ -98,7 +98,8 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 	}
 	// Read before a rename moves the file.
 	preserved := preservedFrontmatter(path)
-	// failed undoes the lock entry's move while the files are still where they were.
+	// failed undoes the lock entry's move: until SKILL.md is written the skill
+	// still has its old name, wherever the files are.
 	failed := func() {}
 	if next.Name != current.Name {
 		// Before the files: a lock that cannot be written stops the rename untouched.
@@ -111,10 +112,7 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 			undo()
 			return none, err
 		}
-		if moved == path {
-			failed = undo
-		}
-		path = moved
+		failed, path = undo, moved
 	}
 	content := formatSkill(next, body, preserved)
 	if parent, _ := splitLeaf(path); parent != "" {
