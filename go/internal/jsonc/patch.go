@@ -859,3 +859,35 @@ func patch(content string, value *Object, keepBlank bool, path []string) (string
 	}
 	return out, nil
 }
+
+// RenameCommented renames a member of the object at path in place. It is false
+// for a file without comments too: nothing is lost there when Patch moves the
+// member to the end, as the Rust build does.
+func RenameCommented(content string, path []string, from, to string) (string, bool) {
+	root, err := parseTree(content)
+	if err != nil {
+		return "", false
+	}
+	at := root.value()
+	for _, key := range path {
+		if at == nil || at.kind != kObject {
+			return "", false
+		}
+		p := at.property(key)
+		if p == nil {
+			return "", false
+		}
+		at = p.propValue()
+	}
+	if at == nil || at.kind != kObject || !root.commented() || at.property(from) == nil || at.property(to) != nil {
+		return "", false
+	}
+	at.property(from).kids[0].text = escape(to)
+	var b strings.Builder
+	root.write(&b)
+	return b.String(), true
+}
+
+func (n *node) commented() bool {
+	return n.kind == kComment || slices.ContainsFunc(n.kids, (*node).commented)
+}

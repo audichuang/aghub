@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,7 +97,8 @@ func (g *generator) toml(id model.AgentType) {
 	}
 	g.floating("", "#")
 	names := g.names()
-	layout := g.one("sections", "sections", "sections", "inline", "dotted", "table lines")
+	split, parts := 0, []string(nil) // parts are sections next to servers written as lines
+	layout := g.one("sections", "sections", "sections", "inline", "dotted", "table lines", "mixed", "mixed")
 	others := g.IntN(3)
 	sections := func(name string) {
 		g.above(name, "", "#")
@@ -147,7 +149,10 @@ func (g *generator) toml(id model.AgentType) {
 			g.add(name, parent+"env]"+g.tail("#"), indent+"K = 'v'"+g.tail("#"), indent+"J='w'")
 		}
 		if g.chance(20) {
-			g.add(name, "# end of "+name+" "+g.id(), "")
+			// It is not known to be about the server, so it stays without it.
+			g.add("", "# end "+g.id(), "")
+		} else if g.chance(20) {
+			g.add("", "# [mcp_servers.parked]", "# command = 'p' "+g.id(), "")
 		} else if g.chance(80) {
 			g.add("", "")
 		}
@@ -195,6 +200,10 @@ func (g *generator) toml(id model.AgentType) {
 		g.add("*", "mcp_servers = { "+strings.Join(all, ", ")+" }"+g.tail("#"))
 	case layout == "dotted" && len(names) > 0:
 		g.add("", "")
+		if g.chance(30) {
+			split = g.IntN(len(names)) + 1
+			names, parts = names[:split], names[split:]
+		}
 		for _, name := range names {
 			g.above(name, "", "#")
 			g.add(name, "mcp_servers."+key(name)+".command = 'run'"+g.tail("#"), "mcp_servers . "+key(name)+".cwd2 = '/x'")
@@ -219,9 +228,17 @@ func (g *generator) toml(id model.AgentType) {
 			sections(name)
 			g.floating("", "#")
 		}
-	case "table lines":
+	case "table lines", "mixed":
 		if id == "mistral" {
 			break
+		}
+		if layout == "mixed" {
+			split = g.IntN(len(names) + 1)
+			names, parts = names[:split], names[split:]
+			if len(parts) > 0 && g.chance(50) {
+				sections(parts[0])
+				parts = parts[1:]
+			}
 		}
 		g.above("", "", "#")
 		g.add("", "[mcp_servers]"+g.tail("#"))
@@ -235,6 +252,10 @@ func (g *generator) toml(id model.AgentType) {
 			g.floating("", "#")
 		}
 		g.add("", "")
+	}
+	for _, name := range parts {
+		sections(name)
+		g.floating("", "#")
 	}
 	for i := range others {
 		other(10 + i)
@@ -320,6 +341,8 @@ func (g *generator) yaml() {
 			}
 			if g.chance(20) {
 				g.add(name, child+"# end "+g.id())
+			} else if g.chance(20) {
+				g.add("", in+"# parked:", in+"#   command: p "+g.id(), "")
 			}
 			if g.chance(30) {
 				g.add("", "")
@@ -381,6 +404,8 @@ func (g *generator) json(d *agents.Dialect) {
 		g.add(name, child+"\"extra\": 1.50"+g.tail(mark), indent+"}"+comma+g.tail(mark))
 		if g.chance(20) {
 			g.add("", "")
+		} else if g.chance(20) {
+			g.add("", indent+"// \"parked\": { \"command\": \"p\" }, "+g.id(), "")
 		}
 		if i < len(names)-1 || commas {
 			g.floating(indent, mark)
@@ -541,8 +566,12 @@ func checkKeeps(t *testing.T, id model.AgentType, seed uint64) {
 	if what == "delete" && !slices.ContainsFunc(g.lines, func(l ownedLine) bool { return l.owner == "*" || l.owner == "{}" && len(next) == 0 }) && len(after) != lines {
 		fail("%d lines left, want %d", len(after), lines)
 	}
-	if what == "toggle" {
+	if what == "toggle" || what == "rename" {
 		for _, line := range g.lines {
+			// Rust drops what aghub does not know from a renamed server.
+			if what == "rename" && line.owner != "" && regexp.MustCompile("cwd2|extra|sampling|x: 1").MatchString(line.text) {
+				continue
+			}
 			mark := strings.LastIndex(line.text, " c")
 			if mark >= 0 && strings.ContainsAny(line.text, "#/") && !strings.Contains(line.text, "abled") &&
 				!(id == "opencode" && strings.Contains(line.text, "\"env\"")) && // Rust spells it "environment"

@@ -63,16 +63,16 @@ func editTOML(old, servers []model.McpServer, original, rewritten string) (strin
 		if !container.isArray {
 			return "", false
 		}
-		editInlineArray(container, servers, was, now, renamed(old, servers))
+		editInlineArray(container, servers, was, now)
 		p.put(container.at.from, container.at.to, renderInline(container))
 	case *tomlTableList:
-		p.serverSections(container, nil, servers, was, now, renamed(old, servers))
+		p.serverSections(container, nil, servers, was, now)
 	case *TOMLTable:
 		if container.inline {
 			editInline(container, was, now)
 			p.put(container.at.from, container.at.to, renderInline(container))
 		} else {
-			p.serverSections(nil, container, servers, was, now, renamed(old, servers))
+			p.serverSections(nil, container, servers, was, now)
 		}
 	default:
 		_, list := after[tomlServers].([]any)
@@ -81,6 +81,41 @@ func editTOML(old, servers []model.McpServer, original, rewritten string) (strin
 		}
 	}
 	return p.apply()
+}
+
+// renameTOML gives a server another name in place, wherever it is written.
+func renameTOML(original, from, to string) (string, bool) {
+	doc, err := parseTOMLDocument(original, true)
+	if err != nil {
+		return "", false
+	}
+	var list []any
+	switch container := doc.Root.item(tomlServers).(type) {
+	case *tomlTableList:
+		for _, t := range container.tables {
+			list = append(list, t)
+		}
+	case *tomlEditValue:
+		list = container.elements
+	}
+	p := newPatch(original)
+	for _, e := range list {
+		t, ok := e.(*TOMLTable)
+		if !ok {
+			continue
+		}
+		if name, _ := t.String("name"); name == from {
+			at := t.item("name").(*tomlEditValue).at
+			p.put(at.from, at.to, tomlString(to))
+		}
+	}
+	for _, k := range doc.keys {
+		if list == nil && slices.Equal(k.path, []string{tomlServers, from}) {
+			p.put(k.from, k.to, tomlKey(to))
+		}
+	}
+	text, ok := p.apply()
+	return text, ok && len(p.edits) > 0
 }
 
 // serverBlock is a new server as [mcp_servers.name], or [[mcp_servers]] in a list.
@@ -109,7 +144,7 @@ func (p *patch) section(at int, block string) {
 
 // serverSections edits servers that are not all inside one value: those of list
 // or, if that is nil, of table.
-func (p *patch) serverSections(list *tomlTableList, table *TOMLTable, servers []model.McpServer, was, now map[string]any, renamed int) {
+func (p *patch) serverSections(list *tomlTableList, table *TOMLTable, servers []model.McpServer, was, now map[string]any) {
 	var entries []*tomlPair
 	if list != nil {
 		for _, t := range list.tables {
@@ -128,12 +163,7 @@ func (p *patch) serverSections(list *tomlTableList, table *TOMLTable, servers []
 			written = true
 		}
 		if _, stays := now[name]; !stays {
-			if x := p.pieces(e)[0]; renamed >= 0 && x.section {
-				block := p.serverBlock(servers[renamed].Name, now[servers[renamed].Name], list != nil)
-				p.drop(e, false, block)
-				continue
-			}
-			from := p.drop(e, renamed < 0, "")
+			from := p.drop(e, true)
 			if first < 0 || from < first {
 				first = from
 			}
@@ -155,7 +185,7 @@ func (p *patch) serverSections(list *tomlTableList, table *TOMLTable, servers []
 		p.failed = p.failed || !p.change(e, was[name], now[name], path)
 	}
 	for i, s := range servers {
-		if _, known := was[s.Name]; known || i == renamed && !written {
+		if _, known := was[s.Name]; known {
 			continue
 		}
 		if written {
@@ -278,10 +308,10 @@ func (p *patch) sectionEnd(e *tomlPair) int {
 	return last.to
 }
 
-// drop removes e and returns where that starts. A line inside a server keeps
-// the comment above it; a section and a whole server take theirs along. If
-// block is not empty, it takes the place of the first section.
-func (p *patch) drop(e *tomlPair, server bool, block string) int {
+// drop removes e and returns where that starts. Only a whole server takes the
+// comments above it along. Those below stay: they may well be another server,
+// commented out.
+func (p *patch) drop(e *tomlPair, server bool) int {
 	pieces := p.pieces(e)
 	first := -1
 	for i := 0; i < len(pieces); i++ {
@@ -291,16 +321,11 @@ func (p *patch) drop(e *tomlPair, server bool, block string) int {
 			x.to, x.section = pieces[i].to, x.section || pieces[i].section
 		}
 		from := p.lineStart(x.from)
-		if block != "" && x.section {
-			p.put(from, p.commentsBelow(x.to), block)
-			block = ""
-			continue
-		}
-		if server || x.section {
+		if server {
 			from = p.commentsAbove(x.lo, from, anyComment)
 		}
 		if x.section {
-			p.cut(x.lo, from, p.commentsBelow(x.to))
+			p.cut(x.lo, from, x.to)
 			from = p.edits[len(p.edits)-1].from
 		} else {
 			p.put(from, x.to, "")
@@ -350,7 +375,7 @@ func (p *patch) change(e *tomlPair, was, now any, path []string) bool {
 			return true
 		}
 	}
-	p.drop(e, false, "")
+	p.drop(e, false)
 	return false
 }
 
@@ -362,7 +387,7 @@ func (p *patch) editTable(t *TOMLTable, was, now map[string]any, path []string) 
 		v, stays := now[k]
 		switch {
 		case !stays:
-			p.drop(e, false, "")
+			p.drop(e, false)
 		case !sameTOML(was[k], v) && !p.change(e, was[k], v, path):
 			added = append(added, k)
 		}
@@ -425,24 +450,22 @@ func changeInline(item, was, now any) any {
 	return &tomlEditValue{repr: tomlValue(now), decor: *decorOf(item)}
 }
 
-func editInlineArray(list *tomlEditValue, servers []model.McpServer, was, now map[string]any, renamed int) {
+func editInlineArray(list *tomlEditValue, servers []model.McpServer, was, now map[string]any) {
 	for i := len(list.elements) - 1; i >= 0; i-- {
 		t, ok := list.elements[i].(*TOMLTable)
 		if !ok {
 			continue
 		}
 		name, _ := t.String("name")
-		if v, stays := now[name]; !stays && renamed >= 0 {
-			list.elements[i] = &tomlEditValue{repr: tomlValue(now[servers[renamed].Name]), decor: t.decor}
-		} else if !stays {
+		if v, stays := now[name]; !stays {
 			list.trailing = removeSlot(elementSlots(list), i, list.trailing, list.trailingComma)
 			list.elements = slices.Delete(list.elements, i, i+1)
 		} else if !sameTOML(was[name], v) {
 			list.elements[i] = changeInline(t, was[name], v)
 		}
 	}
-	for i, s := range servers {
-		if _, known := was[s.Name]; known || i == renamed {
+	for _, s := range servers {
+		if _, known := was[s.Name]; known {
 			continue
 		}
 		v := &tomlEditValue{repr: tomlValue(now[s.Name])}
