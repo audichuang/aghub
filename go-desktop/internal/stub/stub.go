@@ -160,6 +160,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// A project's sources are its own, whichever page asks.
+	if name == "sources" && r.URL.Query().Get("scope") == "project" {
+		name = "project/sources"
+	}
 	get := r.Method == http.MethodGet
 	if o.Delay > 0 && get && (own || name == "skills" || strings.HasPrefix(name, "lock-")) {
 		select {

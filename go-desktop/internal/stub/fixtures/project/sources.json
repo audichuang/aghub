@@ -1,0 +1,13 @@
+{
+	"sources": [
+		{
+			"source": "acme/project-skills",
+			"sourceUrl": "https://github.com/acme/project-skills.git",
+			"sourceType": "github",
+			"scope": "project",
+			"skillCount": 1,
+			"isPrivate": false,
+			"credentialStatus": "notRequired"
+		}
+	]
+}

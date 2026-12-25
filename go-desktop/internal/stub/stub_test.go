@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -83,5 +84,15 @@ func TestPagesShareARoute(t *testing.T) {
 	get(Options{Page: "usage", Delay: 50 * time.Millisecond}, "test/shared")
 	if time.Since(start) < 50*time.Millisecond {
 		t.Error("Delay did not hold a page's route back")
+	}
+}
+
+func TestProjectSources(t *testing.T) {
+	for scope, want := range map[string]string{"global": "anthropics/skills", "project": "acme/project-skills"} {
+		w := httptest.NewRecorder()
+		New(Options{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/skills/sources?scope="+scope, nil))
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("scope %s: %s", scope, w.Body.String())
+		}
 	}
 }
