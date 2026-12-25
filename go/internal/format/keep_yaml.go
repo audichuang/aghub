@@ -86,6 +86,37 @@ func editYAML(old, servers []model.McpServer, original, rewritten string) (strin
 	return p.apply()
 }
 
+// renameYAML gives a server another name in place.
+func renameYAML(original, from, to string) (string, bool) {
+	root, err := serdeyaml.Parse(original)
+	at := serdeyaml.Layout(original)
+	if err != nil || at == nil {
+		return "", false
+	}
+	child := func(n *serdeyaml.Node, at *serdeyaml.Place, name string) int {
+		if n.Kind != serdeyaml.Mapping || len(n.Content) != len(at.Content) {
+			return -1
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if sameYAML(n.Content[i], serdeyaml.String(name)) {
+				return i
+			}
+		}
+		return -1
+	}
+	i := child(root, at, "mcp_servers")
+	if i < 0 {
+		return "", false
+	}
+	servers := at.Content[i+1]
+	j := child(root.Content[i+1], servers, from)
+	if j < 0 {
+		return "", false
+	}
+	name := strings.TrimSuffix(yamlText(serdeyaml.String(to)), "\n")
+	return original[:servers.Content[j].Start] + name + original[servers.Content[j].End:], !strings.Contains(name, "\n")
+}
+
 // nextLine is the first line start from at on. A block scalar already ends on one.
 func (p *patch) nextLine(at int) int {
 	if at > p.start && p.src[at-1] == '\n' {
@@ -190,10 +221,6 @@ func (p *patch) yamlServers(keyAt *serdeyaml.Place, n *serdeyaml.Node, at *serde
 		}
 		j := slices.IndexFunc(servers, func(s model.McpServer) bool { return s.Name == name.Value })
 		switch entry := yamlFind(now, name); {
-		case j < 0 && renamed(old, servers) >= 0:
-			p.indent(nameAt.Start)
-			name := serdeyaml.String(servers[renamed(old, servers)].Name)
-			p.put(p.lineStart(nameAt.Start), end, p.yamlLines(indent, name, yamlFind(now, name)))
 		case j < 0:
 			p.indent(nameAt.Start)
 			from := p.commentsAbove(lo, p.lineStart(nameAt.Start), func(at int) bool { return !inside(at) })
@@ -213,9 +240,6 @@ func (p *patch) yamlServers(keyAt *serdeyaml.Place, n *serdeyaml.Node, at *serde
 			}
 		}
 		lo = end
-	}
-	if renamed(old, servers) >= 0 {
-		return
 	}
 	if last < 0 {
 		last = first

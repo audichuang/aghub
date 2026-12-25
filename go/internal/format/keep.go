@@ -26,20 +26,24 @@ func keepRest(d *agents.Dialect, servers []model.McpServer, original, rewritten 
 	if len(old) == len(servers) && !slices.ContainsFunc(servers, func(s model.McpServer) bool { return touched(old, s) }) {
 		return original
 	}
+	json := d.Format == agents.JSONMap || d.Format == agents.OpenCodeJSON || d.Format == agents.OpenClawJSON
+	if !json && Settled(d, original) {
+		return rewritten
+	}
+	if text := renameFirst(d, old, servers, original); text != original {
+		if Same(d, text, rewritten) {
+			return text // only the name changed
+		}
+		original = text
+	}
 	var edited string
 	var ok bool
-	switch d.Format {
-	case agents.JSONMap, agents.OpenCodeJSON, agents.OpenClawJSON:
+	switch {
+	case json:
 		edited, ok = editJSON(d, old, servers, original, rewritten)
-	case agents.HermesYAML:
-		if Settled(d, original) {
-			return rewritten
-		}
+	case d.Format == agents.HermesYAML:
 		edited, ok = editYAML(old, servers, original, rewritten)
 	default:
-		if Settled(d, original) {
-			return rewritten
-		}
 		edited, ok = editTOML(old, servers, original, rewritten)
 	}
 	if !ok || !Same(d, edited, rewritten) {
@@ -100,21 +104,54 @@ func touched(old []model.McpServer, s model.McpServer) bool {
 	return i < 0 || !Equal(old[i], s)
 }
 
-// renamed is the index of the one server that has another name than before, -1
-// if there is none. Its comments are not dropped with the old entry.
-func renamed(old, servers []model.McpServer) int {
-	if len(old) != len(servers) {
-		return -1
+// renameFirst is original with the new name already in place if servers renames
+// one, so that the rest is a change like any other. It is original as it was
+// where the name cannot be changed alone: then the server is removed and added.
+func renameFirst(d *agents.Dialect, old, servers []model.McpServer, original string) string {
+	missing := func(in, from []model.McpServer) int {
+		return slices.IndexFunc(from, func(s model.McpServer) bool {
+			return !slices.ContainsFunc(in, func(o model.McpServer) bool { return o.Name == s.Name })
+		})
 	}
-	return slices.IndexFunc(servers, func(s model.McpServer) bool {
-		return !slices.ContainsFunc(old, func(o model.McpServer) bool { return o.Name == s.Name })
-	})
+	gone, fresh := missing(servers, old), missing(old, servers)
+	if len(old) != len(servers) || gone < 0 {
+		return original
+	}
+	from, to := old[gone].Name, servers[fresh].Name
+	var text string
+	var ok bool
+	switch d.Format {
+	case agents.JSONMap, agents.OpenCodeJSON, agents.OpenClawJSON:
+		text, ok = jsonc.RenameCommented(original, jsonPath(d), from, to)
+	case agents.HermesYAML:
+		text, ok = renameYAML(original, from, to)
+	default:
+		text, ok = renameTOML(original, from, to)
+	}
+	if !ok {
+		return original
+	}
+	want := slices.Clone(old)
+	want[gone].Name = to
+	got, err := Parse(d, text)
+	if err != nil || len(got) != len(want) || slices.ContainsFunc(got, func(s model.McpServer) bool { return touched(want, s) }) {
+		return original
+	}
+	return text
+}
+
+func jsonPath(d *agents.Dialect) []string {
+	switch d.Format {
+	case agents.OpenCodeJSON:
+		return []string{"mcp"}
+	case agents.OpenClawJSON:
+		return []string{"mcp", "servers"}
+	}
+	return strings.Split(d.ServerKey, ".")
 }
 
 func editJSON(d *agents.Dialect, old, servers []model.McpServer, original, rewritten string) (string, bool) {
-	path := map[agents.Format][]string{
-		agents.JSONMap: strings.Split(d.ServerKey, "."), agents.OpenCodeJSON: {"mcp"}, agents.OpenClawJSON: {"mcp", "servers"},
-	}[d.Format]
+	path := jsonPath(d)
 	have, err := jsonc.Parse(original)
 	if err != nil {
 		return "", false
@@ -152,9 +189,6 @@ func editJSON(d *agents.Dialect, old, servers []model.McpServer, original, rewri
 		}
 	}
 	at.Set(path[len(path)-1], next)
-	if renamed(old, servers) >= 0 {
-		path = nil
-	}
 	out, err := jsonc.Edit(original, root, path...)
 	return out, err == nil
 }
