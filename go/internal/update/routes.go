@@ -5,7 +5,6 @@ package update
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,8 +51,7 @@ func (r *Repository) noteREST(source git.SourceRef, err error) {
 	}
 }
 
-// archiveCanHelp: git was stopped by something a plain download gets around. A
-// refused credential or a ref that does not exist are answers, not obstacles.
+// archiveCanHelp: git was stopped by something a plain download gets around.
 func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials, err error) bool {
 	if r.Archive == nil || !strings.HasPrefix(source.URL, "https://") {
 		return false
@@ -62,29 +60,14 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 	if errors.As(err, &local) && local.Kind == git.KindTempDirFailed {
 		return false
 	}
-	// Not with quoted parts cut out, as mapGitError does: git's "didn't" would
-	// open a quote and swallow the words looked for.
-	text := strings.ToLower(err.Error())
-	has := func(markers ...string) bool {
-		return slices.ContainsFunc(markers, func(m string) bool { return strings.Contains(text, m) })
+	var downloads func() bool
+	if auth != nil {
+		downloads = func() bool {
+			_, err := r.Archive.AdvertiseTip(source, auth)
+			return err == nil
+		}
 	}
-	switch {
-	case has("connect tunnel failed", "from proxy", "after connect"), git.AsksForProxyPassword(source.URL, err):
-		return true
-	case auth != nil && has("error: 403"):
-		// A proxy that refuses git says what a server that refuses the token does.
-		// Only the server refuses the download as well.
-		_, err := r.Archive.AdvertiseTip(source, auth)
-		return err == nil
-	case has("authentication failed", "could not obtain credentials", "could not read username",
-		"could not read password", "error: 401"):
-		return false
-	case has("any ref that matched", "couldn't find remote ref", "not found in upstream", "invalid ref name",
-		"repository not found", "not exported", "does not appear to be a git repository"),
-		has("fatal: repository") && has(" not found"):
-		return false
-	}
-	return true
+	return git.Obstructed(source.URL, err, downloads)
 }
 
 // everyRouteFailed says what was tried and how to get the skills anyway.
