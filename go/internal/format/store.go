@@ -26,7 +26,7 @@ func ReadFile(path string) (string, error) {
 		return "", fs.ErrNotExist
 	case heldByAnother(err):
 		// Rust names no file, but the user can only fix this one by knowing which.
-		return "", &model.Error{Code: model.CodeIO, Message: "IO error: " + path + ": " + model.IOMessage(err)}
+		return "", &model.Error{Code: model.CodeIO, Message: "IO error: " + paths.Native(path) + ": " + model.IOMessage(err)}
 	case err != nil:
 		return "", model.IOError(err)
 	}

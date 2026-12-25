@@ -6,6 +6,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/paths"
 )
 
 func TestReadFileHeldByAnotherProgramNamesIt(t *testing.T) {
@@ -25,7 +27,7 @@ func TestReadFileHeldByAnotherProgramNamesIt(t *testing.T) {
 	defer syscall.CloseHandle(handle)
 
 	_, err = ReadFile(path)
-	if err == nil || !strings.HasPrefix(err.Error(), "IO error: "+path+": ") || !strings.Contains(err.Error(), "(os error 32)") {
+	if err == nil || !strings.HasPrefix(err.Error(), "IO error: "+paths.Native(path)+": ") || !strings.Contains(err.Error(), "(os error 32)") {
 		t.Fatalf("got %v", err)
 	}
 }
