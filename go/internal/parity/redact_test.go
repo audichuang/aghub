@@ -8,11 +8,13 @@ import "regexp"
 // JSON strings.
 func redacted(s string) string {
 	s = tomlExcerpt.ReplaceAllString(s, "$1")
+	s = transportTag.ReplaceAllString(s, "$1")
 	return quotedValue.ReplaceAllString(s, "$1")
 }
 
 var (
-	tomlExcerpt = regexp.MustCompile(`(TOML parse error at line \d+, column \d+(?:\n|\\n)) *\|(?:\n|\\n) *\d+ \| (?:[^\n\\]|\\[^n])*(?:\n|\\n) *\|(?:[^\n\\]|\\[^n])*(?:\n|\\n)`)
-	quotedValue = regexp.MustCompile(`((?:invalid (?:type|value): (?:string|integer|boolean|floating point))|unknown variant)` +
+	transportTag = regexp.MustCompile(`(uses unknown transport) '[^']*'`)
+	tomlExcerpt  = regexp.MustCompile(`(TOML parse error at line \d+, column \d+(?:\n|\\n)) *\|(?:\n|\\n) *\d+ \| (?:[^\n\\]|\\[^n])*(?:\n|\\n) *\|(?:[^\n\\]|\\[^n])*(?:\n|\\n)`)
+	quotedValue  = regexp.MustCompile(`((?:invalid (?:type|value): (?:string|integer|boolean|floating point))|unknown variant)` +
 		`(?: \\"(?:\\\\\\"|[^\\]|\\[^"])*?\\"| "(?:[^"\\]|\\.)*"| ` + "`[^`]*`)")
 )

@@ -23,6 +23,8 @@ var secretCases = []secretCase{
 		"/agents/grok/mcps?scope=global", line("-g -a grok get mcps")},
 	{"opencode wrong type", ".config/opencode/opencode.json", `{"mcp": "` + fileSecret + `"}`,
 		"/agents/opencode/mcps?scope=global", line("-g -a opencode get mcps")},
+	{"claude unknown transport", ".claude.json", `{"mcpServers": {"a": {"type": "` + fileSecret + `", "url": "u"}}}`,
+		"/agents/claude/mcps?scope=global", line("-g -a claude get mcps")},
 	{"claude wrong type", ".claude.json", `{"mcpServers": "` + fileSecret + `"}`,
 		"/agents/claude/mcps?scope=global", line("-g -a claude get mcps")},
 	{"claude env wrong type", ".claude.json", `{"mcpServers": {"a": {"command": "x", "env": "` + fileSecret + `"}}}`,

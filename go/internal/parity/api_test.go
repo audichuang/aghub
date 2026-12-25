@@ -225,7 +225,8 @@ func ask(t *testing.T, s *sandbox, base string, c apiCall) apiAnswer {
 		// The length of a body with sandbox paths differs only by them.
 		// Nor one with a parse error, whose excerpt the Go build leaves out.
 		if name == "Content-Length" && (strings.Contains(s.normalize(string(text)), "<ROOT>") ||
-			strings.Contains(string(text), "parse error") || strings.Contains(string(text), "invalid ")) {
+			strings.Contains(string(text), "parse error") || strings.Contains(string(text), "invalid ") ||
+			strings.Contains(string(text), "unknown transport")) {
 			continue
 		}
 		headers = append(headers, name+": "+value)

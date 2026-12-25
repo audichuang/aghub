@@ -286,7 +286,8 @@ func mapEntry(d *agents.Dialect, name string, value any) (model.McpServer, error
 	case *tag == "ws" || *tag == "websocket":
 		err = invalid("MCP server '%s' uses unsupported WebSocket transport", name)
 	default:
-		err = invalid("MCP server '%s' uses unknown transport '%s'", name, *tag)
+		// Not the tag: a value read from the file may be a key.
+		err = invalid("MCP server '%s' uses unknown transport", name)
 	}
 	if err != nil {
 		return none, err
