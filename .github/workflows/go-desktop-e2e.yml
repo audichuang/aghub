@@ -6,7 +6,7 @@ name: go-desktop-e2e
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "go-win-ui"] # go-win-ui: only for this measurement
         paths: ["go-desktop/**", ".github/workflows/go-desktop-e2e.yml"]
     pull_request:
         branches: ["main"]

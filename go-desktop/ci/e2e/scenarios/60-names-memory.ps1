@@ -81,14 +81,15 @@ Scenario 'memory-page-switches' {
     New-McpFiles
     Boot
     function Get-Memory { $script:App.Refresh(); [int]($script:App.WorkingSet64 / 1MB) }
-    Step '50 page switches' {
+    # 150 switches, not 50: a heap still filling and a leak look alike until then.
+    Step '150 page switches' {
         $pages = 'Skills', 'Coverage', 'MCP Servers', 'Sub-agents', 'Settings'
         $at = @{}
-        foreach ($i in 1..50) {
+        foreach ($i in 1..150) {
             Press $pages[$i % $pages.Count] -Type Button
-            if ($i % 10 -eq 0) { $at[$i] = Get-Memory; Say "     after $i switches: $($at[$i]) MB" }
+            if ($i % 25 -eq 0) { $at[$i] = Get-Memory; Say "     after $i switches: $($at[$i]) MB" }
         }
-        if ($at[50] - $at[20] -gt 20) { throw "working set grows: $($at[20]) MB after 20 switches, $($at[50]) MB after 50" }
-        Assert-Budget $at[50]
+        if ($at[150] - $at[75] -gt 20) { throw "working set grows: $($at[75]) MB after 75 switches, $($at[150]) MB after 150" }
+        Assert-Budget $at[150]
     }
 }
