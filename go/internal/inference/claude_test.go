@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -214,4 +215,25 @@ func TestClaudeSyncThenOfficialLogin(t *testing.T) {
 		t.Fatalf("active = %q", got)
 	}
 	wantMember(t, a.ConfigPath, nil, "env")
+}
+
+// Active, with no key in the keyring and none in settings.json: Rust moves the
+// binding to the provider's new model and then answers that there is no key.
+func TestClaudeResyncWithoutAKeyChangesNothing(t *testing.T) {
+	a, s, dir := claudeAt(t)
+	p := anthropicProvider(t, s, "Acme", "https://a.example", "sk-test")
+	row := must[AgentBinding](t)(a.AddBinding(s, p, "sk-test", false))
+	old := "old-model"
+	must[Binding](t)(s.UpdateBinding(claudeID, row.ID, &old))
+	put(t, filepath.Join(dir, "settings.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://a.example","ANTHROPIC_MODEL":"old-model"}}`)
+	_, keys := storeAt(dir)
+	put(t, keys.Path, `{}`)
+	before := text(t, a.ConfigPath)
+	_, got, err := a.ResyncBinding(s, row.ID)
+	if !errors.Is(err, ErrNoStoredKey) || got.DisplayName != "Acme" {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if after := must[Binding](t)(s.Binding(claudeID, row.ID)); value(after.Model) != old || text(t, a.ConfigPath) != before {
+		t.Fatalf("a refused re-sync changed the binding: %+v", after)
+	}
 }

@@ -167,17 +167,22 @@ func (a Claude) ResyncBinding(store Store, bindingID string) (AgentBinding, Prov
 	if len(p.Models) > 0 {
 		model = &p.Models[0]
 	}
-	if row, err = store.UpdateBinding(claudeID, bindingID, model); err != nil {
-		return none, p, err
-	}
+	// The key first, where Rust writes the row first: a sync that answers
+	// "no stored API key" has changed nothing.
+	var key string
 	if active == bindingID {
-		key, found, err := store.APIKey(p.ID)
-		if err != nil {
+		var found bool
+		if key, found, err = store.APIKey(p.ID); err != nil {
 			return none, p, err
 		}
 		if !found {
 			return none, p, ErrNoStoredKey
 		}
+	}
+	if row, err = store.UpdateBinding(claudeID, bindingID, model); err != nil {
+		return none, p, err
+	}
+	if active == bindingID {
 		if err := a.SyncActiveBinding(p, key, model); err != nil {
 			return none, p, err
 		}
