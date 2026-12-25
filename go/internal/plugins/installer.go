@@ -31,8 +31,6 @@ type Installer struct {
 
 	// Token gives the credential of a source, for the ZIP download; nil is none.
 	Token func(source string) string
-	// KillTree is CLI.KillTree for the claude runs of Apply.
-	KillTree bool
 
 	mu   sync.Mutex
 	urls map[string]map[string]string // marketplace → plugin → repository
@@ -95,7 +93,6 @@ func (in *Installer) Uninstall(id ID, scope InstallScope, keepData, prune bool) 
 
 // UpdateMarketplaces refreshes all marketplaces and names them.
 func (in *Installer) UpdateMarketplaces() ([]string, error) {
-	in.KillTree = true // only the server refreshes through here
 	out, err := in.Apply(Request{Op: OpRefresh})
 	for _, note := range out.Notes {
 		in.log.Warnf("%s", note)
@@ -107,7 +104,6 @@ func (in *Installer) UpdateMarketplaces() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	cli.KillTree = true
 	entries, err := cli.MarketplaceList()
 	if err != nil {
 		return nil, err

@@ -119,7 +119,10 @@ later runs follow HEAD. A ref GitHub serves only because the branch was renamed 
 (for plugins over https and ssh, as claude tries both) and beside it asks the host's web server for
 its front page through aghub's own HTTP client. git gets 6 s or six times what the web answer took,
 whichever is longer, at most 30 s; while the web does not answer either, git gets the full 30 s. So a
-slow network is not taken for a blocked one: there both are slow. git commands of the skill routes
+slow network is not taken for a blocked one: there both are slow. A git that is slow by itself (a
+virus scanner, a busy machine) looks like one that hangs, and then a
+skill is fetched as a ZIP. A plugin marketplace would stay a copy, so for plugins the check is patient: a second
+`ls-remote` starts beside the first, and both get 14 s more (20 s on a normal network). git commands of the skill routes
 run as before; only one still running after 2 s is watched this way and ended when git does not get
 through, so a git that works costs no extra request. A hang is remembered for 10 minutes, per host,
 in the process and in `<app data>/cache/git-hangs.json` (ignored when unreadable), and forgotten
@@ -134,12 +137,13 @@ always fails): `marketplace add` and `update` of a GitHub source, and `install`/
 with its own repository, all need git; a plugin that is a folder of an already cloned marketplace
 installs without. With a git that hangs, claude was still waiting after 15 minutes, so aghub watches
 it as above and ends it. claude runs first: a marketplace becomes a copy, which claude cannot turn
-back, only when git is not installed, or failed for claude and again for `git.Reach`, or hung in two
-checks in a row. Only `install` of a plugin with its own repository asks git beforehand: a claude
+back, only when git is not installed, or failed for claude and again for `git.Reach`, or hung for a
+patient one. Only `install` of a plugin with its own repository asks git beforehand: a claude
 that is ended there leaves the plugin enabled, and every later claude command then tries to clone it.
 Where a ZIP cannot stand in, the user gets the reason after those checks, or after 20 s where claude
 may do without git. claude's git is given the system's proxy, as aghub's is. `git credential fill` (the token of a
-download) gets 10 s, then the helpers are left alone for a minute; Rust waits for them.
+download) gets 10 s; Rust waits for it. After a helper hung, the process leaves them alone for a minute,
+and later commands give them 2 s until one answers or the 10 minutes are over.
 
 - A copy stays a copy when git works again (claude refuses to switch a declared marketplace back):
   aghub keeps updating it over the ZIP, claude's own auto-update reads only the folder.

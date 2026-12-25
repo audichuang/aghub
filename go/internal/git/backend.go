@@ -190,7 +190,7 @@ func (g *GitShallow) bounded(url string) (context.Context, context.CancelFunc) {
 	if g.Deadline.IsZero() {
 		return watch(context.Background(), url)
 	}
-	ctx, cancel := context.WithDeadline(context.WithValue(context.Background(), ownGroup{}, true), g.Deadline)
+	ctx, cancel := context.WithDeadline(context.Background(), g.Deadline)
 	ctx, stop := watch(ctx, url)
 	return ctx, func() { stop(); cancel() }
 }

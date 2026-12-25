@@ -7,7 +7,8 @@ package plugins
 // same name changes source, and reads a directory marketplace without git.
 //
 // It never changes the source back, so a marketplace becomes a copy only when git
-// is missing, or failed for claude and once more for us, or hung twice.
+// is missing, or failed for claude and once more for us, or hung for a patient
+// git.Reach.
 
 import (
 	"cmp"
@@ -89,24 +90,21 @@ func githubRepo(reference string) (repo, bool) {
 	return repo{r.Source, ref}, true
 }
 
-// reach is nil when git answers for r over either transport claude uses.
+// reach is nil when git answers for r over either transport claude uses. It is
+// patient, unless that already ended with a hang some minutes ago.
 func reach(ctx context.Context, r repo) error {
-	return git.Reach(ctx, r.source().URL, "git@github.com:"+r.Slug+".git")
+	_, sure := git.Hangs(r.source().URL)
+	return git.Reach(ctx, !sure, r.source().URL, "git@github.com:"+r.Slug+".git")
 }
 
-// hangs is why git cannot reach r when it hangs, found by two checks in a row.
-// The last ones may be some minutes old unless ask is set.
+// hangs is why git cannot reach r when it hangs. What reach found some minutes
+// ago will do unless ask is set.
 func hangs(ctx context.Context, r repo, ask bool) error {
-	last, checks := git.Hangs(r.source().URL)
-	if ask {
-		checks = min(checks, 1)
+	last, sure := git.Hangs(r.source().URL)
+	if sure && !ask || errors.As(reach(ctx, r), &last) {
+		return last
 	}
-	for ; checks < 2; checks++ {
-		if !errors.As(reach(ctx, r), &last) {
-			return nil
-		}
-	}
-	return last
+	return nil
 }
 
 // throughGit has claude take a step for which it needs git to reach r. why is set
@@ -114,7 +112,7 @@ func hangs(ctx context.Context, r repo, ask bool) error {
 // is then ended.
 func throughGit(cli *CLI, r repo, step func(*CLI) error) (why, err error) {
 	wait := git.WatchAfter
-	if _, checks := git.Hangs(r.source().URL); checks > 0 {
+	if hang, _ := git.Hangs(r.source().URL); hang.After > 0 {
 		wait = knownHangTimeout
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
@@ -172,7 +170,6 @@ func (in *Installer) Apply(req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	cli.KillTree = in.KillTree
 	if req.Op == OpRefresh && req.Target == "" {
 		return in.refreshAll(cli, req)
 	}
@@ -206,10 +203,10 @@ func (in *Installer) Apply(req Request) (Result, error) {
 
 	var out Result
 	var why error
-	_, checks := git.Hangs(need.source().URL)
+	hang, _ := git.Hangs(need.source().URL)
 	// An install that is cut short leaves the plugin enabled, and every later
 	// claude command then tries to clone it: this one is not started.
-	if req.Op == OpInstall || zips && checks > 0 {
+	if req.Op == OpInstall || zips && hang.After > 0 {
 		why = hangs(context.Background(), need, !zips)
 	}
 	if why == nil {
@@ -295,7 +292,7 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 
 	var why, err error
 	if len(zips) > 0 {
-		if _, checks := git.Hangs(repoOf(zips[0]).source().URL); checks > 0 {
+		if hang, _ := git.Hangs(repoOf(zips[0]).source().URL); hang.After > 0 {
 			why = hangs(context.Background(), repoOf(zips[0]), false)
 		}
 		if why == nil {

@@ -286,9 +286,6 @@ const spawnTimeout = 300 * time.Second
 type CLI struct {
 	Binary string
 	Log    output.Log
-	// KillTree also ends what claude started, such as a hanging git, when it
-	// times out. For a server: a terminal's Ctrl-C then misses claude.
-	KillTree bool
 	// ctx, when set, ends the claude that runs.
 	ctx context.Context
 }
@@ -349,9 +346,7 @@ func (c *CLI) spawn(args ...string) ([]byte, error) {
 	cmd.Env = append(os.Environ(), git.GitProxyEnv()...)
 	// Do not wait forever on a grandchild that kept the pipes.
 	cmd.WaitDelay = time.Second
-	if c.KillTree || runtime.GOOS == "windows" { // where a launcher may be in front of claude
-		git.KillDescendants(cmd)
-	}
+	git.KillDescendants(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
