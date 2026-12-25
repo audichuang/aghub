@@ -74,6 +74,7 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 			return none, ioFailure(err)
 		}
 		if err := atomicfile.WriteFile(paths.Join(master, "SKILL.md"), []byte(formatSkill(wanted, nil, nil)), 0o666); err != nil {
+			os.Remove(master) // left empty, it would refuse every later add of the name
 			return none, ioFailure(err)
 		}
 	}
