@@ -1,0 +1,9 @@
+{
+	"success": true,
+	"dry_run": false,
+	"executed": true,
+	"needs_confirm": false,
+	"paths": ["/Users/demo/.claude/agents/test-writer.md"],
+	"skipped": [],
+	"deleted_path": "/Users/demo/.claude/agents/test-writer.md"
+}

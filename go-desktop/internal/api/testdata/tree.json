@@ -1,0 +1,86 @@
+{
+	"name": "pdf",
+	"path": "/home/demo/.aghub/pdf",
+	"kind": "directory",
+	"children": [
+		{
+			"name": "scripts",
+			"path": "/home/demo/.aghub/pdf/scripts",
+			"kind": "directory",
+			"children": [
+				{
+					"name": "check_bounding_boxes.py",
+					"path": "/home/demo/.aghub/pdf/scripts/check_bounding_boxes.py",
+					"kind": "file",
+					"children": []
+				},
+				{
+					"name": "check_fillable_fields.py",
+					"path": "/home/demo/.aghub/pdf/scripts/check_fillable_fields.py",
+					"kind": "file",
+					"children": []
+				},
+				{
+					"name": "convert_pdf_to_images.py",
+					"path": "/home/demo/.aghub/pdf/scripts/convert_pdf_to_images.py",
+					"kind": "file",
+					"children": []
+				},
+				{
+					"name": "create_validation_image.py",
+					"path": "/home/demo/.aghub/pdf/scripts/create_validation_image.py",
+					"kind": "file",
+					"children": []
+				},
+				{
+					"name": "extract_form_field_info.py",
+					"path": "/home/demo/.aghub/pdf/scripts/extract_form_field_info.py",
+					"kind": "file",
+					"children": []
+				},
+				{
+					"name": "extract_form_structure.py",
+					"path": "/home/demo/.aghub/pdf/scripts/extract_form_structure.py",
+					"kind": "file",
+					"children": []
+				},
+				{
+					"name": "fill_fillable_fields.py",
+					"path": "/home/demo/.aghub/pdf/scripts/fill_fillable_fields.py",
+					"kind": "file",
+					"children": []
+				},
+				{
+					"name": "fill_pdf_form_with_annotations.py",
+					"path": "/home/demo/.aghub/pdf/scripts/fill_pdf_form_with_annotations.py",
+					"kind": "file",
+					"children": []
+				}
+			]
+		},
+		{
+			"name": "FORMS.md",
+			"path": "/home/demo/.aghub/pdf/FORMS.md",
+			"kind": "file",
+			"children": []
+		},
+		{
+			"name": "LICENSE.txt",
+			"path": "/home/demo/.aghub/pdf/LICENSE.txt",
+			"kind": "file",
+			"children": []
+		},
+		{
+			"name": "REFERENCE.md",
+			"path": "/home/demo/.aghub/pdf/REFERENCE.md",
+			"kind": "file",
+			"children": []
+		},
+		{
+			"name": "SKILL.md",
+			"path": "/home/demo/.aghub/pdf/SKILL.md",
+			"kind": "file",
+			"children": []
+		}
+	]
+}

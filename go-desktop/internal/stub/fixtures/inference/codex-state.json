@@ -1,0 +1,72 @@
+{
+	"active_profile_id": "default",
+	"profiles": [
+		{
+			"id": "default",
+			"name": "default",
+			"is_default": true,
+			"is_active": true,
+			"selected_provider_id": "openai-gateway",
+			"model": "gpt-5.2-codex"
+		}
+	],
+	"providers": [
+		{
+			"id": "openai",
+			"source_provider_id": null,
+			"name": "OpenAI",
+			"format": null,
+			"api_base_url": null,
+			"credential": {
+				"type": "none"
+			},
+			"models": [],
+			"source": "built_in",
+			"matched_inference_provider": null
+		},
+		{
+			"id": "openai-gateway",
+			"source_provider_id": "p-openai",
+			"name": "openai-gateway",
+			"format": "openai_responses",
+			"api_base_url": "https://api.openai.com/v1",
+			"credential": {
+				"type": "none"
+			},
+			"models": [
+				{
+					"id": "gpt-5.2",
+					"name": null
+				},
+				{
+					"id": "gpt-5.2-codex",
+					"name": null
+				},
+				{
+					"id": "gpt-5-mini",
+					"name": null
+				}
+			],
+			"source": "custom",
+			"matched_inference_provider": {
+				"id": "p-openai",
+				"latin_name": "openai",
+				"display_name": "OpenAI",
+				"model_count": 3
+			}
+		},
+		{
+			"id": "azure-manual",
+			"source_provider_id": null,
+			"name": "azure-manual",
+			"format": null,
+			"api_base_url": null,
+			"credential": {
+				"type": "none"
+			},
+			"models": [],
+			"source": "external",
+			"matched_inference_provider": null
+		}
+	]
+}

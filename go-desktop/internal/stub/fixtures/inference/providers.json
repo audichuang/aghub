@@ -1,0 +1,48 @@
+[
+	{
+		"id": "p-openai",
+		"latin_name": "openai",
+		"display_name": "OpenAI",
+		"format": "openai_responses",
+		"api_base_url": "https://api.openai.com/v1",
+		"preset": "openai",
+		"masked_api_key": "sk-pro**************************Qx9f",
+		"models": ["gpt-5.2", "gpt-5.2-codex", "gpt-5-mini"]
+	},
+	{
+		"id": "p-openrouter",
+		"latin_name": "openrouter",
+		"display_name": "OpenRouter",
+		"format": "openai_completions",
+		"api_base_url": "https://openrouter.ai/api/v1",
+		"preset": "openrouter",
+		"masked_api_key": "sk-or-**************************77aa",
+		"models": [
+			"anthropic/claude-sonnet-4.5",
+			"anthropic/claude-haiku-4.5",
+			"deepseek/deepseek-chat",
+			"openai/gpt-5.2",
+			"local-model"
+		]
+	},
+	{
+		"id": "p-deepseek",
+		"latin_name": "deepseek",
+		"display_name": "DeepSeek",
+		"format": "anthropic",
+		"api_base_url": "https://api.deepseek.com/anthropic",
+		"preset": "deepseek",
+		"masked_api_key": "sk-9f2***********************c41",
+		"models": ["deepseek-chat", "deepseek-reasoner"]
+	},
+	{
+		"id": "p-long",
+		"latin_name": "gongsineibuceshizhadao",
+		"display_name": "公司內部測試閘道（深圳研發中心）— Ünïcode Gateway shared by the whole platform team",
+		"format": "anthropic",
+		"api_base_url": "https://inference-gateway.shenzhen-rnd.internal.example.com/platform/anthropic/compatible/v1",
+		"preset": null,
+		"masked_api_key": "",
+		"models": []
+	}
+]

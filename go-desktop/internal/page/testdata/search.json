@@ -1,0 +1,300 @@
+{
+	"groups": [
+		{
+			"mergeKey": "0",
+			"items": [
+				{
+					"name": "github",
+					"source": "global",
+					"agent": "claude"
+				},
+				{
+					"name": "github copy",
+					"source": "global",
+					"agent": "codex"
+				}
+			]
+		},
+		{
+			"mergeKey": "1",
+			"items": [
+				{
+					"name": "git",
+					"source": "project",
+					"agent": "codex"
+				}
+			]
+		},
+		{
+			"mergeKey": "2",
+			"items": [
+				{
+					"name": "gitlab-enterprise",
+					"source": "global",
+					"agent": "cursor"
+				}
+			]
+		},
+		{
+			"mergeKey": "3",
+			"items": [
+				{
+					"name": "filesystem",
+					"agent": "claude"
+				}
+			]
+		},
+		{
+			"mergeKey": "4",
+			"items": [
+				{
+					"name": "file system server",
+					"source": "global",
+					"agent": "codex"
+				}
+			]
+		},
+		{
+			"mergeKey": "5",
+			"items": [
+				{
+					"name": "memory",
+					"source": "project",
+					"agent": "cursor"
+				},
+				{
+					"name": "memory copy",
+					"source": "global",
+					"agent": "claude"
+				}
+			]
+		},
+		{
+			"mergeKey": "6",
+			"items": [
+				{
+					"name": "sequential-thinking",
+					"source": "global",
+					"agent": "claude"
+				}
+			]
+		},
+		{
+			"mergeKey": "7",
+			"items": [
+				{
+					"name": "postgres",
+					"agent": "codex"
+				}
+			]
+		},
+		{
+			"mergeKey": "8",
+			"items": [
+				{
+					"name": "sqlite",
+					"source": "global",
+					"agent": "cursor"
+				}
+			]
+		},
+		{
+			"mergeKey": "9",
+			"items": [
+				{
+					"name": "Figma Dev Mode MCP",
+					"source": "project",
+					"agent": "claude"
+				}
+			]
+		},
+		{
+			"mergeKey": "10",
+			"items": [
+				{
+					"name": "context7",
+					"source": "global",
+					"agent": "codex"
+				},
+				{
+					"name": "context7 copy",
+					"source": "global",
+					"agent": "cursor"
+				}
+			]
+		},
+		{
+			"mergeKey": "11",
+			"items": [
+				{
+					"name": "playwright",
+					"agent": "cursor"
+				}
+			]
+		},
+		{
+			"mergeKey": "12",
+			"items": [
+				{
+					"name": "browser-tools",
+					"source": "global",
+					"agent": "claude"
+				}
+			]
+		},
+		{
+			"mergeKey": "13",
+			"items": [
+				{
+					"name": "搜尋伺服器",
+					"source": "project",
+					"agent": "codex"
+				}
+			]
+		},
+		{
+			"mergeKey": "14",
+			"items": [
+				{
+					"name": "公司內部知識庫 搜尋",
+					"source": "global",
+					"agent": "cursor"
+				}
+			]
+		},
+		{
+			"mergeKey": "15",
+			"items": [
+				{
+					"name": "🚀 rocket",
+					"agent": "claude"
+				},
+				{
+					"name": "🚀 rocket copy",
+					"source": "global",
+					"agent": "codex"
+				}
+			]
+		},
+		{
+			"mergeKey": "16",
+			"items": [
+				{
+					"name": "a-very-long-server-name-that-goes-past-thirty-two-characters-and-more",
+					"source": "global",
+					"agent": "codex"
+				}
+			]
+		}
+	],
+	"want": [
+		{
+			"query": "g",
+			"keys": [
+				"0",
+				"2",
+				"1",
+				"10",
+				"16",
+				"6",
+				"4",
+				"5",
+				"8",
+				"12",
+				"14",
+				"15",
+				"7",
+				"11",
+				"9"
+			]
+		},
+		{
+			"query": "git",
+			"keys": ["1", "0", "2", "8"]
+		},
+		{
+			"query": "gthub",
+			"keys": ["0"]
+		},
+		{
+			"query": "github",
+			"keys": ["0", "2"]
+		},
+		{
+			"query": "GITHUB",
+			"keys": ["0", "2"]
+		},
+		{
+			"query": "file",
+			"keys": ["3", "4"]
+		},
+		{
+			"query": "filesystm",
+			"keys": ["3", "4"]
+		},
+		{
+			"query": "system file",
+			"keys": ["4"]
+		},
+		{
+			"query": "mem",
+			"keys": ["5"]
+		},
+		{
+			"query": "sql",
+			"keys": ["8"]
+		},
+		{
+			"query": "claude",
+			"keys": ["0", "3", "5", "6", "9", "12", "15"]
+		},
+		{
+			"query": "codx",
+			"keys": ["0", "1", "4", "7", "10", "13", "15", "16"]
+		},
+		{
+			"query": "global",
+			"keys": ["0", "10", "2", "4", "5", "6", "8", "12", "14", "15", "16"]
+		},
+		{
+			"query": "project",
+			"keys": ["1", "5", "9", "13"]
+		},
+		{
+			"query": "copy",
+			"keys": ["0", "5", "10", "15"]
+		},
+		{
+			"query": "mcp",
+			"keys": ["9"]
+		},
+		{
+			"query": "搜尋",
+			"keys": ["13", "14"]
+		},
+		{
+			"query": "知識",
+			"keys": ["14"]
+		},
+		{
+			"query": "🚀",
+			"keys": ["15"]
+		},
+		{
+			"query": "zzzz",
+			"keys": []
+		},
+		{
+			"query": "  git ",
+			"keys": []
+		},
+		{
+			"query": "a-very-long-server-name-that-goes-past-thirty-two",
+			"keys": ["16"]
+		},
+		{
+			"query": "sequential-thinking-server-with-a-long-query-string-here",
+			"keys": []
+		}
+	]
+}

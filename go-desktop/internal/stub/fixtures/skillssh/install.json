@@ -1,0 +1,17 @@
+{
+	"success": false,
+	"agents": [
+		{
+			"name": "pdf",
+			"agent": "claude",
+			"success": true,
+			"error": null
+		},
+		{
+			"name": "pdf",
+			"agent": "codex",
+			"success": false,
+			"error": "failed to clone https://github.com/anthropics/skills.git: could not resolve host"
+		}
+	]
+}

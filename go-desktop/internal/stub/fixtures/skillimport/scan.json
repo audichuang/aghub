@@ -1,0 +1,42 @@
+{
+	"session_id": "session-1",
+	"skills": [
+		{
+			"name": "pdf-tools",
+			"description": "Read, split and merge PDF files.",
+			"author": "anthropic",
+			"version": "2.1.0",
+			"path": "skills/pdf-tools"
+		},
+		{
+			"name": "release-checklist",
+			"description": "Walk through the release steps before tagging.",
+			"author": null,
+			"version": null,
+			"path": "skills/release-checklist"
+		},
+		{
+			"name": "繁體中文技術寫作指引",
+			"description": "撰寫技術文件時的用詞與標點規則，含中英混排、全形標點與專有名詞對照表。",
+			"author": "奧迪",
+			"version": "0.3.0",
+			"path": "skills/繁體中文技術寫作指引"
+		},
+		{
+			"name": "a-very-long-skill-name-that-keeps-going-for-the-sake-of-testing-how-the-row-wraps",
+			"description": "A description long enough to wrap onto a second line in the card, so that the checkbox, the icon and the preview button can be seen holding their places.",
+			"author": "a-rather-long-organisation-name",
+			"version": "10.20.30-rc.1+build.5",
+			"path": "skills/long"
+		},
+		{
+			"name": "pdf-tools-extra",
+			"description": "Fill PDF forms from a JSON file.",
+			"author": null,
+			"version": null,
+			"path": "skills/pdf-tools-extra"
+		}
+	],
+	"branches": ["main", "next", "release/2026-12"],
+	"current_branch": "main"
+}

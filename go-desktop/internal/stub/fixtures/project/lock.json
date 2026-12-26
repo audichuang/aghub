@@ -1,0 +1,11 @@
+{
+	"version": 1,
+	"skills": [
+		{
+			"name": "deploy",
+			"source": "acme/project-skills",
+			"sourceType": "github",
+			"computedHash": "0000"
+		}
+	]
+}

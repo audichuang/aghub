@@ -1,0 +1,20 @@
+{
+	"results": [
+		{
+			"success": true,
+			"name": "pdf",
+			"scope": "global",
+			"updatedHash": "288800e4b040c86e",
+			"paths": ["/Users/demo/.aghub/pdf"],
+			"error": null
+		},
+		{
+			"success": false,
+			"name": "docx",
+			"scope": "global",
+			"updatedHash": null,
+			"paths": [],
+			"error": "本機有未儲存的修改，未覆蓋"
+		}
+	]
+}

@@ -1,0 +1,14 @@
+{
+	"success_count": 1,
+	"failed_count": 0,
+	"results": [
+		{
+			"agent": "codex",
+			"scope": "global",
+			"action": "copy",
+			"success": true,
+			"ok": true,
+			"already_present": false
+		}
+	]
+}

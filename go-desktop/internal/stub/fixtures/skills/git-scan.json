@@ -1,0 +1,21 @@
+{
+	"session_id": "scan-1",
+	"skills": [
+		{
+			"name": "pdf",
+			"description": "Read, merge, split and fill PDF files.",
+			"author": "Anthropic",
+			"version": "2.1.0",
+			"path": "skills/pdf"
+		},
+		{
+			"name": "docx",
+			"description": "Word documents.",
+			"author": null,
+			"version": null,
+			"path": "skills/docx"
+		}
+	],
+	"branches": ["main", "next"],
+	"current_branch": "main"
+}

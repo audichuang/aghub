@@ -1,0 +1,28 @@
+[
+	{
+		"name": "old-report",
+		"enabled": true,
+		"source_path": "/Users/demo/.aghub/old-report/SKILL.md",
+		"description": "把舊的週報整理成固定格式；目前沒有任何 agent 讀取它。",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "global",
+		"agent": null,
+		"shared_with": [],
+		"already_installed": false
+	},
+	{
+		"name": "internal-release-checklist-for-the-desktop-application-and-its-bundled-server",
+		"enabled": true,
+		"source_path": "/Users/demo/.aghub/internal-release-checklist-for-the-desktop-application-and-its-bundled-server/SKILL.md",
+		"description": "Release checklist kept in the store after every agent was unticked. It walks through the version bump, the changelog, the signed build, the notarization and the Homebrew tap.",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "global",
+		"agent": null,
+		"shared_with": [],
+		"already_installed": false
+	}
+]

@@ -1,0 +1,14 @@
+{
+	"success": true,
+	"outcome": "removed",
+	"scopes": [
+		{
+			"scope": "project",
+			"project_root": "/Users/demo/demo-app",
+			"outcome": "removed",
+			"error": null
+		}
+	],
+	"still_read_by_managed": [],
+	"still_read_by_unmanaged": []
+}

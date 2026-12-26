@@ -1,0 +1,41 @@
+[
+	{
+		"name": "quarterly-business-review-presentation-builder-with-charts-and-speaker-notes",
+		"enabled": true,
+		"source_path": "/Users/demo/.claude/skills/quarterly-business-review-presentation-builder-with-charts-and-speaker-notes/SKILL.md",
+		"description": "Builds the quarterly review deck: pulls the numbers, draws the charts, writes the speaker notes and the appendix, and checks that every figure has a source. Builds the quarterly review deck: pulls the numbers, draws the charts, writes the speaker notes and the appendix, and checks that every figure has a source. Builds the quarterly review deck: pulls the numbers, draws the charts, writes the speaker notes and the appendix, and checks that every figure has a source. ",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "global",
+		"agent": "claude",
+		"shared_with": [],
+		"already_installed": false
+	},
+	{
+		"name": "每季營運檢討簡報產生器（含圖表、講稿與附錄，支援繁體中文與日本語）",
+		"enabled": true,
+		"source_path": "/Users/demo/.claude/skills/每季營運檢討簡報產生器（含圖表、講稿與附錄，支援繁體中文與日本語）/SKILL.md",
+		"description": "整理營收、成本與人力數字，畫出趨勢圖，並為每一張投影片寫好講稿。支援繁體中文與日本語のレイアウト。整理營收、成本與人力數字，畫出趨勢圖，並為每一張投影片寫好講稿。支援繁體中文與日本語のレイアウト。整理營收、成本與人力數字，畫出趨勢圖，並為每一張投影片寫好講稿。支援繁體中文與日本語のレイアウト。",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "global",
+		"agent": "claude",
+		"shared_with": [],
+		"already_installed": false
+	},
+	{
+		"name": "每季營運檢討簡報產生器（含圖表、講稿與附錄，支援繁體中文與日本語）",
+		"enabled": true,
+		"source_path": "/Users/demo/.codex/skills/每季營運檢討簡報產生器（含圖表、講稿與附錄，支援繁體中文與日本語）/SKILL.md",
+		"description": "整理營收、成本與人力數字。",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "global",
+		"agent": "codex",
+		"shared_with": [],
+		"already_installed": false
+	}
+]

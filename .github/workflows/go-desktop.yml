@@ -1,0 +1,126 @@
+name: Go desktop
+
+# The native (MyGo) window in go-desktop/, with the Go server of go/ inside. No
+# Rust build depends on either, so it has its own path filter instead of a job in
+# ci.yml.
+
+on:
+    push:
+        branches: ["main"]
+        paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop.yml"]
+    pull_request:
+        branches: ["main", "go-cli"]
+        paths: ["go-desktop/**", "go/**", ".github/workflows/go-desktop.yml"]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+    contents: read
+
+defaults:
+    run:
+        working-directory: go-desktop
+        shell: bash
+
+jobs:
+    test:
+        name: Go (${{ matrix.os }})
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-latest, macos-latest]
+        steps:
+            # CRLF would fail gofmt on every file.
+            - name: Keep LF line endings
+              working-directory: .
+              run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version-file: go-desktop/go.mod
+                  cache-dependency-path: |
+                      go-desktop/go.sum
+                      go/go.sum
+            - name: Format
+              run: test -z "$(gofmt -l .)"
+            - name: Vet
+              run: go vet ./...
+            # internal/e2e runs the whole app headless on the server inside it,
+            # over a temporary home, and compares with the Go CLI and the disk.
+            - name: Test
+              run: go test ./...
+            - name: Build
+              run: go build ./...
+
+            # Only built and read: opening it would register the scheme.
+            - name: macOS bundle declares aghub://
+              if: runner.os == 'macOS' && !cancelled()
+              run: |
+                  go run "github.com/egoist/mygo/cmd/mygo@$(go list -m -f '{{.Version}}' github.com/egoist/mygo)" \
+                      build -skip-dmg -o "$RUNNER_TEMP/bundle" ci/macos
+                  plist="$(find "$RUNNER_TEMP/bundle" -path '*.app/Contents/Info.plist')"
+                  test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$plist")" = aghub
+
+            # The rest runs the built exe on the runner's desktop. It still runs
+            # after a failed test, which says nothing about whether it starts.
+            - name: Build the exe and the stub API
+              if: runner.os == 'Windows' && !cancelled()
+              run: |
+                  go build -ldflags "-H=windowsgui" -o bin/aghub.exe .
+                  go build -o bin/stubapi.exe ./cmd/stubapi
+                  # For the smoke test's font check to prove it can fail.
+                  sed '/platform\.TagChinese/d' main.go > "$RUNNER_TEMP/main.go"
+                  test "$(grep -c TagChinese "$RUNNER_TEMP/main.go")" = 0
+                  printf '{"Replace":{"%s":"%s"}}' "$(pwd -W)/main.go" "$(cygpath -m "$RUNNER_TEMP/main.go")" > "$RUNNER_TEMP/overlay.json"
+                  go build -overlay "$RUNNER_TEMP/overlay.json" -ldflags "-H=windowsgui" -o bin/aghub-untagged.exe .
+            - name: Fonts and language
+              if: runner.os == 'Windows' && !cancelled()
+              run: mkdir -p out && go run ./ci/probe 2>&1 | tee out/probe.txt
+            - name: Run the window
+              if: runner.os == 'Windows' && !cancelled()
+              shell: pwsh
+              timeout-minutes: 15
+              run: ./ci/windows-smoke.ps1 -Bin bin -Out out
+            - name: Upload images and logs
+              if: runner.os == 'Windows' && !cancelled()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: go-desktop-windows
+                  path: go-desktop/out
+                  if-no-files-found: error
+                  retention-days: 14
+
+    # A quarter of an hour in one job, so each scale has its own.
+    renders:
+        name: Headless renders (${{ matrix.scale }})
+        runs-on: windows-latest
+        timeout-minutes: 30
+        strategy:
+            fail-fast: false
+            matrix:
+                scale: ["1", "1.5"]
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-go@v7
+              with:
+                  go-version-file: go-desktop/go.mod
+                  cache-dependency-path: |
+                      go-desktop/go.sum
+                      go/go.sum
+            - name: Every scene
+              run: go run ./cmd/uishots -out out/headless-${{ matrix.scale }} -locale zh-Hant -scale ${{ matrix.scale }}
+            - name: Every control
+              if: matrix.scale == '1'
+              run: go run ./cmd/kitgallery -out out/kit
+            - uses: actions/upload-artifact@v7
+              if: "!cancelled()"
+              with:
+                  name: go-desktop-renders-${{ matrix.scale }}
+                  path: go-desktop/out
+                  if-no-files-found: error
+                  retention-days: 14

@@ -1,0 +1,63 @@
+{
+	"active_provider_id": "deepseek",
+	"providers": [
+		{
+			"id": "official_login",
+			"source_provider_id": null,
+			"name": "Claude Official",
+			"format": null,
+			"api_base_url": null,
+			"credential": {
+				"type": "none"
+			},
+			"models": [],
+			"source": "built_in",
+			"matched_inference_provider": null
+		},
+		{
+			"id": "deepseek",
+			"source_provider_id": "p-deepseek",
+			"name": "deepseek",
+			"format": "anthropic",
+			"api_base_url": "https://api.deepseek.com/anthropic",
+			"credential": {
+				"type": "none"
+			},
+			"models": [
+				{
+					"id": "deepseek-chat",
+					"name": null
+				},
+				{
+					"id": "deepseek-reasoner",
+					"name": null
+				}
+			],
+			"source": "custom",
+			"matched_inference_provider": {
+				"id": "p-deepseek",
+				"latin_name": "deepseek",
+				"display_name": "DeepSeek",
+				"model_count": 2
+			}
+		},
+		{
+			"id": "long-gateway",
+			"source_provider_id": "p-long",
+			"name": "long-gateway",
+			"format": "anthropic",
+			"api_base_url": "https://inference-gateway.shenzhen-rnd.internal.example.com/platform/anthropic/compatible/v1",
+			"credential": {
+				"type": "none"
+			},
+			"models": [],
+			"source": "custom",
+			"matched_inference_provider": {
+				"id": "p-long",
+				"latin_name": "gongsineibuceshizhadao",
+				"display_name": "公司內部測試閘道（深圳研發中心）— Ünïcode Gateway shared by the whole platform team",
+				"model_count": 0
+			}
+		}
+	]
+}

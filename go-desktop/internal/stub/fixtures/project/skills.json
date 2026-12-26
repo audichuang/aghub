@@ -1,0 +1,54 @@
+[
+	{
+		"name": "pdf",
+		"enabled": true,
+		"source_path": "/Users/demo/.claude/skills/pdf/SKILL.md",
+		"description": "Read and write PDF files.",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "global",
+		"agent": "claude",
+		"shared_with": [],
+		"already_installed": false
+	},
+	{
+		"name": "deploy",
+		"enabled": true,
+		"source_path": "/Users/demo/demo-app/.claude/skills/deploy/SKILL.md",
+		"description": "Deploy the demo app to staging.",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "project",
+		"agent": "claude",
+		"shared_with": [],
+		"already_installed": false
+	},
+	{
+		"name": "deploy",
+		"enabled": true,
+		"source_path": "/Users/demo/demo-app/.codex/skills/deploy/SKILL.md",
+		"description": "Deploy the demo app to staging.",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "project",
+		"agent": "codex",
+		"shared_with": [],
+		"already_installed": false
+	},
+	{
+		"name": "資料庫遷移檢查清單-for-the-very-long-quarterly-release-process-and-rollback",
+		"enabled": true,
+		"source_path": "/Users/demo/demo-app/.claude/skills/資料庫遷移檢查清單-for-the-very-long-quarterly-release-process-and-rollback/SKILL.md",
+		"description": "上線前逐項確認資料庫遷移。",
+		"author": null,
+		"version": null,
+		"tools": [],
+		"source": "project",
+		"agent": "claude",
+		"shared_with": [],
+		"already_installed": false
+	}
+]

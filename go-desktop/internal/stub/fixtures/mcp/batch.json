@@ -1,0 +1,5 @@
+{
+	"success_count": 1,
+	"failed_count": 0,
+	"results": [{ "agent": "claude", "ok": true }]
+}

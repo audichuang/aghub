@@ -1,0 +1,16 @@
+{
+	"success_count": 1,
+	"failed_count": 0,
+	"results": [
+		{
+			"agent": "codex",
+			"scope": "global",
+			"project_root": null,
+			"action": "add",
+			"success": true,
+			"ok": true,
+			"already_present": false,
+			"error": null
+		}
+	]
+}

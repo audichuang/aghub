@@ -1,0 +1,39 @@
+{
+	"id": "openrouter",
+	"source_provider_id": "p-openrouter",
+	"name": "OpenRouter",
+	"format": "openai_completions",
+	"api_base_url": "https://openrouter.ai/api/v1",
+	"credential": {
+		"type": "none"
+	},
+	"models": [
+		{
+			"id": "anthropic/claude-sonnet-4.5",
+			"name": null
+		},
+		{
+			"id": "anthropic/claude-haiku-4.5",
+			"name": null
+		},
+		{
+			"id": "deepseek/deepseek-chat",
+			"name": null
+		},
+		{
+			"id": "openai/gpt-5.2",
+			"name": null
+		},
+		{
+			"id": "local-model",
+			"name": null
+		}
+	],
+	"source": "custom",
+	"matched_inference_provider": {
+		"id": "p-openrouter",
+		"latin_name": "openrouter",
+		"display_name": "OpenRouter",
+		"model_count": 5
+	}
+}

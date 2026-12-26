@@ -1,0 +1,36 @@
+{
+	"dry_run": false,
+	"scope": "project",
+	"refused": false,
+	"skills": [
+		{
+			"name": "deploy",
+			"shape": null,
+			"outcome": "migrated",
+			"reason": null,
+			"fix": null,
+			"master": "/Users/demo/demo-app/.aghub/deploy",
+			"referrers": [
+				"/Users/demo/demo-app/.claude/skills/deploy",
+				"/Users/demo/demo-app/.codex/skills/deploy"
+			],
+			"unlinked": [],
+			"quarantined": null,
+			"fused": ["cursor"]
+		},
+		{
+			"name": "資料庫遷移檢查清單-for-the-very-long-quarterly-release-process-and-rollback",
+			"shape": null,
+			"outcome": "relinked",
+			"reason": null,
+			"fix": null,
+			"master": "/Users/demo/demo-app/.aghub/資料庫遷移檢查清單-for-the-very-long-quarterly-release-process-and-rollback",
+			"referrers": [
+				"/Users/demo/demo-app/.claude/skills/資料庫遷移檢查清單-for-the-very-long-quarterly-release-process-and-rollback"
+			],
+			"unlinked": [],
+			"quarantined": null,
+			"fused": []
+		}
+	]
+}

@@ -1,0 +1,67 @@
+[
+	{
+		"id": "openrouter",
+		"source_provider_id": "p-openrouter",
+		"name": "OpenRouter",
+		"format": "openai_completions",
+		"api_base_url": "https://openrouter.ai/api/v1",
+		"credential": {
+			"type": "none"
+		},
+		"models": [
+			{
+				"id": "anthropic/claude-sonnet-4.5",
+				"name": null
+			},
+			{
+				"id": "anthropic/claude-haiku-4.5",
+				"name": null
+			},
+			{
+				"id": "deepseek/deepseek-chat",
+				"name": null
+			},
+			{
+				"id": "openai/gpt-5.2",
+				"name": null
+			},
+			{
+				"id": "local-model",
+				"name": null
+			}
+		],
+		"source": "custom",
+		"matched_inference_provider": {
+			"id": "p-openrouter",
+			"latin_name": "openrouter",
+			"display_name": "OpenRouter",
+			"model_count": 5
+		}
+	},
+	{
+		"id": "zen",
+		"source_provider_id": null,
+		"name": "OpenCode Zen",
+		"format": null,
+		"api_base_url": null,
+		"credential": {
+			"type": "none"
+		},
+		"models": [],
+		"source": "stored_credential",
+		"matched_inference_provider": null
+	},
+	{
+		"id": "local-ollama",
+		"source_provider_id": null,
+		"name": "本機 Ollama（實驗機）",
+		"format": null,
+		"api_base_url": null,
+		"credential": {
+			"type": "none"
+		},
+		"models": [],
+		"source": "custom",
+		"matched_inference_provider": null
+	}
+]

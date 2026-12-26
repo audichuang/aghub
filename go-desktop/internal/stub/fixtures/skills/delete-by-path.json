@@ -1,0 +1,12 @@
+{
+	"success": true,
+	"dry_run": false,
+	"executed": true,
+	"needs_confirm": false,
+	"paths": [],
+	"skipped": [],
+	"deleted_path": "/Users/demo/.claude/skills/pdf",
+	"outcome": "removed",
+	"still_read_by_managed": [],
+	"still_read_by_unmanaged": []
+}

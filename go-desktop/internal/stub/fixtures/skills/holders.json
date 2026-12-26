@@ -1,0 +1,5 @@
+{
+	"managed": ["claude", "codex"],
+	"unmanaged": [],
+	"all": ["claude", "codex"]
+}

@@ -1,0 +1,83 @@
+{
+	"id": "frontend-design@claude-plugins-official",
+	"name": "frontend-design",
+	"version": "1.2.0",
+	"display_scope": "global",
+	"description": "Create distinctive, production-grade frontend interfaces with high design quality. 建立有質感的前端介面。",
+	"enabled": true,
+	"source": "claude-plugins-official",
+	"has_skills": true,
+	"has_hooks": false,
+	"has_mcp": true,
+	"author": {
+		"name": "Anthropic"
+	},
+	"source_info": {
+		"label": "anthropics/claude-plugins-official",
+		"url": "https://github.com/anthropics/claude-plugins-official",
+		"is_github": true,
+		"can_reinstall": true
+	},
+	"scopes": [
+		{
+			"scope": "global",
+			"folder_path": "~/.claude/plugins/cache/claude-plugins-official/frontend-design/1.2.0",
+			"version": "1.2.0",
+			"installed_at": "2026-11-02T09:12:00Z",
+			"updated_at": "2026-12-01T17:40:00Z"
+		},
+		{
+			"scope": "project",
+			"folder_path": "~/.claude/plugins/cache/claude-plugins-official/frontend-design/1.2.0",
+			"version": "1.2.0",
+			"installed_at": "2026-11-02T09:12:00Z",
+			"updated_at": "2026-12-01T17:40:00Z"
+		}
+	],
+	"manifest": {
+		"name": "frontend-design",
+		"version": "1.2.0",
+		"description": "Create distinctive, production-grade frontend interfaces with high design quality. 建立有質感的前端介面。"
+	},
+	"mcp_config": {
+		"servers": [
+			{
+				"name": "figma-bridge",
+				"transport_type": "stdio",
+				"command": "npx",
+				"args": [
+					"-y",
+					"@figma/mcp-server",
+					"--port",
+					"3845",
+					"--root",
+					"${CLAUDE_PLUGIN_ROOT}/bridge"
+				],
+				"env": {
+					"FIGMA_TOKEN": "${FIGMA_TOKEN}",
+					"LOG_LEVEL": "info",
+					"NODE_ENV": "production"
+				},
+				"note": "需要先在環境變數設定 FIGMA_TOKEN。"
+			},
+			{
+				"name": "design-tokens",
+				"transport_type": "streamable_http",
+				"url": "https://tokens.example.com/mcp/v1/streams?workspace=frontend-design&include=color,typography,spacing,radius,shadow&format=json",
+				"headers": {
+					"Authorization": "Bearer ${DESIGN_TOKEN}"
+				}
+			}
+		]
+	},
+	"provided_skills": [
+		{
+			"name": "frontend-design",
+			"description": "Create distinctive, production-grade frontend interfaces. Use this skill when the user asks to build web components, pages, or applications, and you need them to avoid generic AI aesthetics."
+		},
+		{
+			"name": "design-review-繁體中文檢查清單",
+			"description": "檢查版面、對比與間距。"
+		}
+	]
+}

@@ -1,0 +1,104 @@
+{
+	"source": "https://github.com/acme/agent-skills",
+	"usedCredential": false,
+	"gitRef": "main",
+	"needsCredential": false,
+	"skills": [
+		{
+			"name": "pdf-tools",
+			"skillPath": "skills/pdf-tools/SKILL.md",
+			"description": "Read, split and merge PDF files. The new version also rotates pages, extracts attachments and keeps the outline of a document when splitting it.",
+			"version": "2.1.0",
+			"author": null,
+			"state": "installedOutdated",
+			"previousName": null,
+			"reason": null,
+			"installedPaths": ["/Users/demo/.aghub/pdf-tools"],
+			"upstreamCommitTime": null
+		},
+		{
+			"name": "pdf-tools-extra",
+			"skillPath": "skills/pdf-tools-extra/SKILL.md",
+			"description": "Fill PDF forms from a JSON file.",
+			"version": null,
+			"author": null,
+			"state": "notInstalled",
+			"previousName": null,
+			"reason": null,
+			"installedPaths": [],
+			"upstreamCommitTime": null
+		},
+		{
+			"name": "繁體中文技術寫作指引",
+			"skillPath": "skills/繁體中文技術寫作指引/SKILL.md",
+			"description": "撰寫技術文件時的用詞與標點規則，含中英混排、全形標點與專有名詞對照表。",
+			"version": null,
+			"author": null,
+			"state": "notInstalled",
+			"previousName": null,
+			"reason": null,
+			"installedPaths": [],
+			"upstreamCommitTime": null
+		},
+		{
+			"name": "release-notes",
+			"skillPath": "skills/release-notes/SKILL.md",
+			"description": null,
+			"version": null,
+			"author": null,
+			"state": "renamed",
+			"previousName": "old-notes",
+			"reason": "renamed upstream",
+			"installedPaths": ["/Users/demo/.aghub/old-notes"],
+			"upstreamCommitTime": null
+		},
+		{
+			"name": "legacy-helper",
+			"skillPath": "skills/legacy-helper/SKILL.md",
+			"description": null,
+			"version": null,
+			"author": null,
+			"state": "removed",
+			"previousName": null,
+			"reason": "no longer in the source",
+			"installedPaths": ["/Users/demo/.aghub/legacy-helper"],
+			"upstreamCommitTime": null
+		},
+		{
+			"name": "private-notes",
+			"skillPath": "skills/private-notes/SKILL.md",
+			"description": null,
+			"version": null,
+			"author": null,
+			"state": "uncheckable",
+			"previousName": null,
+			"reason": "auth",
+			"installedPaths": ["/Users/demo/.aghub/private-notes"],
+			"upstreamCommitTime": null
+		},
+		{
+			"name": "offline-skill",
+			"skillPath": "skills/offline-skill/SKILL.md",
+			"description": null,
+			"version": null,
+			"author": null,
+			"state": "uncheckable",
+			"previousName": null,
+			"reason": "network",
+			"installedPaths": ["/Users/demo/.aghub/offline-skill"],
+			"upstreamCommitTime": null
+		},
+		{
+			"name": "a-very-long-skill-name-that-keeps-going-for-the-sake-of-testing-how-the-row-wraps",
+			"skillPath": "skills/a-very-long-skill-name-that-keeps-going-for-the-sake-of-testing-how-the-row-wraps/SKILL.md",
+			"description": null,
+			"version": "10.20.30",
+			"author": null,
+			"state": "installedCurrent",
+			"previousName": null,
+			"reason": null,
+			"installedPaths": ["/Users/demo/.aghub/a"],
+			"upstreamCommitTime": null
+		}
+	]
+}

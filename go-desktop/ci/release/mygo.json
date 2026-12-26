@@ -1,0 +1,28 @@
+{
+	"name": "aghub",
+	"identifier": "com.akrc.aghub",
+	"publisher": "akrc",
+	"main": "../..",
+	"out": "../../dist",
+	"icon": "../../../crates/desktop/src-tauri/icons/macOS-1024x1024@1x.png",
+	"urlSchemes": ["aghub"],
+	"windows": { "icon": "../../../crates/desktop/src-tauri/icons/icon.ico" },
+	"linux": {
+		"formats": ["deb", "rpm", "appimage"],
+		"webview": false,
+		"command": "aghub",
+		"maintainer": "akrc",
+		"comment": "AI coding agent configuration management tool",
+		"categories": ["Development"],
+		"depends": {
+			"deb": ["libc6\nPre-Depends: libgtk-4-1 (>= 4.14)"]
+		}
+	},
+	"macos": {
+		"notarize": { "keychainProfile": "aghub-release" },
+		"infoPlist": {
+			"CFBundleLocalizations": ["en", "zh-Hans", "zh-Hant"],
+			"NSLocalNetworkUsageDescription": "aghub connects to your computers over SSH to manage their AI coding agent configurations."
+		}
+	}
+}
