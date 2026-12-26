@@ -112,9 +112,12 @@ func Diagnose() Report {
 				})
 		},
 		func() Route {
-			row := Route{Route: "git-https", URL: probeRepository + ".git", OK: true, Detail: "git ls-remote works"}
+			row := Route{Route: "git-https", URL: probeRepository + ".git", OK: true, Detail: "git downloads work"}
+			// Reach ends a git that hangs soon; only a download shows that packs arrive.
 			if err := git.Reach(git.Life(), true, row.URL); err != nil {
 				row.OK, row.Detail = false, git.RedactURLUserinfo(err.Error())
+			} else if err := git.Download(git.Life(), nil, row.URL); err != nil {
+				row.OK, row.Detail = false, "git lists the branches, but its downloads break: "+git.Reason(err)
 			}
 			return row
 		},

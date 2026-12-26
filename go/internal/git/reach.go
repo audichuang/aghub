@@ -69,6 +69,76 @@ var (
 	WatchAfter = 2 * time.Second
 )
 
+// quietSSH keeps ssh from asking anything.
+func quietSSH() []string {
+	if os.Getenv("GIT_SSH_COMMAND") != "" || os.Getenv("GIT_SSH") != "" {
+		return nil
+	}
+	return []string{"GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"}
+}
+
+// DownloadTimeout bounds Download: what aghub gives a fetch of its own.
+var DownloadTimeout = 30 * time.Second
+
+// Download is nil when a real download through git gets through to one of the
+// addresses. Listing refs, as Reach does, can work where every pack breaks. It
+// fetches ref (nil = the default branch) as GitShallow does and throws it away.
+// The error is the first address's; KindTempDirFailed when this machine, not the
+// network, is what failed.
+func Download(ctx context.Context, ref *string, addresses ...string) error {
+	var first error
+	for _, address := range addresses {
+		err := download(ctx, ref, address)
+		if err == nil {
+			return nil
+		}
+		first = cmp.Or(first, err)
+	}
+	return first
+}
+
+func download(ctx context.Context, ref *string, address string) error {
+	dir, err := tempDir()
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(ctx, DownloadTimeout)
+	defer cancel()
+	r := remoteFor(address)
+	r.env = append(r.env, quietSSH()...)
+	if err = fetchBare(ctx, r, ref, dir); err != nil {
+		if full := noRoom(); full != "" {
+			return &Error{Kind: KindTempDirFailed, Msg: err.Error() + full}
+		}
+	}
+	return err
+}
+
+// Reason is the line of err, git's, that says why, without credentials.
+func Reason(err error) string {
+	if strings.Contains(err.Error(), "executable file not found") {
+		return ErrNoGit.Error()
+	}
+	message := err.Error()
+	var e *Error
+	if errors.As(err, &e) {
+		message = strings.TrimPrefix(e.Msg, "Fetch failed: ")
+	}
+	// git's own output leads with progress lines and temp paths.
+	lines := strings.Split(strings.TrimSpace(message), "\n")
+	reason := lines[len(lines)-1]
+	// A broken download says why above "fatal: early EOF" and the like, and
+	// "error: " is how an older git refuses an option, above its usage text.
+	for _, prefix := range []string{"error: RPC failed", "fatal: ", "error: unknown option"} {
+		if i := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, prefix) }); i >= 0 {
+			reason = lines[i]
+			break
+		}
+	}
+	return RedactURLUserinfo(strings.TrimSpace(reason))
+}
+
 // Reach lists the refs of each address at once and returns nil as soon as one
 // answers, or when a failure is not the network's.
 //
@@ -84,10 +154,7 @@ func Reach(ctx context.Context, patient bool, addresses ...string) error {
 	if _, err := exec.LookPath("git"); err != nil && !errors.Is(err, exec.ErrDot) {
 		return ErrNoGit
 	}
-	var env []string
-	if os.Getenv("GIT_SSH_COMMAND") == "" && os.Getenv("GIT_SSH") == "" {
-		env = []string{"GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"}
-	}
+	env := quietSSH()
 	type answer struct {
 		i   int
 		err error

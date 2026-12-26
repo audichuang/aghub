@@ -158,6 +158,46 @@ func TestBlockedGitStillInstallsAndUpdates(t *testing.T) {
 	}
 }
 
+// git lists the refs and every download breaks, as behind some proxies.
+func TestGitThatOnlyListsFallsBack(t *testing.T) {
+	const says = "git could not reach github.com; used the ZIP download: acme/market@aaaaaaa"
+	w := newBlockedWorld(t, "no pack")
+	w.serve("1.0.0", "1.4.0")
+	added := w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal})
+	if strings.Join(added.Notes, "|") != says || w.Marketplaces()["acme"] != copyPathOf("acme") {
+		t.Fatalf("%+v %v", added, w.Calls())
+	}
+	for name, req := range map[string]Request{
+		"install": {Op: OpInstall, ID: id("far"), Scope: ScopeGlobal},
+		"refresh": {Op: OpRefresh, Target: "acme", Args: []string{"acme"}},
+		"all":     {Op: OpRefresh},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newBlockedWorld(t, "no pack")
+			w.Cloned("acme", "acme/market", repoFiles("1.0.0"))
+			w.serve("1.1.0", "1.0.0")
+			if out := w.apply(req); len(out.Notes) != 1 || w.Marketplaces()["acme"] != copyPathOf("acme") {
+				t.Fatalf("%+v %v", out, w.Calls())
+			}
+		})
+	}
+}
+
+// A failure that is not the network's keeps claude's answer: a copy is never
+// turned back.
+func TestNoCopyForAFailureThatIsNotTheNetworks(t *testing.T) {
+	for mode, source := range map[string]string{"gone": "acme/market", "no pack": "acme/market#no-such-branch"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newBlockedWorld(t, mode)
+			w.serve("1.0.0", "1.4.0")
+			_, err := w.in.Apply(Request{Op: OpAdd, Source: source, Scope: ScopeGlobal})
+			if err == nil || !strings.HasPrefix(err.Error(), "claude plugin marketplace add") || len(w.Marketplaces()) != 0 {
+				t.Fatal(err, w.Marketplaces())
+			}
+		})
+	}
+}
+
 // A marketplace claude cloned while git worked: installing a plugin of another
 // repository, and refreshing all, turn it into a copy.
 func TestClonedMarketplaceFallsBack(t *testing.T) {

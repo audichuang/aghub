@@ -7,8 +7,8 @@ package plugins
 // same name changes source, and reads a directory marketplace without git.
 //
 // It never changes the source back, so a marketplace becomes a copy only when git
-// is missing, or failed for claude and once more for us, or hung for a patient
-// git.Reach.
+// is missing, or failed for claude and once more for us (git.Reach, or the
+// git.Download after it), or hung for a patient git.Reach.
 
 import (
 	"cmp"
@@ -105,6 +105,27 @@ func reach(ctx context.Context, r repo) error {
 	return git.Reach(ctx, !sure, r.source().URL, "git@github.com:"+r.Slug+".git")
 }
 
+// through is why claude cannot get r through git: reach, and then a real
+// download, as a git that lists the refs may still break every pack. A download
+// that fails for another reason than the network is nil, like in reach.
+func through(ctx context.Context, r repo) error {
+	if err := reach(ctx, r); err != nil {
+		return err
+	}
+	var ref *string
+	if r.Ref != "" && !git.ClassifyRef(&r.Ref).Pinned {
+		ref = &r.Ref
+	}
+	url := r.source().URL
+	err := git.Download(ctx, ref, url, "git@github.com:"+r.Slug+".git")
+	var local *git.Error
+	if err == nil || ctx.Err() != nil || errors.As(err, &local) && local.Kind == git.KindTempDirFailed ||
+		!git.Obstructed(url, err, nil) {
+		return nil
+	}
+	return errors.New(git.Reason(err))
+}
+
 // hangs is why git cannot reach r when it hangs. What reach found some minutes
 // ago will do unless ask is set.
 func hangs(ctx context.Context, r repo, ask bool) error {
@@ -152,7 +173,7 @@ func throughGit(ctx context.Context, cli *CLI, r repo, step func(*CLI) error) (w
 	if !blamesGit(err) {
 		return nil, err
 	}
-	return reach(git.Life(), r), err
+	return through(git.Life(), r), err
 }
 
 // blamesGit reports that claude failed on something it needs git for; whether git
@@ -328,7 +349,7 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 		converted := false
 		for _, name := range zips {
 			if !hung && name != zips[0] {
-				why = reach(git.Life(), repoOf(name))
+				why = through(git.Life(), repoOf(name))
 			}
 			if why != nil {
 				refresh(name, markets, why)

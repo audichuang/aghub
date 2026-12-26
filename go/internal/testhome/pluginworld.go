@@ -31,7 +31,7 @@ type PluginWorld struct {
 }
 
 // NewPluginWorld puts the two programs alone on PATH. git is "ok", "fail",
-// "hang", "slow" (answers late), "slow once" (hangs the first time it is asked
+// "no pack" (see fakeGit), "gone", "hang", "slow" (answers late), "slow once" (hangs the first time it is asked
 // about a repository) or "none" (not installed).
 func NewPluginWorld(t *testing.T, git string) *PluginWorld {
 	t.Helper()
@@ -244,6 +244,16 @@ func fakeGit(dir, mode string) {
 		appendLine(filepath.Join(dir, "asked"), line)
 		if !strings.Contains(string(asked), line+"\n") {
 			time.Sleep(time.Minute)
+		}
+	// Refs are listed, the download breaks; "gone" says the repository is missing.
+	case "no pack", "gone":
+		if !strings.Contains(line, " ls-remote ") {
+			said := "error: RPC failed; curl 56 Recv failure: Connection reset by peer\nfatal: early EOF"
+			if mode == "gone" {
+				said = "fatal: repository 'https://github.com/acme/market.git/' not found"
+			}
+			fmt.Fprintln(os.Stderr, said)
+			os.Exit(128)
 		}
 	case "fail":
 		fmt.Fprintln(os.Stderr, "fatal: unable to access 'https://github.com/': Failed to connect to github.com port 443")
