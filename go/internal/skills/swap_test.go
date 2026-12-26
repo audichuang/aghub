@@ -202,7 +202,8 @@ func TestRenameRestoresTheReferrerAndKeepsWhatItFound(t *testing.T) {
 	m, root := scoped(t)
 	store, claude := filepath.Join(root, ".aghub"), filepath.Join(root, ".claude", "skills")
 	old := filepath.Join(store, "old-skill")
-	writeFile(t, filepath.Join(old, "SKILL.md"), "ORIGINAL")
+	original := "---\nname: old-skill\ndescription: d\n---\n"
+	writeFile(t, filepath.Join(old, "SKILL.md"), original)
 	link := filepath.Join(claude, "old-skill")
 	if err := os.MkdirAll(claude, 0o755); err != nil {
 		t.Fatal(err)
@@ -239,7 +240,7 @@ func TestRenameRestoresTheReferrerAndKeepsWhatItFound(t *testing.T) {
 	}
 	Rollback("new-skill", m.Scope, []string{other}, true)
 	m.restore(saved)
-	if present(fresh) || contentOf(filepath.Join(old, "SKILL.md")) != "ORIGINAL" {
+	if present(fresh) || contentOf(filepath.Join(old, "SKILL.md")) != original {
 		t.Error("the old Master was not restored")
 	}
 	if got, err := os.Readlink(link); err != nil || got != old {

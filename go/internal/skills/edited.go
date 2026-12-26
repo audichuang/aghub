@@ -170,6 +170,12 @@ func Edited(name string, scope model.WriteScope, dirs []string, fetched, recorde
 		return false, true
 	}
 	mark, renamed := InstalledHash(extra, hash), lock.UpstreamName(extra) != ""
+	// A copy still as recorded is what the source held then.
+	if recorded == "" && len(dirs) > 1 {
+		if i := slices.IndexFunc(dirs, func(dir string) bool { raw, err := skill.FolderHash(dir); return err == nil && raw == hash }); i >= 0 {
+			recorded = dirs[i]
+		}
+	}
 	proven = true
 	for _, dir := range dirs {
 		e, p := editedCopy(dir, fetched, recorded, name, hash, mark, renamed)
