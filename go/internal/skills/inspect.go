@@ -87,10 +87,14 @@ func (m Mutation) forContent(name, dir string) (Mutation, error) {
 	if !ok {
 		m.OverwriteEdits, m.AcceptFindings = false, false
 	} else if contentHash(dir) != want {
-		return m, resyncError(CodeContentChanged, "the content of skill '"+audit.Printable(name)+
-			"' is no longer what was checked and shown, so nothing of it was written; look at it again first")
+		return m, contentChanged(name)
 	}
 	return m, nil
+}
+
+func contentChanged(name string) error {
+	return resyncError(CodeContentChanged, "the content of skill '"+audit.Printable(name)+
+		"' is no longer what was checked and shown, so nothing of it was written; look at it again first")
 }
 
 // Code is the wire code.

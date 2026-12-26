@@ -102,9 +102,14 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 	if record.Refusal != nil {
 		return none, record.Refusal
 	}
+	checked := ""
 	if record.inspect {
+		checked = contentHash(sourceRoot)
 		if m, err = m.forContent(name, sourceRoot); err != nil {
 			return none, err
+		}
+		if want, ok := m.Judged[name]; ok {
+			checked = want
 		}
 	}
 
@@ -124,14 +129,21 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 		})
 	}
 	renamed := name != parsed.Name
-	fill := copyOf(sourceRoot)
-	if renamed {
-		fill = func(stage string) error {
-			if err := copyTree(sourceRoot, stage); err != nil {
-				return err
-			}
+	// The folder is the user's, who can write it between the check and the copy.
+	var changed error
+	original := sourceRoot
+	fill := func(stage string) error {
+		if err := copyTree(original, stage); err != nil {
+			return err
+		}
+		if record.inspect && contentHash(stage) != checked {
+			changed = contentChanged(name)
+			return changed
+		}
+		if renamed {
 			return rewriteMasterName(stage, name)
 		}
+		return nil
 	}
 	// What a run killed before its lock write left is taken over, not "taken".
 	resumed := false
@@ -142,7 +154,9 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 			return none, ioFailure(err)
 		}
 		defer paths.RemoveDirAll(temp)
-		if err := fill(temp); err != nil {
+		if err := fill(temp); changed != nil {
+			return none, changed
+		} else if err != nil {
 			return none, ioFailure(err)
 		}
 		want, wantErr := skill.ComparisonHash(temp)
@@ -189,6 +203,9 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 		}
 	}
 	done, err := m.materialize(fill, safe, targets)
+	if changed != nil {
+		return none, changed
+	}
 	if err != nil {
 		return none, err
 	}
