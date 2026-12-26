@@ -52,14 +52,19 @@ func TestSourceSyncBrokenState(t *testing.T) {
 	}
 	// An update meets a file or directory it may not read, list or empty.
 	installed := func(s *sandbox) {
-		a, b := entry("alpha", "r"), entry("older", "r")
-		a.hash, b.hash = hashOf(t, skillMD("alpha", "v1")), hashOf(t, skillMD("older", "v1"))
-		lockGlobal(s, a, b)
 		for _, name := range []string{"alpha", "older"} {
 			s.write(filepath.Join(s.Home, ".aghub", name, "SKILL.md"), skillMD(name, "v1"))
 			dirLink(s, filepath.Join(s.Home, ".aghub", name), filepath.Join(s.Home, ".claude", "skills", name))
 		}
 		s.write(filepath.Join(s.Home, ".aghub", "alpha", "assets", "a"), "x")
+		a, b := entry("alpha", "r"), entry("older", "r")
+		var err error
+		// Of both files: one the lock does not know would be the user's.
+		if a.hash, err = aghubskill.FolderHash(s.at("home/.aghub/alpha")); err != nil {
+			t.Fatal(err)
+		}
+		b.hash = hashOf(t, skillMD("older", "v1"))
+		lockGlobal(s, a, b)
 	}
 	for name, deny := range map[string]func(*sandbox){
 		"unreadable sibling manifest": skillReadOnly("home/.aghub/older/SKILL.md", 0),
