@@ -353,9 +353,9 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 			if p.dir != "" {
 				out[i].Edited, out[i].Uncompared = d.edited(fetched, m.Name, m.scope, m.dirs, p.dir)
 			}
-			if d.Preflight != nil && p.dir != "" {
-				out[i].Refused = d.Preflight(out[i], p.dir)
-			}
+		}
+		if d.Preflight != nil && p.dir != "" && (out[i].Status == StatusUpdateAvailable || out[i].LockStale) {
+			out[i].Refused = d.Preflight(out[i], p.dir)
 		}
 		if m.Scope == "global" && out[i].Status == StatusUpToDate {
 			out[i].HealOID = fetched.Snapshot.CommitOID

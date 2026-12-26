@@ -146,20 +146,17 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	if !yes {
 		var holders []skills.Holder
 		deps.Preflight = func(r update.Result, dir string) error {
-			if r.Edited && !overwrite {
-				return nil // kept
-			}
 			if holders == nil {
 				holders = scan()
 			}
-			return m.PreflightUpdate(r.Name, dir, holders)
+			return m.PreflightUpdate(r.Name, dir, r.Edited, holders)
 		}
 	}
 	views := checkViews(c, deps, locks, true)
 	full := 0
 	for _, view := range views {
 		switch {
-		case view.Edited && !overwrite && !yes:
+		case view.Edited && !overwrite && !yes && view.refused == nil:
 			keep(view.Name, view.Uncompared)
 		case view.Status == update.StatusUpdateAvailable, view.stale:
 			report.Skills = append(report.Skills, view.Name)
