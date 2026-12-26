@@ -85,16 +85,9 @@ func (d Deps) edited(f *Fetched, name string, scope model.WriteScope, dirs []str
 // decided runs a write of f that asks first, and again with what the source held
 // at the recorded commit if that is what it takes: the fetch is outside its lock.
 func (d Deps) decided(f *Fetched, name string, scope model.WriteScope, write func(recorded string, ask bool) error) error {
-	if err := git.Stopped(); err != nil {
-		return err
-	}
 	err := write("", true)
 	if errors.Is(err, skills.ErrEditUnproven) {
-		recorded := d.recorded(f, name, scope)
-		if err := git.Stopped(); err != nil {
-			return err
-		}
-		err = write(recorded, false)
+		err = write(d.recorded(f, name, scope), false)
 	}
 	return err
 }

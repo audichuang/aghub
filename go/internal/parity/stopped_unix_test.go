@@ -8,6 +8,7 @@ package parity
 import (
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -118,6 +119,47 @@ func TestInterruptedCommandLeavesNothing(t *testing.T) {
 			t.Errorf("%v: %s", sig, out.String())
 		}
 		nothingLeft(t, s, url)
+	}
+}
+
+// Ctrl-C while another process holds the lock: what was fetched is not written, and
+// the command does not wait for the lock.
+func TestInterruptedWhileItWaitsForTheLock(t *testing.T) {
+	if oracleBin == "" {
+		unavailable(t, "AGHUB_ORACLE is not set")
+	}
+	rewrite := guardUpstream(t)
+	for _, args := range []string{"apply-update skills one -g --yes", "apply-update skills --outdated -g --yes", guardSync + " -g --update --yes",
+		guardSync + " -g --install-missing --skill fresh --yes", "source accept-rename one renamed -g --yes"} {
+		t.Run(args, func(t *testing.T) {
+			t.Parallel()
+			s := newSandbox(t, tempBase(t), "g")
+			guarded(rewrite, []string{"one"})(s)
+			held, err := os.OpenFile(s.at("state/skills/.aghub-mutation.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer held.Close()
+			if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); err != nil {
+				t.Fatal(err)
+			}
+			before := tree(s)
+			cmd := s.command(goBin, line(args)...)
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(6 * time.Second) // past skills.Recover, which waits 1 s, and the fetch
+			cmd.Process.Signal(syscall.SIGINT)
+			time.AfterFunc(2*time.Second, func() { held.Close() })
+			stopped := time.Now()
+			cmd.Wait()
+			if status := cmd.ProcessState.Sys().(syscall.WaitStatus); status.Signal() != syscall.SIGINT || time.Since(stopped) > 1500*time.Millisecond {
+				t.Errorf("%v after %v", cmd.ProcessState, time.Since(stopped))
+			}
+			if after := tree(s); after != before {
+				t.Error(lineDiff(before, after))
+			}
+		})
 	}
 }
 

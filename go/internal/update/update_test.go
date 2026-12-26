@@ -123,3 +123,24 @@ func TestHealSkipsAChangedEntry(t *testing.T) {
 		t.Fatalf("kept %v, changed %v", after["kept"].RefCommit, after["changed"].RefCommit)
 	}
 }
+
+// A server that was told to stop, or a check on Ctrl-C, records nothing any more.
+func TestNoHealBeginsAfterStop(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_STATE_HOME", "AGHUB_DATA_DIR"} {
+		t.Setenv(name, root)
+	}
+	if err := lock.ModifyGlobal(func(l *lock.GlobalFile) {
+		l.Skills["a"] = lock.GlobalEntry{Source: "o/r", SourceType: "github", SourceURL: "https://github.com/o/r.git"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, identities := Deps{}.GlobalEntries(true, lock.ReadGlobal())
+	defer git.Stop()()
+	results := []Result{{Name: "a", Scope: "global", HealOID: "abc"}}
+	for _, err := range []error{Heal(results, identities, nil, ""), HealRefCommits(results, identities)} {
+		if !errors.Is(err, git.ErrStopped) || lock.ReadGlobal().Skills["a"].RefCommit != nil {
+			t.Error(err, lock.ReadGlobal().Skills["a"].RefCommit)
+		}
+	}
+}

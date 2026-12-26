@@ -19,11 +19,14 @@ import (
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
-// removalEntries is every folder in dir a removal of name must consider: the
-// name's own slot and whatever discovery reads as that skill. incomplete says
-// the listing may be short.
+// removalEntries is every folder in dir a removal of name must consider: whatever
+// discovery reads as that skill, and a dangling link in the name's own slot. Any
+// other content of that slot is not the skill. incomplete says the listing may be
+// short.
 func removalEntries(dir, name, safe string) (found []string, incomplete bool) {
-	found = []string{paths.Join(dir, safe)}
+	if slot := paths.Join(dir, safe); isLink(slot) && !paths.Exists(slot) {
+		found = append(found, slot)
+	}
 	var walk func(string)
 	walk = func(dir string) {
 		entries, err := paths.ReadDir(dir)
@@ -162,8 +165,8 @@ func (m Mutation) RenameDrops(name string, holders []Holder) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if store := MasterStoreDir(m.Scope); store != "" {
-		plan = append(plan, paths.Join(store, sanitize.Name(name)))
+	if master, _ := storedMaster(name, m.Scope); master != "" {
+		plan = append(plan, master)
 	}
 	// Of a link only the link goes.
 	plan = slices.DeleteFunc(plan, func(path string) bool { return isLink(path) || !paths.Exists(path) })
@@ -195,17 +198,9 @@ func (m Mutation) removeOld(name string, dirs []string, s *snapshot) error {
 
 	// The sweep above covers agent directories only. The Master stays while a
 	// link this sweep does not take still reaches it.
-	store := MasterStoreDir(m.Scope)
-	if store == "" {
-		return nil
-	}
-	master := paths.Join(store, safe)
-	if info, err := os.Lstat(master); err != nil || !info.IsDir() || isLink(master) {
-		return nil
-	}
-	real, err := paths.Canonicalize(master)
-	if err != nil {
-		real = ""
+	real, _ := storedMaster(name, m.Scope)
+	if real == "" {
+		return nil // or not proven to be this skill
 	}
 	plan = nil
 	var holders []string
@@ -246,8 +241,8 @@ func (m Mutation) removeOld(name string, dirs []string, s *snapshot) error {
 		plan = nil
 		kept = true
 	}
-	if !kept && real != "" && underAny(real, roots) {
-		plan = append(plan, master)
+	if !kept && underAny(real, roots) {
+		plan = append(plan, paths.Join(MasterStoreDir(m.Scope), safe))
 	}
 	return m.removePaths("old Master removal failed for", name, plan, roots, s)
 }

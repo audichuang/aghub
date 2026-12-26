@@ -104,6 +104,19 @@ func NameExists(name string, scope model.WriteScope) bool {
 	return false
 }
 
+// RenameTargets are the agents that get a renamed skill: those that have it as old.
+func RenameTargets(old string, holders []Holder) (targets []model.AgentType, err error) {
+	for _, h := range holders {
+		if find(h.Skills, old) != nil {
+			targets = append(targets, h.Agent)
+		}
+	}
+	if len(targets) == 0 {
+		return nil, renameError("'" + old + "' is locked but no installed copy was found")
+	}
+	return targets, nil
+}
+
 // Rename installs a skill under its new upstream name and removes the old one.
 type Rename struct {
 	Old, New string
@@ -131,18 +144,10 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 	if err := DistinctNames(r.Old, r.New); err != nil {
 		return "", nil, err
 	}
-	var targets []model.AgentType
 	holders := r.Scan()
-	for _, h := range holders {
-		for _, s := range h.Skills {
-			if s.Name == r.Old {
-				targets = append(targets, h.Agent)
-				break
-			}
-		}
-	}
-	if len(targets) == 0 {
-		return "", nil, renameError("'" + r.Old + "' is locked but no installed copy was found")
+	targets, err := RenameTargets(r.Old, holders)
+	if err != nil {
+		return "", nil, err
 	}
 	if r.Fetched.SkillFile == "" {
 		return "", nil, renameError("Locked skillPath was not found in fetched source")
@@ -319,8 +324,8 @@ func (m Mutation) snapshot(name string, dirs []string) (snapshot, error) {
 		}
 		targets = append(targets, found...)
 	}
-	if store := MasterStoreDir(m.Scope); store != "" {
-		targets = append(targets, paths.Join(store, safe))
+	if master, _ := storedMaster(name, m.Scope); master != "" {
+		targets = append(targets, master)
 	}
 	tmp, err := git.TempDir()
 	if err != nil {

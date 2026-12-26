@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/profiletest"
 )
@@ -55,6 +56,34 @@ func TestSecondProcessWaits(t *testing.T) {
 	g.Release()
 	if waited := time.Since(started); waited < 700*time.Millisecond {
 		t.Errorf("waited only %v", waited)
+	}
+}
+
+// A stop ends the wait and nothing is locked, but a transaction that holds the lock
+// goes on.
+func TestStopRefusesWhatHasNotBegun(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	spawnHolder(t, root, 5*time.Second)
+	begun, err := Acquire("begun", Project(other))
+	must(t, err)
+	resume := git.Stop()
+	defer func() { resume() }()
+	nested, err := Acquire("its next step", Project(other))
+	must(t, err)
+	nested.Release()
+	begun.Release()
+	if _, err := Acquire("new", Project(other)); !errors.Is(err, git.ErrStopped) {
+		t.Error(err)
+	}
+	if _, err := AcquireOptional("optional", Project(other)); !errors.Is(err, git.ErrStopped) {
+		t.Error(err)
+	}
+	resume()
+
+	time.AfterFunc(300*time.Millisecond, func() { resume = git.Stop() })
+	started := time.Now()
+	if _, err := Acquire("waits", Project(root)); !errors.Is(err, git.ErrStopped) || time.Since(started) > 2*time.Second {
+		t.Errorf("%v after %v", err, time.Since(started))
 	}
 }
 

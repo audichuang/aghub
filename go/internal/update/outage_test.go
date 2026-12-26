@@ -15,6 +15,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // gitHost serves /r.git over https and refuses /denied.git. down takes it off
@@ -174,7 +175,7 @@ func TestACheckAsksASilentHostOnce(t *testing.T) {
 	if len(out) != 1 || out[0].Reason != ReasonNetwork || time.Since(started) > perFetch/2 || asked.Load() > 2 {
 		t.Errorf("%+v after %v, asked %d times", out, time.Since(started), asked.Load())
 	}
-	if !strings.Contains(said.String(), "--archive <file.zip> --update --yes") {
+	if !strings.Contains(said.String(), "--archive <file.zip> --update --skill a\n") {
 		t.Error("no way out: ", said.String())
 	}
 }
@@ -198,5 +199,36 @@ func TestALateCheckLeavesNothing(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(temp, "*")); len(left) != 0 {
 		t.Error(left)
+	}
+}
+
+// Each group's failure names the import of its own skills, with what the user said
+// yes to.
+func TestAnUpdateNamesTheImportOfEachRef(t *testing.T) {
+	host, down, _ := gitHost(t)
+	scope := isolated(t)
+	names := []string{"one", "two", "three"}
+	for _, name := range names {
+		lockRemote(t, scope, name, "skills/"+name+"/SKILL.md")
+		writeFile(t, filepath.Join(scope.ProjectRoot, ".claude", "skills", name, "SKILL.md"), manifestOf(name, "old"))
+	}
+	if err := lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) {
+		for name, e := range f.Skills {
+			url, ref := host+"/r.git", map[bool]string{true: "stable", false: "main"}[name == "two"]
+			e.SourceURL, e.Ref = &url, &ref
+			f.Skills[name] = e
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	down()
+	m := mutation(scope)
+	m.OverwriteEdits = true
+	d := Deps{Token: func(string) string { return "" }, NewRepository: Repositories(t.TempDir(), output.Log{})}
+	for i, row := range d.ApplyLocked(m, names, nil, scanner(scope, nil)) {
+		want := []string{" --ref main --update --skill one --skill three --yes --overwrite-edits", " --ref stable --update --skill two --yes --overwrite-edits"}[i%2]
+		if row.Err == nil || !strings.HasSuffix(row.Err.Error(), want) {
+			t.Errorf("%s: %v, want %s", row.Name, row.Err, want)
+		}
 	}
 }

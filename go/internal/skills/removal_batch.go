@@ -445,8 +445,12 @@ func (r Remover) stored(name string) bool {
 func (r Remover) storedRow(agent model.AgentType, name string) RemovalRow {
 	master := r.masterPath(name)
 	row := RemovalRow{Agent: agent, verdict: verdict{kind: verdictPartial}, outcome: removalPartial, skipped: []string{master}}
-	row.message = "no agent reads skill '" + name + "', but it is still stored at " + paths.Native(master) +
-		"; delete it for every agent (--all-agents) to remove it"
+	row.message = "no agent reads skill '" + name + "', but it is still stored at " + paths.Native(master)
+	if _, err := skill.Parse(master); err != nil {
+		row.message += "; its SKILL.md cannot be read, so remove that folder by hand"
+	} else {
+		row.message += "; delete it for every agent (--all-agents) to remove it"
+	}
 	row.Err = model.InvalidConfig(row.message)
 	r.Log.Warnf("%s", row.message)
 	return row
@@ -488,7 +492,8 @@ func (r Remover) Remove(request RemovalRequest) (RemovalResponse, error) {
 
 	if request.DryRun {
 		master := r.masterPath(name)
-		orphan := !request.KeepsMaster && !request.AllAgents && len(t.holders) == 0 && r.stored(name)
+		orphan := !request.KeepsMaster && len(t.holders) == 0 && r.stored(name)
+		kept := false
 		var out RemovalResponse
 		for _, agent := range t.agents {
 			row := absentRow(agent)
@@ -505,17 +510,17 @@ func (r Remover) Remove(request RemovalRequest) (RemovalResponse, error) {
 			if failed != nil {
 				row.Err = failed.Err
 				row.message = "delete " + string(agent) + " (" + scopeName(r.Scope) + "): " + failed.Err.Error()
-			} else if orphan {
-				row = r.storedRow(agent, name)
+			} else if orphan && (row.verdict.kind == verdictAbsent || row.verdict.kind == verdictLockOnly) {
+				row, kept = r.storedRow(agent, name), true
 			}
 			out.Rows = append(out.Rows, row)
 		}
 		removing := union(out.Rows)
-		if !request.KeepsMaster && !orphan && !slices.ContainsFunc(out.Rows, func(row RemovalRow) bool { return row.verdict.masterKept() }) {
+		if !request.KeepsMaster && !kept && !slices.ContainsFunc(out.Rows, func(row RemovalRow) bool { return row.verdict.masterKept() }) {
 			out.prune = r.previewPrune(removing)
 		}
 		out.Keepers, _ = r.holders(name, removing)
-		out.wouldReclaimMaster = t.exhaustive && master != "" && paths.Exists(master)
+		out.wouldReclaimMaster = t.exhaustive && !kept && master != "" && paths.Exists(master)
 		return done(out)
 	}
 

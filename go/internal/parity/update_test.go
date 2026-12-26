@@ -258,7 +258,7 @@ func everyVerdict(s *sandbox) {
 // The report of every route, exact but for the reasons and the temp paths.
 const routeBlock = `could not fetch the source\. Routes tried:(?:\n|\\n)  git: [^\n]*?(?:\n|\\n)  ZIP download: [^\n]*?` +
 	`(?:\n|\\n)aghub does not know where this host offers ZIP downloads\. If the repository's page has one, download it in a browser, then run:(?:\n|\\n)` +
-	`  aghub-cli (?:-g|-p|<-g\|-p>) source sync https://fixture\.invalid/o/r --archive <file\.zip>(?: --(?:update|yes))*`
+	`  aghub-cli (?:-g|-p|<-g\|-p>) source sync https://fixture\.invalid/o/r --archive <file\.zip>(?: --(?:update|yes|skill alpha))*`
 
 var routeReport = regexp.MustCompile(routeBlock)
 var warnedRoutes = regexp.MustCompile(`warning: https://fixture\.invalid/o/r\.git: ` + routeBlock + `\n`)

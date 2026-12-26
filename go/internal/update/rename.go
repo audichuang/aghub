@@ -60,21 +60,25 @@ func PlanRename(old, renamed string, scope model.WriteScope) (*RenameSource, err
 	return &RenameSource{found.source, found.sourceType, url, found.ref, coordinatesOf(*found)}, nil
 }
 
-// PreviewRename is PlanRename, the refusal of a skill the user edited and that of
-// the content under its new name. Where the source cannot be had only the last is
-// left out, with a warning, unless the source has to tell about an edit.
+// PreviewRename is PlanRename and the refusals of a skill nobody has, of one the
+// user edited and of the content under its new name. Where the source cannot be
+// had only the last is left out, with a warning, unless the source has to tell
+// about an edit.
 func (d Deps) PreviewRename(m skills.Mutation, old, renamed string, ref *string, scan func() []skills.Holder) error {
 	source, err := PlanRename(old, renamed, m.Scope)
 	if err != nil {
 		return err
 	}
 	holders := scan()
+	if _, err := skills.RenameTargets(old, holders); err != nil {
+		return err
+	}
+	drops, err := m.RenameDrops(old, holders)
+	if err != nil {
+		return &skills.RenameError{Message: err.Error()}
+	}
 	edited, proven := false, true
-	var drops []string
 	if !m.OverwriteEdits {
-		if drops, err = m.RenameDrops(old, holders); err != nil {
-			return &skills.RenameError{Message: err.Error()}
-		}
 		if edited, proven = skills.Edited(old, m.Scope, drops, "", ""); edited && proven {
 			return skills.RenameDropsEdits(old, drops)
 		}

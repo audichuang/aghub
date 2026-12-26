@@ -164,7 +164,7 @@ func syncSource(c *Context, o syncOptions) error {
 	}
 	shown := git.RedactSourceCredentials(o.source)
 	deps := updateDeps(c)
-	deps.ByHand.Action = update.ImportAction(o.install, o.update, o.names, o.do)
+	deps.ByHand.Action, deps.ByHand.Flags = update.ImportAction(o.install, o.update, o.names), update.ImportFlags(o.do, m)
 	if o.archive != nil {
 		deps = deps.FromArchive(*o.archive, false)
 	}
@@ -437,16 +437,19 @@ func printSyncPreview(c *Context, m skills.Mutation, plan *update.Plan, actions 
 				message := err.Error()
 				row.Error, row.Findings, refused = &message, findingsOf(err), true
 			}
-		} else if a.row.Edited && !m.OverwriteEdits {
-			row.Edited, row.Uncompared, row.Overwrite = true, a.row.Uncompared, skills.OverwriteCommand(a.row.Name, m.Scope)
-			refused = refused || alone
-		} else if wanted, err := plan.Fetched(a.row); err == nil && wanted.SkillFile != "" {
-			if holders == nil {
-				holders = scan()
+		} else {
+			if wanted, err := plan.Fetched(a.row); err == nil && wanted.SkillFile != "" {
+				if holders == nil {
+					holders = scan()
+				}
+				if err := m.PreflightUpdate(a.row.Name, paths.Parent(wanted.SkillFile), a.row.Edited, holders); err != nil {
+					message, code := resyncRowError(a.row.Name, err)
+					row.Error, row.ErrorCode, row.Findings, refused = &message, code, findingsOf(err), true
+				}
 			}
-			if err := m.PreflightUpdate(a.row.Name, paths.Parent(wanted.SkillFile), holders); err != nil {
-				message, code := resyncRowError(a.row.Name, err)
-				row.Error, row.ErrorCode, row.Findings, refused = &message, code, findingsOf(err), true
+			if row.Error == nil && a.row.Edited && !m.OverwriteEdits {
+				row.Edited, row.Uncompared, row.Overwrite = true, a.row.Uncompared, skills.OverwriteCommand(a.row.Name, m.Scope)
+				refused = refused || alone
 			}
 		}
 		view.Actions = append(view.Actions, row)

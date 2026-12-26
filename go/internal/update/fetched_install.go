@@ -282,11 +282,8 @@ func (p *PreparedInstall) Install(m skills.Mutation, agents InstallAgents, rende
 	for _, item := range p.items {
 		var report skills.FetchedReport
 		file, ok := skillFile(p.Tree.Root, item.path)
-		err := git.Stopped()
-		if err == nil && !(ok && paths.Exists(file)) {
-			err = ErrInvalidSkillPath
-		}
-		if err == nil {
+		err := ErrInvalidSkillPath
+		if ok && paths.Exists(file) {
 			wanted := fetchedSkill(file, p.source, item.path, p.Tree.Snapshot.CommitOID, nil)
 			wanted.Unchanged = p.recheck
 			report, err = m.InstallFetched(wanted, agents.Types)

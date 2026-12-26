@@ -350,7 +350,7 @@ func TestBlockedNetworks(t *testing.T) {
 			"codeload.github.com": true, "raw.githubusercontent.com": true}}
 		for args, want := range map[string]string{
 			"apply-update skills alpha --yes -g":                      "alpha v2",
-			"check skills --online -g":                                "alpha v2",
+			"check skills --online -g":                                "alpha v1", // it asked for no write
 			"source sync o/r -g --update --yes":                       "alpha v2",
 			"source sync o/r -g --install-missing --skill beta --yes": "alpha v1, beta v1",
 		} {

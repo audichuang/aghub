@@ -541,3 +541,25 @@ func TestVersionOrder(t *testing.T) {
 		}
 	}
 }
+
+// A stop while another process holds the lock leaves no copy and tells claude nothing.
+func TestStopWhileAMarketplaceWaits(t *testing.T) {
+	w := newBlockedWorld(t, "fail")
+	held, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		guard, err := lockCopies()
+		close(held)
+		<-release
+		if err == nil {
+			guard.Release()
+		}
+	}()
+	<-held
+	resume := func() {}
+	defer func() { resume() }()
+	time.AfterFunc(time.Second, func() { resume = git.Stop(); close(release) })
+	_, err := w.in.Apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal, Archive: w.Zip("acme/market", 'a', repoFiles(""))})
+	if calls := strings.Join(w.Calls(), "\n"); err == nil || strings.Contains(calls, "marketplace add") || len(copyNames()) != 0 {
+		t.Errorf("%v\n%s", err, calls)
+	}
+}
