@@ -134,7 +134,7 @@ func UncheckableTooltipKey(reason string) string {
 	switch reason {
 	case "ssh", "unsupportedScheme":
 		return "skillUncheckableUnsupported"
-	case "auth", "network", "zip", "local", "noPath", "notUpstream", "timeout", "ambiguousHost":
+	case "auth", "network", "zip", "local", "noPath", "notUpstream", "timeout", "ambiguousHost", "diskFull":
 		return "skillUncheckable" + strings.ToUpper(reason[:1]) + reason[1:]
 	}
 	return "skillUncheckableGeneric"

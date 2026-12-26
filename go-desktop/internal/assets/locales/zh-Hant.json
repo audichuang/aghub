@@ -1266,6 +1266,7 @@
 	"routeReleaseDownload": "版本下載",
 	"networkRouteOk": "可連線",
 	"networkRouteFailed": "失敗",
+	"skillUncheckableDiskFull": "無法檢查：這台電腦的磁碟已滿。請清出空間後再檢查一次。",
 	"skillUncheckableZip": "無法檢查：選擇的 ZIP 無法使用。請改選其他檔案。",
 	"unreachedSources": "{{count}} 個來源無法連線",
 	"unreachedSourcesShow": "查看來源",

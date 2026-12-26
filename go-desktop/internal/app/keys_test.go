@@ -91,7 +91,7 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 	for _, lang := range []string{"en", "zh-Hans", "zh-Hant"} {
 		tables[lang] = i18n.Load(lang)
 	}
-	for _, why := range []string{"auth", "network", "local", "ssh", "unsupportedScheme", "noPath", "notUpstream", "timeout", "ambiguousHost", "other"} {
+	for _, why := range []string{"auth", "network", "local", "ssh", "unsupportedScheme", "noPath", "notUpstream", "timeout", "ambiguousHost", "diskFull", "other"} {
 		dynamic["UncheckableTooltipKey"] = append(dynamic["UncheckableTooltipKey"], logic.UncheckableTooltipKey(why))
 	}
 	for _, rule := range append([]string{"a rule of a newer server"}, logic.AuditRules...) {

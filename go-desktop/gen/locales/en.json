@@ -18,6 +18,7 @@
 	"routeReleaseDownload": "Release download",
 	"networkRouteOk": "Reachable",
 	"networkRouteFailed": "Failed",
+	"skillUncheckableDiskFull": "Can't check: this computer's disk is full. Free some space and check again.",
 	"skillUncheckableZip": "Can't check: the chosen ZIP cannot be used. Choose another file.",
 	"unreachedSources": "{{count}} source(s) could not be reached",
 	"unreachedSourcesShow": "Show sources",
