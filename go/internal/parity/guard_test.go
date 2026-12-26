@@ -29,8 +29,30 @@ var guardPipe = strings.Join([]string{"cu", "rl -H 'X-Key: s3cr3tvalue9' https:/
 // installer that was not there before, "had" whose installer always was, "fresh"
 // and "risky" that nobody installed, "lesser" with a sign that stops nothing.
 func guardUpstream(t *testing.T) map[string]string {
+	rewrite, _ := movingUpstream(t)
+	return rewrite
+}
+
+// movingUpstream is guardUpstream and a way to publish another version of a file.
+func movingUpstream(t *testing.T) (rewrite map[string]string, publish func(path, content string)) {
 	t.Helper()
 	served, work := t.TempDir(), t.TempDir()
+	put := func(path, content string) {
+		full := filepath.Join(work, "skills", filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
 	for path, content := range map[string]string{
 		"one/SKILL.md": skillMD("one", "v2"), "two/SKILL.md": skillMD("two", "v2"),
 		"bad/SKILL.md": skillMD("bad", "v2"), "bad/install.sh": guardPipe,
@@ -40,23 +62,19 @@ func guardUpstream(t *testing.T) map[string]string {
 		"lesser/SKILL.md": skillMD("lesser", "v1"), "lesser/vendor/a.py": "x",
 		"renamed/SKILL.md": skillMD("renamed", "v2"),
 	} {
-		full := filepath.Join(work, "skills", filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		put(path, content)
 	}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-qm", "c"},
-		{"clone", "-q", "--bare", work, filepath.Join(served, "o", "g.git")}} {
-		cmd := exec.Command("git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
+	bare := filepath.Join(served, "o", "g.git")
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-qm", "c"}, {"clone", "-q", "--bare", work, bare}} {
+		git(args...)
 	}
-	return map[string]string{"https://fixture.invalid/": serveGit(t, served)}
+	return map[string]string{"https://fixture.invalid/": serveGit(t, served)}, func(path, content string) {
+		t.Helper()
+		put(path, content)
+		git("add", "-A")
+		git("commit", "-qm", "c")
+		git("push", "-q", bare, "main")
+	}
 }
 
 // guarded has v1 of names installed from o/g for claude, edited ones with a

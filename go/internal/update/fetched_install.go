@@ -19,7 +19,7 @@ import (
 // InstallRow is one (skill, agent) row of an install result; Error "" is success.
 type InstallRow struct {
 	Name, Agent, Error string
-	Refused            *skills.FindingsError // set when the content itself was refused
+	Refused            error // set when the content itself was refused, or is not what was judged
 }
 
 // AgentRejection names, per requested agent, why nothing was installed.
@@ -293,8 +293,12 @@ func (p *PreparedInstall) Install(m skills.Mutation, agents InstallAgents, rende
 		}
 		if err != nil {
 			message := render(err)
-			var refused *skills.FindingsError
-			errors.As(err, &refused)
+			var refused error
+			var findings *skills.FindingsError
+			var changed *skills.ResyncError
+			if errors.As(err, &findings) || errors.As(err, &changed) {
+				refused = err
+			}
 			for _, agent := range agents.IDs {
 				rows = append(rows, InstallRow{item.label, agent, message, refused})
 			}

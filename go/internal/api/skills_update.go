@@ -132,12 +132,34 @@ func (r *request) writer(scope model.WriteScope) (skills.Mutation, func() []skil
 	return skills.Mutation{Scope: scope, Log: log, Probe: func(model.AgentType) {}}, scan
 }
 
-// consent is m with what the body says yes to. Its two fields are this build's
-// own; without them edits are kept and content with warning signs is refused.
-func consent(m skills.Mutation, overwriteEdits, acceptFindings *bool) skills.Mutation {
-	m.OverwriteEdits = overwriteEdits != nil && *overwriteEdits
-	m.AcceptFindings = acceptFindings != nil && *acceptFindings
+// judgedField is the content the yes of a body is about: refusal.Judged.
+var judgedField = field("judged", &jsonc.Type{Kind: jsonc.Map, Optional: true, Elem: jsonString})
+
+// consent is m with what the body says yes to. Its fields are this build's own;
+// without the first two edits are kept and content with warning signs is refused,
+// and without judged a yes is to whatever is there now.
+func consent(m skills.Mutation, body *jsonc.Object, overwriteEdits, acceptFindings string) skills.Mutation {
+	yes := func(name string) bool {
+		v := boolPtr(body, name)
+		return v != nil && *v
+	}
+	m.OverwriteEdits, m.AcceptFindings = yes(overwriteEdits), yes(acceptFindings)
+	m.Judged = stringMap(body, "judged")
 	return m
+}
+
+// stringMap is a map member, nil when absent or null.
+func stringMap(body *jsonc.Object, name string) map[string]string {
+	v, _ := body.Get(name)
+	o, ok := v.(*jsonc.Object)
+	if !ok {
+		return nil
+	}
+	out := map[string]string{}
+	for key, value := range o.All() {
+		out[key], _ = value.(string)
+	}
+	return out
 }
 
 // writeScope is the scope of a write named in a body.
@@ -171,7 +193,13 @@ func resyncFailure(err *skills.ResyncError) (int, string) {
 		return http.StatusConflict, "The skill's source changed since it was checked or while it was fetching; nothing was written. Check for updates again, then retry"
 	case codeNotInstalled:
 		return http.StatusNotFound, "Skill is locked but no installed copy was found"
+	case skills.CodeContentChanged:
+		return http.StatusConflict, "The skill's content is no longer what was checked and shown, so nothing of it was written. Look at it again first"
 	case skills.CodeLocallyEdited:
+		if err.Uncompared != "" {
+			return http.StatusConflict, "This skill could not be compared with what was installed (" + err.Uncompared +
+				"), so it may hold edits of yours: it was kept and nothing was written. Updating it anyway replaces it"
+		}
 		return http.StatusConflict, "You edited this skill since it was installed, so it was kept and nothing was written. Updating it anyway replaces your edits"
 	case skills.CodeRenamedInSource:
 		return http.StatusBadRequest, "Source skill was renamed"
@@ -248,7 +276,7 @@ func (r *request) appliedOutcome(v update.Applied, scope, label string) appliedR
 func applyUpdate(r *request) (any, error) {
 	body, err := r.decode(defaulted("ApplySkillUpdateRequest", field("name", jsonString), field("scope", jsonString),
 		field("projectRoot", optString), field("confirm", optBool), field("judgedCommit", optString),
-		field("overwriteEdits", optBool), field("acceptFindings", optBool)))
+		field("overwriteEdits", optBool), field("acceptFindings", optBool), judgedField))
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +295,7 @@ func applyUpdate(r *request) (any, error) {
 		judged[name] = *commit
 	}
 	m, scan := r.writer(scope)
-	m = consent(m, boolPtr(body, "overwriteEdits"), boolPtr(body, "acceptFindings"))
+	m = consent(m, body, "overwriteEdits", "acceptFindings")
 	v := r.updateDeps(auth.token, auth.blocked).ApplyLocked(m, []string{name}, judged, scan)[0]
 	// Unlike a batch row, one skill's request fails as a whole.
 	if errors.Is(v.Err, update.ErrCredentialsUnavailable) {
@@ -281,7 +309,7 @@ func applyUpdates(r *request) (any, error) {
 		field("names", &jsonc.Type{Kind: jsonc.List, Elem: jsonString}), field("scope", jsonString),
 		field("projectRoot", optString), field("confirm", optBool),
 		field("judgedCommits", &jsonc.Type{Kind: jsonc.Map, Optional: true, Elem: jsonString}),
-		field("overwriteEdits", optBool), field("acceptFindings", optBool)))
+		field("overwriteEdits", optBool), field("acceptFindings", optBool), judgedField))
 	if err != nil {
 		return nil, err
 	}
@@ -301,14 +329,7 @@ func applyUpdates(r *request) (any, error) {
 	if len(names) == 0 {
 		return nil, invalidParam("scope must be global or project, with a non-empty names list")
 	}
-	judged := map[string]string{}
-	if o, ok := body.Get("judgedCommits"); ok {
-		if o, ok := o.(*jsonc.Object); ok {
-			for name, commit := range o.All() {
-				judged[name], _ = commit.(string)
-			}
-		}
-	}
+	judged := stringMap(body, "judgedCommits")
 	group := str(body, "source")
 	// A ZIP holds one ref: the skills that follow another are not its to write.
 	if r.archive != "" {
@@ -319,7 +340,7 @@ func applyUpdates(r *request) (any, error) {
 		})
 	}
 	m, scan := r.writer(scope)
-	m = consent(m, boolPtr(body, "overwriteEdits"), boolPtr(body, "acceptFindings"))
+	m = consent(m, body, "overwriteEdits", "acceptFindings")
 	out := []appliedRow{}
 	for _, v := range r.updateDeps(auth.token, auth.blocked).ApplyLockedFrom(m, &group, names, judged, scan) {
 		out = append(out, r.appliedOutcome(v, label, scope.Kind().Label()))
@@ -344,7 +365,7 @@ type renameReply struct {
 func acceptRename(r *request) (any, error) {
 	body, err := r.decode(object("AcceptRenameRequest", field("oldName", jsonString), field("newName", jsonString),
 		field("scope", jsonString), field("projectRoot", optString), field("confirm", optBool),
-		field("overwriteEdits", optBool), field("acceptFindings", optBool)))
+		field("overwriteEdits", optBool), field("acceptFindings", optBool), judgedField))
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +384,7 @@ func acceptRename(r *request) (any, error) {
 		return refuse(e.Error, "")
 	}
 	m, scan := r.writer(scope)
-	m = consent(m, boolPtr(body, "overwriteEdits"), boolPtr(body, "acceptFindings"))
+	m = consent(m, body, "overwriteEdits", "acceptFindings")
 	hash, paths, err := r.updateDeps(auth.token, auth.blocked).Rename(m, out.OldName, out.NewName, nil, scan)
 	var fetch *update.FetchError
 	var refused *skills.RenameError
@@ -379,6 +400,7 @@ func acceptRename(r *request) (any, error) {
 	case errors.Is(err, update.ErrNewNotFound):
 		return refuse("New skill name was not found in the fetched source", codePathNotFound)
 	case errors.As(err, &refused):
+		out.refusal = refusalOf(err)
 		return refuse(refused.Message, refused.Code)
 	case err != nil:
 		_, e := errorReply(err)

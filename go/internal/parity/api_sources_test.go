@@ -292,6 +292,8 @@ func TestAPISources(t *testing.T) {
 			post("/skills/git/install", `{"session_id":"{SESSION}","skill_paths":["../x"],"agents":["claude"],"scope":"global"}`),
 			post("/skills/git/install", `{"session_id":"{SESSION}","skill_paths":["skills/epsilon"],"agents":["claude","codex"],"scope":"global"}`),
 			post("/skills/git/install", `{"session_id":"{SESSION}","skill_paths":["skills/newer"],"agents":["claude"],"scope":"global"}`),
+			post("/skills/git/scan", `{"url":"https://fixture.invalid/o/r.git"}`),
+			post("/skills/git/install", `{"session_id":"{SESSION}","skill_paths":["skills/beta"],"agents":[],"scope":"global"}`),
 			post("/skills/git/scan", `{"url":"https://fixture.invalid/o/r.git","branch":"v1"}`),
 			post("/skills/git/scan", `{"url":"https://fixture.invalid/o/r.git","branch":"main","session_id":"{SESSION}"}`),
 			post("/skills/git/install", `{"session_id":"{SESSION}","skill_paths":["skills/newer"],"agents":["bogus"],"scope":"global"}`),

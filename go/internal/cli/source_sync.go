@@ -87,8 +87,10 @@ type syncActionView struct {
 	Findings  any               `json:"findings,omitempty"`
 	// Edited: the user edited it, so it is kept; Overwrite is the command that
 	// replaces the edits.
-	Edited    bool   `json:"edited,omitempty"`
-	Overwrite string `json:"overwrite,omitempty"`
+	Edited bool `json:"edited,omitempty"`
+	// Uncompared: why nobody can tell whether they are edits.
+	Uncompared string `json:"uncompared,omitempty"`
+	Overwrite  string `json:"overwrite,omitempty"`
 }
 
 func (a syncActionView) failed() bool {
@@ -330,8 +332,8 @@ func applySyncUpdate(deps update.Deps, m skills.Mutation, plan *update.Plan, d u
 		row.Applied = len(swapped) > 0
 		return
 	}
-	if keptEdits(err) && !alone {
-		row.Edited, row.Overwrite = true, skills.OverwriteCommand(d.Name, m.Scope)
+	if why, kept := keptEdits(err); kept && !alone {
+		row.Edited, row.Uncompared, row.Overwrite = true, why, skills.OverwriteCommand(d.Name, m.Scope)
 		return
 	}
 	message, code := resyncRowError(d.Name, err)
@@ -401,7 +403,7 @@ func printSyncResults(c *Context, actions []syncActionView) {
 		}
 		switch {
 		case a.Edited:
-			fmt.Fprintf(c.Stdout, "kept: %s — you edited it since it was installed; to replace your edits: %s\n", a.Name, a.Overwrite)
+			fmt.Fprint(c.Stdout, "kept: "+keptLine(a.Name, a.Uncompared, a.Overwrite))
 		case a.Error != nil:
 			fmt.Fprintf(c.Stdout, "%s: %s — failed: %s\n", a.Action, a.Name, *a.Error)
 		case a.Applied:
@@ -436,7 +438,7 @@ func printSyncPreview(c *Context, m skills.Mutation, plan *update.Plan, actions 
 				row.Error, row.Findings, refused = &message, findingsOf(err), true
 			}
 		} else if a.row.Edited && !m.OverwriteEdits {
-			row.Edited, row.Overwrite = true, skills.OverwriteCommand(a.row.Name, m.Scope)
+			row.Edited, row.Uncompared, row.Overwrite = true, a.row.Uncompared, skills.OverwriteCommand(a.row.Name, m.Scope)
 			refused = refused || alone
 		} else if wanted, err := plan.Fetched(a.row); err == nil && wanted.SkillFile != "" {
 			if holders == nil {
@@ -471,7 +473,7 @@ func printSyncPreview(c *Context, m skills.Mutation, plan *update.Plan, actions 
 		}
 		for _, a := range view.Actions {
 			if a.Edited {
-				fmt.Fprintf(c.Stdout, "  would keep: %s — you edited it since it was installed; to replace your edits: %s\n", a.Name, a.Overwrite)
+				fmt.Fprint(c.Stdout, "  would keep: "+keptLine(a.Name, a.Uncompared, a.Overwrite))
 			} else if a.Error == nil {
 				fmt.Fprintf(c.Stdout, "  would %s: %s (%s)\n", a.Action, a.Name, a.SkillPath)
 			} else {
@@ -522,15 +524,13 @@ func printNoActionPlan(c *Context, source string, rows []update.SkillDiff) error
 		return output.JSON(c.Stdout, view)
 	}
 	table := [][]string{{"STATE", "NAME", "SKILL_PATH"}}
-	var edited []string
+	var kept keptNotes
 	for _, r := range rows {
-		if r.Edited {
-			edited = append(edited, r.Name)
-		}
+		kept.add(r.Name, r.Edited, r.Uncompared)
 		table = append(table, []string{r.State, r.Name, r.SkillPath})
 	}
 	fmt.Fprintln(c.Stdout, output.Table(table))
-	fmt.Fprint(c.Stdout, editedNote(edited))
+	fmt.Fprint(c.Stdout, kept)
 	fmt.Fprintf(c.Stdout, "No action selected. Pass --install-missing to install the %d not-installed skill(s) and/or --update to update the %d outdated skill(s).\n",
 		counts.NotInstalled, counts.InstalledOutdated)
 	return nil

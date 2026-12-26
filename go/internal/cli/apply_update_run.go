@@ -104,6 +104,8 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	type kept struct {
 		Name      string `json:"name"`
 		Overwrite string `json:"overwrite"` // the command that replaces the edits
+		// Uncompared: why nobody can tell whether they are edits.
+		Uncompared string `json:"uncompared,omitempty"`
 	}
 	report := struct {
 		DryRun      bool          `json:"dryRun"`
@@ -120,8 +122,8 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 		return err
 	}
 	m = consent(m, cmd)
-	keep := func(name string) {
-		report.Kept = append(report.Kept, kept{name, skills.OverwriteCommand(name, m.Scope)})
+	keep := func(name, uncompared string) {
+		report.Kept = append(report.Kept, kept{name, skills.OverwriteCommand(name, m.Scope), uncompared})
 	}
 	type failedRow struct {
 		Name        string  `json:"name"`
@@ -157,7 +159,7 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	for _, view := range views {
 		switch {
 		case view.Edited && !overwrite && !yes:
-			keep(view.Name)
+			keep(view.Name, view.Uncompared)
 		case view.Status == update.StatusUpdateAvailable, view.stale:
 			report.Skills = append(report.Skills, view.Name)
 			if view.refused != nil {
@@ -177,7 +179,7 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	}
 	notes := func() {
 		for _, k := range report.Kept {
-			fmt.Fprintf(c.Stdout, "kept: %s — you edited it since it was installed; to replace your edits: %s\n", k.Name, k.Overwrite)
+			fmt.Fprint(c.Stdout, "kept: "+keptLine(k.Name, k.Uncompared, k.Overwrite))
 		}
 		for _, r := range report.Renamed {
 			fmt.Fprintf(c.Stdout, "skipped: %s was renamed upstream to '%s' — run `aghub-cli source accept-rename %s %s`\n",
@@ -235,8 +237,8 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	rows := updateDeps(c).ApplyLocked(m, report.Skills, judged, scan)
 	failed := 0
 	for _, row := range rows {
-		if keptEdits(row.Err) {
-			keep(row.Name)
+		if why, kept := keptEdits(row.Err); kept {
+			keep(row.Name, why)
 			report.Skills = slices.DeleteFunc(report.Skills, func(name string) bool { return name == row.Name })
 			continue
 		}

@@ -111,6 +111,7 @@ type SkillDiff struct {
 	InstalledIn     string // scope label of the installed copy
 	LockStale       bool   // as in Result
 	Edited          bool   // as in Result
+	Uncompared      string // as in Result
 }
 
 // RefusalKind is why a source could not be diffed.
@@ -464,7 +465,7 @@ func (d Deps) classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []S
 				row.State = StateInstalledCurrent
 			case updateAvailable:
 				row.State, row.UpstreamCommitTime = StateInstalledOutdated, repo.Snapshot.CommitTime
-				row.Edited = d.edited(repo, entry.name, entry.in, entry.dirs, found.FullPath)
+				row.Edited, row.Uncompared = d.edited(repo, entry.name, entry.in, entry.dirs, found.FullPath)
 			default:
 				row.State, row.Reason = StateUncheckable, ReasonLocal
 			}

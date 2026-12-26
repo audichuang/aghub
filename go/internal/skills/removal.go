@@ -949,12 +949,16 @@ func undeletable(path string) error {
 type parked struct{ real, backup, kept string }
 
 func park(path string) (parked, error) {
-	p := parked{real: paths.ResolveExisting(path)}
-	err := undeletable(path)
-	if err == nil {
-		p.backup, err = uniqueTempDir(paths.Parent(path), backupPrefix)
+	if err := undeletable(path); err != nil {
+		return parked{real: paths.ResolveExisting(path)}, err
 	}
-	if err != nil {
+	return moveAside(path)
+}
+
+func moveAside(path string) (parked, error) {
+	p := parked{real: paths.ResolveExisting(path)}
+	var err error
+	if p.backup, err = uniqueTempDir(paths.Parent(path), backupPrefix); err != nil {
 		return p, err
 	}
 	p.kept = paths.Join(p.backup, paths.FileName(path))

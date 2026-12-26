@@ -60,36 +60,54 @@ func PlanRename(old, renamed string, scope model.WriteScope) (*RenameSource, err
 	return &RenameSource{found.source, found.sourceType, url, found.ref, coordinatesOf(*found)}, nil
 }
 
-// PreviewRename is PlanRename and the refusal of a skill the user edited. It
-// fetches only where the installed files differ and their source has to tell why.
+// PreviewRename is PlanRename, the refusal of a skill the user edited and that of
+// the content under its new name. Where the source cannot be had only the last is
+// left out, with a warning, unless the source has to tell about an edit.
 func (d Deps) PreviewRename(m skills.Mutation, old, renamed string, ref *string, scan func() []skills.Holder) error {
 	source, err := PlanRename(old, renamed, m.Scope)
-	if err != nil || m.OverwriteEdits {
+	if err != nil {
 		return err
 	}
-	drops, err := m.RenameDrops(old, scan())
-	if err != nil {
-		return &skills.RenameError{Message: err.Error()}
+	holders := scan()
+	edited, proven := false, true
+	var drops []string
+	if !m.OverwriteEdits {
+		if drops, err = m.RenameDrops(old, holders); err != nil {
+			return &skills.RenameError{Message: err.Error()}
+		}
+		if edited, proven = skills.Edited(old, m.Scope, drops, "", ""); edited && proven {
+			return skills.RenameDropsEdits(old, drops)
+		}
 	}
-	edited, proven := skills.Edited(old, m.Scope, drops, "", "")
-	if edited && !proven {
-		found, err := d.fetchRenamed(source, renamed, ref)
-		if err != nil {
+	unproven := edited && !proven
+	if m.AcceptFindings && !unproven {
+		return nil
+	}
+	found, err := d.fetchRenamed(source, renamed, ref)
+	if err != nil {
+		if unproven {
 			return err
 		}
-		defer found.tree.Remove()
-		edited = d.edited(found.tree, old, m.Scope, drops, paths.Parent(found.file))
+		reason := err.Error()
+		if fetch := (*FetchError)(nil); errors.As(err, &fetch) {
+			reason = RedactedDetail(fetch)
+		}
+		m.Log.Warnf("this preview does not cover the check for known warning signs: %s", reason)
+		return nil
 	}
-	if edited {
-		return skills.RenameDropsEdits(old)
+	defer found.tree.Remove()
+	if unproven {
+		if edited, _ = d.edited(found.tree, old, m.Scope, drops, paths.Parent(found.wanted.SkillFile)); edited {
+			return skills.RenameDropsEdits(old, drops)
+		}
 	}
-	return nil
+	return m.PreflightRename(old, found.wanted, holders)
 }
 
 // renamedSkill is a skill found by its new name in a fetched source.
 type renamedSkill struct {
-	tree       *Fetched // the caller removes it
-	file, path string   // its SKILL.md, and as the lock spells it
+	tree   *Fetched // the caller removes it
+	wanted skills.Fetched
 }
 
 // fetchRenamed fetches source at ref, nil for the locked one, and finds renamed
@@ -127,7 +145,8 @@ func (d Deps) fetchRenamed(source *RenameSource, renamed string, ref *string) (f
 		}
 		path := skill.LockSkillFilePath(string(folder))
 		file, _ := skillFile(tree.Root, path)
-		return renamedSkill{tree, file, path}, nil
+		return renamedSkill{tree, fetchedSkill(file, skill.LockSource{Source: source.source, SourceType: source.sourceType,
+			SourceURL: source.url, Ref: ref}, path, tree.Snapshot.CommitOID, &renamed)}, nil
 	}
 	return found, ErrNewNotFound
 }
@@ -140,9 +159,6 @@ func (d Deps) Rename(m skills.Mutation, old, renamed string, ref *string, scan f
 	if err != nil {
 		return "", nil, err
 	}
-	if ref == nil {
-		ref = source.ref
-	}
 	found, err := d.fetchRenamed(source, renamed, ref)
 	if err != nil {
 		return "", nil, err
@@ -150,9 +166,7 @@ func (d Deps) Rename(m skills.Mutation, old, renamed string, ref *string, scan f
 	defer found.tree.Remove()
 	err = d.decided(found.tree, old, m.Scope, func(recorded string, ask bool) (err error) {
 		hash, installed, err = m.AcceptRename(skills.Rename{
-			Old: old, New: renamed,
-			Fetched: fetchedSkill(found.file, skill.LockSource{Source: source.source, SourceType: source.sourceType,
-				SourceURL: source.url, Ref: ref}, found.path, found.tree.Snapshot.CommitOID, &renamed),
+			Old: old, New: renamed, Fetched: found.wanted,
 			Unchanged: func() error { return source.coordinates.Unchanged(old, m.Scope) },
 			Scan:      scan,
 			Recorded:  recorded, Ask: ask,

@@ -59,9 +59,27 @@ func OverwriteCommand(name string, scope model.WriteScope) string {
 	return "aghub-cli " + flag + " apply-update skills " + name + " --yes --overwrite-edits"
 }
 
-func locallyEdited(name string, scope model.WriteScope) error {
-	return resyncError(CodeLocallyEdited, "skill '"+name+"' was edited here since it was installed, so it was kept and nothing was written; "+
+// Uncompared is why one of dirs, found edited, could not be compared at all, ""
+// when each could.
+func Uncompared(dirs []string) string {
+	for _, dir := range dirs {
+		if _, err := skill.FolderHash(dir); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
+// locallyEdited refuses to replace dirs with the content of fetched.
+func locallyEdited(name string, scope model.WriteScope, dirs []string, fetched string) error {
+	out := resyncError(CodeLocallyEdited, "skill '"+name+"' was edited here since it was installed, so it was kept and nothing was written; "+
 		"to replace your edits with the source's content, run: "+OverwriteCommand(name, scope))
+	if out.Uncompared = Uncompared(dirs); out.Uncompared != "" {
+		out.Message = "skill '" + name + "' could not be compared with what was installed (" + out.Uncompared + "), so it may hold edits of yours: " +
+			"it was kept and nothing was written; to replace it with the source's content, run: " + OverwriteCommand(name, scope)
+	}
+	out.Judged = judged(name, fetched)
+	return out
 }
 
 // InstalledHash is extra's mark without the recorded hash, "" when it has none

@@ -327,6 +327,8 @@ Updating one still rewrites that file's own frontmatter: its YAML or TOML commen
 | Frontmatter that starts with `---` and cannot be read (`description: Use when: x`) | an update, rename or copy puts a second frontmatter on top                        | `INVALID_CONFIG` naming the file, nothing is written; a delete works                  |
 | Updating one whose file is not named after it                                      | the change goes into a second file and does not take effect                       | its own file is changed                                                               |
 | Renaming a Codex sub-agent (API)                                                   | keys aghub does not know (`model`) are gone                                       | kept                                                                                  |
+| Updating one of two files that declare the same name                               | `RESOURCE_EXISTS`, nothing is written                                             | the first of them is changed, the other keeps its bytes                               |
+| Frontmatter with nothing between its two `---` lines                               | an update, rename or copy puts a second frontmatter on top                        | `INVALID_CONFIG` that says name and description are missing; nothing is written       |
 
 ## Parity
 
@@ -408,18 +410,23 @@ lock, before its first write (`edited.go`, `inspect.go`), from two fields of `sk
 commands and routes only set the fields and word the answer. `internal/parity/guard_test.go` and
 `api_guard_test.go` run them on both builds, and the Rust one has to fail.
 
-| Situation                                                                 | Rust                 | Go                                                                                                                           |
-| ------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `apply-update --outdated`, `source sync --update` meet an edited skill    | the edits are gone   | the skill is kept and listed with the command that replaces it, the others are updated, exit 0; `--overwrite-edits` replaces |
-| The same for one named skill, or `source accept-rename`                   | the edits are gone   | nothing is written, `SKILL_LOCALLY_EDITED`, exit 1                                                                           |
-| `check --online`, `source diff`, previews                                 | say nothing of edits | name the edited skills; `"edited": true` in `--json`                                                                         |
-| `source accept-rename` when another copy, which no agent lists, has edits | that copy is deleted | `SKILL_LOCALLY_EDITED`: every folder the rename would delete is compared                                                     |
-| `source accept-rename` preview of an edited skill                         | "would install"      | the refusal of `--yes`; it uses the network only when the files differ and the source has to say why                         |
-| The installed copy cannot be hashed (10,000 files, 256 MiB, no access)    | overwritten          | counts as edited                                                                                                             |
-| New or updated content has a block finding of `audit`                     | installed            | that skill is not written, `SKILL_AUDIT_BLOCKED` with the findings, the others go on, exit 1; `--accept-findings` installs   |
-| The same in a preview                                                     | "would update"       | that row is refused with its findings, exit 1                                                                                |
-| Its lesser findings                                                       | not mentioned        | one line on stderr per skill                                                                                                 |
-| The check cannot run                                                      | (has none)           | as a block finding, `SKILL_AUDIT_FAILED` with the reason                                                                     |
+| Situation                                                                              | Rust                              | Go                                                                                                                           |
+| -------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `apply-update --outdated`, `source sync --update` meet an edited skill                 | the edits are gone                | the skill is kept and listed with the command that replaces it, the others are updated, exit 0; `--overwrite-edits` replaces |
+| The same for one named skill, or `source accept-rename`                                | the edits are gone                | nothing is written, `SKILL_LOCALLY_EDITED`, exit 1                                                                           |
+| `check --online`, `source diff`, previews                                              | say nothing of edits              | name the edited skills; `"edited": true` in `--json`                                                                         |
+| `source accept-rename` when another copy, which no agent lists, has edits              | that copy is deleted              | `SKILL_LOCALLY_EDITED`: every folder the rename would delete is compared                                                     |
+| `source accept-rename` preview of an edited skill                                      | "would install"                   | the refusal of `--yes`; for that it uses the network only when the files differ and the source has to say why                |
+| The installed copy cannot be hashed (10,000 files, 256 MiB, no access)                 | overwritten                       | counts as edited                                                                                                             |
+| The refusal of such a copy                                                             | (has none)                        | says that it could not be compared and why, not that it was edited; `"uncompared"` in `--json`; same code and way out        |
+| Updating such a copy when it is the Master                                             | "failed to hash Master", for good | `SKILL_LOCALLY_EDITED`; `--overwrite-edits` replaces it                                                                      |
+| `source accept-rename --overwrite-edits` of a skill with a file nobody can read        | "Failed to snapshot old skill"    | renamed: folders are moved aside and not copied, and put back when a later step fails                                        |
+| `source accept-rename` preview when the content under the new name has a block finding | "would install"                   | the refusal of `--yes`; it fetches the source, and says on stderr when it could not                                          |
+| New or updated content has a block finding of `audit`                                  | installed                         | that skill is not written, `SKILL_AUDIT_BLOCKED` with the findings, the others go on, exit 1; `--accept-findings` installs   |
+| The same in a preview                                                                  | "would update"                    | that row is refused with its findings, exit 1                                                                                |
+| Its lesser findings                                                                    | not mentioned                     | one line on stderr per skill                                                                                                 |
+| The check cannot run                                                                   | (has none)                        | as a block finding, `SKILL_AUDIT_FAILED` with the reason                                                                     |
+| The content changes between a refusal and the yes to it (API, `judged`)                | (has none)                        | `SKILL_CONTENT_CHANGED`, nothing is written                                                                                  |
 
 The check covers `source sync`, `apply-update`, `source accept-rename`, `add skills --from` and the
 routes below; an update is judged only by what it adds to the installed copy. It knows known signs
@@ -480,11 +487,16 @@ row with `"success": false`, with `code` `SKILL_LOCALLY_EDITED`, `SKILL_AUDIT_BL
 `SKILL_AUDIT_FAILED`, `skill`, and `findings` as `audit --json` has them. The same request goes through
 with an optional boolean:
 
-| Route                                                                                        | Replace edits     | Accept findings   |
-| -------------------------------------------------------------------------------------------- | ----------------- | ----------------- |
-| `/skills/apply-update`, `/skills/apply-updates`, `/skills/accept-rename`                     | `overwriteEdits`  | `acceptFindings`  |
-| `/skills/git/sync`                                                                           | `overwrite_edits` | `accept_findings` |
-| `/skills/git/install` (scan again first), `/skills/install`, `/agents/{agent}/skills/import` | -                 | `accept_findings` |
+| Route                                                                     | Replace edits     | Accept findings   |
+| ------------------------------------------------------------------------- | ----------------- | ----------------- |
+| `/skills/apply-update`, `/skills/apply-updates`, `/skills/accept-rename`  | `overwriteEdits`  | `acceptFindings`  |
+| `/skills/git/sync`                                                        | `overwrite_edits` | `accept_findings` |
+| `/skills/git/install`, `/skills/install`, `/agents/{agent}/skills/import` | -                 | `accept_findings` |
+
+A refusal also has `judged`, the skill's name with a hash of the content it is about. The request that says yes
+sends all of them back in its own optional `judged` (`skills.Mutation.Judged`): other content is refused with
+`SKILL_CONTENT_CHANGED`, and a skill that is not in it is refused as if nobody had said yes. Without the field a
+yes is to whatever the source holds by then. A scan session stays after a refusal.
 
 `/skills/check-updates` and `/skills/sources/diff` mark an edited skill with `"edited": true`.
 
