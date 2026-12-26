@@ -98,6 +98,7 @@ func (d Deps) fetchRenamed(source *RenameSource, renamed string, ref *string) (f
 	if ref == nil {
 		ref = source.ref
 	}
+	d.ByHand.None = true
 	tree, err := d.open(sourceRef(source.url, ref), nil, true)
 	if err != nil {
 		return found, err

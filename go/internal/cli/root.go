@@ -13,6 +13,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/update"
 )
 
 // Version is stamped with -ldflags "-X .../internal/cli.Version=...".
@@ -39,7 +40,9 @@ type app struct {
 	answered       bool
 	longHelp       bool // --help or the help subcommand, not -h
 	hint           func() string
-	blocked        atomic.Pointer[string] // set by the goroutines that fetch
+	blocked        atomic.Bool // a source no route got to; set by the goroutines that fetch
+	repositories   func() *update.Repository
+	signals        signals
 }
 
 // Context is what a command gets once the shared checks have passed.
@@ -71,7 +74,14 @@ var errHelpShown = errors.New("help shown")
 
 // Run executes one invocation and returns the exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
-	a := &app{stdout: stdout, stderr: stderr}
+	a := &app{}
+	a.stdout, a.stderr = gate{stdout, &a.signals.got}, gate{stderr, &a.signals.got}
+	code := a.execute(args, a.stdout, a.stderr)
+	a.signals.over()
+	return code
+}
+
+func (a *app) execute(args []string, stdout, stderr io.Writer) int {
 	root := a.newRoot()
 	args, version, err := a.precheck(root, args)
 	if err == nil {
@@ -273,6 +283,9 @@ func (a *app) preflight(cmd *cobra.Command) (*Context, error) {
 		}
 	}
 
+	if group == "plugin" {
+		a.stopOnSignal()
+	}
 	c := &Context{
 		Stdout: a.stdout, Stderr: a.stderr, JSON: a.json, Verbose: a.verbose,
 		Path: path, Agents: selection,

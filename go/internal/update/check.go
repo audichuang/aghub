@@ -28,8 +28,16 @@ type Deps struct {
 	// Preflight, when set, looks at the content of each available update, one at a
 	// time, for a preview to say what the write would refuse.
 	Preflight func(r Result, dir string) error
+	ByHand    ByHand // what the caller is about, for Repository.ByHand
 
-	imported bool // everything comes from one ZIP, which holds one ref
+	imported bool      // everything comes from one ZIP, which holds one ref
+	deadline time.Time // of a whole Check
+}
+
+func (d Deps) repository() *Repository {
+	r := d.NewRepository()
+	r.ByHand = d.ByHand
+	return r
 }
 
 // Statuses of a Result, in the wire spelling.
@@ -66,8 +74,10 @@ var ErrCredentialsUnavailable = errors.New("credential backend unavailable")
 
 func (d Deps) unavailable(source string) bool { return d.Unavailable != nil && d.Unavailable(source) }
 
+// perFetch is a variable for a test to shorten.
+var perFetch = 30 * time.Second
+
 const (
-	perFetch        = 30 * time.Second
 	overallDeadline = 120 * time.Second
 	// Tip preflights of this many sources run at once.
 	concurrency = 2
@@ -201,43 +211,20 @@ func containedFile(root, rel string) (string, bool) {
 	return paths.Join(parent, filepath.Base(joined)), true
 }
 
-// within bounds f. An abandoned f keeps running and then hands its value to late.
-// shortcut: if the process exits first, its temp dirs stay; needs cancellable
-// backends to do better.
-func within[T any](d time.Duration, f func() (T, error), late func(T)) (T, error, bool) {
-	type answer struct {
-		value T
-		err   error
+// until is limit from now, but not past what the whole check has.
+func (d Deps) until(limit time.Duration) time.Time {
+	end := time.Now().Add(limit)
+	if !d.deadline.IsZero() && d.deadline.Before(end) {
+		return d.deadline
 	}
-	done, abandoned := make(chan answer), make(chan struct{})
-	go func() {
-		v, err := f()
-		select {
-		case done <- answer{v, err}:
-		case <-abandoned:
-			late(v)
-		}
-	}()
-	select {
-	case a := <-done:
-		return a.value, a.err, false
-	case <-time.After(d):
-		close(abandoned)
-		var zero T
-		return zero, nil, true
-	}
+	return end
 }
 
 // checkGroup judges the entries of one source. The repository and the fetched
 // tree are released before it returns.
 func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *sync.Mutex) []Result {
-	repo := d.NewRepository()
-	release := repo.Close
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
+	repo := d.repository()
+	defer repo.Close()
 	all := func(status, reason string) []Result {
 		out := make([]Result, len(members))
 		for i, m := range members {
@@ -245,12 +232,6 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		}
 		return out
 	}
-	// timedOut leaves the repository to the abandoned call.
-	timedOut := func() []Result {
-		release = nil
-		return all(StatusUncheckable, ReasonTimeout)
-	}
-
 	// The ZIP download comes after the other routes have run out their own
 	// timeouts, and is one itself.
 	limit := perFetch
@@ -261,21 +242,14 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 	var pinned *Pinned
 	if canSkip(members) {
 		started := time.Now()
-		type tip struct {
-			oid    string
-			pinned *Pinned
-		}
-		current := repo
-		t, err, expired := within(limit, func() (tip, error) {
-			oid, pinned, err := current.Tip(sr, token)
-			return tip{oid, pinned}, err
-		}, func(tip) { current.Close() })
+		repo.Until(d.until(limit))
+		tip, resolved, err := repo.Tip(sr, token)
 		decision := "resolve-failed"
 		skip := false
-		if !expired && err == nil {
+		if err == nil {
 			skip = true
 			for _, m := range members {
-				skip = skip && *m.RefCommit == t.oid
+				skip = skip && *m.RefCommit == tip
 			}
 			decision = map[bool]string{true: "skip", false: "fetch"}[skip]
 		}
@@ -294,13 +268,7 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 			}
 			return out
 		}
-		if expired {
-			// Do not share the repository with the abandoned resolve.
-			repo = d.NewRepository()
-			release = repo.Close
-		} else if err == nil {
-			pinned = t.pinned
-		}
+		pinned = resolved
 	}
 
 	// One fetch at a time: each is its own git processes, and Rust's four at
@@ -317,24 +285,18 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 			folders = append(folders, Folder{folder, m.Manifest})
 		}
 	}
-	current := repo
-	fetched, err, expired := within(limit, func() (*Fetched, error) {
-		p := pinned
-		if p == nil {
-			var err error
-			if p, err = current.Resolve(sr, token); err != nil {
-				return nil, err
-			}
-		}
-		return current.Fetch(p, folders, false)
-	}, func(f *Fetched) {
-		if f != nil {
-			f.Remove()
-		}
-		current.Close()
-	})
-	if expired {
-		return timedOut()
+	deadline := d.until(limit)
+	repo.Until(deadline)
+	var err error
+	if pinned == nil {
+		pinned, err = repo.Resolve(sr, token)
+	}
+	var fetched *Fetched
+	if err == nil {
+		fetched, err = repo.Fetch(pinned, folders, false)
+	}
+	if err != nil && !time.Now().Before(deadline) {
+		return all(StatusUncheckable, ReasonTimeout)
 	}
 	if err != nil {
 		var fetch *FetchError
@@ -379,6 +341,8 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 // Check judges every entry, fetching each source at most once and only a few at
 // a time. The results are unordered.
 func (d Deps) Check(entries []Entry, offline bool) []Result {
+	d.deadline = time.Now().Add(overallDeadline)
+	d.ByHand.Action = ImportAction(false, true, nil, true)
 	groups := map[SourceRef][]Entry{}
 	for _, e := range entries {
 		groups[e.Source] = append(groups[e.Source], e)
@@ -434,53 +398,26 @@ func (d Deps) Check(entries []Entry, offline bool) []Result {
 		jobs = append(jobs, job{sr, fetch, d.Token(sr.Source)})
 	}
 
-	var mu, fetching sync.Mutex
-	done := map[int][]Result{}
+	// Whatever is late ends at the deadline, so nothing is left behind here.
+	var fetching sync.Mutex
+	done := make([][]Result, len(jobs))
 	queue := make(chan int)
 	var workers sync.WaitGroup
-	expired := make(chan struct{})
 	for range min(concurrency, len(jobs)) {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			for i := range queue {
 				j := jobs[i]
-				results := d.checkGroup(j.source, j.members, j.token, &fetching)
-				mu.Lock()
-				done[i] = results
-				mu.Unlock()
+				done[i] = d.checkGroup(j.source, j.members, j.token, &fetching)
 			}
-		}()
+		})
 	}
-	finished := make(chan struct{})
-	go func() {
-		defer close(finished)
-		for i := range jobs {
-			select {
-			case queue <- i:
-			case <-expired:
-				close(queue)
-				return
-			}
-		}
-		close(queue)
-		workers.Wait()
-	}()
-	select {
-	case <-finished:
-	case <-time.After(overallDeadline):
-		close(expired)
+	for i := range jobs {
+		queue <- i
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	for i, j := range jobs {
-		if results, ok := done[i]; ok {
-			out = append(out, results...)
-			continue
-		}
-		for _, m := range j.members {
-			out = append(out, m.terminal(StatusUncheckable, ReasonTimeout))
-		}
+	close(queue)
+	workers.Wait()
+	for _, results := range done {
+		out = append(out, results...)
 	}
 	return out
 }

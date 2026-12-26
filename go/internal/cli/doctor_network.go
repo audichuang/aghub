@@ -10,6 +10,7 @@ import (
 )
 
 func doctorNetwork(c *Context) error {
+	c.app.stopOnSignal()
 	report := netcheck.Diagnose()
 	if c.JSON {
 		return output.JSON(c.Stdout, report)

@@ -256,6 +256,7 @@ func (r *request) withSession(id string, f func(*pinnedSession) (any, error)) (a
 		return nil, errNoSession
 	}
 	s.repo.Observe = r.note.observe
+	s.repo.ForgetFailures() // the scan's, or those of a try before
 	done := false
 	defer func() {
 		if done {

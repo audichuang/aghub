@@ -97,16 +97,30 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 func updateDeps(c *Context) update.Deps {
 	log := c.Log()
 	log.W = &lockedWriter{w: log.W}
-	cache := paths.Join(paths.AppDataDir(), "cache")
-	return update.Deps{
+	c.app.stopOnSignal()
+	if c.app.repositories == nil {
+		c.app.repositories = update.Repositories(paths.Join(paths.AppDataDir(), "cache"), log)
+	}
+	deps := update.Deps{
 		Token: sourceToken,
 		NewRepository: func() *update.Repository {
-			r := update.NewRepository(cache, log)
+			r := c.app.repositories()
 			r.Observe = c.blockedHint
 			return r
 		},
 		Log: log,
 	}
+	switch c.Scope.Kind() {
+	case model.GlobalOnly:
+		deps.ByHand.Global = "-g"
+	case model.ProjectOnly:
+		deps.ByHand.Global = "-p"
+	}
+	// Whom an install is for; an update is for whoever has the skill.
+	if c.Path == "source sync" && c.app.agent != "claude" {
+		deps.ByHand.Global += " -a " + c.app.agent
+	}
+	return deps
 }
 
 type lockSnapshot struct {

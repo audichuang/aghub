@@ -271,7 +271,7 @@ func (d *Differ) fetch(sr SourceRef, installed []Folder) (*Fetched, error) {
 	if hit := d.seen[key]; hit != nil && hit.covers(installed) {
 		return hit, nil
 	}
-	repo := d.NewRepository()
+	repo := d.repository()
 	d.repos = append(d.repos, repo)
 	pinned, err := repo.Resolve(sr, token)
 	if err != nil {

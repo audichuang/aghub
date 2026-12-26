@@ -4,7 +4,6 @@ package netcheck
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -114,7 +113,7 @@ func Diagnose() Report {
 		},
 		func() Route {
 			row := Route{Route: "git-https", URL: probeRepository + ".git", OK: true, Detail: "git ls-remote works"}
-			if err := git.Reach(context.Background(), true, row.URL); err != nil {
+			if err := git.Reach(git.Life(), true, row.URL); err != nil {
 				row.OK, row.Detail = false, git.RedactURLUserinfo(err.Error())
 			}
 			return row
@@ -171,7 +170,9 @@ func (r *Report) networkAdvice(refused bool) {
 			r.advise("Only the GitHub API answers, which serves small downloads within its hourly quota.", "apiOnly")
 		}
 		r.advise("Download the repository ZIP in a browser (https://github.com/<owner>/<repo>/archive/HEAD.zip), then run:\n"+
-			"  aghub-cli <-g|-p> source sync <owner>/<repo> --archive <file.zip> --install-missing --yes", "importByHand")
+			"  aghub-cli <-g|-p> source sync <owner>/<repo> --archive <file.zip> --update --yes\n"+
+			"to update the installed skills, or to install one:\n"+
+			"  aghub-cli <-g|-p> source sync <owner>/<repo> --archive <file.zip> --install-missing --skill <name> --yes", "importByHand")
 	}
 	asks := func(scheme string) bool {
 		return slices.ContainsFunc(proxy.AuthSchemes, func(s string) bool { return strings.EqualFold(s, scheme) })

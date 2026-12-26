@@ -2,7 +2,6 @@ package update
 
 import (
 	"errors"
-	"time"
 
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
@@ -45,7 +44,7 @@ func (d Deps) recorded(f *Fetched, name string, scope model.WriteScope) string {
 		if shallow, ok := at.repo.Git.(*git.GitShallow); ok {
 			shallow.ByCommit = true
 		}
-		at.repo.Until(time.Now().Add(FetchTimeout))
+		at.repo.Until(d.until(FetchTimeout))
 		pinned, err := at.repo.Resolve(sr, d.Token(sr.Source))
 		if err != nil {
 			d.Log.Debugf("skill '%s': the recorded commit cannot be fetched: %s", name, git.RedactSourceCredentials(err.Error()))
@@ -56,7 +55,7 @@ func (d Deps) recorded(f *Fetched, name string, scope model.WriteScope) string {
 	if at.pinned == nil {
 		return ""
 	}
-	at.repo.Until(time.Now().Add(FetchTimeout))
+	at.repo.Until(d.until(FetchTimeout))
 	tree, err := at.repo.FetchSkills(at.pinned, []Folder{{Path: folder}})
 	if err != nil {
 		d.Log.Debugf("skill '%s': the recorded commit cannot be read: %s", name, git.RedactSourceCredentials(err.Error()))
