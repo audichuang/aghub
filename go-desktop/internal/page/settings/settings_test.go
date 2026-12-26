@@ -715,6 +715,41 @@ func TestUnavailableControlsAskNothing(t *testing.T) {
 	}
 }
 
+func TestScheduleSaysWhatDoesNotRun(t *testing.T) {
+	const name = "定期檢查 skill 更新"
+	for _, c := range []struct {
+		what     string
+		schedule settings.Schedule
+		says     string
+		on       bool
+		press    string
+	}{
+		{"no aghub-cli", settings.Schedule{}, "github.com/audichuang/aghub/releases", false, ""},
+		{"an old registration without one", settings.Schedule{Enabled: true}, "github.com/audichuang/aghub/releases", true, "schedule false "},
+		{"gone, to repair", settings.Schedule{Enabled: true, Gone: "/old/aghub-cli", CLIPath: "/new/aghub-cli"}, "打開開關即可修復", false, "schedule true /new/aghub-cli"},
+		{"gone, to remove", settings.Schedule{Enabled: true, Gone: "/old/aghub-cli"}, "或關閉開關移除排程", true, "schedule false "},
+		{"a failed run", settings.Schedule{Enabled: true, CLIPath: "/bin/aghub-cli", LastExit: 2}, "上次排程執行失敗（結束碼 2）", true, ""},
+		{"an unreadable result", settings.Schedule{CLIPath: "/bin/aghub-cli", Unread: "unexpected EOF"}, "讀不到上次執行的結果：unexpected EOF", false, ""},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			host := &fake{schedule: c.schedule}
+			s := open(t, "application", stub.Options{}, host, nil)
+			s.shows(c.says)
+			if got := s.switched(name); got != c.on {
+				t.Errorf("switched %t", got)
+			}
+			if c.press == "" {
+				return
+			}
+			s.named(ui.RoleSwitch, name)
+			s.until("asked", func() bool { return len(host.made()) > 0 })
+			if got := host.made(); !slices.Equal(got, []string{c.press}) {
+				t.Errorf("made %q", got)
+			}
+		})
+	}
+}
+
 func TestEditorsThatCannotBeReadSayWhy(t *testing.T) {
 	s := open(t, "integrations", stub.Options{Broken: "integrations/code-editors"}, nil, nil)
 	s.shows("讀不到已安裝的編輯器。", "personal")

@@ -48,6 +48,10 @@ func (v *view) schedule() {
 		// The path the user gave goes first: a GUI's PATH may lack the CLI.
 		cli := cmp.Or(r.stored, r.status.CLIPath)
 		missing := r.read && cli == ""
+		gone := r.status.Gone
+		// A job that no longer runs shows as off while switching it on can repair
+		// it, and as on, to be removed, when there is no aghub-cli to repair it with.
+		repairable := gone != "" && (r.status.CLIPath != "" || r.stored != "" && r.stored != gone)
 		description := t.T("skillCheckScheduleDescription")
 		if missing {
 			description = t.T("skillCheckScheduleNeedCli")
@@ -67,22 +71,37 @@ func (v *view) schedule() {
 			}
 			ui.Row().Style(s.Gap(kit.Space4), s.Align(s.Start)).Children(func() {
 				ui.Column().Style(s.Gap(kit.Space0_5), s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0))).Children(func() {
-					texts := []string{description, summary}
-					if last.NeedsAuth > 0 {
-						texts = append(texts, t.T("skillCheckScheduleNeedsAuth", "count", last.NeedsAuth))
-					}
 					kit.Text(t.T("skillCheckScheduleHeading"), kit.TextSm, 24, kit.Foreground).Style(s.FontWeight(s.Medium))
-					for _, line := range texts {
-						kit.Text(line, kit.TextXS, kit.LineXS, kit.Muted)
+					muted := func(line string) { kit.Text(line, kit.TextXS, kit.LineXS, kit.Muted) }
+					warn := func(line string) { kit.Text(line, kit.TextXS, kit.LineXS, kit.Danger).Role(ui.RoleAlert).Label(line) }
+					muted(description)
+					if missing {
+						muted(t.T("skillCheckScheduleGetCli"))
+					}
+					switch {
+					case repairable:
+						warn(t.T("skillCheckScheduleRepair", "path", gone))
+					case gone != "":
+						warn(t.T("skillCheckScheduleGone", "path", gone))
+					case r.status.LastExit != 0:
+						warn(t.T("skillCheckScheduleRunFailed", "code", r.status.LastExit))
+					}
+					muted(summary)
+					if r.status.Unread != "" {
+						warn(t.T("skillCheckScheduleUnread", "error", r.status.Unread))
+					}
+					if last.NeedsAuth > 0 {
+						muted(t.T("skillCheckScheduleNeedsAuth", "count", last.NeedsAuth))
 					}
 					if missing || r.stored != "" {
 						v.cliPath(q, r.stored, r.status, draft, stored, saving)
 					}
 				})
-				on := ui.NewSignal(r.status.Enabled)
+				on := ui.NewSignal(r.status.Enabled && !repairable)
 				toggle := kit.Switch(on, "").Label(t.T("skillCheckScheduleHeading"))
 				toggle.Disabled(func() bool {
-					return !r.read || r.status.Unavailable || missing || toggling.Get() || saving.Get()
+					// A job without its aghub-cli can still be switched off.
+					return !r.read || r.status.Unavailable || missing && !r.status.Enabled || toggling.Get() || saving.Get()
 				})
 				toggle.OnChange(func() {
 					wanted := on.Peek()

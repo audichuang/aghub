@@ -1320,5 +1320,10 @@
 		"logs": "看看哪裡出錯，也能匯出日誌。",
 		"application": "檢視版本、更新 aghub，打開或關閉提示。",
 		"welcome": "重新看一次 aghub 的基本介紹。"
-	}
+	},
+	"skillCheckScheduleGetCli": "可從 github.com/audichuang/aghub/releases 下載（macOS、Linux 也可以用 brew install audichuang/tap/aghub-cli），再於下方輸入完整路徑。",
+	"skillCheckScheduleRepair": "已註冊的排程要執行 {{path}}，但它已經不存在，所以不會執行。打開開關即可修復。",
+	"skillCheckScheduleGone": "已註冊的排程要執行 {{path}}，但它已經不存在，所以不會執行。請重新安裝 aghub-cli 或輸入路徑，或關閉開關移除排程。",
+	"skillCheckScheduleRunFailed": "上次排程執行失敗（結束碼 {{code}}），下面的結果可能是舊的。",
+	"skillCheckScheduleUnread": "讀不到上次執行的結果：{{error}}"
 }
