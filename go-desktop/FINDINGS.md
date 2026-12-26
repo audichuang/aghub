@@ -111,7 +111,29 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 - **SSH 遠端連線**：畫面移植了，但 `connections.Backend` 只有 `Unavailable`。缺的是 Go 版的 `Backend`（`crates/remote` 的連線、
   部署、通道、`list_remote_directories`、斷線通知）。所以專案頁的遠端資料夾「瀏覽」按鈕隱藏
   （`project.ListRemoteDirectories` 是 nil），git 憑證轉送（`Forward`）也是 nil：更新檢查、套用、掃描送出的轉送 token 是空的。
-- **定期 skill 檢查的排程、安裝 aghub-cli**：設定頁顯示「不可用」（`settings/host.go` 的 `desktop`）。
+
+## 定期 skill 檢查（`internal/platform/schedule.go`，對照 `commands/skill_check.rs`）
+
+名稱、參數、時間與 Tauri 版相同（launchd `com.aghub.skillcheck`、工作排程器 `aghub-skillcheck`、systemd `aghub-skillcheck.timer`，每天
+09:00 跑 `aghub-cli check skills --online -g --json --write-result <data root>/skill-check-last.json`），所以從 Tauri 版更新只有一份排程。
+開發版（`aghub-go-dev`）用的也是這些名稱：在裝了正式版的機器上切開關，改的是同一個排程。
+
+`aghub-cli` 照舊要另外安裝，App 不附（Tauri 版也沒有）；找不到時設定頁說明去哪下載。
+
+實跑證據：
+
+- Windows（`go-desktop-e2e.yml` 的 schedule suite，`ci/env/schedule.ps1`）：向真的工作排程器註冊、立刻執行、讀結果、移除；Tauri 版那樣註冊的工作顯示為開啟、
+  跑得起來、關得掉，程式不見時用 PATH 上的修復；寫不出結果的執行顯示結束碼 1。用本次編的與已發佈的 v2.44.3 `aghub-cli` 各跑一次，路徑含中文、`&`、`%`、空白。
+  runner 是系統管理員帳號，**一般使用者註冊沒實測**。
+- macOS：**沒有向真的 launchd 註冊**。plist 寫到暫存目錄、用 `plutil` 檢查並逐一比對參數，launchctl 由測試代答；同樣的參數在暫存 HOME 用已安裝的
+  `aghub-cli` 2.44.3 跑過。`last exit code = N` 的格式取自這台 `launchctl print` 的其他工作。
+- Linux：只有代答的測試，沒碰真的 systemd。
+
+沒修的：
+
+- Windows 每天 09:00 會閃一個主控台視窗（工作以登入使用者身分跑主控台程式，Tauri 版相同）。要藏得改排程的指令（包一層 `conhost --headless`，拿不到結束碼）
+  或改用需要額外權限的登入類型。
+- 工作排程器會展開路徑裡的 `%名稱%`；單一個 `%` 不受影響。
 
 ## 刻意與 React 版不同
 
@@ -148,6 +170,17 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 | 設定            | 憑證讀取中轉圈（只畫表頭）                                                                                                   | `settings.TestCredentialsBeingReadSpin`                                                       |
 | 設定            | 沒有編輯器：停用的下拉「不可用」（空選單，未翻譯的 Select an item）                                                          | `settings.TestNoEditorsShowsAPlaceholder`                                                     |
 | 設定            | 排程狀態讀不到：原因與重試（顯示成關閉、沒跑過）                                                                             | `settings.TestScheduleThatCannotBeReadSaysWhy`                                                |
+| 設定            | 定期檢查指向的 aghub-cli 已不存在：說明不會執行，打開開關即修復（照樣顯示開啟）                                              | `settings.TestScheduleSaysWhatDoesNotRun`                                                     |
+| 設定            | 找不到 aghub-cli 時，已註冊的排程仍可關閉（開關停用）                                                                        | `settings.TestScheduleSaysWhatDoesNotRun`                                                     |
+| 設定            | 找不到 aghub-cli：說明去哪下載（只說要安裝）                                                                                 | `settings.TestScheduleSaysWhatDoesNotRun`                                                     |
+| 設定            | 上次排程執行失敗顯示結束碼（沒寫出結果就只剩舊結果）                                                                         | `settings.TestRealSchedule`                                                                   |
+| 設定            | 排程結果檔讀不到顯示原因（「尚未跑過背景檢查」）                                                                             | `settings.TestScheduleSaysWhatDoesNotRun`                                                     |
+| 設定            | 重新註冊被 launchd 拒絕時保留原本的排程（刪掉 plist，排程就沒了）                                                            | `platform.TestFailedLaunchdRegistrationKeepsWhatWorked`                                       |
+| 設定            | Windows：路徑長也能註冊（`schtasks /TR` 超過 261 字元就失敗）                                                                | `settings.TestRealSchedule`                                                                   |
+| 設定            | Windows：用電池時也執行，09:00 沒開機就之後補跑（不執行、不補跑）                                                            | `platform.TestWindowsTask`                                                                    |
+| 設定            | Windows：在工作排程器停用的工作顯示關閉（開啟）                                                                              | `platform.TestWindowsTask`                                                                    |
+| 設定            | Linux：unit 裡的 `%`、`$`、`\` 有跳脫（systemd 會展開）                                                                      | `platform.TestSystemdTimer`                                                                   |
+| 設定            | `AGHUB_DATA_DIR` 是相對路徑時，註冊絕對路徑（排程在別的目錄跑）                                                              |                                                                                               |
 | 設定            | 日誌只清掉一部分：仍重讀清單與統計（只跳 toast）                                                                             | `settings.TestLogsClearedOnlyPartlySaySo`                                                     |
 | 設定            | 日誌輪轉的無效值顯示範圍並擋下儲存（默默忽略輸入）                                                                           | `settings.TestLogRotationSettings`                                                            |
 | 設定            | 編輯器偏好讀不到顯示錯誤，不當成沒設定                                                                                       |                                                                                               |
