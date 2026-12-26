@@ -20,10 +20,10 @@ import (
 // whether this host has a keyring.
 func tokens() string {
 	all := map[string]any{}
-	for _, source := range []string{"o/r", "o/two", "o/absent", "shared", "example.invalid/o/r"} {
+	for _, source := range []string{"o/r", "o/two", "o/absent", "o/g", "shared", "example.invalid/o/r"} {
 		all[source] = map[string]string{"token": "fixture-token"}
 	}
-	for _, repo := range []string{"r", "two", "absent"} {
+	for _, repo := range []string{"r", "two", "absent", "g"} {
 		all["https://fixture.invalid/o/"+repo+".git"] = map[string]string{"token": "fixture-token"}
 	}
 	raw, _ := json.Marshal(all)

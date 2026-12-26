@@ -5,15 +5,19 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/audichuang/aghub/go/internal/atomicfile"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill/sanitize"
 )
 
 // losesText reports whether an existing Master would be kept in place of the
-// text of wanted.
+// text of wanted, where Rust answers success and drops the new text. The same
+// text is let through: one add per agent is how a client grants a new skill to
+// several.
 func losesText(master string, wanted model.Skill) bool {
+	if _, ok := masterOnDisk(master, wanted.Name); !ok {
+		return false // refused below, for not parsing
+	}
 	for _, name := range []string{"SKILL.md", "skill.md"} {
 		if old, err := paths.ReadFile(paths.Join(master, name)); err == nil {
 			return string(old) != formatSkill(wanted, nil, nil)
@@ -43,7 +47,7 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 
 	safe := sanitize.Name(wanted.Name)
 	master := paths.Join(store, safe)
-	if m.KeepText && losesText(master, wanted) {
+	if losesText(master, wanted) {
 		return none, &model.Error{Code: model.CodeResourceExists, Message: "A skill named '" + wanted.Name +
 			"' already exists with different content, so nothing was changed. Edit that skill, or choose another name."}
 	}
@@ -69,11 +73,9 @@ func (m Mutation) Add(agent model.AgentType, wanted model.Skill) (Installed, err
 	if existed {
 		m.Log.Warnf("canonical '%s' already exists; reusing without overwriting SKILL.md (use `aghub update` to refresh content)", paths.Native(master))
 	} else {
-		if err := paths.MkdirAll(master); err != nil {
-			return none, ioFailure(err)
-		}
-		if err := atomicfile.WriteFile(paths.Join(master, "SKILL.md"), []byte(formatSkill(wanted, nil, nil)), 0o666); err != nil {
-			os.Remove(master) // left empty, it would refuse every later add of the name
+		if err := stageMaster(master, func(stage string) error {
+			return os.WriteFile(paths.Join(stage, "SKILL.md"), []byte(formatSkill(wanted, nil, nil)), 0o666)
+		}); err != nil {
 			return none, ioFailure(err)
 		}
 	}

@@ -58,12 +58,16 @@ func (a *app) sourceCmd() *cobra.Command {
 	f.Bool("yes", false, "Actually install/update. Without it sync only previews")
 	f.String("archive", "", "Read the source from a repository ZIP downloaded with a browser instead of fetching it: no network at all. <SOURCE> and --ref say what it is recorded as, so a later run updates it")
 	valued(sync, "archive", "<ZIP>")
+	overwriteEditsFlag(sync)
+	acceptFindingsFlag(sync)
 
 	rename := leaf("accept-rename <OLD_NAME> <NEW_NAME>", "Accept an upstream rename: install the new name and remove the old one as a single transaction (rolls back on any failure)", 2)
 	argHelp(rename, "<OLD_NAME>", "Locked name of the skill that was renamed upstream — the `previousName` of a `renamed` row in `source diff --json`")
 	argHelp(rename, "<NEW_NAME>", "New upstream name — the `name` of that same `renamed` row (`check --online` calls the same value `newName`)")
 	ref(rename, "Branch/tag/commit to read the new name from (defaults to the locked ref)")
 	rename.Flags().Bool("yes", false, "Actually commit the rename. Without it accept-rename only previews")
+	overwriteEditsFlag(rename)
+	acceptFindingsFlag(rename)
 	sync.RunE = a.run(func(c *Context, args []string) error { return syncRun(c, sync, args[0]) })
 	rename.RunE = a.run(func(c *Context, args []string) error { return acceptRename(c, rename, args[0], args[1]) })
 
@@ -143,6 +147,7 @@ type diffSkillView struct {
 	Reason             string  `json:"reason,omitempty"`
 	PreviousName       *string `json:"previousName,omitempty"`
 	UpstreamCommitTime string  `json:"upstreamCommitTime,omitempty"` // installedOutdated only
+	Edited             bool    `json:"edited,omitempty"`             // an update would replace the user's edits
 }
 
 type diffScopeView struct {
@@ -156,7 +161,7 @@ func diffRow(r update.SkillDiff) diffSkillView {
 	if r.State == update.StateRenamed { // a lock can hold an entry named ""
 		previous = &r.PreviousName
 	}
-	return diffSkillView{r.Name, r.State, r.SkillPath, r.Reason, previous, r.UpstreamCommitTime}
+	return diffSkillView{r.Name, r.State, r.SkillPath, r.Reason, previous, r.UpstreamCommitTime, r.Edited}
 }
 
 func diffSource(c *Context, source string, ref *string) error {
@@ -185,13 +190,18 @@ func diffSource(c *Context, source string, ref *string) error {
 
 	rows := [][]string{{"STATE", "NAME", "SKILL_PATH", "SCOPE"}}
 	origins := map[string]bool{}
+	var edited []string
 	for _, v := range views {
 		origins[v.Origin] = true
 		for _, s := range v.Skills {
 			rows = append(rows, []string{s.State, s.Name, s.SkillPath, v.Scope})
+			if s.Edited {
+				edited = append(edited, s.Name)
+			}
 		}
 	}
 	fmt.Fprintln(c.Stdout, output.Table(rows))
+	fmt.Fprint(c.Stdout, editedNote(edited))
 	if len(origins) > 1 {
 		fmt.Fprintf(c.Stderr, "note: '%s' resolves to a different repository per scope; each scope was diffed against its own:\n",
 			git.RedactSourceCredentials(source))

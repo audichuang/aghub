@@ -17,6 +17,7 @@ type AgentResult struct {
 	// that was already right.
 	Installed bool
 	Error     string
+	conflict  bool // something else holds the slot
 }
 
 // Materialized is what an install did, the receipt a rollback works from.
@@ -32,6 +33,11 @@ type Materialized struct {
 // and links it for every target. A target that cannot hold skills in the scope
 // refuses the whole request before any write.
 func (m Mutation) Materialize(source, name string, targets []model.AgentType) (Materialized, error) {
+	return m.materialize(copyOf(source), name, targets)
+}
+
+// materialize is Materialize for a Master that fill makes.
+func (m Mutation) materialize(fill func(stage string) error, name string, targets []model.AgentType) (Materialized, error) {
 	var done Materialized
 	scope := m.Scope
 	store := MasterStoreDir(scope)
@@ -58,7 +64,7 @@ func (m Mutation) Materialize(source, name string, targets []model.AgentType) (M
 	if len(refused) > 0 {
 		return done, model.InvalidConfig("skill install preflight failed: " + strings.Join(refused, "; ") + "; nothing was written")
 	}
-	report, err := installUniversal(source, paths.Join(store, name), dirs, scope.ProjectRoot != "")
+	report, err := installUniversal(fill, paths.Join(store, name), dirs, scope.ProjectRoot != "")
 	done.CreatedMaster, done.CreatedDirs = report.createdMaster, report.linked
 	has := func(list []string, dir string) bool {
 		return slices.ContainsFunc(list, func(d string) bool { return paths.Same(d, dir) })
@@ -72,6 +78,7 @@ func (m Mutation) Materialize(source, name string, targets []model.AgentType) (M
 		case failure != nil:
 			row.Error = failure.Error()
 		case has(report.conflicts, dir):
+			row.conflict = true
 			row.Error = "A real directory or a foreign link already occupies this skill slot; it was not overwritten"
 		default:
 			row.Installed = has(report.linked, dir) || has(report.present, dir)
@@ -81,7 +88,8 @@ func (m Mutation) Materialize(source, name string, targets []model.AgentType) (M
 	return done, nil
 }
 
-// singleAgentInstalled is the error contract of a single-agent add.
+// singleAgentInstalled is the error contract of a single-agent add. Rust says
+// "already exists" of every failure, a full disk included.
 func singleAgentInstalled(results []AgentResult, skill string) error {
 	switch {
 	case len(results) > 0 && results[0].Error == "":
@@ -89,7 +97,10 @@ func singleAgentInstalled(results []AgentResult, skill string) error {
 	case len(results) > 0 && strings.Contains(results[0].Error, errLinkedStore.Error()):
 		return model.InvalidConfig(errLinkedStore.Error())
 	}
-	return model.ResourceExists("skill", skill)
+	if len(results) == 0 || results[0].conflict {
+		return model.ResourceExists("skill", skill)
+	}
+	return &model.Error{Code: model.CodeIO, Message: "IO error: " + results[0].Error}
 }
 
 // Rollback undoes a Materialize from its own receipt: clears the links it made

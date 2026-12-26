@@ -23,6 +23,8 @@ type Fetched struct {
 	// Unchanged, when set, refuses under the mutation lock a scope that moved
 	// since the read that chose what was fetched.
 	Unchanged func() error
+	// Replaces is the installed copy an accepted rename takes the place of.
+	Replaces string
 }
 
 // FetchedReport is what an install changed, which is what a caller may undo.
@@ -62,15 +64,25 @@ func (f Fetched) guard(name string, scope model.WriteScope) (Owner, bool, error)
 	return owner, tracked, err
 }
 
+// inspect looks at f unless its content is already the Master.
+func (f Fetched) inspect(m Mutation, name string) error {
+	if store := MasterStoreDir(m.Scope); store != "" && paths.Exists(paths.Join(store, sanitize.Name(name))) {
+		return nil
+	}
+	return m.inspect(name, f.Replaces, skillSourceRoot(f.SkillFile))
+}
+
 // PreflightFetched is the refusal InstallFetched would give, without the lock
 // and without writing.
-func PreflightFetched(f Fetched, scope model.WriteScope) error {
+func (m Mutation) PreflightFetched(f Fetched) error {
 	name, err := f.name()
 	if err != nil {
 		return err
 	}
-	_, _, err = f.guard(name, scope)
-	return err
+	if _, _, err = f.guard(name, m.Scope); err != nil {
+		return err
+	}
+	return f.inspect(m, name)
 }
 
 func same(a, b *string) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
@@ -107,6 +119,9 @@ func (m Mutation) InstallFetched(f Fetched, targets []model.AgentType) (FetchedR
 	// Before the first write: an unreadable lock must not leave an untracked skill.
 	if err := lock.EnsureWritable(m.Scope.ProjectRoot == "", m.Scope.ProjectRoot); err != nil {
 		return none, ioFailure(err)
+	}
+	if err := f.inspect(m, name); err != nil {
+		return none, err
 	}
 	safe := sanitize.Name(name)
 	done, err := m.Materialize(root, safe, targets)
@@ -156,6 +171,7 @@ func (m Mutation) InstallFetched(f Fetched, targets []model.AgentType) (FetchedR
 	if err != nil {
 		return undo(ioFailure(err))
 	}
+	m.recordInstalledHash(name, hash, installedHash(paths.Join(MasterStoreDir(m.Scope), safe)))
 	report.WroteLock = true
 	report.CreatedLock = report.ReplacedGlobal == nil && report.ReplacedLocal == nil
 	return report, nil

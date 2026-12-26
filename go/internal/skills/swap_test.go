@@ -134,7 +134,7 @@ func TestUpdateLockHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	commit := "deadbeefcafef00d"
-	if err := updateLockHash("legacy", model.WriteScope{}, "content-v2", &commit); err != nil {
+	if err := updateLockHash("legacy", model.WriteScope{}, "content-v2", "", &commit); err != nil {
 		t.Fatal(err)
 	}
 	g := lock.ReadGlobal().Skills["legacy"]
@@ -142,13 +142,13 @@ func TestUpdateLockHash(t *testing.T) {
 	if g.ContentHash == nil || *g.ContentHash != "content-v2" || g.SkillFolderHash != "" || g.RefCommit == nil || *g.RefCommit != commit {
 		t.Errorf("global %+v", g)
 	}
-	if err := updateLockHash("legacy", m.Scope, "content-v2", &commit); err != nil {
+	if err := updateLockHash("legacy", m.Scope, "content-v2", "", &commit); err != nil {
 		t.Fatal(err)
 	}
 	if e := lock.ReadLocal(root).Skills["legacy"]; e.ComputedHash != "content-v2" || e.RefCommit == nil || *e.RefCommit != commit {
 		t.Errorf("project %+v", e)
 	}
-	if err := updateLockHash("absent", m.Scope, "h", nil); err == nil || err.Error() != "skill is not in project lock" {
+	if err := updateLockHash("absent", m.Scope, "h", "", nil); err == nil || err.Error() != "skill is not in project lock" {
 		t.Error(err)
 	}
 }

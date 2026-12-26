@@ -101,8 +101,12 @@ func TestRustPortManagerSkill(t *testing.T) {
 		m, root := setup(t, ".claude")
 		mustAdd(t, m, model.Claude, demo("idem-skill", "idempotent test"))
 		before := read(t, filepath.Join(root, ".aghub", "idem-skill", "SKILL.md"))
-		if again := mustAdd(t, m, model.Claude, demo("idem-skill", "changed")); !again.AlreadyInstalled {
+		if again := mustAdd(t, m, model.Claude, demo("idem-skill", "idempotent test")); !again.AlreadyInstalled {
 			t.Error("the re-add reports an install")
+		}
+		// Rust drops the new text and reports success.
+		if _, err := m.Add(model.Claude, demo("idem-skill", "changed")); err == nil {
+			t.Error("a re-add with another text must be refused")
 		}
 		if read(t, filepath.Join(root, ".aghub", "idem-skill", "SKILL.md")) != before {
 			t.Error("the re-add wrote")
@@ -148,11 +152,13 @@ func TestRustPortManagerSkill(t *testing.T) {
 		md := filepath.Join(root, ".aghub", "preexist", "SKILL.md")
 		original := "---\nname: preexist\ndescription: old\n---\nOld content.\n"
 		write(t, md, original)
-		mustAdd(t, m, model.Claude, demo("preexist", "new"))
+		// Rust links it and reports success, without the new text.
+		if _, err := m.Add(model.Claude, demo("preexist", "new")); err == nil {
+			t.Error("the new text was dropped without a word")
+		}
 		if read(t, md) != original {
 			t.Error("the master was overwritten")
 		}
-		linked(t, root, ".claude/skills", "preexist")
 	})
 
 	t.Run("format_skill_preserves_body", func(t *testing.T) {

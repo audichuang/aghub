@@ -109,6 +109,8 @@ type SkillDiff struct {
 	Description     string
 	Version, Author *string
 	InstalledIn     string // scope label of the installed copy
+	LockStale       bool   // as in Result
+	Edited          bool   // as in Result
 }
 
 // RefusalKind is why a source could not be diffed.
@@ -137,7 +139,9 @@ type baselineEntry struct {
 	scope                             string
 	manifest                          *Manifest
 	ref                               *string
-	upstream                          string // the source's name, for a skill renamed here
+	upstream                          string   // the source's name, for a skill renamed here
+	dirs                              []string // the installed copies
+	in                                model.WriteScope
 }
 
 // baseline is one scope's installed skills of source, by lock skillPath.
@@ -156,7 +160,7 @@ func (d Deps) baseline(scope model.WriteScope, source string) map[string]baselin
 	out := map[string]baselineEntry{}
 	for _, e := range matching {
 		if e.path != nil {
-			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.ref, e.upstream}
+			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.ref, e.upstream, local.dirs[e.name], scope}
 		}
 	}
 	return out
@@ -386,7 +390,7 @@ func (d *Differ) diff(source string, ref *string, scopes []model.WriteScope) (p 
 			return p, nil, &Refusal{Kind: FetchFailed, Detail: err.Error()}
 		}
 		classifyStarted := time.Now()
-		classified := classifyRepo(fetched, cohort)
+		classified := d.classifyRepo(fetched, cohort)
 		d.Log.Debugf("source diff [%s]: cohort %d classify skills=%d took=%v", logged, index, len(classified), time.Since(classifyStarted))
 		for _, row := range classified {
 			if row.Installed {
@@ -412,7 +416,7 @@ func (d *Differ) diff(source string, ref *string, scopes []model.WriteScope) (p 
 }
 
 // classifyRepo judges a fetched tree against the installed skills.
-func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff {
+func (d Deps) classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff {
 	discovered, err := skill.DiscoverRepoSkills(repo.Root, nil, true)
 	if err != nil && !errors.Is(err, skill.ErrNoSkillsFound) {
 		return nil
@@ -420,10 +424,10 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 	var out []SkillDiff
 	seenPaths := map[string]bool{}
 	byName, ambiguous := map[string]int{}, map[string]bool{}
-	for _, d := range discovered {
-		row := SkillDiff{Name: d.Name, SkillPath: skill.LockSkillFilePath(d.RelativeDir), State: StateNotInstalled}
+	for _, found := range discovered {
+		row := SkillDiff{Name: found.Name, SkillPath: skill.LockSkillFilePath(found.RelativeDir), State: StateNotInstalled}
 		seenPaths[row.SkillPath] = true
-		if parsed, err := skill.Parse(d.FullPath); err == nil {
+		if parsed, err := skill.Parse(found.FullPath); err == nil {
 			row.Description, row.Version, row.Author = parsed.Description, parsed.Version, parsed.Author
 		}
 		entry, installed := baseline[row.SkillPath]
@@ -435,18 +439,19 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 			if slices.Contains(strings.Split(row.SkillPath, "/"), "deprecated") {
 				row.State = StateDeprecated
 			}
-		case d.Name != entry.name && d.Name != cmp.Or(entry.upstream, entry.name):
+		case found.Name != entry.name && found.Name != cmp.Or(entry.upstream, entry.name):
 			row.State, row.PreviousName, row.Installed = StateRenamed, entry.name, true
 		default:
 			// The writes a row drives go by the name installed here.
 			row.Installed, row.Name = true, entry.name
 			folder, _ := folderOf(row.SkillPath)
-			raw, comparison, err := repo.FolderHashes(folder, d.FullPath)
+			raw, comparison, err := repo.FolderHashes(folder, found.FullPath)
 			state := uncheckable
 			switch {
 			case err != nil:
 			case entry.upstream == "":
 				state, _, _ = judge(&entry.storedHash, entry.localComparison, raw, comparison)
+				row.LockStale = state == upToDate && !skill.LockHashUnknown(&entry.storedHash) && entry.storedHash != raw
 			// As in classify: the copy differs by its name, so the stored hash decides.
 			case skill.LockHashUnknown(&entry.storedHash):
 			case entry.storedHash != raw:
@@ -459,6 +464,7 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 				row.State = StateInstalledCurrent
 			case updateAvailable:
 				row.State, row.UpstreamCommitTime = StateInstalledOutdated, repo.Snapshot.CommitTime
+				row.Edited = d.edited(repo, entry.name, entry.in, entry.dirs, found.FullPath)
 			default:
 				row.State, row.Reason = StateUncheckable, ReasonLocal
 			}

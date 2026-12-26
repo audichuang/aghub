@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,7 +42,7 @@ var hintLines = map[string]string{
 
 // Names and sources come from other people's repositories, and a hint is made to
 // be pasted into a shell.
-var pasteSafe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._:/@+-]*$`)
+var pasteSafe = skills.PasteSafe
 
 // hintLine fills in the line of kind from word, value pairs. It is "" when a
 // value could do harm in a shell.

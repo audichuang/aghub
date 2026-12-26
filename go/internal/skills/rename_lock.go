@@ -13,20 +13,20 @@ import (
 // its entry stays under a name nothing is installed as, and updates stop. The
 // entry moves only when the folder of the marker at path is the installation the
 // lock is about, not a private copy that happens to share the name. It returns
-// what puts the entry back.
-func (m Mutation) carryLock(path, name, renamed string) (undo func(), err error) {
-	undo = func() {}
+// what puts the entry back, nil when it did not move. edited says that the user
+// changed the skill, which its new content no longer tells.
+func (m Mutation) carryLock(path, name, renamed string, edited bool) (undo func(), err error) {
 	if _, locked := LockOwner(name, m.Scope); !locked {
-		return undo, nil
+		return nil, nil
 	}
 	old := sanitize.Name(name)
 	parent := paths.Parent(path)
 	if paths.FileName(parent) != old {
-		return undo, nil
+		return nil, nil
 	}
 	real, err := paths.Canonicalize(parent)
 	if err != nil {
-		return undo, nil
+		return nil, nil
 	}
 	same := func(other string) bool {
 		target, err := paths.Canonicalize(other)
@@ -38,41 +38,43 @@ func (m Mutation) carryLock(path, name, renamed string) (undo func(), err error)
 	}
 	if paths.Exists(master) {
 		if !same(master) {
-			return undo, nil
+			return nil, nil
 		}
 	} else {
 		for _, dir := range AgentSkillDirs(m.Scope) {
 			if other := paths.Join(dir, old); paths.Exists(other) && !same(other) {
-				return undo, nil
+				return nil, nil
 			}
 		}
 	}
 	// An entry already under the new name is somebody's source; keep both.
 	if _, taken := LockOwner(renamed, m.Scope); taken {
 		m.Log.Warnf("the lock already has an entry '%s'; the entry '%s' stays", renamed, name)
-		return undo, nil
+		return nil, nil
 	}
-	if err := moveEntry(name, renamed, m.Scope); err != nil {
-		return undo, model.IOError(err)
+	hash, before := lockedHash(name, m.Scope)
+	mark := ""
+	if edited && hash != "" {
+		mark = editedMark
+	}
+	extra := withInstalledHash(lock.WithUpstreamName(before, cmp.Or(lock.UpstreamName(before), name), renamed), hash, mark)
+	if err := moveEntry(name, renamed, extra, m.Scope); err != nil {
+		return nil, model.IOError(err)
 	}
 	return func() {
-		if err := moveEntry(renamed, name, m.Scope); err != nil {
+		if err := moveEntry(renamed, name, before, m.Scope); err != nil {
 			m.Log.Warnf("could not put the lock entry '%s' back: %s", name, err)
 		}
 	}, nil
 }
 
-// moveEntry renames a lock entry in one write, keeping the source's name for it.
-// Moving it back restores the entry.
-func moveEntry(from, to string, scope model.WriteScope) error {
-	carried := func(extra map[string]any) map[string]any {
-		return lock.WithUpstreamName(extra, cmp.Or(lock.UpstreamName(extra), from), to)
-	}
+// moveEntry renames a lock entry and replaces its extra fields in one write.
+func moveEntry(from, to string, extra map[string]any, scope model.WriteScope) error {
 	if scope.ProjectRoot == "" {
 		return lock.ModifyGlobal(func(f *lock.GlobalFile) {
 			if e, ok := f.Skills[from]; ok {
 				delete(f.Skills, from)
-				e.Extra = carried(e.Extra)
+				e.Extra = extra
 				f.Skills[to] = e
 			}
 		})
@@ -80,7 +82,7 @@ func moveEntry(from, to string, scope model.WriteScope) error {
 	return lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) {
 		if e, ok := f.Skills[from]; ok {
 			delete(f.Skills, from)
-			e.Extra = carried(e.Extra)
+			e.Extra = extra
 			f.Skills[to] = e
 		}
 	})

@@ -48,6 +48,12 @@ type Result struct {
 	HealHash           string // the installed copy's hash, for an entry that records none
 	UpstreamCommitTime string // updateAvailable
 	JudgedCommit       string // the commit this row was judged against
+	// LockStale: up to date by its content, but the lock records another hash, as
+	// an update killed before its lock write leaves it. Whoever writes records it.
+	LockStale bool
+	// Edited: an available update would replace the user's own edits, so it is
+	// refused unless they say so.
+	Edited bool
 }
 
 // ErrCredentialsUnavailable is why nothing was fetched when Deps.Unavailable.
@@ -90,6 +96,7 @@ func isPinnedSHA(ref string) bool {
 type probe struct {
 	raw, comparison string
 	name            *string
+	dir             string // "" when it was not fetched, being what is installed
 	reason          string // uncheckable
 }
 
@@ -121,6 +128,10 @@ func classify(m Entry, p probe) Result {
 		out.Status, out.Current, out.Available = StatusUpdateAvailable, current, available
 	case uncheckable:
 		out.Status, out.Reason = StatusUncheckable, ReasonLocal
+	default:
+		if out.LockStale = !skill.LockHashUnknown(m.StoredHash) && *m.StoredHash != p.raw; out.LockStale {
+			out.HealHash = p.raw
+		}
 	}
 	return out
 }
@@ -151,7 +162,7 @@ func probeRepo(repo *Fetched, skillPath *string) probe {
 		}
 		return probe{reason: ReasonNoPath}
 	}
-	var p probe
+	p := probe{dir: filepath.Dir(file)}
 	if parsed, err := skill.Parse(file); err == nil {
 		p.name = &parsed.Name
 	}
@@ -325,6 +336,9 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		if errors.As(err, &fetch) && fetch.Auth {
 			return all(StatusUncheckable, ReasonAuth)
 		}
+		if fetch != nil && fetch.DiskFull || diskFull(err) {
+			return all(StatusUncheckable, ReasonDiskFull)
+		}
 		// The rows only say "network"; the way out is in the report.
 		if fetch != nil && fetch.Blocked != nil {
 			d.Log.Warnf("%s: %s", git.RedactSourceCredentials(sr.Source), fetch.Detail)
@@ -345,6 +359,7 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		out[i].JudgedCommit = fetched.Snapshot.CommitOID
 		if out[i].Status == StatusUpdateAvailable {
 			out[i].UpstreamCommitTime = fetched.Snapshot.CommitTime
+			out[i].Edited = p.dir != "" && d.edited(fetched, m.Name, m.scope, m.dirs, p.dir)
 		}
 		if m.Scope == "global" && out[i].Status == StatusUpToDate {
 			out[i].HealOID = fetched.Snapshot.CommitOID
