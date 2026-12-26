@@ -46,18 +46,18 @@ func PlanRename(old, renamed string, scope model.WriteScope) (*RenameSource, err
 	switch {
 	case found == nil:
 		return refuse("Skill is not in " + label + " lock")
-	case found.path == nil:
+	case found.SkillPath == nil:
 		return refuse("Locked skill has no skillPath")
 	}
-	url, known := knownCloneSource(found.source, found.sourceURL, found.sourceType)
+	url, known := knownCloneSource(found.Source, found.SourceURL, found.SourceType)
 	if !known {
-		return refuse("'" + old + "' records no source URL and its '" + found.sourceType + "' source '" + found.source +
+		return refuse("'" + old + "' records no source URL and its '" + found.SourceType + "' source '" + found.Source +
 			"' does not name a host, so aghub cannot tell where to fetch the rename from; re-install it from its real URL first")
 	}
 	if skills.NameExists(renamed, scope) {
 		return nil, skills.TargetExists(renamed)
 	}
-	return &RenameSource{found.source, found.sourceType, url, found.ref, coordinatesOf(*found)}, nil
+	return &RenameSource{found.Source, found.SourceType, url, found.Ref, coordinatesOf(*found)}, nil
 }
 
 // PreviewRename is PlanRename and the refusals of a skill nobody has, of one the

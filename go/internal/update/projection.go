@@ -154,12 +154,15 @@ func opt(s *string) string {
 	return "=" + *s
 }
 
-func globalIdentity(e lock.GlobalEntry) identity {
-	source, ok := knownCloneSource(e.Source, &e.SourceURL, e.SourceType)
+func identityOf(e lock.Entry) identity {
+	source, ok := knownCloneSource(e.Source, e.SourceURL, e.SourceType)
 	if !ok {
-		source = e.SourceURL
+		source = e.Source
+		if e.SourceURL != nil {
+			source = *e.SourceURL
+		}
 	}
-	return identity{source, opt(e.SkillPath), opt(e.Ref), e.SourceType, opt(e.ContentHash), opt(e.RefCommit), e.SkillFolderHash}
+	return identity{source, opt(e.SkillPath), opt(e.Ref), e.SourceType, opt(e.Hash), opt(e.RefCommit), e.FolderHash}
 }
 
 // Identities is the global entries as they were judged, for Heal.
@@ -172,14 +175,9 @@ func (d Deps) GlobalEntries(offline bool, l *lock.GlobalFile) ([]Entry, Identiti
 	identities := Identities{}
 	entries := make([]Entry, 0, len(names))
 	for _, name := range names {
-		e := l.Skills[name]
-		identities[name] = globalIdentity(e)
-		entry := local.entry(name, "global")
-		entry.Source = sourceRef(entryCloneSource(e.Source, &e.SourceURL, e.SourceType), e.Ref)
-		entry.SourceType, entry.SkillPath, entry.StoredHash, entry.RefCommit = e.SourceType, e.SkillPath, e.ContentHash, e.RefCommit
-		entry.UpstreamName = lock.UpstreamName(e.Extra)
-		entry.AmbiguousHost = hostIsGuessed(e.Source, &e.SourceURL, e.SourceType)
-		entries = append(entries, entry)
+		e := l.Skills[name].Entry()
+		identities[name] = identityOf(e)
+		entries = append(entries, local.project(name, "global", e))
 	}
 	return entries, identities
 }
@@ -190,16 +188,21 @@ func (d Deps) ProjectEntries(offline bool, root string, l *lock.LocalFile) []Ent
 	local := d.local(model.ProjectOnly, root, names, offline)
 	entries := make([]Entry, 0, len(names))
 	for _, name := range names {
-		e := l.Skills[name]
-		entry := local.entry(name, "project")
+		entry := local.project(name, "project", l.Skills[name].Entry())
 		entry.scope.ProjectRoot = root
-		entry.Source = sourceRef(entryCloneSource(e.Source, e.SourceURL, e.SourceType), e.Ref)
-		entry.SourceType, entry.SkillPath, entry.StoredHash, entry.RefCommit = e.SourceType, e.SkillPath, &e.ComputedHash, e.RefCommit
-		entry.UpstreamName = lock.UpstreamName(e.Extra)
-		entry.AmbiguousHost = hostIsGuessed(e.Source, e.SourceURL, e.SourceType)
 		entries = append(entries, entry)
 	}
 	return entries
+}
+
+// project is the Entry of the locked skill name, recorded as e.
+func (l localHashes) project(name, scope string, e lock.Entry) Entry {
+	entry := l.entry(name, scope)
+	entry.Source = sourceRef(entryCloneSource(e.Source, e.SourceURL, e.SourceType), e.Ref)
+	entry.SourceType, entry.SkillPath, entry.StoredHash, entry.RefCommit = e.SourceType, e.SkillPath, e.Hash, e.RefCommit
+	entry.UpstreamName = lock.UpstreamName(e.Extra)
+	entry.AmbiguousHost = hostIsGuessed(e.Source, e.SourceURL, e.SourceType)
+	return entry
 }
 
 func (l localHashes) entry(name, scope string) Entry {
@@ -211,20 +214,9 @@ func (l localHashes) entry(name, scope string) Entry {
 func ProjectIdentities(l *lock.LocalFile) Identities {
 	out := Identities{}
 	for name, e := range l.Skills {
-		out[name] = localIdentity(e)
+		out[name] = identityOf(e.Entry())
 	}
 	return out
-}
-
-func localIdentity(e lock.LocalEntry) identity {
-	source, ok := knownCloneSource(e.Source, e.SourceURL, e.SourceType)
-	if !ok {
-		source = e.Source
-		if e.SourceURL != nil {
-			source = *e.SourceURL
-		}
-	}
-	return identity{source, opt(e.SkillPath), opt(e.Ref), e.SourceType, "=" + e.ComputedHash, opt(e.RefCommit), ""}
 }
 
 // Heal is what a check of the HTTP API records: HealRefCommits, and the hash of
@@ -259,41 +251,31 @@ func Heal(results []Result, global, project Identities, root string) error {
 		return err
 	}
 	defer guard.Release()
-	if len(globals) > 0 {
-		if err := lock.ModifyGlobal(func(l *lock.GlobalFile) {
+	apply := func(scope lock.Scope, fixes map[string]fix, judged Identities) error {
+		if len(fixes) == 0 {
+			return nil
+		}
+		return lock.Modify(scope, func(entries map[string]lock.Entry) {
 			now := lock.Now()
-			for name, f := range globals {
-				entry, ok := l.Skills[name]
-				if want, known := global[name]; !ok || !known || want != globalIdentity(entry) {
+			for name, f := range fixes {
+				entry, ok := entries[name]
+				if want, known := judged[name]; !ok || !known || want != identityOf(entry) {
 					continue
 				}
 				if f.hash != "" {
-					entry.ApplyContentHash(f.hash, now)
+					entry.ApplyHash(f.hash, now)
 				}
-				if f.oid != "" && (entry.RefCommit == nil || *entry.RefCommit != f.oid) {
-					entry.RefCommit, entry.UpdatedAt = &f.oid, now
-				}
-				l.Skills[name] = entry
-			}
-		}); err != nil {
-			return err
-		}
-	}
-	if len(projects) == 0 {
-		return nil
-	}
-	return lock.ModifyLocal(root, func(l *lock.LocalFile) {
-		for name, f := range projects {
-			entry, ok := l.Skills[name]
-			if want, known := project[name]; ok && known && want == localIdentity(entry) {
-				entry.ApplyComputedHash(f.hash)
 				if f.oid != "" {
-					entry.RefCommit = &f.oid
+					entry.ApplyRefCommit(f.oid, now)
 				}
-				l.Skills[name] = entry
+				entries[name] = entry
 			}
-		}
-	})
+		})
+	}
+	if err := apply(lock.Global, globals, global); err != nil {
+		return err
+	}
+	return apply(lock.Project(root), projects, project)
 }
 
 // HealRefCommits records the fetched tip on global entries found up to date,
@@ -312,17 +294,15 @@ func HealRefCommits(results []Result, identities Identities) error {
 	guard, err := lock.Acquire("auto-heal skill lock", lock.Global)
 	if err == nil {
 		defer guard.Release()
-		err = lock.ModifyGlobal(func(l *lock.GlobalFile) {
+		err = lock.Modify(lock.Global, func(entries map[string]lock.Entry) {
 			now := lock.Now()
 			for name, oid := range heals {
-				entry, ok := l.Skills[name]
-				if want, known := identities[name]; !ok || !known || want != globalIdentity(entry) {
+				entry, ok := entries[name]
+				if want, known := identities[name]; !ok || !known || want != identityOf(entry) {
 					continue
 				}
-				if entry.RefCommit == nil || *entry.RefCommit != oid {
-					entry.RefCommit, entry.UpdatedAt = &oid, now
-					l.Skills[name] = entry
-				}
+				entry.ApplyRefCommit(oid, now)
+				entries[name] = entry
 			}
 		})
 	}

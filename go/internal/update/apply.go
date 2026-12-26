@@ -24,14 +24,14 @@ type Coordinates struct {
 
 func coordinatesOf(e lockEntry) Coordinates {
 	// An unproven host keeps the recorded value rather than guess one.
-	source, ok := knownCloneSource(e.source, e.sourceURL, e.sourceType)
+	source, ok := knownCloneSource(e.Source, e.SourceURL, e.SourceType)
 	if !ok {
-		source = e.source
-		if e.sourceURL != nil {
-			source = *e.sourceURL
+		source = e.Source
+		if e.SourceURL != nil {
+			source = *e.SourceURL
 		}
 	}
-	return Coordinates{source, e.sourceType, opt(e.path), opt(e.ref)}
+	return Coordinates{source, e.SourceType, opt(e.SkillPath), opt(e.Ref)}
 }
 
 func captureCoordinates(name string, scope model.WriteScope) (Coordinates, bool) {
@@ -333,11 +333,11 @@ func (d Deps) ApplyLockedFrom(m skills.Mutation, sourceGroup *string, names []st
 			row.Err = ErrEntryNotFound
 			continue
 		}
-		if hostIsGuessed(e.source, e.sourceURL, e.sourceType) {
+		if hostIsGuessed(e.Source, e.SourceURL, e.SourceType) {
 			row.Err = ErrAmbiguousHost
 			continue
 		}
-		if e.path == nil {
+		if e.SkillPath == nil {
 			row.Err = ErrMissingSkillPath
 			continue
 		}
@@ -350,17 +350,17 @@ func (d Deps) ApplyLockedFrom(m skills.Mutation, sourceGroup *string, names []st
 			row.Err = ErrNotInstalled
 			continue
 		}
-		if sourceGroup != nil && !sourceMatches(*sourceGroup, e.source, e.sourceURL, e.sourceType) {
+		if sourceGroup != nil && !sourceMatches(*sourceGroup, e.Source, e.SourceURL, e.SourceType) {
 			row.Err = ErrSourceGroup
 			continue
 		}
-		folder, ok := folderOf(*e.path)
+		folder, ok := folderOf(*e.SkillPath)
 		if !ok {
 			row.Err = ErrInvalidSkillPath
 			continue
 		}
 		work = append(work, pending{len(out) - 1, coordinatesOf(e),
-			sourceRef(entryCloneSource(e.source, e.sourceURL, e.sourceType), e.ref), *e.path, folder})
+			sourceRef(entryCloneSource(e.Source, e.SourceURL, e.SourceType), e.Ref), *e.SkillPath, folder})
 	}
 
 	type group struct {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
@@ -18,16 +19,17 @@ type commitTree struct {
 // recorded commit, "" when it cannot be had. Skills of one commit share one
 // fetch, and f.Remove deletes all of it. It goes to the network: hold no lock.
 func (d Deps) recorded(f *Fetched, name string, scope model.WriteScope) string {
-	e, ok := lockEntries(scope)[name]
+	e, ok := lock.Read(lock.For(scope.ProjectRoot))[name]
+	url := e.URL()
 	if !ok || e.RefCommit == nil || !git.ClassifyRef(e.RefCommit).Pinned || e.SkillPath == nil || fixtureRoot() != "" ||
-		hostIsGuessed(e.Source, &e.SourceURL, e.SourceType) {
+		hostIsGuessed(e.Source, &url, e.SourceType) {
 		return ""
 	}
 	folder, ok := folderOf(*e.SkillPath)
 	if !ok {
 		return ""
 	}
-	sr := sourceRef(entryCloneSource(e.Source, &e.SourceURL, e.SourceType), e.RefCommit)
+	sr := sourceRef(entryCloneSource(e.Source, &url, e.SourceType), e.RefCommit)
 	at := f.commits[sr]
 	if at == nil {
 		at = &commitTree{}

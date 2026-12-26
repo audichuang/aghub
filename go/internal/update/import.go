@@ -3,6 +3,7 @@ package update
 import (
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/skill/lock"
 )
 
 // FromArchive serves every fetch from one ZIP the user downloaded. Nothing goes
@@ -22,8 +23,8 @@ func (d Deps) FromArchive(file string, strict bool) Deps {
 
 // CommitInstalled reports whether a skill of source in scope records commit.
 func CommitInstalled(source, commit string, scope model.WriteScope) bool {
-	for _, e := range lockEntries(scope) {
-		if e.RefCommit != nil && *e.RefCommit == commit && sourceMatches(source, e.Source, &e.SourceURL, e.SourceType) {
+	for _, e := range lock.Read(lock.For(scope.ProjectRoot)) {
+		if url := e.URL(); e.RefCommit != nil && *e.RefCommit == commit && sourceMatches(source, e.Source, &url, e.SourceType) {
 			return true
 		}
 	}

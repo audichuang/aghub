@@ -76,9 +76,9 @@ func installLockSource(resolved git.ResolvedRemoteSource, ref *string) skill.Loc
 func recordedRefs(entries []lockEntry, source string) []*string {
 	var out []*string
 	for _, e := range entries {
-		if e.path != nil && sourceMatches(source, e.source, e.sourceURL, e.sourceType) &&
-			!slices.ContainsFunc(out, func(ref *string) bool { return opt(ref) == opt(e.ref) }) {
-			out = append(out, e.ref)
+		if e.SkillPath != nil && sourceMatches(source, e.Source, e.SourceURL, e.SourceType) &&
+			!slices.ContainsFunc(out, func(ref *string) bool { return opt(ref) == opt(e.Ref) }) {
+			out = append(out, e.Ref)
 		}
 	}
 	slices.SortFunc(out, func(a, b *string) int { return strings.Compare(opt(a), opt(b)) })

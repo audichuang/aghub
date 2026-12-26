@@ -11,35 +11,19 @@ import (
 	"github.com/audichuang/aghub/go/internal/skills"
 )
 
-// lockEntries reads a scope's lock with project entries in the global shape.
-func lockEntries(scope model.WriteScope) map[string]lock.GlobalEntry {
-	if scope.ProjectRoot == "" {
-		return lock.ReadGlobal().Skills
-	}
-	out := map[string]lock.GlobalEntry{}
-	for name, e := range lock.ReadLocal(scope.ProjectRoot).Skills {
-		url := ""
-		if e.SourceURL != nil {
-			url = *e.SourceURL
-		}
-		out[name] = lock.GlobalEntry{Source: e.Source, SourceType: e.SourceType, SourceURL: url, Ref: e.Ref,
-			SkillPath: e.SkillPath, RefCommit: e.RefCommit, ContentHash: &e.ComputedHash, Extra: e.Extra}
-	}
-	return out
-}
-
 // CarryLock decides what a copy of name from one scope into another records
 // there. Call it with both scopes locked. The recorded owner rides along only
 // when it names its host (a guess would feed the update flow) and holds no
 // credentials (people commit a project lock); any other is copied untracked.
 func CarryLock(name string, from, to model.WriteScope) skills.CopyLock {
-	owner, tracked := lockEntries(from)[name]
+	owner, tracked := lock.Read(lock.For(from.ProjectRoot))[name]
 	if !tracked {
 		return skills.CopyLock{}
 	}
-	source := skill.LockSource{Source: owner.Source, SourceType: owner.SourceType, SourceURL: owner.SourceURL, Ref: owner.Ref}
-	clone, known := knownCloneSource(owner.Source, &owner.SourceURL, owner.SourceType)
-	if !known || git.SourceHasCredentials(owner.Source) || git.SourceHasCredentials(owner.SourceURL) {
+	url := owner.URL()
+	source := skill.LockSource{Source: owner.Source, SourceType: owner.SourceType, SourceURL: url, Ref: owner.Ref}
+	clone, known := knownCloneSource(owner.Source, &url, owner.SourceType)
+	if !known || git.SourceHasCredentials(owner.Source) || git.SourceHasCredentials(url) {
 		return skills.CopyLock{Source: &source, NoWrite: true}
 	}
 	if to.ProjectRoot == "" {
@@ -50,8 +34,8 @@ func CarryLock(name string, from, to model.WriteScope) skills.CopyLock {
 	// The stored hash, never one of the copy: hashing a local edit would record
 	// it as the upstream baseline. An unknown one stays unknown.
 	hash := skill.EmptySkillsLockDigest
-	if !skill.LockHashUnknown(owner.ContentHash) {
-		hash = *owner.ContentHash
+	if !skill.LockHashUnknown(owner.Hash) {
+		hash = *owner.Hash
 	}
 	return skills.CopyLock{Source: &source, SkillPath: owner.SkillPath, RefCommit: owner.RefCommit, Hash: hash,
 		UpstreamName: lock.UpstreamName(owner.Extra), Installed: skills.InstalledHash(owner.Extra, hash),
@@ -85,8 +69,8 @@ func oneRefCohort(name, want string, ref *string, to model.WriteScope) error {
 		return 1
 	}
 	var recorded []*string
-	for _, e := range lockEntries(to) {
-		if e.SkillPath != nil && sourceMatches(want, e.Source, &e.SourceURL, e.SourceType) {
+	for _, e := range lock.Read(lock.For(to.ProjectRoot)) {
+		if url := e.URL(); e.SkillPath != nil && sourceMatches(want, e.Source, &url, e.SourceType) {
 			recorded = append(recorded, e.Ref)
 		}
 	}

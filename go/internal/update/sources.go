@@ -25,33 +25,18 @@ type Summary struct {
 	SourceType string
 }
 
-// lockEntry is what the source commands read from either lock.
+// lockEntry is a lock entry and the name it is under.
 type lockEntry struct {
-	name, source, sourceType string
-	sourceURL, ref, path     *string
-	hash                     string
-	upstream                 string // the source's name, for a skill renamed here
+	name string
+	lock.Entry
 }
 
 // entriesOf reads a scope's lock, fail-open, in name order.
 func entriesOf(s model.WriteScope) []lockEntry {
 	var out []lockEntry
-	if s.ProjectRoot == "" {
-		l := lock.ReadGlobal()
-		for _, name := range slices.Sorted(maps.Keys(l.Skills)) {
-			e := l.Skills[name]
-			hash := ""
-			if e.ContentHash != nil {
-				hash = *e.ContentHash
-			}
-			out = append(out, lockEntry{name, e.Source, e.SourceType, &e.SourceURL, e.Ref, e.SkillPath, hash, lock.UpstreamName(e.Extra)})
-		}
-		return out
-	}
-	l := lock.ReadLocal(s.ProjectRoot)
-	for _, name := range slices.Sorted(maps.Keys(l.Skills)) {
-		e := l.Skills[name]
-		out = append(out, lockEntry{name, e.Source, e.SourceType, e.SourceURL, e.Ref, e.SkillPath, e.ComputedHash, lock.UpstreamName(e.Extra)})
+	entries := lock.Read(lock.For(s.ProjectRoot))
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		out = append(out, lockEntry{name, entries[name]})
 	}
 	return out
 }
@@ -67,15 +52,15 @@ func ListSources(scopes []model.WriteScope) []Summary {
 	for _, scope := range scopes {
 		byOrigin := map[string]*Summary{}
 		for _, e := range entriesOf(scope) {
-			origin := sourceOrigin(e.source, e.sourceURL, e.sourceType)
-			url := entryCloneSource(e.source, e.sourceURL, e.sourceType)
+			origin := sourceOrigin(e.Source, e.SourceURL, e.SourceType)
+			url := entryCloneSource(e.Source, e.SourceURL, e.SourceType)
 			agg := byOrigin[origin]
 			if agg == nil {
-				agg = &Summary{Source: e.source, Scope: scope.Kind().Label(), SourceURL: url, SourceType: e.sourceType}
+				agg = &Summary{Source: e.Source, Scope: scope.Kind().Label(), SourceURL: url, SourceType: e.SourceType}
 				byOrigin[origin] = agg
 			}
-			if fetchableBeats(agg.SourceType, agg.SourceURL, e.sourceType, url) {
-				agg.Source, agg.SourceURL, agg.SourceType = e.source, url, e.sourceType
+			if fetchableBeats(agg.SourceType, agg.SourceURL, e.SourceType, url) {
+				agg.Source, agg.SourceURL, agg.SourceType = e.Source, url, e.SourceType
 			}
 			agg.SkillCount++
 		}
@@ -150,9 +135,9 @@ func (d Deps) baseline(scope model.WriteScope, source string) map[string]baselin
 	var matching []lockEntry
 	var wanted []string
 	for _, e := range entriesOf(scope) {
-		if sourceMatches(source, e.source, e.sourceURL, e.sourceType) {
+		if sourceMatches(source, e.Source, e.SourceURL, e.SourceType) {
 			matching = append(matching, e)
-			if e.path != nil {
+			if e.SkillPath != nil {
 				wanted = append(wanted, e.name)
 			}
 		}
@@ -160,8 +145,12 @@ func (d Deps) baseline(scope model.WriteScope, source string) map[string]baselin
 	local := d.local(scope.Kind(), scope.ProjectRoot, wanted, false)
 	out := map[string]baselineEntry{}
 	for _, e := range matching {
-		if e.path != nil {
-			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.ref, e.upstream, local.dirs[e.name], scope}
+		if e.SkillPath != nil {
+			hash := ""
+			if e.Hash != nil {
+				hash = *e.Hash
+			}
+			out[*e.SkillPath] = baselineEntry{e.name, hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.Ref, lock.UpstreamName(e.Extra), local.dirs[e.name], scope}
 		}
 	}
 	return out
@@ -183,21 +172,21 @@ func prepareEntries(source string, entries []lockEntry, explicit *string) (prepa
 	origins := map[string]bool{}
 	ambiguousHost := false
 	for _, e := range entries {
-		if !sourceMatches(source, e.source, e.sourceURL, e.sourceType) {
+		if !sourceMatches(source, e.Source, e.SourceURL, e.SourceType) {
 			continue
 		}
-		origin := sourceOrigin(e.source, e.sourceURL, e.sourceType)
+		origin := sourceOrigin(e.Source, e.SourceURL, e.SourceType)
 		origins[origin] = true
-		candidate := entryCloneSource(e.source, e.sourceURL, e.sourceType)
-		ambiguousHost = ambiguousHost || hostIsGuessed(e.source, e.sourceURL, e.sourceType)
-		if recordedOrigin == origin && recordedURL != "" && fetchableBeats(sourceType, recordedURL, e.sourceType, candidate) {
-			sourceType, recordedURL = e.sourceType, candidate
+		candidate := entryCloneSource(e.Source, e.SourceURL, e.SourceType)
+		ambiguousHost = ambiguousHost || hostIsGuessed(e.Source, e.SourceURL, e.SourceType)
+		if recordedOrigin == origin && recordedURL != "" && fetchableBeats(sourceType, recordedURL, e.SourceType, candidate) {
+			sourceType, recordedURL = e.SourceType, candidate
 		}
 		if sourceType == "" {
-			sourceType = e.sourceType
+			sourceType = e.SourceType
 		}
 		if ref == nil {
-			ref = e.ref
+			ref = e.Ref
 		}
 		if recordedURL == "" {
 			recordedURL, recordedOrigin = candidate, origin
