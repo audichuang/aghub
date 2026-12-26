@@ -232,6 +232,27 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		}
 		return out
 	}
+	failed := func(err error, deadline time.Time) []Result {
+		var fetch *FetchError
+		errors.As(err, &fetch)
+		// The rows only say "network" or "timeout"; the way out is in the report.
+		if fetch != nil && fetch.Blocked != nil {
+			d.Log.Warnf("%s: %s", git.RedactSourceCredentials(sr.Source), fetch.Detail)
+		}
+		switch {
+		case !time.Now().Before(deadline):
+			return all(StatusUncheckable, ReasonTimeout)
+		case fetch != nil && fetch.Auth:
+			return all(StatusUncheckable, ReasonAuth)
+		case fetch != nil && fetch.DiskFull || diskFull(err):
+			return all(StatusUncheckable, ReasonDiskFull)
+		}
+		return all(StatusUncheckable, ReasonNetwork)
+	}
+	over := func() bool { return !time.Now().Before(d.deadline) } // its turn never came
+	if over() {
+		return all(StatusUncheckable, ReasonTimeout)
+	}
 	// The ZIP download comes after the other routes have run out their own
 	// timeouts, and is one itself.
 	limit := perFetch
@@ -242,7 +263,8 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 	var pinned *Pinned
 	if canSkip(members) {
 		started := time.Now()
-		repo.Until(d.until(limit))
+		deadline := d.until(limit)
+		repo.Until(deadline)
 		tip, resolved, err := repo.Tip(sr, token)
 		decision := "resolve-failed"
 		skip := false
@@ -268,6 +290,10 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 			}
 			return out
 		}
+		var fetch *FetchError
+		if errors.As(err, &fetch) && fetch.Network {
+			return failed(err, deadline)
+		}
 		pinned = resolved
 	}
 
@@ -275,6 +301,9 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 	// once would break the memory budget.
 	fetching.Lock()
 	defer fetching.Unlock()
+	if over() {
+		return all(StatusUncheckable, ReasonTimeout)
+	}
 
 	var folders []Folder
 	for _, m := range members {
@@ -295,22 +324,8 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 	if err == nil {
 		fetched, err = repo.Fetch(pinned, folders, false)
 	}
-	if err != nil && !time.Now().Before(deadline) {
-		return all(StatusUncheckable, ReasonTimeout)
-	}
 	if err != nil {
-		var fetch *FetchError
-		if errors.As(err, &fetch) && fetch.Auth {
-			return all(StatusUncheckable, ReasonAuth)
-		}
-		if fetch != nil && fetch.DiskFull || diskFull(err) {
-			return all(StatusUncheckable, ReasonDiskFull)
-		}
-		// The rows only say "network"; the way out is in the report.
-		if fetch != nil && fetch.Blocked != nil {
-			d.Log.Warnf("%s: %s", git.RedactSourceCredentials(sr.Source), fetch.Detail)
-		}
-		return all(StatusUncheckable, ReasonNetwork)
+		return failed(err, deadline)
 	}
 	defer fetched.Remove()
 

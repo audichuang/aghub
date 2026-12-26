@@ -155,7 +155,8 @@ when git answers.
 Other failures are remembered for one run (`update.Repositories`: a command, or a request to the
 server), per host with its port, and only those of the network itself: no name, no connection, a proxy
 that refuses, no answer in time. What the server answers, such as a 403, is about that repository alone;
-so is a fetch that runs out of time at a host that lists its refs.
+so is a fetch that runs out of time at a host that lists its refs. A check whose listing met the network
+itself does not go on to a fetch, which would wait for the same again (`FetchError.Network`).
 
 When no route works the error ends with the `source sync --archive` command that does what was asked:
 `--update` for an update, with `--skill` when one skill was named, `--install-missing` only for an install
@@ -163,9 +164,10 @@ When no route works the error ends with the `source sync --archive` command that
 
 **Stopping.** Whatever waits for the network runs under `git.Life()`, and `git.Stop()` ends it, so that
 its temp folders are removed the usual way. Ctrl-C, SIGTERM and SIGHUP do that in the commands that fetch
-(`internal/cli/signals.go`); a write under way is finished, then the program dies of the signal. The
-server does it for requests that still run 5 s after it was told to stop. Two things may finish first: a
-plugin install by claude, which would leave the plugin enabled without its files, and local git commands.
+(`internal/cli/signals.go`); a write under way is finished, none is begun (`git.Stopped`, asked before
+each skill), then the program dies of the signal. The server does it for requests that still run 5 s
+after it was told to stop. Two things may finish first: a plugin
+install by claude, which would leave the plugin enabled without its files, and local git commands.
 `kill -9` still leaves both git and its folder.
 
 | Situation                                                      | Rust                                         | Go                                                                |
@@ -173,6 +175,10 @@ plugin install by claude, which would leave the plugin enabled without its files
 | Ctrl-C or SIGTERM during a fetch                               | the clone folder stays in the temp directory | it is removed, no git stays                                       |
 | The server is told to stop during a fetch                      | waits until the remote answers               | ends the fetch after 5 s, answers the request, removes the folder |
 | An update check that runs out of time                          | the fetch goes on behind it                  | the fetch is ended                                                |
+| One repository of a host answers 403 or 500                    | its others are fetched                       | the same                                                          |
+| The next request to the server after an outage                 | asks the host again                          | the same                                                          |
+| A command ends while its git still runs                        | no git stays                                 | the same                                                          |
+| No route to the source works                                   | (no ZIP route)                               | the error names the import that does what was asked, and no more  |
 | A new pin of an external plugin in a marketplace held as a ZIP | (no ZIP route)                               | the plugin's next ZIP is judged by the new pin                    |
 | A ZIP with prerelease rc.2 of a plugin installed as rc.10      | (no ZIP route)                               | refused as older, by the rules of SemVer                          |
 

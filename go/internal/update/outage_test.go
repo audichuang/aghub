@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/output"
 )
 
@@ -33,11 +34,11 @@ func gitHost(t *testing.T) (address string, down, up func()) {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
-	git, err := exec.LookPath("git")
+	program, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"},
+	backend := &cgi.Handler{Path: program, Args: []string{"http-backend"},
 		Env:        []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_NOSYSTEM=1"},
 		InheritEnv: []string{"SystemRoot", "TEMP", "TMP"}}
 	port := "127.0.0.1:0"
@@ -156,6 +157,28 @@ func TestARunWaitsOnceForASilentHost(t *testing.T) {
 	}
 }
 
+// A repository that hangs costs a check one full wait, not two, leaves time for the
+// others, and ends with the way out.
+func TestACheckAsksASilentHostOnce(t *testing.T) {
+	stall, list, fetch := git.StallTimeout, git.LsRemoteTimeout, FetchTimeout
+	git.StallTimeout, git.LsRemoteTimeout, FetchTimeout = time.Second, time.Second, time.Second
+	defer func() { git.StallTimeout, git.LsRemoteTimeout, FetchTimeout = stall, list, fetch }()
+	host, asked := silentHost(t)
+	var said strings.Builder
+	log := output.Log{W: &said}
+	path, hash, commit := "skills/a/SKILL.md", "h", strings.Repeat("a", 40)
+	d := Deps{Token: func(string) string { return "" }, NewRepository: Repositories(t.TempDir(), log), Log: log}
+	started := time.Now()
+	out := d.Check([]Entry{{Name: "a", Scope: "global", Source: SourceRef{Source: host + "/r.git"}, SourceType: "git",
+		SkillPath: &path, StoredHash: &hash, LocalHash: hash, LocalComparison: hash, RefCommit: &commit}}, false)
+	if len(out) != 1 || out[0].Reason != ReasonNetwork || time.Since(started) > perFetch/2 || asked.Load() > 2 {
+		t.Errorf("%+v after %v, asked %d times", out, time.Since(started), asked.Load())
+	}
+	if !strings.Contains(said.String(), "--archive <file.zip> --update --yes") {
+		t.Error("no way out: ", said.String())
+	}
+}
+
 // A check that runs out of time takes its git and temp folders along.
 func TestALateCheckLeavesNothing(t *testing.T) {
 	was := perFetch
@@ -167,10 +190,11 @@ func TestALateCheckLeavesNothing(t *testing.T) {
 		t.Setenv(name, temp)
 	}
 	path := "skills/a/SKILL.md"
-	d := Deps{Token: func(string) string { return "" }, NewRepository: Repositories(t.TempDir(), output.Log{})}
+	var said strings.Builder
+	d := Deps{Token: func(string) string { return "" }, NewRepository: Repositories(t.TempDir(), output.Log{}), Log: output.Log{W: &said}}
 	out := d.Check([]Entry{{Name: "a", Scope: "global", Source: SourceRef{Source: host + "/r.git"}, SourceType: "git", SkillPath: &path}}, false)
-	if len(out) != 1 || out[0].Reason != ReasonTimeout {
-		t.Errorf("%+v", out)
+	if len(out) != 1 || out[0].Reason != ReasonTimeout || !strings.Contains(said.String(), "--archive <file.zip>") {
+		t.Errorf("%+v %s", out, said.String())
 	}
 	if left, _ := filepath.Glob(filepath.Join(temp, "*")); len(left) != 0 {
 		t.Error(left)

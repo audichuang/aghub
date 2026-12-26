@@ -254,6 +254,9 @@ func webDo(deadline time.Time, method, address string, auth *Credentials, etag s
 		if errors.As(err, &u) {
 			err = u.Err
 		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, archiveErr("operation timed out")
+		}
 		return nil, archiveErr("%s", err)
 	}
 	res.Body = stalled{res.Body, timer, cancel}

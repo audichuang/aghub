@@ -4,6 +4,7 @@ package git
 // to another program, and so that a git that hangs costs seconds, once.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,7 +56,9 @@ var ErrNoGit = errors.New("git is not installed (not on PATH)")
 // Hang is a git that gave no answer within After.
 type Hang struct{ After time.Duration }
 
-func (h Hang) Error() string { return "no answer within " + h.After.Round(time.Second/10).String() }
+const noAnswer = "no answer within "
+
+func (h Hang) Error() string { return noAnswer + h.After.Round(time.Second/10).String() }
 
 var (
 	// ReachTimeout is the least git gets to list the refs of a repository.
@@ -290,7 +293,10 @@ func rememberHang(key string, after time.Duration, sure bool) {
 // gets, so it may just be slow.
 func CutShort(address string, err error) bool {
 	hang, _ := Hangs(address)
-	return hang.After > 0 && hang.After < LsRemoteTimeout && strings.Contains(err.Error(), hang.Error())
+	if hang.After == 0 { // another source of the host is being given all its time
+		return isSlow(address) && strings.Contains(err.Error(), noAnswer)
+	}
+	return hang.After < LsRemoteTimeout && strings.Contains(err.Error(), hang.Error())
 }
 
 // Unhurried runs ask with git given all its time at the host of address. When git
@@ -301,7 +307,7 @@ func Unhurried(address string, ask func() error) error {
 	changeHangs(func(all map[string]hostHang) { all[key] = hostHang{Slow: true, At: time.Now()} })
 	err := ask()
 	if err != nil && Obstructed(address, err, nil) {
-		rememberHang(key, hang.After, sure)
+		rememberHang(key, cmp.Or(hang.After, ReachTimeout), sure)
 	}
 	return err
 }

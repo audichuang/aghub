@@ -56,19 +56,25 @@ func (r *Repository) blockedBy(route string, source git.SourceRef) error {
 // host would meet and wait for. An answer of the server is about one repository.
 // internal/git remembers a git that hangs.
 func (r *Repository) block(route string, source git.SourceRef, err error) {
+	if ofTheNetwork(err) {
+		r.failed.Store(failedKey(route, source), err)
+	}
+}
+
+func ofTheNetwork(err error) bool {
 	for line := range strings.Lines(err.Error()) {
 		if strings.HasPrefix(line, "remote:") || strings.Contains(line, "The requested URL returned error") ||
 			strings.Contains(line, git.ButAnswers) {
 			continue
 		}
-		for _, marker := range []string{"Failed to run git: ", "timed out", "Could not resolve", "Failed to connect",
-			"CONNECT tunnel", "after CONNECT", "transport error: "} {
+		for _, marker := range []string{"Failed to run git: ", "timed out", "Operation too slow", "Could not resolve",
+			"Failed to connect", "CONNECT tunnel", "after CONNECT", "transport error: "} {
 			if strings.Contains(line, marker) {
-				r.failed.Store(failedKey(route, source), err)
-				return
+				return true
 			}
 		}
 	}
+	return false
 }
 
 // archiveCanHelp: git was stopped by something a plain download gets around.
@@ -214,7 +220,7 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 		}
 	}
 	r.observe(blocked)
-	return &FetchError{Detail: git.RedactURLUserinfo(b.String()), Blocked: blocked}
+	return &FetchError{Detail: git.RedactURLUserinfo(b.String()), Blocked: blocked, Network: ofTheNetwork(gitErr)}
 }
 
 func gitReason(err error) string {

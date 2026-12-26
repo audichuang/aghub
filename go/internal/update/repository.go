@@ -34,6 +34,9 @@ type FetchError struct {
 	TooLarge bool
 	// Blocked, when no route got through, is what Detail says in parts.
 	Blocked *git.Blocked
+	// Network, with Blocked: git met the network itself, so asking again at once
+	// only takes the same time again.
+	Network bool
 	// Routes: Detail lists every route tried and how to import by hand.
 	Routes bool
 	// DiskFull: what was fetched could not be stored here.
