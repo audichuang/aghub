@@ -4,3 +4,4 @@
 #   some_test_name # what differs on purpose
 fourth_review_name_only_decisions_stay_closed # its last case adds an existing name with another description: "Creating a skill whose name exists with other text"
 readd_existing_skill_reports_already_installed_and_keeps_disk_content # the same row
+accept_rename_preview_validates_lock_and_honours_json # it previews a new name that its source does not have: "接受改名的預覽，新名稱不在來源裡"
