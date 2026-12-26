@@ -5,6 +5,7 @@
 set -euo pipefail
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "for a throwaway runner only" >&2; exit 2; }
 assets=$(cd "$1" && pwd) version=${2#v}
+apt=$(cd "$(dirname "$0")/../../.." && pwd)/scripts/ci-apt-install.sh # for a slow mirror
 work=$(mktemp -d)
 cd "$work"
 export AGHUB_DATA_DIR=$work/data
@@ -59,7 +60,7 @@ if [ "$RUNNER_OS" = macOS ]; then
 	hdiutil attach -quiet -nobrowse -readonly -mountpoint disk "$assets/aghub_mac_arm.dmg"
 	codesign --verify --deep --strict disk/aghub.app
 	says "$version" /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' disk/aghub.app/Contents/Info.plist
-	hdiutil detach -quiet -force "$work/disk" # it takes "disk" for a device
+	hdiutil detach -quiet -force "$work/disk"
 fi
 
 [ "$RUNNER_OS-$RUNNER_ARCH" = Linux-X64 ] || exit 0
@@ -79,10 +80,9 @@ starts() {
 		exit $code' _ "$@" || { cat app.log; echo "$what did not start" >&2; exit 1; }
 	echo "ok   $what starts"
 }
-sudo apt-get -qq update
 # The way of a 2.44.3: its updater runs dpkg -i on what it fetched.
 curl -fsSL -o old.deb https://github.com/audichuang/aghub/releases/download/v2.44.3/aghub_2.44.3_amd64.deb
-sudo apt-get -qq install -y ./old.deb xvfb x11-utils dbus-x11 >/dev/null
+"$apt" ./old.deb xvfb x11-utils dbus-x11 >apt.log 2>&1 || { tail -20 apt.log; exit 1; }
 says 2.44.3 dpkg-query -W -f '${Version}' aghub
 if sudo dpkg -i "$assets/aghub_${version}_amd64.deb" >dpkg.log 2>&1; then
 	echo "ok   dpkg takes it over the old one"
@@ -90,7 +90,7 @@ else
 	# Where GTK 4 is missing it refuses and leaves the old one as it was.
 	grep -q 'pre-depend' dpkg.log || { cat dpkg.log; exit 1; }
 	says 2.44.3 dpkg-query -W -f '${Version}' aghub
-	sudo apt-get -qq install -y "$assets/aghub_${version}_amd64.deb" >/dev/null
+	"$apt" "$assets/aghub_${version}_amd64.deb" >apt.log 2>&1 || { tail -20 apt.log; exit 1; }
 fi
 says "$version" dpkg-query -W -f '${Version}' aghub
 starts "the .deb" /usr/bin/aghub
