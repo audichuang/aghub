@@ -23,8 +23,9 @@ func LockOwner(name string, scope model.WriteScope) (Owner, bool) {
 	return Owner{e.Source, e.SourceType, e.URL(), e.Ref, e.SkillPath, e.RefCommit}, ok
 }
 
-// remoteOwner is "host/path" of a remote URL, false for anything else.
-func remoteOwner(url string) (string, bool) {
+// RemoteOwner is "host/path" of a remote URL, without credentials; false for
+// anything else.
+func RemoteOwner(url string) (string, bool) {
 	url = strings.TrimSpace(url)
 	if url == "" || strings.HasPrefix(url, "file:") {
 		return "", false
@@ -71,8 +72,8 @@ func sameOwner(existing Owner, requested skill.LockSource) bool {
 		return false
 	}
 	if strings.TrimSpace(existing.SourceURL) != "" {
-		a, okA := remoteOwner(existing.SourceURL)
-		b, okB := remoteOwner(requested.SourceURL)
+		a, okA := RemoteOwner(existing.SourceURL)
+		b, okB := RemoteOwner(requested.SourceURL)
 		if okA && okB {
 			return a == b
 		}

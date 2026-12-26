@@ -72,7 +72,7 @@ func comparableRemote(source, shorthandHost string) (string, bool) {
 		}
 		source = "https://" + shorthandHost + "/" + source
 	}
-	return remoteOwner(source)
+	return skills.RemoteOwner(source)
 }
 
 // Unchanged refuses unless name's entry is still the one c was read from.

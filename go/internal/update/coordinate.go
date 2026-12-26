@@ -7,6 +7,7 @@ import (
 
 	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/jsonc"
+	"github.com/audichuang/aghub/go/internal/skills"
 )
 
 // SourceRef is one upstream coordinate; entries sharing it are fetched once.
@@ -155,46 +156,13 @@ func hostIsGuessed(source string, sourceURL *string, sourceType string) bool {
 	return asciiLower(sourceType) == "gitlab" && !known
 }
 
-// remoteOwner is "host/path" of a remote URL, without credentials.
-func remoteOwner(sourceURL string) (string, bool) {
-	sourceURL = strings.TrimSpace(sourceURL)
-	if sourceURL == "" || strings.HasPrefix(sourceURL, "file:") {
-		return "", false
-	}
-	var authority, path, defaultPort string
-	if scheme, rest, ok := strings.Cut(sourceURL, "://"); ok {
-		defaultPort = map[string]string{"http": ":80", "https": ":443", "ssh": ":22", "git": ":9418"}[asciiLower(scheme)]
-		if defaultPort == "" {
-			return "", false
-		}
-		authority, path, _ = strings.Cut(rest, "/")
-	} else {
-		hostAndPath := sourceURL[strings.LastIndex(sourceURL, "@")+1:]
-		if authority, path, ok = strings.Cut(hostAndPath, ":"); !ok {
-			return "", false
-		}
-	}
-	authority = asciiLower(authority[strings.LastIndex(authority, "@")+1:])
-	if defaultPort != "" {
-		authority = strings.TrimSuffix(authority, defaultPort)
-	}
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
-	}
-	path = strings.TrimRight(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), "/")
-	if authority == "" || path == "" {
-		return "", false
-	}
-	return authority + "/" + path, true
-}
-
 func resolvableOrigin(source string, sourceURL *string, sourceType string) (string, bool) {
 	var candidates []string
 	if sourceURL != nil {
 		candidates = []string{*sourceURL, reconstructSourceURL(*sourceURL, sourceType)}
 	}
 	for _, candidate := range append(candidates, reconstructSourceURL(source, sourceType)) {
-		if origin, ok := remoteOwner(candidate); ok {
+		if origin, ok := skills.RemoteOwner(candidate); ok {
 			return origin, true
 		}
 	}
