@@ -60,26 +60,56 @@ func PlanRename(old, renamed string, scope model.WriteScope) (*RenameSource, err
 	return &RenameSource{found.source, found.sourceType, url, found.ref, coordinatesOf(*found)}, nil
 }
 
-// Rename fetches the source once, finds the new name in it and runs the
-// transaction. ref overrides the locked one for both the fetch and the entry.
-func (d Deps) Rename(m skills.Mutation, old, renamed string, ref *string, scan func() []skills.Holder) (string, []string, error) {
-	skills.Recover(m.Scope)
+// PreviewRename is PlanRename and the refusal of a skill the user edited. It
+// fetches only where the installed files differ and their source has to tell why.
+func (d Deps) PreviewRename(m skills.Mutation, old, renamed string, ref *string, scan func() []skills.Holder) error {
 	source, err := PlanRename(old, renamed, m.Scope)
-	if err != nil {
-		return "", nil, err
+	if err != nil || m.OverwriteEdits {
+		return err
 	}
+	drops, err := m.RenameDrops(old, scan())
+	if err != nil {
+		return &skills.RenameError{Message: err.Error()}
+	}
+	edited, proven := skills.Edited(old, m.Scope, drops, "", "")
+	if edited && !proven {
+		found, err := d.fetchRenamed(source, renamed, ref)
+		if err != nil {
+			return err
+		}
+		defer found.tree.Remove()
+		edited = d.edited(found.tree, old, m.Scope, drops, paths.Parent(found.file))
+	}
+	if edited {
+		return skills.RenameDropsEdits(old)
+	}
+	return nil
+}
+
+// renamedSkill is a skill found by its new name in a fetched source.
+type renamedSkill struct {
+	tree       *Fetched // the caller removes it
+	file, path string   // its SKILL.md, and as the lock spells it
+}
+
+// fetchRenamed fetches source at ref, nil for the locked one, and finds renamed
+// in it.
+func (d Deps) fetchRenamed(source *RenameSource, renamed string, ref *string) (found renamedSkill, err error) {
 	if ref == nil {
 		ref = source.ref
 	}
 	tree, err := d.open(sourceRef(source.url, ref), nil, true)
 	if err != nil {
-		return "", nil, err
+		return found, err
 	}
-	defer tree.Remove()
-
+	defer func() {
+		if err != nil {
+			tree.Remove()
+		}
+	}()
 	dirs, err := skill.ScanSkills(tree.Root, skill.ScanOptions{MaxDepth: catalogMaxDepth, FullDepth: true}, nil)
 	if err != nil {
-		return "", nil, ErrCatalogScan
+		return found, ErrCatalogScan
 	}
 	for _, dir := range dirs {
 		parsed, err := skill.Parse(paths.Join(dir, "SKILL.md"))
@@ -88,31 +118,47 @@ func (d Deps) Rename(m skills.Mutation, old, renamed string, ref *string, scan f
 		}
 		relative, ok := strings.CutPrefix(dir, tree.Root)
 		if !ok {
-			return "", nil, ErrCatalogScan
+			return found, ErrCatalogScan
 		}
 		folder, err := skill.ParsePath(strings.Trim(strings.ReplaceAll(relative, "\\", "/"), "/"))
 		if err != nil {
-			return "", nil, ErrCatalogScan
+			return found, ErrCatalogScan
 		}
 		path := skill.LockSkillFilePath(string(folder))
 		file, _ := skillFile(tree.Root, path)
-		oid := tree.Snapshot.CommitOID
-		var hash string
-		var installed []string
-		err = d.decided(tree, old, m.Scope, func(recorded string, ask bool) (err error) {
-			hash, installed, err = m.AcceptRename(skills.Rename{
-				Old: old, New: renamed,
-				Fetched: fetchedSkill(file, skill.LockSource{Source: source.source, SourceType: source.sourceType,
-					SourceURL: source.url, Ref: ref}, path, oid, &renamed),
-				Unchanged: func() error { return source.coordinates.Unchanged(old, m.Scope) },
-				Scan:      scan,
-				Recorded:  recorded, Ask: ask,
-			})
-			return err
-		})
-		return hash, installed, err
+		return renamedSkill{tree, file, path}, nil
 	}
-	return "", nil, ErrNewNotFound
+	return found, ErrNewNotFound
+}
+
+// Rename fetches the source once, finds the new name in it and runs the
+// transaction. ref overrides the locked one for both the fetch and the entry.
+func (d Deps) Rename(m skills.Mutation, old, renamed string, ref *string, scan func() []skills.Holder) (hash string, installed []string, err error) {
+	skills.Recover(m.Scope)
+	source, err := PlanRename(old, renamed, m.Scope)
+	if err != nil {
+		return "", nil, err
+	}
+	if ref == nil {
+		ref = source.ref
+	}
+	found, err := d.fetchRenamed(source, renamed, ref)
+	if err != nil {
+		return "", nil, err
+	}
+	defer found.tree.Remove()
+	err = d.decided(found.tree, old, m.Scope, func(recorded string, ask bool) (err error) {
+		hash, installed, err = m.AcceptRename(skills.Rename{
+			Old: old, New: renamed,
+			Fetched: fetchedSkill(found.file, skill.LockSource{Source: source.source, SourceType: source.sourceType,
+				SourceURL: source.url, Ref: ref}, found.path, found.tree.Snapshot.CommitOID, &renamed),
+			Unchanged: func() error { return source.coordinates.Unchanged(old, m.Scope) },
+			Scan:      scan,
+			Recorded:  recorded, Ask: ask,
+		})
+		return err
+	})
+	return hash, installed, err
 }
 
 // RedactedDetail is a fetch failure's detail without credentials.

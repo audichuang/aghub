@@ -64,6 +64,8 @@ type checkView struct {
 	judged string
 	// stale: only the lock is behind, for apply-update.
 	stale bool
+	// refused is why a preview's update would not be written.
+	refused error
 }
 
 type checkSidecar struct {
@@ -134,7 +136,7 @@ func runCheck(c *Context, online bool, result string) error {
 		return err
 	}
 	started := lock.Now()
-	views := checkViews(c, locks, online)
+	views := checkViews(c, updateDeps(c), locks, online)
 	c.hint(func() string { return updatesHint(views) })
 	if err := printChecks(c, views, online); err != nil {
 		return err
@@ -158,8 +160,7 @@ func runCheck(c *Context, online bool, result string) error {
 
 // checkViews judges the locked skills, and on an online run records the fetched
 // tips so the next one can skip the fetch.
-func checkViews(c *Context, locks lockSnapshot, online bool) []checkView {
-	deps := updateDeps(c)
+func checkViews(c *Context, deps update.Deps, locks lockSnapshot, online bool) []checkView {
 	var entries []update.Entry
 	var identities update.Identities
 	if locks.global != nil {
@@ -185,7 +186,7 @@ func checkViews(c *Context, locks lockSnapshot, online bool) []checkView {
 	})
 	views := make([]checkView, len(results))
 	for i, r := range results {
-		view := checkView{Name: r.Name, Scope: r.Scope, Checked: online, Status: r.Status, judged: r.JudgedCommit, stale: r.LockStale, Edited: r.Edited}
+		view := checkView{Name: r.Name, Scope: r.Scope, Checked: online, Status: r.Status, judged: r.JudgedCommit, stale: r.LockStale, Edited: r.Edited, refused: r.Refused}
 		switch r.Status {
 		case update.StatusUpdateAvailable:
 			view.Current, view.Available = &r.Current, &r.Available

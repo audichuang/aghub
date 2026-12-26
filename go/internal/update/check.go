@@ -25,6 +25,9 @@ type Deps struct {
 	Unavailable   func(source string) bool
 	NewRepository func() *Repository
 	Log           output.Log // written to by several goroutines
+	// Preflight, when set, looks at the content of each available update, one at a
+	// time, for a preview to say what the write would refuse.
+	Preflight func(r Result, dir string) error
 
 	imported bool // everything comes from one ZIP, which holds one ref
 }
@@ -54,6 +57,8 @@ type Result struct {
 	// Edited: an available update would replace the user's own edits, so it is
 	// refused unless they say so.
 	Edited bool
+	// Refused is the answer of Deps.Preflight.
+	Refused error
 }
 
 // ErrCredentialsUnavailable is why nothing was fetched when Deps.Unavailable.
@@ -360,6 +365,9 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		if out[i].Status == StatusUpdateAvailable {
 			out[i].UpstreamCommitTime = fetched.Snapshot.CommitTime
 			out[i].Edited = p.dir != "" && d.edited(fetched, m.Name, m.scope, m.dirs, p.dir)
+			if d.Preflight != nil && p.dir != "" {
+				out[i].Refused = d.Preflight(out[i], p.dir)
+			}
 		}
 		if m.Scope == "global" && out[i].Status == StatusUpToDate {
 			out[i].HealOID = fetched.Snapshot.CommitOID

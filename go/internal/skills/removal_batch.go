@@ -439,6 +439,19 @@ func (r Remover) stored(name string) bool {
 	return err != nil || parsed.Name == name
 }
 
+// storedRow answers for a skill that no agent reads and the store still has: not
+// "nothing to remove", as an older build could take the links and then fail on
+// the Master.
+func (r Remover) storedRow(agent model.AgentType, name string) RemovalRow {
+	master := r.masterPath(name)
+	row := RemovalRow{Agent: agent, verdict: verdict{kind: verdictPartial}, outcome: removalPartial, skipped: []string{master}}
+	row.message = "no agent reads skill '" + name + "', but it is still stored at " + paths.Native(master) +
+		"; delete it for every agent (--all-agents) to remove it"
+	row.Err = model.InvalidConfig(row.message)
+	r.Log.Warnf("%s", row.message)
+	return row
+}
+
 func union(rows []RemovalRow) []string {
 	var out []string
 	for _, row := range rows {
@@ -475,6 +488,7 @@ func (r Remover) Remove(request RemovalRequest) (RemovalResponse, error) {
 
 	if request.DryRun {
 		master := r.masterPath(name)
+		orphan := !request.KeepsMaster && !request.AllAgents && len(t.holders) == 0 && r.stored(name)
 		var out RemovalResponse
 		for _, agent := range t.agents {
 			row := absentRow(agent)
@@ -491,11 +505,13 @@ func (r Remover) Remove(request RemovalRequest) (RemovalResponse, error) {
 			if failed != nil {
 				row.Err = failed.Err
 				row.message = "delete " + string(agent) + " (" + scopeName(r.Scope) + "): " + failed.Err.Error()
+			} else if orphan {
+				row = r.storedRow(agent, name)
 			}
 			out.Rows = append(out.Rows, row)
 		}
 		removing := union(out.Rows)
-		if !request.KeepsMaster && !slices.ContainsFunc(out.Rows, func(row RemovalRow) bool { return row.verdict.masterKept() }) {
+		if !request.KeepsMaster && !orphan && !slices.ContainsFunc(out.Rows, func(row RemovalRow) bool { return row.verdict.masterKept() }) {
 			out.prune = r.previewPrune(removing)
 		}
 		out.Keepers, _ = r.holders(name, removing)
@@ -629,14 +645,7 @@ func (r Remover) commit(request RemovalRequest) (RemovalResponse, error) {
 		case notFound(err) && credits.AlreadyTaken(agent):
 			results = append(results, RemovalRow{Agent: agent, verdict: verdict{kind: verdictRemoved}, outcome: removalRemoved})
 		case notFound(err) && !request.KeepsMaster && len(t.holders) == 0 && r.stored(name):
-			// Not "nothing to remove": an older build could take the links and then
-			// fail on the Master.
-			row := RemovalRow{Agent: agent, verdict: verdict{kind: verdictPartial}, outcome: removalPartial, skipped: []string{master}}
-			row.message = "no agent reads skill '" + name + "', but it is still stored at " + paths.Native(master) +
-				"; delete it for every agent (--all-agents) to remove it"
-			row.Err = model.InvalidConfig(row.message)
-			r.Log.Warnf("%s", row.message)
-			results = append(results, row)
+			results = append(results, r.storedRow(agent, name))
 		case notFound(err):
 			row := rowFrom(agent, r.noop(name), request.DryRun)
 			row.Err, row.message = err, err.Error()
