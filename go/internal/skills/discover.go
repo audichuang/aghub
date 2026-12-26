@@ -75,7 +75,8 @@ func (w *walker) dir(dir string) {
 		w.fail(dir, model.IOMessage(err))
 	}
 	for _, entry := range entries {
-		if hidden && strings.HasPrefix(entry.Name(), ".") {
+		// What an update in progress, or a killed one, keeps aside is not installed.
+		if hidden && strings.HasPrefix(entry.Name(), ".") || leftDir.MatchString(entry.Name()) {
 			continue
 		}
 		path := paths.Join(dir, entry.Name())

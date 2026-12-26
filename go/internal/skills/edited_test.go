@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
 	"github.com/audichuang/aghub/go/internal/skills"
 )
@@ -285,5 +286,49 @@ func TestOverwriteCommandIsSafeToPaste(t *testing.T) {
 		if got := skills.OverwriteCommand(name, model.WriteScope{}); !strings.Contains(got, "-g apply-update skills"+want+"--yes --overwrite-edits") {
 			t.Errorf("%q: %s", name, got)
 		}
+	}
+}
+
+// A rename deletes every copy that declares the old name, also one that no
+// agent lists because another comes first.
+func TestRenameKeepsAnEditedCopyNobodyLists(t *testing.T) {
+	m, root := project(t)
+	listed := filepath.Join(root, ".claude", "skills", "old-skill")
+	hidden := filepath.Join(root, ".claude", "skills", "team", "old-skill")
+	for _, dir := range []string{listed, hidden} {
+		put(t, filepath.Join(dir, "SKILL.md"), skillDoc("old-skill", "v1"))
+	}
+	hash, err := skill.FolderHash(listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracked(t, root, "old-skill")
+	if err := lock.ModifyLocal(root, func(f *lock.LocalFile) {
+		e := f.Skills["old-skill"]
+		e.ComputedHash = hash
+		f.Skills["old-skill"] = e
+	}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(hidden, "my-notes.md"), "mine")
+	source := filepath.Join(listed, "SKILL.md")
+	rename := func(overwrite bool) error {
+		m.OverwriteEdits = overwrite
+		wantedNew := wanted(fetched(t, "new-skill", "new"))
+		wantedNew.SkillPath = "new-skill/SKILL.md"
+		_, _, err := m.AcceptRename(skills.Rename{Old: "old-skill", New: "new-skill", Fetched: wantedNew,
+			Unchanged: func() error { return nil },
+			Scan: func() []skills.Holder {
+				return []skills.Holder{{Agent: model.Claude, Skills: []model.Skill{{Name: "old-skill", SourcePath: &source}}}}
+			}})
+		return err
+	}
+	var refused *skills.RenameError
+	if err := rename(false); !errors.As(err, &refused) || refused.Code != skills.CodeLocallyEdited || !exists(filepath.Join(hidden, "my-notes.md")) ||
+		!exists(source) || exists(filepath.Join(root, ".aghub", "new-skill")) {
+		t.Fatal(err)
+	}
+	if err := rename(true); err != nil || exists(hidden) || exists(listed) {
+		t.Fatal(err)
 	}
 }

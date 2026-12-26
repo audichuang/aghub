@@ -31,6 +31,9 @@ func removalEntries(dir, name, safe string) (found []string, incomplete bool) {
 			incomplete = true
 		}
 		for _, entry := range entries {
+			if leftDir.MatchString(entry.Name()) {
+				continue
+			}
 			path := paths.Join(dir, entry.Name())
 			info, err := os.Stat(path)
 			if err != nil {
@@ -120,33 +123,67 @@ func gitKeeps(dir, root string) string {
 	return gitUndecidedHint(dir)
 }
 
-// removeOld removes every copy of name and then its stored Master.
-func (m Mutation) removeOld(name string, dirs []string) error {
+// oldEntries is what a rename of name takes out of dirs, and why it keeps the
+// others.
+func (m Mutation) oldEntries(name string, dirs []string) (plan, hints []string, err error) {
 	safe, root := sanitize.Name(name), m.Scope.ProjectRoot
 	roots := allowedRoots(dirs, root)
 	unmanaged := unmanagedDirs(dirs, root)
-	incompleteMessage := "Cannot finish renaming '" + name + "': a skills directory could not be listed completely, so the old name " +
-		"cannot be removed everywhere."
-
-	var plan []string
 	for _, dir := range dirs {
 		if slices.Contains(unmanaged, dir) {
 			continue
 		}
 		found, incomplete := removalEntries(dir, name, safe)
 		if incomplete {
-			return errors.New(incompleteMessage)
+			return nil, nil, errors.New("Cannot finish renaming '" + name + "': a skills directory could not be listed completely, so the old name " +
+				"cannot be removed everywhere.")
 		}
 		for _, entry := range found {
 			if !paths.Exists(entry) || slices.Contains(plan, entry) {
 				continue
 			}
 			if hint := gitKeeps(entry, root); hint != "" {
-				m.Log.Warnf("%s", hint)
+				hints = append(hints, hint)
 			} else if real, err := paths.Canonicalize(entry); err == nil && underAny(real, roots) {
 				plan = append(plan, entry)
 			}
 		}
+	}
+	return plan, hints, nil
+}
+
+// RenameDrops are the folders whose content a rename of name deletes: what the
+// agents list, every other copy that removeOld finds, and the Master.
+func (m Mutation) RenameDrops(name string, holders []Holder) ([]string, error) {
+	plan, _, err := m.oldEntries(name, AgentSkillDirs(m.Scope))
+	if err != nil {
+		return nil, err
+	}
+	if store := MasterStoreDir(m.Scope); store != "" {
+		plan = append(plan, paths.Join(store, sanitize.Name(name)))
+	}
+	// Of a link only the link goes.
+	plan = slices.DeleteFunc(plan, func(path string) bool { return isLink(path) || !paths.Exists(path) })
+	var out []string
+	for _, path := range append(installedRoots(holders, name), plan...) {
+		if real := paths.ResolveExisting(path); !slices.Contains(out, real) {
+			out = append(out, real)
+		}
+	}
+	return out, nil
+}
+
+// removeOld removes every copy of name and then its stored Master.
+func (m Mutation) removeOld(name string, dirs []string) error {
+	safe, root := sanitize.Name(name), m.Scope.ProjectRoot
+	roots := allowedRoots(dirs, root)
+	unmanaged := unmanagedDirs(dirs, root)
+	plan, hints, err := m.oldEntries(name, dirs)
+	if err != nil {
+		return err
+	}
+	for _, hint := range hints {
+		m.Log.Warnf("%s", hint)
 	}
 	if err := m.removePaths("partial removal failure for old skill", name, plan, roots); err != nil {
 		return err
