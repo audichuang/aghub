@@ -57,6 +57,7 @@ jobs:
                       go build -o "bin/$arch/probe.exe" ./ci/probe
                       go build -ldflags "-H=windowsgui" -o "bin/$arch/arm64rect.exe" ./ci/upstream/arm64rect
                       (cd ../go && go build -o "../go-desktop/bin/$arch/aghub-cli.exe" ./cmd/aghub-cli)
+                      go test -c -o "bin/$arch/settings.test.exe" ./internal/page/settings
                   done
             - uses: actions/upload-artifact@v7
               with:
@@ -82,6 +83,7 @@ jobs:
                     {"os":"windows-2025","suite":"a11y","exe":"native"},
                     {"os":"windows-2025","suite":"display","exe":"native"},
                     {"os":"windows-2025","suite":"lifecycle","exe":"native"},
+                    {"os":"windows-2025","suite":"schedule","exe":"native"},
                     {"os":"windows-11-arm","suite":"a11y","exe":"native"},
                     {"os":"windows-11-arm","suite":"a11y","exe":"amd64"},
                     {"os":"windows-11-arm","suite":"lifecycle","exe":"native"}]') }}

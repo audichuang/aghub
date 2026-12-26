@@ -13,6 +13,7 @@ App 跑內建的 Go server，資料是腳本在 runner 的家目錄裡現種的�
 | ime       | 微軟注音與拼音的真實按鍵                                                                                                                                                       | windows-2025                 |
 | locale    | 不帶 `-lang` 的繁中系統、中文路徑的存檔對話框                                                                                                                                  | windows-2025                 |
 | display   | 縮放、解析度、存檔位置在螢幕外、拖曳與 Win+方向鍵                                                                                                                              | windows-2025                 |
+| schedule  | 定期 skill 檢查向真的工作排程器註冊、立刻執行、讀結果、移除；舊 Tauri 版留下的工作；失敗的執行看得到（用這裡編的與已發佈的 aghub-cli） | windows-2025 |
 | lifecycle | 標準使用者與唯讀資料夾、登出訊息、睡眠喚醒、Explorer 重啟、當掉後重開                                                                                                          | windows-2025、windows-11-arm |
 
 沒涵蓋：windows-2022、200% 縮放、第二顯示器、真的登出與關機、skills.sh 與外掛的對話框。
