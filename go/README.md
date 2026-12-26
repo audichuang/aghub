@@ -158,14 +158,14 @@ that refuses, no answer in time. What the server answers, such as a 403, is abou
 so is a fetch that runs out of time at a host that lists its refs. A check whose listing met the network
 itself does not go on to a fetch, which would wait for the same again (`FetchError.Network`).
 
-When no route works the error ends with the `source sync --archive` command that does what was asked:
-`--update` for an update, with `--skill` when one skill was named, `--install-missing` only for an install
-(`update.ByHand`).
+When no route works the error ends with the `source sync --archive` command that does what was asked
+(`update.ByHand`): `--update` with the skills of that source and ref, `--install-missing` only for an
+install, and `--yes`, `--overwrite-edits` and `--accept-findings` only when the command had them.
 
 **Stopping.** Whatever waits for the network runs under `git.Life()`, and `git.Stop()` ends it, so that
 its temp folders are removed the usual way. Ctrl-C, SIGTERM and SIGHUP do that in the commands that fetch
-(`internal/cli/signals.go`); a write under way is finished, none is begun (`git.Stopped`, asked before
-each skill), then the program dies of the signal. The server does it for requests that still run 5 s
+(`internal/cli/signals.go`); a write under way is finished, none is begun (the mutation lock
+refuses its outermost taker after a stop, also one that waits for it), then the program dies of the signal. The server does it for requests that still run 5 s
 after it was told to stop. Two things may finish first: a plugin
 install by claude, which would leave the plugin enabled without its files, and local git commands.
 `kill -9` still leaves both git and its folder.
@@ -174,6 +174,8 @@ install by claude, which would leave the plugin enabled without its files, and l
 | -------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
 | Ctrl-C or SIGTERM during a fetch                               | the clone folder stays in the temp directory | it is removed, no git stays                                       |
 | The server is told to stop during a fetch                      | waits until the remote answers               | ends the fetch after 5 s, answers the request, removes the folder |
+| A stop while a write waits for another aghub process           | dies at once, nothing is written             | the same; without the wait                                        |
+| The server is told to stop during an update check              | drops it, the skill lock stays as it is      | the same                                                          |
 | An update check that runs out of time                          | the fetch goes on behind it                  | the fetch is ended                                                |
 | One repository of a host answers 403 or 500                    | its others are fetched                       | the same                                                          |
 | The next request to the server after an outage                 | asks the host again                          | the same                                                          |
@@ -401,6 +403,7 @@ Rust one has to fail it:
 | An empty folder where an agent's link belongs              | "Resource already exists"                              | replaced by the link                                                                          |
 | Any backup that cannot be deleted                          | stays under its name                                   | renamed to `.aghub-stage-*` first, so that it never comes back after a delete                 |
 | `delete skills` preview when no agent reads the Master     | "nothing on disk to remove", exit 0                    | the answer and exit code of `--yes`; both say that nothing was removed                        |
+| A Rust backup (`target`) of a skill that is present        | stays; never put back                                  | removed, so that the skill does not come back after a delete                                  |
 | Creating a skill by hand whose name exists with other text | success, the new text is dropped                       | `RESOURCE_EXISTS` (API 409)                                                                   |
 
 ### Edited skills and warning signs
@@ -416,7 +419,11 @@ commands and routes only set the fields and word the answer. `internal/parity/gu
 | The same for one named skill, or `source accept-rename`                                | the edits are gone                | nothing is written, `SKILL_LOCALLY_EDITED`, exit 1                                                                           |
 | `check --online`, `source diff`, previews                                              | say nothing of edits              | name the edited skills; `"edited": true` in `--json`                                                                         |
 | `source accept-rename` when another copy, which no agent lists, has edits              | that copy is deleted              | `SKILL_LOCALLY_EDITED`: every folder the rename would delete is compared                                                     |
+| `source accept-rename`, other content under the old name's folder or link              | it is deleted                     | it stays, `--overwrite-edits` or not: only what declares the old name goes, and dangling links of that name                  |
+| The same with one copy as recorded and one with edits, no `refCommit`                  | both are deleted                  | `SKILL_LOCALLY_EDITED`: the copy as recorded tells about the other                                                           |
 | `source accept-rename` preview of an edited skill                                      | "would install"                   | the refusal of `--yes`; for that it uses the network only when the files differ and the source has to say why                |
+| `source accept-rename` preview when no managed agent has the skill                     | "would install"                   | the refusal of `--yes`, exit 1                                                                                               |
+| Update previews: no copy, a copy unlike its Master, a bad source                       | "would update"                    | the refusal of `--yes`, exit 1 (`checkResync` decides both)                                                                  |
 | The installed copy cannot be hashed (10,000 files, 256 MiB, no access)                 | overwritten                       | counts as edited                                                                                                             |
 | The refusal of such a copy                                                             | (has none)                        | says that it could not be compared and why, not that it was edited; `"uncompared"` in `--json`; same code and way out        |
 | Updating such a copy when it is the Master                                             | "failed to hash Master", for good | `SKILL_LOCALLY_EDITED`; `--overwrite-edits` replaces it                                                                      |
@@ -434,8 +441,8 @@ and is no proof of safety.
 
 "Edited" means the installed files do not have the hash the lock recorded, and that this proves
 something. Not counted: line ends changed by git, files the hash or the copier leaves out, a copy
-that already is what would be installed. A copy that cannot be read completely counts as edited, since nobody can tell. No usable recorded hash means no proof, and the update goes
-on. The recorded hash is of the source folder, so where the copy differs from it by our own doing (the
+that already is what would be installed. Without a usable recorded hash nothing is compared, and the update goes
+on. With one, a copy that cannot be read completely counts as edited, since nobody can tell. The recorded hash is of the source folder, so where the copy differs from it by our own doing (the
 source has a `metadata.json`, or aghub renamed the skill) the lock entry gets one more field,
 `"installedHash": "<recorded hash> <hash of what was written>"`, or `"<recorded hash> edited"` for a
 skill that was edited before the rename. It counts only while the first half is the recorded hash, so
@@ -448,6 +455,9 @@ compares with that. A rename has no network, so the field gets a third hash, of 
 rename, which the next update compares the same way. Where that commit cannot be had (no `refCommit`,
 history rewritten, only a ZIP at hand) the update goes on if the new source has files that are not
 copied, and else the skill is kept: the wrong answer there costs one `--overwrite-edits`.
+
+A preview of a delete does not look for the backup of a killed run: it says that nothing is there,
+and `--yes` puts the skill back and deletes it.
 
 An update killed before it recorded its hash, after which the source moved on, looks edited too.
 
