@@ -28,7 +28,7 @@ type Installed struct {
 // and records it in the scope's lock as a local source, rolling its own writes
 // back on failure. installName, when set, renames it.
 func (m Mutation) InstallLocal(from string, targets []model.AgentType, installName *string) (Installed, error) {
-	return m.installLocal(from, targets, installName, CopyLock{}, false)
+	return m.installLocal(from, targets, installName, CopyLock{inspect: true}, false)
 }
 
 // CopyLocal grants target the skill at from within one scope: the recorded
@@ -44,11 +44,14 @@ type CopyLock struct {
 	SkillPath, RefCommit *string
 	Hash                 string // the stored hash that goes with Source
 	UpstreamName         string // the source's name, for a skill renamed here
+	Installed            string // Hash's InstalledHash
 	// NoWrite leaves the copy untracked. A destination entry naming another
 	// owner still refuses it.
 	NoWrite bool
 	// Refusal is why the destination cannot take Source.
 	Refusal error
+
+	inspect bool // from is not a skill aghub already holds
 }
 
 // CopyAcross grants target the skill at from, which another scope holds.
@@ -175,6 +178,11 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 		}
 	}
 
+	if record.inspect && !exists {
+		if err := m.inspect(name, "", sourceRoot); err != nil {
+			return none, err
+		}
+	}
 	done, err := m.materialize(fill, safe, targets)
 	if err != nil {
 		return none, err
@@ -221,6 +229,7 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 			undo(done.CreatedMaster)
 			return none, &model.Error{Code: model.CodeSkillLock, Message: "Failed to update skill lock: " + model.IOMessage(lockCause(err))}
 		}
+		m.recordInstalledHash(name, hash, record.Installed)
 	}
 
 	allInstalled := len(targets) > 0 && !slices.ContainsFunc(done.Results, func(r AgentResult) bool {

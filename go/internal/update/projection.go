@@ -28,17 +28,20 @@ type Entry struct {
 	Manifest        *Manifest
 	RefCommit       *string
 	AmbiguousHost   bool
+	dirs            []string // the installed copies
+	scope           model.WriteScope
 }
 
 type localHashes struct {
 	hashes, comparisons map[string]string
 	manifests           map[string]*Manifest
 	ambiguous           map[string]bool
+	dirs                map[string][]string
 }
 
 // local reads the installed copies of the wanted skills, unless offline.
 func (d Deps) local(scope model.ResourceScope, root string, wanted []string, offline bool) localHashes {
-	out := localHashes{map[string]string{}, map[string]string{}, map[string]*Manifest{}, map[string]bool{}}
+	out := localHashes{map[string]string{}, map[string]string{}, map[string]*Manifest{}, map[string]bool{}, map[string][]string{}}
 	rawAmbiguous, seen, conflicts := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	want := map[string]bool{}
 	for _, name := range wanted {
@@ -53,6 +56,9 @@ func (d Deps) local(scope model.ResourceScope, root string, wanted []string, off
 				continue
 			}
 			seen[s.name] = true
+			if !slices.Contains(out.dirs[s.name], s.root) {
+				out.dirs[s.name] = append(out.dirs[s.name], s.root)
+			}
 			manifest := byRoot[s.root]
 			if manifest != nil {
 				reused++
@@ -97,6 +103,7 @@ func (d Deps) local(scope model.ResourceScope, root string, wanted []string, off
 				continue
 			}
 			folders++
+			out.dirs[name] = []string{master}
 			manifest, err := ReadManifest(master)
 			if err != nil {
 				continue
@@ -185,6 +192,7 @@ func (d Deps) ProjectEntries(offline bool, root string, l *lock.LocalFile) []Ent
 	for _, name := range names {
 		e := l.Skills[name]
 		entry := local.entry(name, "project")
+		entry.scope.ProjectRoot = root
 		entry.Source = sourceRef(entryCloneSource(e.Source, e.SourceURL, e.SourceType), e.Ref)
 		entry.SourceType, entry.SkillPath, entry.StoredHash, entry.RefCommit = e.SourceType, e.SkillPath, &e.ComputedHash, e.RefCommit
 		entry.UpstreamName = lock.UpstreamName(e.Extra)
@@ -196,7 +204,7 @@ func (d Deps) ProjectEntries(offline bool, root string, l *lock.LocalFile) []Ent
 
 func (l localHashes) entry(name, scope string) Entry {
 	return Entry{Name: name, Scope: scope, LocalHash: l.hashes[name], LocalComparison: l.comparisons[name],
-		LocalAmbiguous: l.ambiguous[name], Manifest: l.manifests[name]}
+		LocalAmbiguous: l.ambiguous[name], Manifest: l.manifests[name], dirs: l.dirs[name]}
 }
 
 // ProjectIdentities is the project entries as they were judged, for Heal.

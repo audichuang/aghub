@@ -30,7 +30,7 @@ func TestParseAgentsRejectsEveryRequestedAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	const other = "Another requested agent is invalid; nothing was written"
-	if got := rejected.Rows([]string{""}); !slices.Equal(got, []InstallRow{{"", "claude", other}, {"", "nope", "Unknown agent 'nope'"}}) {
+	if got := rejected.Rows([]string{""}); !slices.Equal(got, []InstallRow{{Agent: "claude", Error: other}, {Agent: "nope", Error: "Unknown agent 'nope'"}}) {
 		t.Error(got)
 	}
 	// Label-major.
@@ -124,7 +124,7 @@ func TestRemoteInstall(t *testing.T) {
 	}
 	defer p.Tree.Remove()
 	rows := p.Install(mutation(scope), agents, func(err error) string { return err.Error() })
-	if !slices.Equal(rows, []InstallRow{{"alpha", "claude", ""}}) {
+	if !slices.Equal(rows, []InstallRow{{Name: "alpha", Agent: "claude"}}) {
 		t.Fatal(rows)
 	}
 	if _, err := os.Stat(filepath.Join(scope.ProjectRoot, ".claude", "skills", "alpha", "SKILL.md")); err != nil {

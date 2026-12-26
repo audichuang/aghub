@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -18,7 +19,7 @@ import (
 func applyUpdate(c *Context, cmd *cobra.Command, args []string) error {
 	yes, _ := cmd.Flags().GetBool("yes")
 	if outdated, _ := cmd.Flags().GetBool("outdated"); outdated {
-		return applyOutdated(c, yes)
+		return applyOutdated(c, cmd, yes)
 	}
 	if !yes {
 		return errors.New("refusing to overwrite skill files without --yes")
@@ -28,7 +29,7 @@ func applyUpdate(c *Context, cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	row := updateDeps(c).ApplyLocked(m, []string{name}, nil, scan)[0]
+	row := updateDeps(c).ApplyLocked(consent(m, cmd), []string{name}, nil, scan)[0]
 	if row.Err != nil {
 		message, code := lockedResyncError(c, name, row.Err)
 		return &model.Error{Code: code, Message: message}
@@ -55,7 +56,10 @@ func applyUpdate(c *Context, cmd *cobra.Command, args []string) error {
 func lockedResyncError(c *Context, name string, err error) (message, code string) {
 	var fetch *update.FetchError
 	var resync *skills.ResyncError
+	var findings *skills.FindingsError
 	switch {
+	case errors.As(err, &findings):
+		return findings.Error(), findings.Code()
 	case errors.Is(err, update.ErrEntryNotFound):
 		label := "global"
 		if c.Scope.Kind() == model.ProjectOnly {
@@ -81,7 +85,7 @@ func lockedResyncError(c *Context, name string, err error) (message, code string
 	return err.Error(), model.CodeIO
 }
 
-func applyOutdated(c *Context, yes bool) error {
+func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	locks, err := readLocksChecked(c.Scope)
 	if err != nil {
 		return err
@@ -94,6 +98,10 @@ func applyOutdated(c *Context, yes bool) error {
 		Name   string `json:"name"`
 		Reason string `json:"reason"`
 	}
+	type kept struct {
+		Name      string `json:"name"`
+		Overwrite string `json:"overwrite"` // the command that replaces the edits
+	}
 	report := struct {
 		DryRun      bool          `json:"dryRun"`
 		Scope       string        `json:"scope"`
@@ -101,12 +109,24 @@ func applyOutdated(c *Context, yes bool) error {
 		Renamed     []renamed     `json:"renamed"`
 		Uncheckable []uncheckable `json:"uncheckable"`
 		Results     []any         `json:"results"`
-	}{!yes, c.Scope.Label(), []string{}, []renamed{}, []uncheckable{}, []any{}}
+		Kept        []kept        `json:"kept,omitempty"` // edited here, so not updated
+	}{!yes, c.Scope.Label(), []string{}, []renamed{}, []uncheckable{}, []any{}, nil}
+	overwrite, _ := cmd.Flags().GetBool("overwrite-edits")
+	m, scan, err := writer(c)
+	if err != nil {
+		return err
+	}
+	m = consent(m, cmd)
+	keep := func(name string) {
+		report.Kept = append(report.Kept, kept{name, skills.OverwriteCommand(name, m.Scope)})
+	}
 	judged := map[string]string{}
 	views := checkViews(c, locks, true)
 	full := 0
 	for _, view := range views {
 		switch {
+		case view.Edited && !overwrite && !yes:
+			keep(view.Name)
 		case view.Status == update.StatusUpdateAvailable, view.stale:
 			report.Skills = append(report.Skills, view.Name)
 			if view.judged != "" {
@@ -122,6 +142,9 @@ func applyOutdated(c *Context, yes bool) error {
 		}
 	}
 	notes := func() {
+		for _, k := range report.Kept {
+			fmt.Fprintf(c.Stdout, "kept: %s — you edited it since it was installed; to replace your edits: %s\n", k.Name, k.Overwrite)
+		}
 		for _, r := range report.Renamed {
 			fmt.Fprintf(c.Stdout, "skipped: %s was renamed upstream to '%s' — run `aghub-cli source accept-rename %s %s`\n",
 				r.Name, r.NewName, r.Name, r.NewName)
@@ -149,11 +172,13 @@ func applyOutdated(c *Context, yes bool) error {
 		}
 		switch {
 		case len(report.Skills) > 0:
-			fmt.Fprintf(c.Stdout, "%d skill(s) can be updated (%s scope; pass --yes to apply — this OVERWRITES local edits to them):\n",
+			fmt.Fprintf(c.Stdout, "%d skill(s) can be updated (%s scope; pass --yes to apply — this OVERWRITES local edits to them only with --overwrite-edits):\n",
 				len(report.Skills), scope)
 			for _, name := range report.Skills {
 				fmt.Fprintf(c.Stdout, "  would update: %s\n", name)
 			}
+		case len(report.Kept) > 0:
+			fmt.Fprintf(c.Stdout, "No skill to update (%s scope) but the ones you edited:\n", scope)
 		case len(report.Renamed) == 0 && len(report.Uncheckable) == 0:
 			fmt.Fprintf(c.Stdout, "Nothing to update (%s scope).\n", scope)
 		default:
@@ -165,13 +190,14 @@ func applyOutdated(c *Context, yes bool) error {
 
 	// Each row is pinned to the commit the check judged: a tip that moved since
 	// is refused rather than installed unseen.
-	m, scan, err := writer(c)
-	if err != nil {
-		return err
-	}
 	rows := updateDeps(c).ApplyLocked(m, report.Skills, judged, scan)
 	failed := 0
 	for _, row := range rows {
+		if keptEdits(row.Err) {
+			keep(row.Name)
+			report.Skills = slices.DeleteFunc(report.Skills, func(name string) bool { return name == row.Name })
+			continue
+		}
 		if row.Err == nil {
 			report.Results = append(report.Results, struct {
 				Name        string  `json:"name"`
@@ -195,7 +221,8 @@ func applyOutdated(c *Context, yes bool) error {
 			Error       string  `json:"error"`
 			Code        string  `json:"code"`
 			Retryable   bool    `json:"retryable"`
-		}{row.Name, false, nil, message, code, errors.As(row.Err, &resync) && resync.Retryable()})
+			Findings    any     `json:"findings,omitempty"`
+		}{row.Name, false, nil, message, code, errors.As(row.Err, &resync) && resync.Retryable(), findingsOf(row.Err)})
 		if !c.JSON {
 			fmt.Fprintf(c.Stdout, "failed: %s — %s\n", row.Name, message)
 		}
@@ -205,7 +232,11 @@ func applyOutdated(c *Context, yes bool) error {
 			return err
 		}
 	} else {
-		fmt.Fprintf(c.Stdout, "%d updated, %d failed (%s scope)\n", len(rows)-failed, failed, scope)
+		also := ""
+		if n := len(report.Kept); n > 0 {
+			also = fmt.Sprintf(", %d kept", n)
+		}
+		fmt.Fprintf(c.Stdout, "%d updated, %d failed%s (%s scope)\n", len(rows)-failed-len(report.Kept), failed, also, scope)
 		notes()
 	}
 	if failed > 0 {

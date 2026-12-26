@@ -13,6 +13,8 @@ func (a *app) applyUpdateCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.Bool("outdated", false, "Update EVERY skill in the selected scope that `check --online` reports as update-available, across all sources. Without --yes it only lists them. Renamed skills are skipped (use `source accept-rename`). One scope per run: `-g` (default) or `-p`")
 	f.BoolP("yes", "y", false, "Actually overwrite installed skill files. Without it apply-update refuses outright for a single name, and only previews with --outdated")
+	overwriteEditsFlag(cmd)
+	acceptFindingsFlag(cmd)
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		names := 1
 		if outdated, _ := cmd.Flags().GetBool("outdated"); outdated {

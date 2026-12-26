@@ -120,7 +120,7 @@ func addSkillFor(c *Context, cmd *cobra.Command, agent model.AgentType) (skills.
 	from := flagValue(cmd, "from")
 	if from != nil {
 		log.Debugf("Importing skill from: %s", paths.Native(strings.ToValidUTF8(*from, "\uFFFD")))
-		if added, err = m.InstallLocal(*from, []model.AgentType{agent}, name); err != nil {
+		if added, err = consent(m, cmd).InstallLocal(*from, []model.AgentType{agent}, name); err != nil {
 			return none, err
 		}
 		if added.AlreadyInstalled {

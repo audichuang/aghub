@@ -50,11 +50,13 @@ type syncOptions struct {
 	update, install, do bool
 	names               []string
 	archive             *string // a downloaded ZIP to read instead of fetching
+	consent             func(skills.Mutation) skills.Mutation
 }
 
 func syncRun(c *Context, cmd *cobra.Command, source string) error {
 	flags := cmd.Flags()
-	o := syncOptions{source: strings.TrimSpace(source), ref: flagValue(cmd, "ref"), archive: flagValue(cmd, "archive")}
+	o := syncOptions{source: strings.TrimSpace(source), ref: flagValue(cmd, "ref"), archive: flagValue(cmd, "archive"),
+		consent: func(m skills.Mutation) skills.Mutation { return consent(m, cmd) }}
 	o.update, _ = flags.GetBool("update")
 	o.install, _ = flags.GetBool("install-missing")
 	o.do, _ = flags.GetBool("yes")
@@ -82,6 +84,11 @@ type syncActionView struct {
 	Error     *string           `json:"error,omitempty"`
 	ErrorCode string            `json:"errorCode,omitempty"`
 	Agents    []agentResultView `json:"agents,omitempty"`
+	Findings  any               `json:"findings,omitempty"`
+	// Edited: the user edited it, so it is kept; Overwrite is the command that
+	// replaces the edits.
+	Edited    bool   `json:"edited,omitempty"`
+	Overwrite string `json:"overwrite,omitempty"`
 }
 
 func (a syncActionView) failed() bool {
@@ -149,6 +156,7 @@ func syncSource(c *Context, o syncOptions) error {
 	if err != nil {
 		return err
 	}
+	m = o.consent(m)
 	shown := git.RedactSourceCredentials(o.source)
 	deps := updateDeps(c)
 	if o.archive != nil {
@@ -228,7 +236,7 @@ func syncSource(c *Context, o syncOptions) error {
 		view.TargetAgents = targets
 	}
 	if !o.do {
-		return printSyncPreview(c, m.Scope, plan, actions, view)
+		return printSyncPreview(c, m, plan, actions, view, len(o.names) == 1)
 	}
 
 	if installs {
@@ -241,7 +249,7 @@ func syncSource(c *Context, o syncOptions) error {
 		if a.action == "install" {
 			applyInstall(m, plan, a.row, targets, &row)
 		} else {
-			applySyncUpdate(m, plan, a.row, scan, &row)
+			applySyncUpdate(m, plan, a.row, scan, &row, len(o.names) == 1)
 		}
 		view.Actions = append(view.Actions, row)
 	}
@@ -287,7 +295,10 @@ func applyInstall(m skills.Mutation, plan *update.Plan, d update.SkillDiff, targ
 	}
 	if err != nil {
 		message := err.Error()
-		row.Error = &message
+		row.Error, row.Findings = &message, findingsOf(err)
+		if refused := (*skills.FindingsError)(nil); errors.As(err, &refused) {
+			row.ErrorCode = refused.Code()
+		}
 		return
 	}
 	for _, r := range report.Results {
@@ -303,7 +314,9 @@ func applyInstall(m skills.Mutation, plan *update.Plan, d update.SkillDiff, targ
 	}
 }
 
-func applySyncUpdate(m skills.Mutation, plan *update.Plan, d update.SkillDiff, scan func() []skills.Holder, row *syncActionView) {
+// applySyncUpdate refreshes one skill. One the user edited is kept, which only
+// fails a run that names nothing else.
+func applySyncUpdate(m skills.Mutation, plan *update.Plan, d update.SkillDiff, scan func() []skills.Holder, row *syncActionView, alone bool) {
 	var expected *update.Coordinates
 	if before, ok := plan.Before[d.Name]; ok {
 		expected = &before
@@ -313,8 +326,12 @@ func applySyncUpdate(m skills.Mutation, plan *update.Plan, d update.SkillDiff, s
 		row.Applied = len(swapped) > 0
 		return
 	}
+	if keptEdits(err) && !alone {
+		row.Edited, row.Overwrite = true, skills.OverwriteCommand(d.Name, m.Scope)
+		return
+	}
 	message, code := resyncRowError(d.Name, err)
-	row.Error, row.ErrorCode = &message, code
+	row.Error, row.ErrorCode, row.Findings = &message, code, findingsOf(err)
 }
 
 // resyncRowError words one failed update row of a sync.
@@ -326,6 +343,10 @@ func resyncRowError(name string, err error) (message, code string) {
 		return err.Error(), skills.CodeSourceChanged
 	case errors.Is(err, update.ErrSourceMismatch):
 		return "the fetched source or skill path does not match what '" + name + "' is locked to; nothing was written", "SKILL_SOURCE_MISMATCH"
+	}
+	var findings *skills.FindingsError
+	if errors.As(err, &findings) {
+		return findings.Error(), findings.Code()
 	}
 	var resync *skills.ResyncError
 	if !errors.As(err, &resync) {
@@ -375,6 +396,8 @@ func printSyncResults(c *Context, actions []syncActionView) {
 			continue
 		}
 		switch {
+		case a.Edited:
+			fmt.Fprintf(c.Stdout, "kept: %s — you edited it since it was installed; to replace your edits: %s\n", a.Name, a.Overwrite)
 		case a.Error != nil:
 			fmt.Fprintf(c.Stdout, "%s: %s — failed: %s\n", a.Action, a.Name, *a.Error)
 		case a.Applied:
@@ -388,7 +411,7 @@ func printSyncResults(c *Context, actions []syncActionView) {
 	}
 }
 
-func printSyncPreview(c *Context, scope model.WriteScope, plan *update.Plan, actions []planRow, view syncOutcomeView) error {
+func printSyncPreview(c *Context, m skills.Mutation, plan *update.Plan, actions []planRow, view syncOutcomeView, alone bool) error {
 	// The refusal --yes would give each install, from the same guard. Advisory:
 	// nothing is locked, and the install checks again.
 	refused := false
@@ -401,12 +424,15 @@ func printSyncPreview(c *Context, scope model.WriteScope, plan *update.Plan, act
 			case wanted.SkillFile == "":
 				err = errors.New(pathNotInSource)
 			default:
-				err = skills.PreflightFetched(wanted, scope)
+				err = m.PreflightFetched(wanted)
 			}
 			if err != nil {
 				message := err.Error()
-				row.Error, refused = &message, true
+				row.Error, row.Findings, refused = &message, findingsOf(err), true
 			}
+		} else if a.row.Edited && !m.OverwriteEdits {
+			row.Edited, row.Overwrite = true, skills.OverwriteCommand(a.row.Name, m.Scope)
+			refused = refused || alone
 		}
 		view.Actions = append(view.Actions, row)
 	}
@@ -431,7 +457,9 @@ func printSyncPreview(c *Context, scope model.WriteScope, plan *update.Plan, act
 			fmt.Fprintf(c.Stdout, "  target agents (%d): %s\n", len(names), strings.Join(names, ", "))
 		}
 		for _, a := range view.Actions {
-			if a.Error == nil {
+			if a.Edited {
+				fmt.Fprintf(c.Stdout, "  would keep: %s — you edited it since it was installed; to replace your edits: %s\n", a.Name, a.Overwrite)
+			} else if a.Error == nil {
 				fmt.Fprintf(c.Stdout, "  would %s: %s (%s)\n", a.Action, a.Name, a.SkillPath)
 			} else {
 				fmt.Fprintf(c.Stdout, "  would %s — refused: %s — %s\n", a.Action, a.Name, *a.Error)
@@ -481,10 +509,15 @@ func printNoActionPlan(c *Context, source string, rows []update.SkillDiff) error
 		return output.JSON(c.Stdout, view)
 	}
 	table := [][]string{{"STATE", "NAME", "SKILL_PATH"}}
+	var edited []string
 	for _, r := range rows {
+		if r.Edited {
+			edited = append(edited, r.Name)
+		}
 		table = append(table, []string{r.State, r.Name, r.SkillPath})
 	}
 	fmt.Fprintln(c.Stdout, output.Table(table))
+	fmt.Fprint(c.Stdout, editedNote(edited))
 	fmt.Fprintf(c.Stdout, "No action selected. Pass --install-missing to install the %d not-installed skill(s) and/or --update to update the %d outdated skill(s).\n",
 		counts.NotInstalled, counts.InstalledOutdated)
 	return nil
@@ -516,7 +549,7 @@ func acceptRename(c *Context, cmd *cobra.Command, old, renamed string) error {
 			renamed, old, c.Scope.Label())
 		return err
 	}
-	hash, installed, err := updateDeps(c).Rename(m, old, renamed, ref, scan)
+	hash, installed, err := updateDeps(c).Rename(consent(m, cmd), old, renamed, ref, scan)
 	if err != nil {
 		return renameError(renamed, err)
 	}

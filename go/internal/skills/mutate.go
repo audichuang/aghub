@@ -19,6 +19,10 @@ type Mutation struct {
 	// Probe logs an agent's availability, which Rust does while it plans a link.
 	Probe func(agent model.AgentType)
 	Log   output.Log
+
+	// What the user said yes to: replacing skills they edited, and content with
+	// warning signs.
+	OverwriteEdits, AcceptFindings bool
 }
 
 func lockScope(scope model.WriteScope) lock.Scope {

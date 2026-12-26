@@ -59,6 +59,7 @@ type checkView struct {
 	Available *string `json:"available,omitempty"`
 	NewName   *string `json:"newName,omitempty"`
 	Reason    *string `json:"reason,omitempty"`
+	Edited    bool    `json:"edited,omitempty"` // an update would replace the user's edits
 	// judged is the commit the row was judged against, for apply-update.
 	judged string
 	// stale: only the lock is behind, for apply-update.
@@ -184,7 +185,7 @@ func checkViews(c *Context, locks lockSnapshot, online bool) []checkView {
 	})
 	views := make([]checkView, len(results))
 	for i, r := range results {
-		view := checkView{Name: r.Name, Scope: r.Scope, Checked: online, Status: r.Status, judged: r.JudgedCommit, stale: r.LockStale}
+		view := checkView{Name: r.Name, Scope: r.Scope, Checked: online, Status: r.Status, judged: r.JudgedCommit, stale: r.LockStale, Edited: r.Edited}
 		switch r.Status {
 		case update.StatusUpdateAvailable:
 			view.Current, view.Available = &r.Current, &r.Available
@@ -223,8 +224,12 @@ func printChecks(c *Context, views []checkView, online bool) error {
 	}
 	rows := [][]string{{"SKILL", "SCOPE", "STATUS", "DETAIL"}}
 	outdated, suggest := 0, false
+	var edited []string
 	for _, v := range views {
 		status, detail := v.Status, ""
+		if v.Edited {
+			edited = append(edited, v.Name)
+		}
 		switch v.Status {
 		case update.StatusUpToDate:
 			status = "up-to-date"
@@ -242,6 +247,7 @@ func printChecks(c *Context, views []checkView, online bool) error {
 	fmt.Fprintln(c.Stdout, output.Table(rows))
 	if outdated > 0 {
 		fmt.Fprintf(c.Stdout, "%d skill(s) can be updated: aghub-cli apply-update skills <name> --yes (or --outdated for all of them)\n", outdated)
+		fmt.Fprint(c.Stdout, editedNote(edited))
 	}
 	if suggest {
 		fmt.Fprintln(c.Stdout, "note: remote sources report `network` because check is offline by default; pass --online for a real check")

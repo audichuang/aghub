@@ -85,7 +85,8 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 		return "", nil, err
 	}
 	var targets []model.AgentType
-	for _, h := range r.Scan() {
+	holders := r.Scan()
+	for _, h := range holders {
 		for _, s := range h.Skills {
 			if s.Name == r.Old {
 				targets = append(targets, h.Agent)
@@ -130,6 +131,12 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 		return "", nil, &RenameError{Code: CodeSourceChanged, Message: err.Error()}
 	}
 
+	old := installedRoots(holders, r.Old)
+	if !m.OverwriteEdits && Edited(r.Old, m.Scope, old, paths.Parent(r.Fetched.SkillFile)) {
+		return "", nil, &RenameError{Code: CodeLocallyEdited, Message: "skill '" + r.Old + "' was edited here since it was installed, and the rename " +
+			"would drop those edits, so nothing was written; --overwrite-edits renames it anyway"}
+	}
+
 	// Undoes only what the install made of the new name. Without a report
 	// nothing can be attributed, so every trace of the name goes: it was absent.
 	undoNew := func(report *FetchedReport) {
@@ -149,9 +156,15 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 
 	wanted := r.Fetched
 	wanted.ExpectedName = &r.New
+	if len(old) > 0 {
+		wanted.Replaces = old[0]
+	}
 	report, err := m.InstallFetched(wanted, targets)
 	if err != nil {
 		undoNew(nil)
+		if findings := (*FindingsError)(nil); errors.As(err, &findings) {
+			return "", nil, findings
+		}
 		return "", nil, renameError("Failed to install renamed skill: " + err.Error())
 	}
 	for _, row := range report.Results {

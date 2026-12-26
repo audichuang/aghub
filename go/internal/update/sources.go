@@ -14,6 +14,7 @@ import (
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
+	"github.com/audichuang/aghub/go/internal/skills"
 )
 
 // Summary is one installed source of one scope.
@@ -110,6 +111,7 @@ type SkillDiff struct {
 	Version, Author *string
 	InstalledIn     string // scope label of the installed copy
 	LockStale       bool   // as in Result
+	Edited          bool   // as in Result
 }
 
 // RefusalKind is why a source could not be diffed.
@@ -138,7 +140,9 @@ type baselineEntry struct {
 	scope                             string
 	manifest                          *Manifest
 	ref                               *string
-	upstream                          string // the source's name, for a skill renamed here
+	upstream                          string   // the source's name, for a skill renamed here
+	dirs                              []string // the installed copies
+	in                                model.WriteScope
 }
 
 // baseline is one scope's installed skills of source, by lock skillPath.
@@ -157,7 +161,7 @@ func (d Deps) baseline(scope model.WriteScope, source string) map[string]baselin
 	out := map[string]baselineEntry{}
 	for _, e := range matching {
 		if e.path != nil {
-			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.ref, e.upstream}
+			out[*e.path] = baselineEntry{e.name, e.hash, local.comparisons[e.name], scope.Kind().Label(), local.manifests[e.name], e.ref, e.upstream, local.dirs[e.name], scope}
 		}
 	}
 	return out
@@ -461,6 +465,7 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 				row.State = StateInstalledCurrent
 			case updateAvailable:
 				row.State, row.UpstreamCommitTime = StateInstalledOutdated, repo.Snapshot.CommitTime
+				row.Edited = skills.Edited(entry.name, entry.in, entry.dirs, d.FullPath)
 			default:
 				row.State, row.Reason = StateUncheckable, ReasonLocal
 			}
