@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 )
@@ -30,7 +31,7 @@ func TestMissingGitSaysToInstallIt(t *testing.T) {
 
 func TestOldGitNamesTheOptionItLacks(t *testing.T) {
 	err := errors.New("Cloning into bare repository...\nerror: unknown option `no-tags'\nusage: git clone [<options>] [--] <repo> [<dir>]\n\n    -v, --verbose")
-	if got := gitReason(err); got != "error: unknown option `no-tags'" {
+	if got := git.Reason(err); got != "error: unknown option `no-tags'" {
 		t.Errorf("%q", got)
 	}
 }

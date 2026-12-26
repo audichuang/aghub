@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"errors"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -114,6 +113,7 @@ func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials,
 	if r.archiveCanHelp(source, auth, gitErr) {
 		r.block("git", source, gitErr)
 		if out, zipErr = viaZip(); zipErr == nil {
+			r.stoodIn(source, gitErr)
 			return out, gitErr, nil
 		}
 	}
@@ -192,8 +192,8 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 		tried("github-api", restReason(restErr))
 		b.WriteString("\n  GitHub API: " + restReason(restErr))
 	}
-	tried("git-https", gitReason(gitErr))
-	b.WriteString("\n  git: " + gitReason(gitErr))
+	tried("git-https", git.Reason(gitErr))
+	b.WriteString("\n  git: " + git.Reason(gitErr))
 	address, known := git.DownloadURL(source)
 	blocked.Download = git.RedactURLUserinfo(address)
 	zip := zipErr.Error()
@@ -223,28 +223,6 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 	}
 	r.observe(blocked)
 	return &FetchError{Detail: git.RedactURLUserinfo(b.String()), Blocked: blocked, Network: ofTheNetwork(gitErr)}
-}
-
-func gitReason(err error) string {
-	if strings.Contains(err.Error(), "executable file not found") {
-		return "git is not installed (not on PATH)"
-	}
-	message := err.Error()
-	var e *git.Error
-	if errors.As(err, &e) {
-		message = strings.TrimPrefix(e.Msg, "Fetch failed: ")
-	}
-	// git's own output leads with progress lines and temp paths.
-	lines := strings.Split(strings.TrimSpace(message), "\n")
-	reason := lines[len(lines)-1]
-	// "error: " is how an older git refuses an option, above its usage text.
-	for _, prefix := range []string{"fatal: ", "error: unknown option"} {
-		if i := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, prefix) }); i >= 0 {
-			reason = lines[i]
-			break
-		}
-	}
-	return git.RedactURLUserinfo(strings.TrimSpace(reason))
 }
 
 // selectedFolders are the folders whose content a fetch answers for.

@@ -103,6 +103,7 @@ type syncOutcomeView struct {
 	DryRun       bool              `json:"dryRun"`
 	TargetAgents []model.AgentType `json:"targetAgents,omitempty"`
 	Actions      []syncActionView  `json:"actions"`
+	ZipBecause   map[string]string `json:"zipBecause,omitempty"`
 }
 
 type planRow struct {
@@ -237,7 +238,8 @@ func syncSource(c *Context, o syncOptions) error {
 		return err
 	}
 	installs := slices.ContainsFunc(actions, func(a planRow) bool { return a.action == "install" })
-	view := syncOutcomeView{Source: o.source, Scope: c.Scope.Label(), DryRun: !o.do, Actions: []syncActionView{}}
+	view := syncOutcomeView{Source: o.source, Scope: c.Scope.Label(), DryRun: !o.do, Actions: []syncActionView{},
+		ZipBecause: c.zipBecause()}
 	if installs {
 		view.TargetAgents = targets
 	}
@@ -515,12 +517,13 @@ func printNoActionPlan(c *Context, source string, rows []update.SkillDiff) error
 	}
 	if c.JSON {
 		view := struct {
-			Source         string          `json:"source"`
-			Scope          string          `json:"scope"`
-			ActionSelected bool            `json:"actionSelected"`
-			Counts         any             `json:"counts"`
-			Skills         []diffSkillView `json:"skills"`
-		}{Source: source, Scope: c.Scope.Label(), Counts: counts, Skills: []diffSkillView{}}
+			Source         string            `json:"source"`
+			Scope          string            `json:"scope"`
+			ActionSelected bool              `json:"actionSelected"`
+			Counts         any               `json:"counts"`
+			Skills         []diffSkillView   `json:"skills"`
+			ZipBecause     map[string]string `json:"zipBecause,omitempty"`
+		}{Source: source, Scope: c.Scope.Label(), Counts: counts, Skills: []diffSkillView{}, ZipBecause: c.zipBecause()}
 		for _, r := range rows {
 			view.Skills = append(view.Skills, diffRow(r))
 		}

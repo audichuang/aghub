@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/spf13/cobra"
@@ -41,6 +42,7 @@ type app struct {
 	longHelp       bool // --help or the help subcommand, not -h
 	hint           func() string
 	blocked        atomic.Bool // a source no route got to; set by the goroutines that fetch
+	zipped         sync.Map    // source -> why git's ZIP stood in for it
 	repositories   func() *update.Repository
 	signals        signals
 }

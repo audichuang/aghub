@@ -183,6 +183,21 @@ install by claude, which would leave the plugin enabled without its files, and l
 | No route to the source works                                   | (no ZIP route)                               | the error names the import that does what was asked, and no more  |
 | A new pin of an external plugin in a marketplace held as a ZIP | (no ZIP route)                               | the plugin's next ZIP is judged by the new pin                    |
 | A ZIP with prerelease rc.2 of a plugin installed as rc.10      | (no ZIP route)                               | refused as older, by the rules of SemVer                          |
+| A source comes as a ZIP because git broke off                  | (no ZIP route)                               | a `note:` line on stderr, `zipBecause` in `--json`                |
+
+**A git that lists but cannot download.** Some proxies answer `ls-remote` and break every pack, so
+listing refs does not show that git works. `git.Download` does: the shallow fetch aghub itself does,
+at most 30 s, thrown away. `doctor --network` runs it on aghub's own repository (about 7 MB; a
+smaller probe would pass a proxy that only breaks larger transfers), and plugins run it on the
+repository claude failed on, before making a copy. Skills need no probe: their own fetch fails and
+the ZIP takes over, once per source and command (`apply-update` fetches twice, to check and to
+write). It is tried again for the next source of the host: remembering the host would send a private
+repository that only git can read to a ZIP that does not exist.
+
+**Which route was taken.** Nothing is printed for the API or git; `-v` shows the route on stderr
+(`backend=rest`, `gix`, `ls-refs` or `zip`). Where the ZIP stood in for git, stderr says
+`note: fetched <owner>/<repo> as a ZIP, because git did not get through: <git's reason>`, once per
+source, and the `--json` answers of `source sync`, `apply-update` and `check` gain `zipBecause`.
 
 **Plugins** (`internal/plugins`, `Installer.Apply`, the one way in for both surfaces). claude only
 installs through git, so for a GitHub source git cannot reach, the repository ZIP is downloaded into
@@ -193,7 +208,8 @@ always fails): `marketplace add` and `update` of a GitHub source, and `install`/
 with its own repository, all need git; a plugin that is a folder of an already cloned marketplace
 installs without. With a git that hangs, claude was still waiting after 15 minutes, so aghub watches
 it as above and ends it. claude runs first: a marketplace becomes a copy, which claude cannot turn
-back, only when git is not installed, or failed for claude and again for `git.Reach`, or hung for a
+back, only when git is not installed, or failed for claude and again for `git.Reach` or for the
+`git.Download` after it (not for a missing repository, access or ref), or hung for a
 patient one. Only `install` of a plugin with its own repository asks git beforehand: a claude
 that is ended there leaves the plugin enabled, and every later claude command then tries to clone it.
 Where a ZIP cannot stand in, the user gets the reason after those checks, or after 20 s where claude

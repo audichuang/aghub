@@ -42,7 +42,9 @@ func applyUpdate(c *Context, cmd *cobra.Command, args []string) error {
 			UpdatedHash string   `json:"updatedHash"`
 			Paths       []string `json:"paths"`
 			Error       *string  `json:"error"`
-		}{true, name, c.Scope.Label(), row.Hash, row.Paths, nil})
+			// Set only when git's ZIP stood in for it.
+			ZipBecause map[string]string `json:"zipBecause,omitempty"`
+		}{true, name, c.Scope.Label(), row.Hash, row.Paths, nil, c.zipBecause()})
 	}
 	fmt.Fprintf(c.Stdout, "updated skill '%s' (%s scope)\n", name, c.Scope.Label())
 	for _, path := range row.Paths {
@@ -115,7 +117,9 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 		Uncheckable []uncheckable `json:"uncheckable"`
 		Results     []any         `json:"results"`
 		Kept        []kept        `json:"kept,omitempty"` // edited here, so not updated
-	}{!yes, c.Scope.Label(), []string{}, []renamed{}, []uncheckable{}, []any{}, nil}
+		// Set only when git's ZIP stood in for it.
+		ZipBecause map[string]string `json:"zipBecause,omitempty"`
+	}{DryRun: !yes, Scope: c.Scope.Label(), Skills: []string{}, Renamed: []renamed{}, Uncheckable: []uncheckable{}, Results: []any{}}
 	overwrite, _ := cmd.Flags().GetBool("overwrite-edits")
 	m, scan, err := writer(c)
 	if err != nil {
@@ -203,6 +207,7 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 
 	if !yes || len(report.Skills) == 0 {
 		if c.JSON {
+			report.ZipBecause = c.zipBecause()
 			if err := output.JSON(c.Stdout, report); err != nil {
 				return err
 			}
@@ -260,6 +265,7 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 		}
 	}
 	if c.JSON {
+		report.ZipBecause = c.zipBecause()
 		if err := output.JSON(c.Stdout, report); err != nil {
 			return err
 		}

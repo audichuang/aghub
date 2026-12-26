@@ -63,6 +63,8 @@ type checkView struct {
 	Edited    bool    `json:"edited,omitempty"` // an update would replace the user's edits
 	// Uncompared: why nobody can tell whether they are edits.
 	Uncompared string `json:"uncompared,omitempty"`
+	// ZipBecause is git's reason when the source came as a ZIP instead.
+	ZipBecause string `json:"zipBecause,omitempty"`
 	// judged is the commit the row was judged against, for apply-update.
 	judged string
 	// stale: only the lock is behind, for apply-update.
@@ -95,6 +97,26 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
+// repoName is how a source is named to the user: owner/repo for GitHub, else
+// the URL, never with a credential.
+func repoName(url string) string {
+	return strings.TrimPrefix(git.RedactURLUserinfo(strings.TrimSuffix(url, ".git")), "https://github.com/")
+}
+
+// zipBecause is git's reason by source for what came as a ZIP, nil for none:
+// the "zipBecause" of the --json answers.
+func (c *Context) zipBecause() map[string]string {
+	var out map[string]string
+	c.app.zipped.Range(func(source, reason any) bool {
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[source.(string)] = reason.(string)
+		return true
+	})
+	return out
+}
+
 // updateDeps wires the update package to this run: environment tokens, the
 // cache under the app data root, and stderr.
 func updateDeps(c *Context) update.Deps {
@@ -109,6 +131,12 @@ func updateDeps(c *Context) update.Deps {
 		NewRepository: func() *update.Repository {
 			r := c.app.repositories()
 			r.Observe = c.blockedHint
+			// One line per source, however often and from wherever it is fetched.
+			r.Broke = func(url, reason string) {
+				if _, said := c.app.zipped.LoadOrStore(repoName(url), reason); !said {
+					fmt.Fprintf(log.W, "note: fetched %s as a ZIP, because git did not get through: %s\n", repoName(url), reason)
+				}
+			}
 			return r
 		},
 		Log: log,
@@ -216,6 +244,17 @@ func checkViews(c *Context, deps update.Deps, locks lockSnapshot, online bool) [
 			view.Reason = &r.Reason
 		}
 		views[i] = view
+	}
+	if because := c.zipBecause(); because != nil {
+		byRow := map[string]string{}
+		for _, e := range entries {
+			if source, err := git.ResolveRemoteSource(e.Source.Source); err == nil {
+				byRow[e.Scope+"/"+e.Name] = because[repoName(source.CloneURL)]
+			}
+		}
+		for i, v := range views {
+			views[i].ZipBecause = byRow[v.Scope+"/"+v.Name]
+		}
 	}
 	// The rows only say "network", which would hide that git cannot run: missing,
 	// or macOS's /usr/bin/git without the command line tools behind it.
