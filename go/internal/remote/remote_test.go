@@ -82,6 +82,9 @@ func fakeSSH(args []string) {
 	i := slices.Index(args, "-L")
 	switch script := scriptOf(args); {
 	case strings.Contains(script, "--capabilities"):
+		for exists(filepath.Join(dir, "hold")) {
+			time.Sleep(10 * time.Millisecond)
+		}
 		var r reply
 		data, err := os.ReadFile(filepath.Join(dir, "reply"))
 		if err == nil {
@@ -424,6 +427,41 @@ func TestCloseEndsEverything(t *testing.T) {
 	}
 	if _, err := m.Connect(t.Context(), Connection{ID: "vm", SSHTarget: "vm"}); err == nil {
 		t.Error("connected after the end")
+	}
+}
+
+// A reinstall holds the place of the connection, and ends with the app.
+func TestReinstallKeepsOthersOut(t *testing.T) {
+	dir := useFakeSSH(t, looked("2.44.3", ""))
+	hold := filepath.Join(dir, "hold")
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := newManager(t, Options{})
+	c := Connection{ID: "vm", SSHTarget: "vm"}
+	ended := make(chan error, 1)
+	go func() { _, err := m.Reinstall(context.Background(), c); ended <- err }()
+	eventually(t, "the reinstall runs", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.sessions["vm"] != nil
+	})
+	if _, err := m.Connect(t.Context(), c); err == nil {
+		t.Error("connected during the reinstall")
+	} else if k, said := kind(err); k != "alreadyConnecting" {
+		t.Error(said)
+	}
+	if m.Connected("vm") {
+		t.Error("a reinstall counts as connected")
+	}
+	m.Close()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Error("the reinstall did not fail")
+		}
+	case <-time.After(time.Second):
+		t.Error("the reinstall outlives the app")
 	}
 }
 

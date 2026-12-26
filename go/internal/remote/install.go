@@ -281,12 +281,27 @@ func (m *Manager) Test(ctx context.Context, c Connection) TestResult {
 // Reinstall replaces the machine's aghub-api and looks at it again. It refuses
 // while the connection is up or being made.
 func (m *Manager) Reinstall(ctx context.Context, c Connection) (TestResult, error) {
+	busy := &Error{Kind: "alreadyConnecting"}
 	m.mu.Lock()
-	busy := m.sessions[c.ID] != nil
-	m.mu.Unlock()
-	if busy {
-		return TestResult{}, &Error{Kind: "alreadyConnecting"}
+	if m.sessions[c.ID] != nil {
+		m.mu.Unlock()
+		return TestResult{}, busy
 	}
-	t, e := m.reinstall(ctx, c)
+	// It holds the connection's place, already failed for whoever connects.
+	run, cancel := context.WithCancel(m.ctx)
+	defer context.AfterFunc(ctx, cancel)()
+	s := &session{c: c, cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), err: busy}
+	close(s.ready)
+	m.sessions[c.ID] = s
+	var t TestResult
+	var e *Error
+	m.running.Go(func() {
+		defer close(s.done)
+		defer cancel()
+		defer m.forget(c.ID, s)
+		t, e = m.reinstall(run, c)
+	})
+	m.mu.Unlock()
+	<-s.done
 	return t, plain(e)
 }
