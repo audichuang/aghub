@@ -9,24 +9,21 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/audichuang/aghub/go/remote"
+
 	"github.com/audichuang/aghub/go-desktop/internal/api/query"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
-// DirectoryEntry is a directory on a remote machine.
-type DirectoryEntry struct{ Name, Path string }
+type (
+	DirectoryEntry   = remote.DirectoryEntry
+	DirectoryListing = remote.DirectoryListing
+)
 
-// DirectoryListing is what the Tauri command list_remote_directories answers.
-type DirectoryListing struct {
-	Path    string
-	Entries []DirectoryEntry
-}
-
-// ListRemoteDirectories stands for that command, which reads over SSH. Nothing
-// in this build speaks SSH (connections.Unavailable is the only Backend), so it
-// stays nil and the dialog is not offered.
+// ListRemoteDirectories stands for the Tauri command list_remote_directories.
+// The app sets it; while it is nil the dialog is not offered.
 var ListRemoteDirectories func(ctx context.Context, c logic.Connection, path string) (DirectoryListing, error)
 
 func startPath(path string) string {

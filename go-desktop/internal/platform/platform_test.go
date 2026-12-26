@@ -16,6 +16,8 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page/connections"
+	"github.com/audichuang/aghub/go-desktop/internal/page/project"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go/server/servertest"
 )
@@ -41,6 +43,7 @@ type fakeApp struct {
 	second             func([]string, string)
 	openURL            func(string)
 	activate           func(bool)
+	onQuit             func()
 }
 
 func (a *fakeApp) SetName(string) {}
@@ -67,6 +70,7 @@ func (a *fakeApp) RegisterURLScheme(s string) error {
 func (a *fakeApp) PreferredLanguages() []string { return a.languages }
 func (a *fakeApp) SetMenu(m *mygo.Menu)         { a.menu = m }
 func (a *fakeApp) Quit()                        { a.quits++ }
+func (a *fakeApp) OnQuit(fn func()) func()      { a.onQuit = fn; return nil }
 
 type fakeTray struct {
 	options []mygo.TrayOptions
@@ -78,6 +82,7 @@ func (f *fakeTray) OnClick(fn func()) func() { f.click = fn; return nil }
 // standIn has the package run as on system, against a fake app and tray.
 func standIn(t *testing.T, system string) (*fakeApp, *fakeTray) {
 	a, tray := &fakeApp{logs: t.TempDir()}, &fakeTray{}
+	oldBackend, oldList := connections.DefaultBackend, project.ListRemoteDirectories
 	oldGOOS, oldApp, oldTray, oldLog := goos, app, newTray, slog.Default()
 	flags, out := log.Flags(), log.Writer()
 	goos, app = system, a
@@ -89,6 +94,7 @@ func standIn(t *testing.T, system string) (*fakeApp, *fakeTray) {
 		if logging != nil {
 			logging.Close()
 		}
+		connections.DefaultBackend, project.ListRemoteDirectories = oldBackend, oldList
 		goos, app, newTray, window, logging = oldGOOS, oldApp, oldTray, nil, nil
 		slog.SetDefault(oldLog)
 		log.SetFlags(flags)
@@ -114,6 +120,18 @@ func TestSecondInstanceExits(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.logs, "aghub.log")); err == nil {
 		t.Error("a second instance opened the first one's log")
+	}
+}
+
+func TestPagesConnectOverSSH(t *testing.T) {
+	a, _ := standIn(t, "darwin")
+	if !Prepare(logs, nil) {
+		t.Fatal("the first instance exits")
+	}
+	defer a.onQuit()
+	version, err := connections.DefaultBackend.LocalAPIVersion(t.Context())
+	if err != nil || version != remoteVersion || project.ListRemoteDirectories == nil {
+		t.Errorf("no SSH: %q %v", version, err)
 	}
 }
 

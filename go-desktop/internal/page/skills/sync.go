@@ -14,6 +14,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/api/query"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
@@ -65,8 +66,13 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 			}
 			scanning.Set(true)
 			failure.Set("")
+			client := e.API
 			go func() {
-				res, err := e.API.GitScan(via.Context(context.Background()), req, "")
+				var res api.GitScanResponse
+				header, err := logic.ForwardForSource(client, sourceURL)
+				if err == nil {
+					res, err = client.GitScan(via.Context(context.Background()), req, header)
+				}
 				e.Post(func() {
 					scanning.Set(false)
 					if err != nil {

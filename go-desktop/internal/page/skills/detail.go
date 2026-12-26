@@ -81,7 +81,7 @@ func Detail(e *page.Env, o DetailOptions) {
 		d.projectLock = page.Use(e, query.ProjectSkillLock(e.API, o.ProjectPath))
 	}
 	// What the last check said; only the button here or the page's own runs one.
-	checks := query.UpdateChecks(e.API, d.scope, o.ProjectPath, false, nil)
+	checks := query.UpdateChecks(e.API, d.scope, o.ProjectPath, false)
 	checks.Disabled = true
 	d.updates = page.Use(e, checks)
 	d.stars = page.Use(e, query.StarredSkills(e.Store))
@@ -427,7 +427,7 @@ func (d *detail) source(g page.SkillGroup) {
 						if d.applying == g.Name {
 							label = t.T("applying")
 						}
-						kit.Button(kit.Secondary, kit.ButtonXS, "ArrowPath", label, func() { d.applyUpdate(update) }).Disabled(d.applying != "")
+						kit.Button(kit.Secondary, kit.ButtonXS, "ArrowPath", label, func() { d.applyUpdate(update, link) }).Disabled(d.applying != "")
 					}
 				})
 			})
@@ -476,7 +476,8 @@ func (d *detail) updateBadge(u api.SkillUpdateResponse, resolve func()) {
 	badge.Children(func() { page.StatusBadge(t, u.Status, u.Reason) })
 }
 
-func (d *detail) applyUpdate(update api.SkillUpdateResponse) {
+// applyUpdate installs what the check found at sourceURL.
+func (d *detail) applyUpdate(update api.SkillUpdateResponse, sourceURL string) {
 	if d.applying != "" {
 		return
 	}
@@ -491,7 +492,11 @@ func (d *detail) applyUpdate(update api.SkillUpdateResponse) {
 	queries, client, t := d.e.Queries, d.e.API, d.e.T
 	go func() {
 		var via api.ZIPNote
-		res, err := client.ApplySkillUpdate(via.Context(context.Background()), req, "")
+		var res api.ApplySkillUpdateResponse
+		header, err := logic.ForwardForSource(client, sourceURL)
+		if err == nil {
+			res, err = client.ApplySkillUpdate(via.Context(context.Background()), req, header)
+		}
 		queries.SkillFilesRewritten()
 		d.update(func() {
 			d.applying = ""
@@ -515,7 +520,7 @@ func (d *detail) applyUpdate(update api.SkillUpdateResponse) {
 func (d *detail) checkUpdates() {
 	scope, root, queries, client, env, t := d.scope, d.o.ProjectPath, d.e.Queries, d.e.API, d.e, d.e.T
 	go func() {
-		_, err := query.FetchFresh(context.Background(), queries, query.UpdateChecks(client, scope, root, false, nil))
+		_, err := query.FetchFresh(context.Background(), queries, query.UpdateChecks(client, scope, root, false))
 		if err != nil {
 			env.Toast(kit.ToastOptions{Status: kit.StatusDanger, Title: t.T("skillUpdateCheckError"), Description: page.Reason(err)})
 		}

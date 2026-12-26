@@ -49,6 +49,7 @@ type desktop interface {
 	PreferredLanguages() []string
 	SetMenu(*mygo.Menu)
 	Quit()
+	OnQuit(func()) (off func())
 }
 
 type trayIconClicks interface{ OnClick(func()) (off func()) }
@@ -75,6 +76,7 @@ func Prepare(logs store.LogConfig, link func(intent *logic.DeepLinkIntent, errKe
 		slog.Warn("no log file", "error", err)
 	}
 	slog.Info("aghub desktop application setup started")
+	connectOverSSH()
 	app.OnSecondInstance(func([]string, string) { restore() })
 	app.OnOpenURL(func(raw string) {
 		restore()

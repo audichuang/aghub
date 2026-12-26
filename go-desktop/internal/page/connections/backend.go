@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/audichuang/aghub/go/remote"
+
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 )
 
@@ -56,20 +58,11 @@ type TestResult struct {
 	InstallMessage               *string `json:"installMessage"`
 }
 
-type SSHConfigHost struct {
-	Alias    string `json:"alias"`
-	HostName string `json:"hostName,omitzero"`
-}
-
-type DirectoryEntry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
-
-type DirectoryListing struct {
-	Path    string           `json:"path"`
-	Entries []DirectoryEntry `json:"entries"`
-}
+type (
+	SSHConfigHost    = remote.Host
+	DirectoryEntry   = remote.DirectoryEntry
+	DirectoryListing = remote.DirectoryListing
+)
 
 // Error is the RemoteError of a command.
 type Error struct{ Payload logic.RemotePayload }
@@ -88,11 +81,11 @@ func payload(err error) *logic.RemotePayload {
 	return nil
 }
 
-// ErrUnavailable is every answer of the build without SSH.
+// ErrUnavailable is every answer of Unavailable.
 var ErrUnavailable = errors.New("SSH is not available")
 
-// Unavailable is the Backend until the SSH side is ported: nothing connects and
-// nothing pretends to.
+// Unavailable is the Backend until the app sets SSH, so that no test starts ssh
+// by accident: nothing connects and nothing pretends to.
 type Unavailable struct{}
 
 func (Unavailable) Connect(context.Context, logic.Connection) (logic.ConnectResult, error) {

@@ -20,6 +20,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/app"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
+	"github.com/audichuang/aghub/go-desktop/internal/page/connections"
 	"github.com/audichuang/aghub/go-desktop/internal/platform"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/updater"
@@ -52,6 +53,9 @@ func main() {
 		return
 	}
 	updater.CleanUp()
+	if !*noKeyring {
+		connections.GitToken = platform.GitToken
+	}
 	if prefsErr == nil {
 		var theme mygo.ThemeSource
 		var stored string

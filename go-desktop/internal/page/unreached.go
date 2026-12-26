@@ -69,7 +69,7 @@ func (e *Env) checkWithZIP(scope, root string, b api.Blocked, path string, done 
 		ctx := context.Background()
 		_, err := client.UseZIP(ctx, b, path)
 		if err == nil {
-			_, err = query.FetchFresh(ctx, queries, query.UpdateChecks(client, scope, root, false, nil))
+			_, err = query.FetchFresh(ctx, queries, query.UpdateChecks(client, scope, root, false))
 		}
 		e.Post(func() {
 			done()

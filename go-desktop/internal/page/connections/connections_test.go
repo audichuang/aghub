@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"encoding/base64"
 	"errors"
 	"net"
 	"net/http/httptest"
@@ -142,6 +143,41 @@ func TestSwitchAndDisconnect(t *testing.T) {
 	h.pick(t, "中斷連線")
 	h.called(t, "disconnect_remote "+h.vm.ID)
 	h.see(t, "READY local")
+}
+
+// The tokens go to a remote that takes them and nowhere else.
+func TestGitTokensGoToCapableRemotesOnly(t *testing.T) {
+	GitToken = func(source string) (*logic.ForwardedToken, error) {
+		return &logic.ForwardedToken{Token: "T of " + source}, nil
+	}
+	t.Cleanup(func() { GitToken = nil })
+	for _, capable := range []bool{true, false} {
+		h := open(t, &Fake{Forwarding: capable}, nil)
+		sent := func() string {
+			header, err := logic.ForwardForSource(h.m.e.API, "o/r")
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := base64.StdEncoding.DecodeString(header)
+			return string(raw)
+		}
+		if got := sent(); got != "" {
+			t.Errorf("this machine is sent %s", got)
+		}
+		h.pick(t, vmName)
+		h.see(t, "READY "+h.vm.ID)
+		want := ""
+		if capable {
+			want = `{"o/r":{"token":"T of o/r","origin":null}}`
+		}
+		if got := sent(); got != want {
+			t.Errorf("a remote with forwarding %v is sent %q", capable, got)
+		}
+		h.pick(t, "本機")
+		if got := sent(); got != "" {
+			t.Errorf("back on this machine it is sent %s", got)
+		}
+	}
 }
 
 func TestConnectErrorAndRetry(t *testing.T) {
@@ -322,8 +358,8 @@ func TestManageAddEditRemove(t *testing.T) {
 		t.Errorf("after removing: %+v", list)
 	}
 	h.see(t, "已移除連線。")
-	if count(fake.Calls(), "disconnect_remote") != 0 {
-		t.Error("disconnected a connection that was not active")
+	if count(fake.Calls(), "disconnect_remote") != 1 {
+		t.Error("a tunnel still up in the background would outlive its connection")
 	}
 }
 

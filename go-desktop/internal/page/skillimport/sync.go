@@ -10,6 +10,7 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
@@ -24,7 +25,6 @@ type SyncOptions struct {
 	SkillPath string
 	// ProjectPath is the project of a project skill.
 	ProjectPath string
-	Forward     Forward
 }
 
 type syncDialog struct {
@@ -96,12 +96,13 @@ func (d *syncDialog) scanRepo(branch string) {
 	}
 	d.scanError.Set("")
 	d.syncError.Set("")
+	client := d.e.API
 	async(d.e, func(ctx context.Context) (api.GitScanResponse, error) {
-		header, err := d.o.Forward.header(ctx, d.o.SourceURL)
+		header, err := logic.ForwardForSource(client, body.URL)
 		if err != nil {
 			return api.GitScanResponse{}, err
 		}
-		return d.e.API.GitScan(d.via.Context(ctx), body, header)
+		return client.GitScan(d.via.Context(ctx), body, header)
 	}, func(res api.GitScanResponse, err error) {
 		if d.closed {
 			return

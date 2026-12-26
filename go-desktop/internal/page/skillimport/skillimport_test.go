@@ -81,10 +81,45 @@ func open(t *testing.T, o stub.Options, view func(*page.Env), answer func(call) 
 		// holding back the agents too.
 		outer.Delay, outer.Page = time.Hour, "none"
 	}
-	p := pagetest.Open(t, "/", func(e *page.Env, _ *ui.Route) { view(e) }, outer, nil)
+	p := pagetest.Open(t, "/", func(e *page.Env, _ *ui.Route) {
+		// As on a remote that takes tokens, which here are the sources they are of.
+		e.API.GitTokens = func(sources []string) (string, error) { return strings.Join(sources, " "), nil }
+		view(e)
+	}, outer, nil)
+	t.Cleanup(rec.forwarded(t))
 	// Tall enough that no panel has to be scrolled to reach a button.
 	p.Resize(1200, 2000)
 	return p, rec
+}
+
+// forwarded is the check that every request which reads a source carried the
+// token of that source.
+func (r *recorder) forwarded(t *testing.T) func() {
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, c := range r.calls {
+			var want any
+			switch c.path {
+			case "skills/git/scan":
+				want = c.body["url"]
+			case "skills/apply-updates":
+				want = c.body["source"]
+			case "skills/sources/diff":
+				q, _ := url.ParseQuery(c.query)
+				want = q.Get("source")
+			case "skills/apply-update", "skills/accept-rename":
+				want = repoURL
+			case "skills/check-updates":
+				want = "https://github.com/anthropics/skills.git https://github.com/audichuang/aghub.git" // of the recorded sources
+			default:
+				continue
+			}
+			if c.forwarded != want {
+				t.Errorf("%s %s went with the token of %q, not of %q", c.method, c.path, c.forwarded, want)
+			}
+		}
+	}
 }
 
 // sent returns the requests of method to path, the oldest first.
