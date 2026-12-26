@@ -58,6 +58,12 @@ jobs:
               working-directory: go-desktop
               run: go test ./internal/updater ./internal/platform ./internal/store
 
+            - name: Updater behind a proxy that wants a sign-in
+              if: runner.os == 'Windows'
+              working-directory: go-desktop
+              shell: pwsh
+              run: ./ci/upgrade/proxy.ps1
+
             - name: The old app of an earlier run
               id: old
               uses: actions/cache/restore@v6
