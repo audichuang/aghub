@@ -1,8 +1,10 @@
 package parity
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -73,20 +75,36 @@ func TestSourceSyncBrokenState(t *testing.T) {
 		"unreadable sibling folder":   skillReadOnly("home/.aghub/older", 0),
 		"unreadable store":            skillReadOnly("home/.aghub", 0),
 	} {
-		cases = append(cases, skillWriteCase{name: name, fixture: all(git, installed, deny), steps: []skillStep{
+		steps := []skillStep{
 			run("apply-update skills alpha -g --yes --json"),
 			run("apply-update skills --outdated -g --yes"),
 			run("apply-update skills --outdated -g --yes --json"),
 			run(sync + " -g --update --yes"),
 			run(sync + " -g --update --yes --json"),
 			run(sync + " -g --install-missing --yes --json"),
-			run("source accept-rename older newer -g --yes --json"),
-		}})
+		}
+		// There Windows still reads the manifest in the folder, so Go says why it
+		// cannot compare the skill: TestSkillThatCannotBeCompared.
+		if runtime.GOOS != "windows" || name != "unreadable sibling folder" {
+			steps = append(steps, run("source accept-rename older newer -g --yes --json"))
+		}
+		cases = append(cases, skillWriteCase{name: name, fixture: all(git, installed, deny), steps: steps})
 	}
-	cases = append(cases, skillWriteCase{name: "old master cannot be emptied",
-		fixture: all(git, installed, skillReadOnly("home/.aghub/older", 0o500)), steps: []skillStep{
-			run("source accept-rename older newer -g --yes --json"),
-		}})
+	stuck := all(git, installed, skillReadOnly("home/.aghub/older", 0o500))
+	if rename := "source accept-rename older newer -g --yes --json"; runtime.GOOS != "windows" {
+		cases = append(cases, skillWriteCase{name: "old master cannot be emptied", fixture: stuck, steps: []skillStep{run(rename)}})
+	} else {
+		// Windows lets go of the name of a folder it cannot empty.
+		t.Run("old master cannot be emptied", func(t *testing.T) {
+			fixedDefect(t, stuck, func(s *sandbox, bin string) string {
+				r := s.exec(bin, line(rename)...)
+				if r.code != 0 || !s.has("home/.aghub/newer") || s.has("home/.aghub/older") || !strings.Contains(r.stderr, "failed to remove") {
+					return fmt.Sprintf("%+v", r)
+				}
+				return ""
+			})
+		})
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { checkWrite(t, c) })
 	}

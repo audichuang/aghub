@@ -228,7 +228,7 @@ func TestRenameRestoresTheReferrerAndKeepsWhatItFound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := m.removePaths("", "old-skill", []string{link, old}, []string{claude, store}, &saved); err != nil || present(link) || present(old) {
+	if err := m.removePaths("", "old-skill", []string{link, old}, allowedRoots([]string{claude}, root), &saved); err != nil || present(link) || present(old) {
 		t.Fatal("not removed: ", err)
 	}
 

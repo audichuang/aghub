@@ -177,25 +177,23 @@ func TestSkillThatCannotBeCompared(t *testing.T) {
 			})
 		}
 		t.Run(name+" api", func(t *testing.T) {
-			fixedAPIDefect(t, seed, func(s *sandbox, call func(apiCall) apiAnswer) string {
-				for _, path := range []string{"POST /skills/apply-update", "POST /skills/accept-rename"} {
-					body := `{"name":"one","scope":"global","confirm":true`
-					if strings.Contains(path, "rename") {
-						testhome.Unrestrict(s.at("home/.aghub"))
-						s.wipe()
-						seed(s)
-						body = `{"oldName":"one","newName":"renamed","scope":"global","confirm":true`
-					}
-					a := call(send(path, body+"}", tokens()))
-					if fault := says(a.body); fault != "" || !strings.Contains(a.body, "SKILL_LOCALLY_EDITED") {
-						return fmt.Sprintf("%s: %s", path, fault)
-					}
-					if a = call(send(path, body+`,"overwriteEdits":true}`, tokens())); !strings.Contains(a.body, `"success":true`) {
-						return fmt.Sprintf("%s, the way out: %+v", path, a)
-					}
-				}
-				return ""
-			})
+			for path, body := range map[string]string{
+				"POST /skills/apply-update":  `{"name":"one","scope":"global","confirm":true`,
+				"POST /skills/accept-rename": `{"oldName":"one","newName":"renamed","scope":"global","confirm":true`,
+			} {
+				t.Run(path[strings.LastIndex(path, "/")+1:], func(t *testing.T) {
+					fixedAPIDefect(t, seed, func(s *sandbox, call func(apiCall) apiAnswer) string {
+						a := call(send(path, body+"}", tokens()))
+						if fault := says(a.body); fault != "" || !strings.Contains(a.body, "SKILL_LOCALLY_EDITED") {
+							return fault + ": " + a.body
+						}
+						if a = call(send(path, body+`,"overwriteEdits":true}`, tokens())); !strings.Contains(a.body, `"success":true`) {
+							return fmt.Sprintf("the way out: %+v", a)
+						}
+						return ""
+					})
+				})
+			}
 		})
 	}
 }
