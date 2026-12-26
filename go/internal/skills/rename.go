@@ -141,7 +141,7 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 			return "", nil, ErrEditUnproven
 		case edited:
 			return "", nil, &RenameError{Code: CodeLocallyEdited, Message: "skill '" + r.Old + "' was edited here since it was installed, and the rename " +
-				"would drop those edits, so nothing was written; --overwrite-edits renames it anyway"}
+				"would drop those edits, so nothing was written; run the same command with --overwrite-edits to rename it and drop them"}
 		}
 	}
 

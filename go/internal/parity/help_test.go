@@ -20,7 +20,7 @@ var goOnlyText = []struct{ after, added string }{
 	// clap names every argument of apply-update there.
 	{"--json <RESOURCE|NAME|--outdated|--yes", "|--overwrite-edits|--accept-findings"},
 	// The preview's warning is true of this build only with the flag.
-	{"this OVERWRITES local edits to them", " only with --overwrite-edits"},
+	{"this OVERWRITES local edits to them", " if you add --overwrite-edits, and keeps edited skills otherwise"},
 }
 
 // withoutGoOnly takes goOnlyText out of what the Go build printed.

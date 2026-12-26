@@ -172,7 +172,7 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 		}
 		switch {
 		case len(report.Skills) > 0:
-			fmt.Fprintf(c.Stdout, "%d skill(s) can be updated (%s scope; pass --yes to apply — this OVERWRITES local edits to them only with --overwrite-edits):\n",
+			fmt.Fprintf(c.Stdout, "%d skill(s) can be updated (%s scope; pass --yes to apply — this OVERWRITES local edits to them if you add --overwrite-edits, and keeps edited skills otherwise):\n",
 				len(report.Skills), scope)
 			for _, name := range report.Skills {
 				fmt.Fprintf(c.Stdout, "  would update: %s\n", name)
