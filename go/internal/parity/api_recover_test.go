@@ -17,7 +17,16 @@ func fixedAPIDefect(t *testing.T, seed func(*sandbox), check func(s *sandbox, ca
 		seed(s)
 		url, cmd := startAPI(t, s, bin, as)
 		defer cmd.Process.Kill()
-		return check(s, func(c apiCall) apiAnswer { return ask(t, s, url, c) })
+		session := "" // {SESSION} in a body, as in apiFlow
+		return check(s, func(c apiCall) apiAnswer {
+			if strings.HasSuffix(c.request, "/skills/git/scan") {
+				var a apiAnswer
+				a, session = askScan(t, s, url, c, session)
+				return a
+			}
+			c.body = strings.ReplaceAll(c.body, "{SESSION}", session)
+			return ask(t, s, url, c)
+		})
 	}
 	if fault := one("g", goBin, version); fault != "" {
 		t.Error(fault)

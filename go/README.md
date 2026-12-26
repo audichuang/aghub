@@ -93,6 +93,9 @@ added, changed, removed; only the findings, scripts, commands and hosts the old 
 The per-file limit of 20 findings per rule does not hide a new one: all of the old version's are
 remembered, up to 100,000 distinct ones, past which old findings show up as new.
 
+The same check looks at what an install or update brings in, before anything of it is written; see
+"Edited skills and warning signs".
+
 Change a rule only after measuring it on real skills (mattpocock/skills, anthropics/skills,
 vercel-labs/agent-skills, mvanhorn/last30days-skill): a block on an honest skill teaches people to
 ignore it. Test fixtures put risky strings together at run time, for Windows antivirus.
@@ -319,6 +322,38 @@ Rust one has to fail it:
 | An empty folder where an agent's link belongs              | "Resource already exists"                              | replaced by the link                                                                          |
 | Creating a skill by hand whose name exists with other text | success, the new text is dropped                       | `RESOURCE_EXISTS` (API 409)                                                                   |
 
+### Edited skills and warning signs
+
+Two protections the Rust build does not have. `internal/skills` decides both under the mutation
+lock, before its first write (`edited.go`, `inspect.go`), from two fields of `skills.Mutation`;
+commands and routes only set the fields and word the answer. `internal/parity/guard_test.go` and
+`api_guard_test.go` run them on both builds, and the Rust one has to fail.
+
+| Situation                                                             | Rust                 | Go                                                                                                                          |
+| --------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `apply-update --outdated`, `source sync --update` meet an edited skill | the edits are gone   | the skill is kept and listed with the command that replaces it, the others are updated, exit 0; `--overwrite-edits` replaces |
+| The same for one named skill, or `source accept-rename`               | the edits are gone   | nothing is written, `SKILL_LOCALLY_EDITED`, exit 1                                                                          |
+| `check --online`, `source diff`, previews                             | say nothing of edits | name the edited skills; `"edited": true` in `--json`                                                                        |
+| New or updated content has a block finding of `audit`                 | installed            | that skill is not written, `SKILL_AUDIT_BLOCKED` with the findings, the others go on, exit 1; `--accept-findings` installs  |
+| Its lesser findings                                                   | not mentioned        | one line on stderr per skill                                                                                                |
+| The check cannot run                                                  | (has none)           | as a block finding, `SKILL_AUDIT_FAILED` with the reason                                                                    |
+
+The check covers `source sync`, `apply-update`, `source accept-rename`, `add skills --from` and the
+routes below; an update is judged only by what it adds to the installed copy. It knows known signs
+and is no proof of safety.
+
+"Edited" means the installed files do not have the hash the lock recorded, and that this proves
+something. Not counted: line ends changed by git, files the hash or the copier leaves out, a copy
+that already is what would be installed. No usable recorded hash means no proof, and the update goes
+on. The recorded hash is of the source folder, so where the copy differs from it by our own doing (the
+source has a `metadata.json`, or aghub renamed the skill) the lock entry gets one more field,
+`"installedHash": "<recorded hash> <hash of what was written>"`, or `"<recorded hash> edited"` for a
+skill that was edited before the rename. It counts only while the first half is the recorded hash, so
+an update by the Rust build, which keeps the field, voids it. A skill of that kind installed by the
+Rust build has no such field and is replaced as before until this build updates it once.
+
+An update killed before it recorded its hash, after which the source moved on, looks edited too.
+
 The clean-up knows its own entries by a name that holds the process id (`.aghub-stage-PID-N`,
 `.aghub-backup-PID-N`, `.tmp-aghub-PID-*`, `.lock-aghub-PID-*`) and leaves those of a process that
 still runs. A new kind of temporary entry needs such a name, and a line in `internal/skills/sweep.go`.
@@ -347,6 +382,19 @@ are applied before it. Requests run concurrently. What keeps two mutations apart
 is the mutation lock (`internal/skill/lock`), which the flows below the handlers
 take: it is reentrant per goroutine, so a flow must not take it in a goroutine it
 waits for, and a handler takes no lock itself. A route nobody bound answers 501.
+
+What the user has to decide (see "Edited skills and warning signs") is an error with status 409, or a
+row with `"success": false`, with `code` `SKILL_LOCALLY_EDITED`, `SKILL_AUDIT_BLOCKED` or
+`SKILL_AUDIT_FAILED`, `skill`, and `findings` as `audit --json` has them. The same request goes through
+with an optional boolean:
+
+| Route                                                                                                 | Replace edits     | Accept findings   |
+| ----------------------------------------------------------------------------------------------------- | ----------------- | ----------------- |
+| `/skills/apply-update`, `/skills/apply-updates`, `/skills/accept-rename`                              | `overwriteEdits`  | `acceptFindings`  |
+| `/skills/git/sync`                                                                                    | `overwrite_edits` | `accept_findings` |
+| `/skills/git/install` (scan again first), `/skills/install`, `/agents/{agent}/skills/import`         | -                 | `accept_findings` |
+
+`/skills/check-updates` and `/skills/sources/diff` mark an edited skill with `"edited": true`.
 
 Known differences, all on requests no client of ours sends: net/http answers
 some itself with a plain-text 400 where Rust goes on or answers otherwise (a

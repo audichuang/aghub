@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -76,7 +77,10 @@ type sandbox struct {
 	Vars    map[string]string // the complete child environment
 	oracle  bool              // the last run was the oracle's
 	Program string            // argv[0] of both binaries, "" = the oracle's path
-	wipe    func()            // empties the real profile (Windows only)
+	// flagged: what --from installs has warning signs (vendored code), so the Go
+	// build is given --accept-findings, which Rust does not have.
+	flagged bool
+	wipe    func() // empties the real profile (Windows only)
 }
 
 // newSandbox creates <base>/<name>. Sandboxes compared with each other need
@@ -307,6 +311,9 @@ func (s *sandbox) command(bin string, args ...string) *exec.Cmd {
 func (s *sandbox) exec(bin string, args ...string) result {
 	s.t.Helper()
 	s.oracle = bin == oracleBin
+	if s.flagged && !s.oracle && !slices.Contains(args, oracleBin) && slices.Contains(args, "--from") {
+		args = append(slices.Clone(args), "--accept-findings")
+	}
 	cmd := s.command(bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -344,6 +351,8 @@ func (s *sandbox) normalize(out string) string {
 	return out
 }
 
+var columns = regexp.MustCompile("(\\S) {2,}")
+
 type parityCase struct {
 	name     string
 	args     []string
@@ -351,6 +360,7 @@ type parityCase struct {
 	unixOnly bool           // needs to choose HOME, which the Windows oracle ignores
 	added    []string       // exact text only this build prints on stdout, once each
 	addedErr string         // the same for stderr
+	widened  bool           // the added text makes the option column wider
 }
 
 // check runs the case against both binaries and compares exit code, stdout and
@@ -375,7 +385,13 @@ func check(t *testing.T, c parityCase) {
 	got := one("g", goBin)
 	want.stdout, want.stderr = redacted(want.stdout), redacted(want.stderr)
 	got.stdout, got.stderr = withoutGoOnly(t, want.stdout, got.stdout), withoutGoOnly(t, want.stderr, got.stderr)
+	if c.widened {
+		want.stdout, got.stdout = columns.ReplaceAllString(want.stdout, "$1  "), columns.ReplaceAllString(got.stdout, "$1  ")
+	}
 	for _, text := range c.added {
+		if c.widened {
+			text = columns.ReplaceAllString(text, "$1  ")
+		}
 		if n := strings.Count(got.stdout, text); n != 1 {
 			t.Fatalf("%q: %d copies of the added text %q in\n%s", c.args, n, text, got.stdout)
 		}

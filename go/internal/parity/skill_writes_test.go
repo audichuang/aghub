@@ -157,6 +157,7 @@ func checkWrite(t *testing.T, c skillWriteCase) {
 			strings.Contains(said, "IO error: ") && strings.Contains(said, "(os error "):
 			g.result = w.result
 		}
+		g.stdout = withoutGoOnly(t, w.stdout, g.stdout)
 		if g.code != w.code {
 			t.Fatalf("%s: exit %d, oracle %d\ngo stderr: %s\noracle stderr: %s", label, g.code, w.code, g.stderr, w.stderr)
 		}
@@ -203,6 +204,7 @@ func manifest(name string, extra ...string) string {
 
 // source is a skill folder with everything the copier treats specially.
 func source(s *sandbox) {
+	s.flagged = true
 	dir := filepath.Join(s.Root, "src", "pk")
 	s.write(filepath.Join(dir, "SKILL.md"), manifest("pk", "license: MIT"))
 	s.write(filepath.Join(dir, "scripts", "run.sh"), "echo hi\n")

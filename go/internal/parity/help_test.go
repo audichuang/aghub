@@ -2,6 +2,7 @@ package parity
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,10 @@ var goOnlyText = []struct{ after, added string }{
 	{"skill-usage, help]", "audit, "},
 	// And a typo close to it suggests it.
 	{"similar subcommands exist: 'transfer', 'enable', 'agents', ", "'audit', "},
+	// clap names every argument of apply-update there.
+	{"--json <RESOURCE|NAME|--outdated|--yes", "|--overwrite-edits|--accept-findings"},
+	// The preview's warning is true of this build only with the flag.
+	{"this OVERWRITES local edits to them", " only with --overwrite-edits"},
 }
 
 // withoutGoOnly takes goOnlyText out of what the Go build printed.
@@ -40,23 +45,43 @@ const (
 		"no network at all. <SOURCE> and --ref say what it is recorded as, so a later run updates it"
 	networkHelp = "Test the ways to fetch skills (GitHub API, git over https, ZIP and release downloads) " +
 		"and show the proxy in use, instead of checking skills. Changes nothing"
+	overwriteHelp = "Also replace skills you edited since they were installed. Without it they are kept. " +
+		"No copy of your edits is made"
+	findingsHelp = "Install content although the check for known warning signs stops it or cannot run. " +
+		"That check is no proof of safety either way (see `audit`)"
 	pluginArchiveHelp = "Read the repository ZIP downloaded with a browser instead of fetching it; needs no git"
 )
 
-var addedShort = map[string]string{
-	"source sync": "      --archive <ZIP>    " + archiveHelp + "\n",
-	"doctor":      "      --network         " + networkHelp + "\n",
+// What an update or install may replace or bring in.
+const (
+	overwriteShort = "      --overwrite-edits  " + overwriteHelp + "\n"
+	acceptShort    = "      --accept-findings  " + findingsHelp + "\n"
+	overwriteLong  = "      --overwrite-edits\n          " + overwriteHelp + "\n\n"
+	acceptLong     = "      --accept-findings\n          " + findingsHelp + "\n\n"
+)
 
-	"plugin marketplace add":    "      --archive <ZIP>      " + pluginArchiveHelp + "\n",
-	"plugin marketplace update": "      --archive <ZIP>  " + pluginArchiveHelp + "\n",
+var addedShort = map[string][]string{
+	"add":                  {acceptShort},
+	"apply-update":         {overwriteShort, acceptShort},
+	"source accept-rename": {overwriteShort, acceptShort},
+
+	"source sync": {"      --archive <ZIP>    " + archiveHelp + "\n", overwriteShort, acceptShort},
+	"doctor":      {"      --network         " + networkHelp + "\n"},
+
+	"plugin marketplace add":    {"      --archive <ZIP>      " + pluginArchiveHelp + "\n"},
+	"plugin marketplace update": {"      --archive <ZIP>  " + pluginArchiveHelp + "\n"},
 }
 
-var addedLong = map[string]string{
-	"source sync": "      --archive <ZIP>\n          " + archiveHelp + "\n\n",
-	"doctor":      "      --network\n          " + networkHelp + "\n\n",
+var addedLong = map[string][]string{
+	"add":                  {acceptLong},
+	"apply-update":         {overwriteLong, acceptLong},
+	"source accept-rename": {overwriteLong, acceptLong},
 
-	"plugin marketplace add":    "      --archive <ZIP>\n          " + pluginArchiveHelp + "\n\n",
-	"plugin marketplace update": "      --archive <ZIP>\n          " + pluginArchiveHelp + "\n\n",
+	"source sync": {"      --archive <ZIP>\n          " + archiveHelp + "\n\n", overwriteLong, acceptLong},
+	"doctor":      {"      --network\n          " + networkHelp + "\n\n"},
+
+	"plugin marketplace add":    {"      --archive <ZIP>\n          " + pluginArchiveHelp + "\n\n"},
+	"plugin marketplace update": {"      --archive <ZIP>\n          " + pluginArchiveHelp + "\n\n"},
 }
 
 // added is what this build's answer to a help request holds beyond the oracle's.
@@ -68,14 +93,21 @@ func added(args []string) []string {
 	if strings.HasPrefix(path, "plugin marketplace add ") {
 		path = "plugin marketplace add"
 	}
+	if strings.HasPrefix(path, "add skills --command ") {
+		path = "add"
+	}
 	texts := addedLong
 	if short {
 		texts = addedShort
 	}
-	if text, ok := texts[path]; ok {
-		return []string{text}
-	}
-	return nil
+	return texts[path]
+}
+
+// The long names of the two flags move the option columns of some commands.
+func helpCase(args []string) parityCase {
+	c := parityCase{args: args, added: added(args)}
+	c.widened = slices.Contains(c.added, acceptShort)
+	return c
 }
 
 var (
@@ -96,7 +128,7 @@ func TestHelp(t *testing.T) {
 			append(path[:len(path):len(path)], "--help"),
 			append([]string{"help"}, path...),
 		} {
-			t.Run(strings.Join(args, " "), func(t *testing.T) { check(t, parityCase{args: args, added: added(args)}) })
+			t.Run(strings.Join(args, " "), func(t *testing.T) { check(t, helpCase(args)) })
 		}
 		section := commandSection.FindStringSubmatch(tree.exec(oracleBin, append(path[:len(path):len(path)], "-h")...).stdout)
 		if section == nil {
@@ -134,6 +166,6 @@ func TestHelp(t *testing.T) {
 		"check skills --write-result= -h", "help -- coverage", "agents --help list", "agents -h list",
 		"plugin install --scope bogus -h", "source diff --online -h",
 	} {
-		t.Run(args, func(t *testing.T) { check(t, parityCase{args: line(args), added: added(line(args))}) })
+		t.Run(args, func(t *testing.T) { check(t, helpCase(line(args))) })
 	}
 }
