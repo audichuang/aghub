@@ -1,0 +1,99 @@
+exit 1
+--- stdout
+--- stderr
+Error: IO error: Permission denied (os error 13)
+--- data/opencode/auth.json (155 bytes)
+{
+  // logged in from opencode
+  "zed": { "type": "oauth", "access": "a", "refresh": "r", "expires": 1 },
+  "acme": { "type": "api", "key": "sk-acme" },
+}
+
+--- home/.claude/settings.json (215 bytes)
+{
+  "permissions": {
+    "allow": [
+      "Read"
+    ]
+  },
+  "z": null,
+  "env": {
+    "LAST": "l",
+    "KEEP": "é ☃ \u0001"
+  },
+  "float": 1.5,
+  "big": 12345678901234567890,
+  "exp": 100000.0,
+  "neg": -0.0
+}
+--- home/.codex/auth.json (29 bytes)
+{"OPENAI_API_KEY":"sk-other"}
+--- home/.codex/config.toml (535 bytes)
+# head comment
+# about model
+model = "gpt-5"   # keep me
+model_provider = "acme"
+sandbox = [
+  "a",   # one
+]
+
+[profiles.work]
+model = "acme/gpt"
+model_provider = "acme"   # trailing
+
+[profiles.other]
+model = "x"
+model_provider = "keep"
+
+# about acme
+[model_providers.acme]
+name = "Acme"
+base_url = "https://api.acme.example/v1"
+experimental_bearer_token = "sk-acme"
+
+[model_providers.acme.http_headers]
+X-Team = "a"
+
+# about keep
+[model_providers.keep]   # keep header
+name = 'Keep'
+
+[tui]
+theme = "dark"   # last
+
+# trailing comment
+
+--- home/.config/opencode/key.txt (8 bytes)
+sk-acme
+
+--- home/.config/opencode/opencode.json (820 bytes)
+{
+  // top comment
+  "$schema": "https://opencode.ai/config.json",
+  "theme": "x",
+  "model": "acme/gpt",   // default
+  "provider": {
+    // acme entry
+    "acme": { "npm": "@ai-sdk/openai", "name": "Acme", "options": { "baseURL": "https://api.acme.example/v1/" }, "models": {"gpt": {}} },
+    /* kept */
+    "other": {
+      "models": {"b": {"name": "B", "limit": {"context": 1}}, "a": {}},
+      "options": { "endpoint": "https://other.example", "apiKey": "{env:OTHER_KEY}" }
+    },
+    "inline": { "options": { "baseURL": "https://api.acme.example/v1", "apiKey": "sk-acme" } },
+    "filekey": { "options": { "baseURL": " https://api.acme.example/v1 ", "apiKey": "{file:key.txt}" } },
+    "elsewhere": { "options": { "baseURL": "https://elsewhere.example", "apiKey": "sk-acme" } },
+  },
+  "small_model": "other/a",
+}
+
+--- keys.json (99 bytes)
+{"11111111-1111-4111-8111-111111111111":"sk-acme","22222222-2222-4222-8222-222222222222":"sk-beta"}
+--- rows
+11111111-1111-4111-8111-111111111111 acme sk-***cme
+22222222-2222-4222-8222-222222222222 beta 
+--- rows
+11111111-1111-4111-8111-111111111111 gpt
+--- rows
+claude c2 22222222-2222-4222-8222-222222222222 -
+codex keep 22222222-2222-4222-8222-222222222222 -

@@ -1,0 +1,156 @@
+# Tests allowed to skip in CI, in any package. One per line: the runner's GOOS,
+# the package directory, the test name as `go test -json` reports it, the reason.
+#   linux internal/parity TestParity/doctor_--json # why it cannot run
+#
+# The Windows oracle takes the home from the Known Folder API, so no environment
+# variable can give it another HOME. The *_CODEX_HOME cases cover the same path
+# handling and table widths on every OS.
+windows internal/parity TestCases/coverage_trailing_separator_in_HOME # the oracle ignores HOME
+windows internal/parity TestCases/coverage_wide_HOME # the oracle ignores HOME
+windows internal/parity TestCases/coverage_emoji_HOME # the oracle ignores HOME
+windows internal/skill/lock TestRustIO/atomic_write_json_preserves_existing_mode # Windows has no unix mode bits
+windows internal/skill/lock TestRustLocal/modify_local_lock_refuses_to_overwrite_an_unreadable_lock # chmod 0 does not stop reads on Windows
+#
+# Intentional difference, not skips: TestInferenceMaskedWords holds the usage
+# errors where the Rust build quotes an unexpected word, which may be a mistyped
+# API key. The Go build prints *** there, and the test compares the rest.
+#
+# Intentional difference, not skips: TestConfigWritesWhileLocked and
+# TestAPIBusyLock hold that writes of providers, plugin settings and agents.json
+# take the mutation lock. While another aghub process has it for longer than 10 s
+# they answer SKILL_MUTATION_LOCK_BUSY (409, exit 1) and change nothing; Rust
+# writes and may lose the other change. Where $HOME is reached through a link,
+# Rust's MCP and sub-agent writes answer busy because of their own lock; Go's do not.
+#
+# Intentional difference, not skips: on Windows a path in text for people has only
+# backslashes and no \\?\ prefix. forPeople (people_test.go) is the one place that
+# rewrites the oracle's text for it; --json fields that are real paths and all
+# files are compared as they are.
+#
+# TestInference's "no keyring" cases are not skips: they are only generated on
+# Linux, the one OS where a variable can make the keyring certainly unreachable.
+#
+# HTTP parity.
+darwin internal/parity TestAPI/no_keychain # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPI/no_keychain # only Linux can make the keyring certainly unreachable
+darwin internal/parity TestAPIProviders/providers_without_a_keychain # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPIProviders/providers_without_a_keychain # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPIPlugins/a_plugin_skill_opens_in_an_editor # the fake editor is a shell script
+windows internal/parity TestAPI/an_editor_on_PATH # the fake editor is a shell script
+windows internal/parity TestAPI/a_project_root_ending_in_a_space # Windows drops the space
+darwin internal/parity TestAPISourceDiffKeyringReason # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPISourceDiffKeyringReason # only Linux can make the keyring certainly unreachable
+darwin internal/parity TestAPIScanWithoutKeyring # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPIScanWithoutKeyring # only Linux can make the keyring certainly unreachable
+windows internal/parity TestAPIShutdownAndBind # Windows has no SIGTERM to send
+windows internal/parity TestInferenceDeleteDiskFull # no file size limit to fake a full disk with
+#
+# Windows arguments are UTF-16, so none of them can hold a stray byte.
+windows internal/parity TestCases/not_UTF-8_0 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_1 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_2 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_3 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_4 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_5 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_6 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_7 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_8 # arguments are UTF-16
+windows internal/parity TestCases/not_UTF-8_9 # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_install # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_marketplace_add # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_marketplace_add_x_--sparse # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_marketplace_remove # arguments are UTF-16
+windows internal/parity TestPluginWrites/not_UTF-8_marketplace_update # arguments are UTF-16
+windows internal/parity TestPluginWrites/validate_not_UTF-8 # arguments are UTF-16
+windows internal/parity TestInferenceURIDataDir # ':' and '?' are not allowed in a directory name
+#
+# These write to the real credential store, so only ci/native-keyring.sh runs them.
+linux internal/keyring TestNativeRoundTrip # runs in the native keyring step
+linux internal/keyring TestNativeSharedWithRust # runs in the native keyring step
+darwin internal/keyring TestNativeRoundTrip # runs in the native keyring step
+darwin internal/keyring TestNativeSharedWithRust # runs in the native keyring step
+windows internal/keyring TestNativeRoundTrip # runs in the native keyring step
+windows internal/keyring TestNativeSharedWithRust # runs in the native keyring step
+darwin internal/keyring TestNativeSharedWithRustMacOS # runs in the native keyring step
+#
+# Skill writes. Where a case needs access taken away, testhome.Restrict uses an
+# ACL on Windows, so only these are left.
+windows internal/parity TestSkillUpdates/mode_is_kept # Windows keeps only the read-only attribute, which the read-only case covers
+windows internal/parity TestSkillWritesDiskFull/file_larger_than_the_limit # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/nothing_fits # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/add_manually # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/add_manually_json # no file size limit to fake a full disk with
+windows internal/parity TestAddOnAFullDisk # no file size limit to fake a full disk with
+windows internal/parity TestFullDiskIsNamed # no file size limit to fake a full disk with; TestStrictDiskFull has a small volume
+windows internal/parity TestConfigWritesWhileLocked # needs a home for each write
+windows internal/parity TestSkillWritesDiskFull/lock_does_not_fit # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/project_lock_does_not_fit # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/agents # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/update # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit to fake a full disk with
+windows internal/parity TestSkillWritesDiskFull/prune # no file size limit to fake a full disk with
+#
+# Unit tests of the skill removal, transfer and reconcile.
+windows internal/skills TestPruneAbortsOnAnInaccessibleDir # a path through a file is only "not found" there, see parity "prune lock with a file for an agent folder"
+windows internal/skills TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected # a path through a file is only "not found" there, see parity "a holder's link through a file"
+windows internal/skills TestPlannedKeptSharedMaster # a path through a file is only "not found" there, see parity "a holder's link through a file"
+#
+darwin internal/parity TestAPISkills/skill_folder_handed_to_a_launcher # only the Linux launchers can be faked on PATH
+windows internal/parity TestAPISkills/skill_folder_handed_to_a_launcher # only the Linux launchers can be faked on PATH
+darwin internal/parity TestAPISkills/skill_folder_launchers_that_fail # only the Linux launchers can be faked on PATH
+windows internal/parity TestAPISkills/skill_folder_launchers_that_fail # only the Linux launchers can be faked on PATH
+darwin internal/parity TestAPISkills/skill_folder_that_is_not_there # elsewhere the launcher would open a real window
+windows internal/parity TestAPISkills/skill_folder_that_is_not_there # elsewhere the launcher would open a real window
+windows internal/parity TestAPISkills/skill_folder_in_an_editor # the fake editor is a shell script
+windows internal/api TestSkillTreeSkipsLinkLoops # making a link needs a privilege there
+windows internal/api TestMarketRefreshTimesOut # the fake claude is a shell script
+#
+# windows-nosymlink: the standard user without Developer Mode. These need a file
+# link, or a link the test cannot replace with a junction.
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_exists # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_missing # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileDanglingLink/folder_read_only # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileKeepsLinkAndMode/symlinked # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_disable_all_--json # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_disable_codex # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyDataDir/agents_enable_cursor # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyTarget/file # needs a file symlink
+windows-nosymlink internal/parity TestAgentsFileReadOnlyTarget/file_and_folder # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_disable_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_enable_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestPluginWrites/plugin_install_a@b_linked_settings # needs a file symlink
+windows-nosymlink internal/parity TestWriteScenarios/dangling_mcp_config_link # needs a file symlink
+windows-nosymlink internal/plugins TestUpdateSettingsReadOnlyTarget/file # needs a file symlink
+windows-nosymlink internal/plugins TestUpdateSettingsReadOnlyTarget/file_and_folder # needs a file symlink
+windows-nosymlink internal/skills TestRenameInAProjectReachedThroughALink # needs a symlink
+windows-nosymlink internal/parity TestInferenceDelete/symlinked_configs # needs a file symlink
+windows-nosymlink internal/parity TestSkillUpdates/linked_manifest_stays_a_link # needs a file symlink
+windows-nosymlink internal/parity TestWriteScenarios/sub-agent_behind_a_link # needs a file symlink
+windows-nosymlink internal/parity TestWriteScenarios/symlinked_mcp_config_keeps_its_mode # needs a file symlink
+windows-nosymlink internal/paths TestResolveExistingFollowsSymlinkBeforeDotDot # Windows reads ".." after a junction differently
+windows-nosymlink internal/plugins TestExtractTarballIntoSymlinkedTargetDir # needs a symlink
+windows-nosymlink internal/plugins TestExtractTarballStaysInsideTheTarget # needs a symlink
+windows-nosymlink internal/skill TestCoveringAll # needs a file symlink
+windows-nosymlink internal/skill TestRustHash/symlinks_are_skipped_not_followed # needs a file symlink
+windows-nosymlink internal/skill/lock TestLockPaths # needs a symlink
+windows-nosymlink internal/skill/lock TestRustGuard/scopes_order_global_first_then_by_lock_path # needs a symlink
+windows-nosymlink internal/subagent TestSymlinks # needs a file symlink
+windows-nosymlink internal/update TestSkillFileStaysInTheTree # needs a symlink
+windows-nosymlink internal/parity TestRepairModes/links_inside_a_legacy_skill # needs a file symlink
+windows-nosymlink internal/skills TestRenameRestoresTheReferrerAndKeepsWhatItFound # needs a symlink
+windows-nosymlink internal/skills TestCommitRefusesWhenAHolderBecomesUnreadable # a junction cannot point at itself
+windows-nosymlink internal/skills TestKeepsMasterSkipsTheUnreadableHolderRefusal # a junction cannot point at itself
+windows-nosymlink internal/skills TestSkillDirAtRefusesALoop # a junction cannot point at itself
+windows-nosymlink internal/cli TestReconcileSkillUnlistableHolderKeepsTheMaster # a junction cannot point at itself
+windows-nosymlink internal/cli TestReconcileSkillMoveWithAnUnreadableAgent # a junction cannot point at itself
+windows-nosymlink internal/plugins TestUpdateSettingsKeepsLinkAndMode # needs a file symlink
+windows-nosymlink internal/plugins TestUpdateSettingsReplacesDeadLink # needs a file symlink
+#
+# windows-long: the project is near MAX_PATH. The released Rust build cannot
+# replace a file at 260 characters or more (os error 3); Go can, so there is
+# nothing to compare. Reported as a Rust defect, not mimicked.
+windows-long internal/parity TestWriteScenarios/sub-agent_project_claude # Rust cannot write past MAX_PATH
+windows-long internal/parity TestWriteScenarios/sub-agent_project_opencode # Rust cannot write past MAX_PATH
+windows-long internal/parity TestWriteScenarios/sub-agent_project_copilot # Rust cannot write past MAX_PATH
+windows-long internal/parity TestWriteScenarios/sub-agent_project_antigravity # Rust cannot write past MAX_PATH
+windows-long internal/parity TestWriteScenarios/sub-agent_project_grok # Rust cannot write past MAX_PATH

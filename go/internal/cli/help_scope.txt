@@ -1,0 +1,39 @@
+Scope flags (-g / -p / --all) are mutually exclusive and may appear before or after the subcommand:
+  -g/--global   global config only (default)
+  -p/--project  the current project only; ANY command (reads included) fails
+                if no project root is found from the current directory
+  --all         both scopes. Accepted by the read-only commands and by
+                prune-lock, which then writes BOTH locks. Rejected by
+                add/update/delete/enable/disable, transfer, reconcile,
+                coverage, apply-update and `source sync`.
+
+`inference` and `plugin` manage a shared store, not per-scope agent config, so
+they ignore the scope flags entirely.
+
+Output:
+  Human-readable by default; --json emits the machine-readable shape.
+  The `plugin` mutations have no JSON form and reject --json rather than
+  silently printing prose; `plugin list` and `plugin marketplace list` do.
+
+  A --json FAILURE is JSON too: an `error` object carrying code, message and
+  retryable, on stdout, exit 1. `code` is the same vocabulary the HTTP API
+  sends. A clap usage error stays exit 2 with prose instead.
+
+  Key casing is NOT uniform, and the split is deliberate: each command mirrors
+  the API/desktop DTO it shares a wire shape with. snake_case for delete
+  (dry_run/needs_confirm/deleted_path/outcome), reconcile (dry_run), coverage,
+  and the batch envelope (success_count/failed_count). camelCase for prune-lock
+  (dryRun), source sync (dryRun/skillPath/targetAgents), source list, doctor
+  and check. Read `delete`'s `outcome` field (preview | removed | absent |
+  partial | kept) rather than deriving intent from dry_run/executed: `partial` means
+  the removal ran and at least one path could NOT be deleted, which those two
+  booleans cannot express at all.
+
+  Multi-agent runs wrap rows in {success_count, failed_count, results:[…]}.
+  An `-a` list row's verdict is `ok`; a transfer/reconcile row's is `success`.
+  A FAILED row carries `error` instead of `output`, so do not assume `output`
+  is present.
+
+Destructive commands (delete, apply-update, prune-lock, source sync, source
+accept-rename, reconcile with --remove) preview by default and only write with
+--yes.

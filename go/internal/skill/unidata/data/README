@@ -1,0 +1,16 @@
+cldr_root, decomp, fcd: copied from the feruca 0.13.0 crate (src/data), the
+collator the Rust build hashes with; MIT, see LICENSE.feruca. Unicode/CLDR data:
+https://www.unicode.org/license.txt
+ccc: feruca src/ccc.rs as 490 little-endian u16 OFFSETS followed by BLOCKS.
+nfkd.txt, compose.txt: compatibility decompositions and primary composites
+(Hangul excluded), equal to the tables of unicode-normalization 0.1.26.
+props.txt: "property first last step value" for the properties Rust's char and
+str methods use; "escape" is what char::escape_debug writes as \u{...}.
+The last three are generated from the Unicode 18.0.0 UCD, the version of the
+released binary's Rust (1.100.1).
+idna.txt (same format as props.txt; bidi and joining values are the constants
+in idna.go, L and Non_Joining are left out) and idnamap.txt (code point, then
+its mapping, empty when ignored): UTS #46 from IdnaMappingTable.txt and the
+UCD's DerivedBidiClass, DerivedJoiningType and DerivedGeneralCategory, also
+Unicode 18.0.0, the version in the Rust build's icu_normalizer_data 2.4.0.
+No valid code point has a compatibility decomposition, so NFKC is NFC on them.

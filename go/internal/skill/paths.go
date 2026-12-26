@@ -1,0 +1,73 @@
+package skill
+
+import (
+	"os"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/audichuang/aghub/go/internal/paths"
+)
+
+// join appends name without cleaning base, as Rust's PathBuf::join does.
+func join(base, name string) string { return paths.Join(base, name) }
+
+// lossy is Rust's String::from_utf8_lossy: one U+FFFD per ill-formed
+// subsequence, not per byte or per run.
+func lossy(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var out strings.Builder
+	for i := 0; i < len(s); {
+		if r, size := utf8.DecodeRuneInString(s[i:]); r != utf8.RuneError || size > 1 {
+			out.WriteString(s[i : i+size])
+			i += size
+			continue
+		}
+		out.WriteRune(utf8.RuneError)
+		want, low, high := 1, byte(0x80), byte(0xBF)
+		switch c := s[i]; {
+		case c >= 0xC2 && c <= 0xDF:
+			want = 2
+		case c >= 0xE0 && c <= 0xEF:
+			want = 3
+			if c == 0xE0 {
+				low = 0xA0
+			} else if c == 0xED {
+				high = 0x9F
+			}
+		case c >= 0xF0 && c <= 0xF4:
+			want = 4
+			if c == 0xF0 {
+				low = 0x90
+			} else if c == 0xF4 {
+				high = 0x8F
+			}
+		}
+		n := 1
+		for ; n < want && i+n < len(s) && s[i+n] >= low && s[i+n] <= high; n++ {
+			low, high = 0x80, 0xBF
+		}
+		i += n
+	}
+	return out.String()
+}
+
+// readDir lists dir in the order the filesystem returns it, as Rust does; the
+// order decides which of two same-named skills discovery keeps.
+func readDir(dir string) ([]os.DirEntry, error) {
+	if err := findable(dir); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.ReadDir(-1)
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
