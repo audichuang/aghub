@@ -2,5 +2,5 @@
 # One per line: the test's name, then the reason: the row of the table in issue
 # #116 it contradicts, or why it is about Rust's internals.
 #   some_test_name # what differs on purpose
-#
-# None: all of them pass.
+fourth_review_name_only_decisions_stay_closed # its last case adds an existing name with another description: "Creating a skill whose name exists with other text"
+readd_existing_skill_reports_already_installed_and_keeps_disk_content # the same row
