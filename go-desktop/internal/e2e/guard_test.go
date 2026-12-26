@@ -357,7 +357,8 @@ func TestGuardSourcePanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	source.publish("ren-kept", "third version")
-	w.button(tr.T("guardOverwrite"))
+	// Not button: the toast can leave while that settles on a slow machine.
+	w.ClickAt(w.wait(tr.T("guardOverwrite"), ui.RoleButton).Bounds.Center())
 	w.sees(tr.T("guardChangedLine"))
 	if exists(master("ren-new")) || !holds("ren-old", "my own note") {
 		t.Fatal("renamed to something else than what was asked about")
