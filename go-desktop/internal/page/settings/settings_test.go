@@ -914,10 +914,8 @@ func TestLogsShowThatTheyAreBeingRead(t *testing.T) {
 	close(hold)
 	s.shows("顯示 3 / 3 條")
 	s.MoveTo(ui.Point{X: 600, Y: 20})
-	s.Advance(time.Second)
-	if s.turns("重新整理") {
-		t.Error("the refresh icon goes on turning")
-	}
+	// The counts are read apart from the entries, and may come later.
+	s.until("stopped the refresh icon", func() bool { return !s.turns("重新整理") })
 }
 
 // React's Card.Content keeps 4 between the filters and what is under them.
