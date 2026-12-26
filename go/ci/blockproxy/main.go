@@ -30,7 +30,7 @@ import (
 
 type policy struct {
 	Block []string // hosts refused with 403
-	Git   string   // git's own requests: "allow", "refuse" (403) or "drop"
+	Git   string   // git's own requests: "allow", "refuse" (403), "drop", or see fakegithub.Break
 	Auth  string   // "", "Basic" (user bob, password s3cret), "NTLM" or "Negotiate"
 	Flaky bool     // a request is answered 407 every half second
 	Slow  int      // milliseconds before an answer, and a tenth of it per 32 KB
@@ -220,11 +220,26 @@ func (p *proxy) intercepted(fake http.Handler) http.Handler {
 			time.Sleep(pause)
 			w = slowWriter{w, pause / 10}
 		}
+		serve := fake
 		if now.Real {
-			upstream.ServeHTTP(w, r)
-		} else {
-			fake.ServeHTTP(w, r)
+			serve = upstream
 		}
+		switch now.Git {
+		case "nofetch", "cut", "cutheader":
+			// The note shows the checks that a download was in fact broken.
+			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
+				broke := true // and stays so when Break ends in a panic
+				defer func() {
+					if broke {
+						p.note("broke", now.Git, r.URL.Path)
+					}
+				}()
+				if broke = fakegithub.Break(w, r, now.Git, serve); broke {
+					return
+				}
+			}
+		}
+		serve.ServeHTTP(w, r)
 	})
 }
 

@@ -238,16 +238,25 @@ function Test-Api([hashtable]$extra = @{}) {
     }
 }
 
+# git got no pack: none was served, or, with $broke, one was broken that way.
+function Assert-NoDownload([string]$broke) {
+    if ($broke) {
+        Assert ([bool](Get-ProxyLog | Where-Object { $_ -like "broke $broke *" })) "no download was broken: $(Get-ProxyLog)"
+    } else {
+        $served = Get-ProxyLog | Where-Object { $_ -match 'POST .*git-upload-pack' }
+        Assert (-not $served) "git was used after all: $served"
+    }
+}
+
 # Both programs, compared with what they leave where git works.
-function Test-Lifecycle([hashtable]$extra = @{}) {
+function Test-Lifecycle([hashtable]$extra = @{}, [string]$broke) {
     foreach ($surface in 'Cli', 'Api') {
         $got = @(& "Test-$surface" $extra)
         Assert ($got.Count -eq 2) "Test-$surface returned $($got.Count) trees"
         Assert-Same $got[0] $want[$surface][0] "$surface install"
         Assert-Same $got[1] $want[$surface][1] "$surface update"
     }
-    $served = Get-ProxyLog | Where-Object { $_ -match 'POST .*git-upload-pack' }
-    Assert (-not $served) "git was used after all: $served"
+    Assert-NoDownload $broke
 }
 
 # ── plugins ─────────────────────────────────────────────────────────────────
@@ -316,14 +325,13 @@ function Test-Plugins([switch]$NoGit, [switch]$Api) {
 }
 
 # Both programs, compared with what claude leaves where git works.
-function Test-PluginLifecycle([switch]$NoGit) {
+function Test-PluginLifecycle([switch]$NoGit, [string]$broke) {
     foreach ($api in $false, $true) {
         $got = @(Test-Plugins -NoGit:$NoGit -Api:$api)
         Assert ($got.Count -eq 4) "Test-Plugins returned $($got.Count) trees"
         for ($i = 0; $i -lt 4; $i++) { Assert-Same $got[$i] $wantPlugins[$i] "plugin tree $i" }
     }
-    $served = Get-ProxyLog | Where-Object { $_ -match 'POST .*git-upload-pack' }
-    Assert (-not $served) "git was used after all: $served"
+    Assert-NoDownload $broke
 }
 
 $script:results = @()
@@ -374,6 +382,8 @@ Write-Source 'skills\alpha\SKILL.md' "---`nname: alpha`ndescription: v2`n---`n"
 Write-Source 'skills\alpha\added.txt' "new`n"
 $second = Save-Commit
 Invoke-Git 'clone', '-q', '--bare', $source, "$work\fake\o\r.git" | Out-Null
+# The repository "doctor --network" downloads.
+Invoke-Git 'clone', '-q', '--bare', $source, "$work\fake\audichuang\aghub.git" | Out-Null
 
 # A marketplace with a plugin of its own, and one from the repository o/tool.
 foreach ($repo in 'market', 'tool') { Invoke-Git 'init', '-q', '-b', 'main', "$work\$repo" | Out-Null }
@@ -460,6 +470,23 @@ try {
             Assert ($want[$surface].Count -eq 2 -and $want[$surface][0] -match 'data\.bin' -and $want[$surface][1] -match 'added\.txt') "unexpected reference: $($want[$surface])"
         }
         Write-Host $want.Cli[1]
+        Assert-Text (Invoke-Aghub 'doctor --network').Out 'git downloads work'
+    }
+
+    # What a proxy was seen to do: the refs are listed, every download breaks.
+    foreach ($broke in 'nofetch', 'cut', 'cutheader') {
+        Test-Scenario "git lists the refs, downloads break ($broke)" {
+            Set-Policy @{ Block = @('api.github.com'); Git = $broke }
+            # Or the scenario proves nothing.
+            $r = Invoke-Program $gitExe @('-c', "http.proxy=$proxyURL", 'ls-remote', 'https://github.com/o/r')
+            Assert ($r.Code -eq 0 -and $r.Out.Contains('refs/heads/main')) "git cannot list the refs: $($r.Text)"
+            Test-Lifecycle -broke $broke
+            $r = Invoke-Aghub 'doctor --network'
+            Assert-Text $r.Out 'git lists the branches, but its downloads break: ', 'aghub will use the ZIP download automatically'
+            Reset-Machine
+            $r = Invoke-Aghub 'source sync o/r -g --install-missing --yes --json'
+            Assert-Text $r.Text 'note: fetched o/r as a ZIP, because git did not get through: ', '"zipBecause"'
+        }
     }
 
     Test-Scenario 'Git refused at once, API works' {
@@ -660,11 +687,13 @@ try {
     $pluginNetworks = [ordered]@{
         'git refused' = @{ Git = 'refuse' }; 'git hangs' = @{ Git = 'drop' }; 'no git installed' = @{ Git = 'refuse' }
         'a proxy that wants the logged-in user' = @{ Git = 'refuse'; Auth = 'Negotiate' }
+        'git downloads refused' = @{ Git = 'nofetch' }; 'git downloads cut' = @{ Git = 'cut' }
     }
     foreach ($network in $pluginNetworks.Keys) {
         Test-Scenario "Plugins, $network" {
             Set-Policy (@{ Block = @('api.github.com') } + $pluginNetworks[$network])
-            Test-PluginLifecycle -NoGit:($network -eq 'no git installed')
+            $broke = $network -like 'git downloads*' ? $pluginNetworks[$network].Git : ''
+            Test-PluginLifecycle -NoGit:($network -eq 'no git installed') -broke $broke
         }
     }
     Test-Scenario 'Plugins, only a PAC script' {
