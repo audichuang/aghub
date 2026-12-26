@@ -135,6 +135,7 @@ func skillFiles(version string) map[string]string {
 }
 
 const (
+	note    = "note: fetched o/r as a ZIP, because git did not get through: "
 	install = "source sync o/r -g --install-missing --yes --json"
 	check_  = "check skills --online --json -g"
 	diff    = "source diff o/r --json -g"
@@ -214,6 +215,114 @@ func TestBlockedNetworks(t *testing.T) {
 				t.Errorf("update differs from git's\n--- git\n%s\n--- here\n%s", wantAfter, after)
 			}
 		})
+	}
+
+	// What doctor asks for: without it every download of its probe fails.
+	if _, err := exec.Command("git", "clone", "-q", "--bare", filepath.Join(g.Root, "o", "r.git"),
+		filepath.Join(g.Root, "audichuang", "aghub.git")).Output(); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("doctor, git works", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "works", policy: policy{block: apiBlocked}})
+		defer s.wipe()
+		expect(t, succeed(s, "doctor --network"), "doctor", "git downloads work")
+	})
+
+	// A broken download is tried once per source, whatever it holds.
+	t.Run("ten sources, downloads break", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "works", policy: policy{block: apiBlocked, pack: "cut"}})
+		defer s.wipe()
+		for i := range 10 {
+			repo := fmt.Sprintf("s%d", i)
+			g.commit(repo, map[string]string{
+				"skills/" + repo + "a/SKILL.md": skillMD(repo+"a", "v1"),
+				"skills/" + repo + "b/SKILL.md": skillMD(repo+"b", "v1"),
+			})
+			succeed(s, "source sync o/"+repo+" -g --install-missing --yes")
+			g.commit(repo, map[string]string{"skills/" + repo + "a/SKILL.md": skillMD(repo+"a", "v2")})
+		}
+		g.broke.Store(0)
+		r := succeed(s, check_)
+		if got := strings.Count(r.stderr, "note: fetched o/s"); got != 10 || g.broke.Load() != 10 {
+			t.Errorf("%d notes, %d broken downloads\n%s", got, g.broke.Load(), r.stderr)
+		}
+	})
+
+	// git lists the refs and its downloads break, at each moment they can.
+	for _, mode := range []string{"info/refs", "nofetch", "cut", "cutheader"} {
+		for _, api := range []string{"blocked", "quota"} {
+			for _, token := range []string{"", "ghp_x"} {
+				n := network{git: "works", token: token, policy: policy{block: apiBlocked}}
+				if api == "quota" { // REST resolves, then hands over to git
+					n.policy = policy{apiQuota: 1}
+				}
+				if mode == "info/refs" {
+					n.git = "403"
+				} else {
+					n.policy.pack = mode
+				}
+				name := fmt.Sprintf("git breaks at %s, API %s, token %q", mode, api, token)
+				t.Run(name, func(t *testing.T) {
+					s := g.sandbox(t, base, "g", n)
+					defer s.wipe()
+					g.reset("r", first)
+					if mode != "info/refs" { // or this proves nothing
+						if r := s.exec("git", "ls-remote", "https://github.com/o/r.git"); r.code != 0 {
+							t.Fatalf("git cannot list the refs: %s", r.stderr)
+						}
+					}
+					before, after := lifecycle(t, g, s, first, second)
+					if before != wantBefore {
+						t.Errorf("install differs from git's\n--- git\n%s\n--- here\n%s", wantBefore, before)
+					}
+					if after != wantAfter {
+						t.Errorf("update differs from git's\n--- git\n%s\n--- here\n%s", wantAfter, after)
+					}
+				})
+				t.Run("sync, "+name, func(t *testing.T) {
+					s := g.sandbox(t, base, "g", n)
+					defer s.wipe()
+					g.reset("r", first)
+					says := func(args, field string) {
+						t.Helper()
+						g.broke.Store(0)
+						r := succeed(s, args)
+						// apply-update fetches twice: to check, then to write.
+						if got := g.broke.Load(); got > 1 && args != apply || got > 2 {
+							t.Errorf("%s: %d downloads of one source", args, got)
+						}
+						// The quota only hands over to git where blobs are wanted.
+						if got := strings.Count(r.stderr, note); got > 1 || got == 0 && api == "blocked" {
+							t.Errorf("%s: %d notes\n%s", args, got, r.stderr)
+						} else if got == 1 && !strings.Contains(r.stdout, field) {
+							t.Errorf("%s: no %s in %s", args, field, r.stdout)
+						}
+						if token != "" && strings.Contains(r.stdout+r.stderr, token) {
+							t.Errorf("%s shows the token", args)
+						}
+						t.Log(r.stderr)
+					}
+					says(install, `"zipBecause"`)
+					g.reset("r", second)
+					says(check_, `"zipBecause"`)
+					says("source sync o/r -g --update --yes --json", `"zipBecause"`)
+					// wantAfter: the check before it has moved the unchanged skill's commit.
+					if got := installedTree(s); got != wantAfter {
+						t.Errorf("update differs from git's\n--- git\n%s\n--- here\n%s", wantAfter, got)
+					}
+					g.reset("r", first)
+					says(apply, `"zipBecause"`)
+					if mode != "info/refs" {
+						doctor := succeed(s, "doctor --network")
+						advice := "aghub will use the ZIP download automatically"
+						if api == "quota" { // which leaves the API answering
+							advice = "where it would have used git"
+						}
+						expect(t, doctor, "doctor", "git-https", "downloads break", advice)
+					}
+				})
+			}
+		}
 	}
 
 	// A git that is slow by itself looks like one that hangs. Where the ZIP is no

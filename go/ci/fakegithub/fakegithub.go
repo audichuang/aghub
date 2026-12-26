@@ -3,6 +3,8 @@
 package fakegithub
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -12,9 +14,12 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/cgi"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -200,6 +205,44 @@ func (g *Server) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		}
 	}
 	http.NotFound(w, r)
+}
+
+// Break fails git's download of a pack, and nothing else, so that listing the
+// refs keeps working. mode is "nofetch" (403), "cut" (the connection ends in the
+// pack) or "cutheader" (it ends after the 200). It reports whether r was dealt with.
+func Break(w http.ResponseWriter, r *http.Request, mode string, next http.Handler) bool {
+	if mode == "" || r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
+		return false
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		if z, err := gzip.NewReader(bytes.NewReader(body)); err == nil {
+			body, _ = io.ReadAll(z)
+		}
+	}
+	// Protocol 2 lists refs by the same request.
+	if bytes.Contains(body, []byte("command=ls-refs")) {
+		return false
+	}
+	switch mode {
+	case "nofetch":
+		http.Error(w, "git downloads are not allowed", http.StatusForbidden)
+		return true
+	case "cut":
+		all := httptest.NewRecorder()
+		next.ServeHTTP(all, r)
+		maps.Copy(w.Header(), all.Header())
+		w.Header().Del("Content-Length")
+		w.Write(all.Body.Bytes()[:all.Body.Len()/2])
+	case "cutheader":
+		w.WriteHeader(http.StatusOK)
+	}
+	http.NewResponseController(w).Flush()
+	panic(http.ErrAbortHandler)
 }
 
 // Certificate makes a certificate authority named name and a certificate of it

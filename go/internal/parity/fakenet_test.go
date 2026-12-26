@@ -45,7 +45,7 @@ func fakeNetworkHooks() {
 	}
 	if seconds, err := strconv.Atoi(os.Getenv("AGHUB_TEST_STALL")); err == nil {
 		stall := time.Duration(seconds) * time.Second
-		git.StallTimeout, git.LsRemoteTimeout, update.FetchTimeout = stall, stall, stall
+		git.StallTimeout, git.LsRemoteTimeout, git.DownloadTimeout, update.FetchTimeout = stall, stall, stall, stall
 		git.PipeWait = time.Second
 	}
 	if os.Getenv("AGHUB_TEST_REACH") != "" {
@@ -58,6 +58,7 @@ type policy struct {
 	block     map[string]bool // host: 403
 	blackhole map[string]bool // host: accepted, never answered
 	deadGit   bool            // git's own requests are never answered either
+	pack      string          // how git's downloads fail, see fakegithub.Break
 	slowGit   time.Duration   // before each answer to git; the web is as fast as ever
 	login     string          // "user:password" the proxy asks for
 	challenge string          // Proxy-Authenticate, "Basic" by default
@@ -68,6 +69,7 @@ type policy struct {
 type fakeGithub struct {
 	fakegithub.Server
 	sandboxes atomic.Int64 // each gets its own folder
+	broke     atomic.Int64 // downloads of git's that were broken
 
 	t       *testing.T
 	ca      string // PEM file
@@ -133,7 +135,17 @@ func newFakeGithub(t *testing.T) *fakeGithub {
 		t.Fatal(err)
 	}
 
-	server := httptest.NewUnstartedServer(g)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		broke := true // and stays so when Break ends in a panic
+		defer func() {
+			if broke {
+				g.broke.Add(1)
+			}
+		}()
+		if broke = fakegithub.Break(w, r, g.current().pack, g); !broke {
+			g.ServeHTTP(w, r)
+		}
+	}))
 	server.Config.ErrorLog = log.New(io.Discard, "", 0)
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
 	server.StartTLS()
