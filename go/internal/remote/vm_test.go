@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -435,7 +434,7 @@ func TestCannotConnect(t *testing.T) {
 	})
 	t.Run("aghub-api missing", func(t *testing.T) {
 		v := newVM(t)
-		write(t, filepath.Join(v.bin, "uname"), "#!/bin/sh\necho Linux aarch64\n", 0o700)
+		write(t, filepath.Join(v.bin, "uname"), "#!/bin/sh\necho Darwin x86_64\n", 0o700)
 		expect(t, v, Options{}, "deployFailed", "cargo not found")
 		v.RemoteAghubPath = "/nowhere/aghub-api"
 		expect(t, v, Options{}, "deployFailed", "custom path '/nowhere/aghub-api'")
@@ -588,45 +587,47 @@ if [ "$(wc -c <"$stage")" -ne 99 ]; then echo 'the upload was cut short' >&2; ex
 		m.Disconnect(v.ID)
 	})
 
-	t.Run("the release package", func(t *testing.T) {
-		v := newVM(t)
-		write(t, filepath.Join(v.bin, "uname"), "#!/bin/sh\necho Linux x86_64\n", 0o700)
-		new := v.api(t, filepath.Join(v.dir, "new"), "2.44.3", "")
-		// The package is stood in for by the program, and unpacked by a copy.
-		write(t, filepath.Join(v.bin, "dpkg-deb"), `#!/bin/sh
-mkdir -p "$3/usr/lib/aghub/resources/binaries" && cp "$2" "$3/usr/lib/aghub/resources/binaries/aghub-api"
-`, 0o700)
-		var asked []string
-		missing := true
-		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			asked = append(asked, r.URL.Path)
-			if missing {
-				http.NotFound(w, r)
-				return
+	for uname, triple := range map[string]string{
+		"Linux x86_64": "x86_64-unknown-linux-gnu", "Linux aarch64": "aarch64-unknown-linux-gnu", "Darwin arm64": "aarch64-apple-darwin",
+	} {
+		t.Run("the release's, "+uname, func(t *testing.T) {
+			v := newVM(t)
+			write(t, filepath.Join(v.bin, "uname"), "#!/bin/sh\necho "+uname+"\n", 0o700)
+			archive := filepath.Join(v.dir, "archive")
+			v.api(t, filepath.Join(v.dir, "new/aghub-api"), "2.44.3", "")
+			if out, err := exec.Command("tar", "-czf", archive, "-C", filepath.Join(v.dir, "new"), "aghub-api").CombinedOutput(); err != nil {
+				t.Fatal(err, string(out))
 			}
-			http.ServeFile(w, r, new)
-		}))
-		defer site.Close()
-		was := releases
-		defer func() { releases = was }()
-		releases = site.URL
-		m := newManager(t, Options{})
-		if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
-			t.Setenv("AGHUB_REMOTE_API_BINARY", "") // it would go first there
-		}
-		if _, err := m.Connect(t.Context(), v.Connection); err == nil || !strings.Contains(err.Error(), "404") {
-			t.Error(err)
-		}
-		missing = false
-		if _, err := m.Connect(t.Context(), v.Connection); err != nil {
-			t.Error(err)
-		}
-		if !slices.Equal(asked, []string{"/v2.44.3/aghub_2.44.3_amd64.deb", "/v2.44.3/aghub_2.44.3_amd64.deb"}) {
-			t.Errorf("%q", asked)
-		}
-		v.clean(t, filepath.Dir(v.local()))
-		m.Disconnect(v.ID)
-	})
+			var asked []string
+			answer := http.NotFound
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked = append(asked, r.URL.Path)
+				answer(w, r)
+			}))
+			defer site.Close()
+			was := releases
+			defer func() { releases = was }()
+			releases = site.URL
+			t.Setenv("AGHUB_REMOTE_API_BINARY", "") // it would go first on a machine like this one
+			m := newManager(t, Options{})
+			if _, err := m.Connect(t.Context(), v.Connection); err == nil || !strings.Contains(err.Error(), "404") {
+				t.Error(err)
+			}
+			answer = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>a login page</html>") }
+			if _, err := m.Connect(t.Context(), v.Connection); err == nil || exists(v.local()) {
+				t.Error("installed what is no archive", err)
+			}
+			answer = func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, archive) }
+			if _, err := m.Connect(t.Context(), v.Connection); err != nil {
+				t.Error(err)
+			}
+			if want := "/v2.44.3/aghub-api-" + triple + ".tar.gz"; !slices.Equal(asked, []string{want, want, want}) {
+				t.Errorf("%q", asked)
+			}
+			v.clean(t, filepath.Dir(v.local()))
+			m.Disconnect(v.ID)
+		})
+	}
 
 	for name, c := range map[string]struct {
 		env  map[string]string
@@ -641,7 +642,7 @@ mkdir -p "$3/usr/lib/aghub/resources/binaries" && cp "$2" "$3/usr/lib/aghub/reso
 			for key, value := range c.env {
 				t.Setenv("AGHUB_REMOTE_INSTALL_GIT_"+key, value)
 			}
-			write(t, filepath.Join(v.bin, "uname"), "#!/bin/sh\necho Linux aarch64\n", 0o700)
+			write(t, filepath.Join(v.bin, "uname"), "#!/bin/sh\necho Darwin x86_64\n", 0o700)
 			built := v.api(t, filepath.Join(v.dir, "built"), "2.44.3", "")
 			write(t, filepath.Join(v.home, ".cargo/bin/cargo"), fmt.Sprintf(`#!/bin/sh
 echo "$AGHUB_RELEASE_VERSION $*" >"$HOME/asked"
