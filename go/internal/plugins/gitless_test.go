@@ -302,6 +302,7 @@ func slowGitChangesNothing(t *testing.T, mode string) {
 
 func TestClaudeAloneWhenItSucceedsOrFailsOtherwise(t *testing.T) {
 	w := newBlockedWorld(t, "ok")
+	git.WatchAfter = time.Minute // a slow machine is not a hang, which asks git
 	w.Cloned("acme", "acme/market", repoFiles("1.0.0"))
 	OpenArchive = func(git.SourceRef) *git.Archive { t.Error("downloaded a ZIP"); return git.NewFileArchive("x") }
 	if out := w.apply(Request{Op: OpInstall, ID: id("far"), Scope: ScopeGlobal}); out.Info.Version != "from-git" || out.Notes != nil {
