@@ -227,7 +227,7 @@ func (m *Manager) incompatibleScreen() {
 				kit.Text(incompatibleTitle, kit.TextLg, kit.LineLg, kit.Foreground).
 					Style(s.FontWeight(s.Semibold), s.TextAlign(s.Center))
 				ui.RichText(func() {
-					text, rest, _ := strings.Cut(m.e.T.T("connIncompatibleVersions", "name", m.label(m.Active())), "{{remote}}")
+					text, rest, _ := strings.Cut(m.e.T.T("connIncompatibleVersions", "name", m.label(m.Active()), "remote", "{{remote}}", "version", "{{version}}"), "{{remote}}")
 					between, end, _ := strings.Cut(rest, "{{version}}")
 					ui.Text(text)
 					ui.Text(remote).Style(s.Font("monospace"))
