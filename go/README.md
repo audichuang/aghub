@@ -342,6 +342,7 @@ Rust one has to fail it:
 | ---------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `add skills` or `repair` killed while it makes the Master  | half a Master, which refuses every retry               | the Master is made beside its place and renamed; a retry works                                |
 | An update killed between content and lock                  | the lock keeps the old hash, a rerun has nothing to do | the rerun (`source sync --update`, `apply-update --outdated`) records the new hash            |
+| An update killed between its two renames                   | the only copy stays in the backup, "no installed copy" | the next write puts it back first, then updates                                               |
 | `delete skills` when the Master cannot go                  | the link goes, the next delete exits 0                 | nothing goes, it says what stays and exits 1; a later delete finishes                         |
 | `delete skills` when no agent reads the Master any more    | "nothing to remove", exit 0                            | names the folder and `--all-agents`, exit 1                                                   |
 | `add skills` fails on I/O, such as a full disk             | "Resource already exists"                              | the I/O error                                                                                 |
@@ -357,14 +358,14 @@ lock, before its first write (`edited.go`, `inspect.go`), from two fields of `sk
 commands and routes only set the fields and word the answer. `internal/parity/guard_test.go` and
 `api_guard_test.go` run them on both builds, and the Rust one has to fail.
 
-| Situation                                                             | Rust                 | Go                                                                                                                          |
-| --------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Situation                                                              | Rust                 | Go                                                                                                                           |
+| ---------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `apply-update --outdated`, `source sync --update` meet an edited skill | the edits are gone   | the skill is kept and listed with the command that replaces it, the others are updated, exit 0; `--overwrite-edits` replaces |
-| The same for one named skill, or `source accept-rename`               | the edits are gone   | nothing is written, `SKILL_LOCALLY_EDITED`, exit 1                                                                          |
-| `check --online`, `source diff`, previews                             | say nothing of edits | name the edited skills; `"edited": true` in `--json`                                                                        |
-| New or updated content has a block finding of `audit`                 | installed            | that skill is not written, `SKILL_AUDIT_BLOCKED` with the findings, the others go on, exit 1; `--accept-findings` installs  |
-| Its lesser findings                                                   | not mentioned        | one line on stderr per skill                                                                                                |
-| The check cannot run                                                  | (has none)           | as a block finding, `SKILL_AUDIT_FAILED` with the reason                                                                    |
+| The same for one named skill, or `source accept-rename`                | the edits are gone   | nothing is written, `SKILL_LOCALLY_EDITED`, exit 1                                                                           |
+| `check --online`, `source diff`, previews                              | say nothing of edits | name the edited skills; `"edited": true` in `--json`                                                                         |
+| New or updated content has a block finding of `audit`                  | installed            | that skill is not written, `SKILL_AUDIT_BLOCKED` with the findings, the others go on, exit 1; `--accept-findings` installs   |
+| Its lesser findings                                                    | not mentioned        | one line on stderr per skill                                                                                                 |
+| The check cannot run                                                   | (has none)           | as a block finding, `SKILL_AUDIT_FAILED` with the reason                                                                     |
 
 The check covers `source sync`, `apply-update`, `source accept-rename`, `add skills --from` and the
 routes below; an update is judged only by what it adds to the installed copy. It knows known signs
@@ -391,7 +392,9 @@ An update killed before it recorded its hash, after which the source moved on, l
 
 The clean-up knows its own entries by a name that holds the process id (`.aghub-stage-PID-N`,
 `.aghub-backup-PID-N`, `.tmp-aghub-PID-*`, `.lock-aghub-PID-*`) and leaves those of a process that
-still runs. A new kind of temporary entry needs such a name, and a line in `internal/skills/sweep.go`.
+still runs. A write that reads the skills before it takes the lock calls `skills.Recover` first, so
+that it sees what is put back and clears up even when it then has nothing to write. A new kind of
+temporary entry needs such a name, and a line in `internal/skills/sweep.go`.
 
 ## Adding a case
 
@@ -423,11 +426,11 @@ row with `"success": false`, with `code` `SKILL_LOCALLY_EDITED`, `SKILL_AUDIT_BL
 `SKILL_AUDIT_FAILED`, `skill`, and `findings` as `audit --json` has them. The same request goes through
 with an optional boolean:
 
-| Route                                                                                                 | Replace edits     | Accept findings   |
-| ----------------------------------------------------------------------------------------------------- | ----------------- | ----------------- |
-| `/skills/apply-update`, `/skills/apply-updates`, `/skills/accept-rename`                              | `overwriteEdits`  | `acceptFindings`  |
-| `/skills/git/sync`                                                                                    | `overwrite_edits` | `accept_findings` |
-| `/skills/git/install` (scan again first), `/skills/install`, `/agents/{agent}/skills/import`         | -                 | `accept_findings` |
+| Route                                                                                        | Replace edits     | Accept findings   |
+| -------------------------------------------------------------------------------------------- | ----------------- | ----------------- |
+| `/skills/apply-update`, `/skills/apply-updates`, `/skills/accept-rename`                     | `overwriteEdits`  | `acceptFindings`  |
+| `/skills/git/sync`                                                                           | `overwrite_edits` | `accept_findings` |
+| `/skills/git/install` (scan again first), `/skills/install`, `/agents/{agent}/skills/import` | -                 | `accept_findings` |
 
 `/skills/check-updates` and `/skills/sources/diff` mark an edited skill with `"edited": true`.
 

@@ -95,6 +95,7 @@ func (r *request) loadedSkill() (scope, []model.Skill, error) {
 	if err != nil {
 		return s, nil, err
 	}
+	skills.Recover(model.WriteScope{ProjectRoot: s.root})
 	list, err := r.skills(s)
 	return s, list, err
 }

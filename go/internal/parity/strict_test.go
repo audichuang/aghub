@@ -331,6 +331,11 @@ func TestStrictKill(t *testing.T) {
 			killed++
 			b.intact("killed")
 			b.finishes("killed")
+			for path := range b.files() {
+				if strings.Contains(path, ".aghub-stage-") || strings.Contains(path, ".aghub-backup-") {
+					t.Errorf("killed: running it again left %s", path)
+				}
+			}
 		}
 		if killed < kills && !t.Failed() {
 			t.Errorf("only %d of %d runs were killed", killed, kills)
