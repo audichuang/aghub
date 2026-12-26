@@ -175,6 +175,8 @@ func TestPendingCellBlocksTheRest(t *testing.T) {
 	s.hold = make(chan struct{})
 	click(t, p, cell("pdf", "Gemini CLI", false))
 	shows(t, p, "Loading")
+	// The request leaves on another goroutine.
+	until(t, p, func() bool { return len(s.lines("POST")) == 1 })
 	click(t, p, cell("docx", "Codex", false))
 	p.Advance(time.Second)
 	if got := s.lines("POST"); len(got) != 1 {

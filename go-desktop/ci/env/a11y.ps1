@@ -383,7 +383,9 @@ Scenario 'text size 200%' {
     $key = 'HKCU:\Software\Microsoft\Accessibility'
     if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null }
     function TextHeight($hwnd) {
-        $t = UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and $_.Current.Name -ceq 'o/r' } | Select-Object -First 1
+        # The list may still be loading.
+        $null = Until { $script:measured = UiaAll $hwnd | Where-Object { (TypeOf $_) -eq 'Text' -and $_.Current.Name -ceq 'o/r' } | Select-Object -First 1; $script:measured } 30
+        $t = $script:measured
         if (-not $t) { throw "no text 'o/r' to measure" }
         $b = Box $t; $b.Bottom - $b.Top
     }
