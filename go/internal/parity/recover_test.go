@@ -132,7 +132,7 @@ func clean(s *sandbox, dir, want string) string {
 }
 
 func TestRecoverUpdateKilledInTheSwap(t *testing.T) {
-	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID(t)
+	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID
 	for args, want := range map[string]string{
 		"-g apply-update skills --outdated --yes":                       skillMD("beta", "v2"),
 		"-g apply-update skills beta --yes --json":                      skillMD("beta", "v2"),
@@ -162,7 +162,7 @@ func TestRecoverUpdateKilledInTheSwap(t *testing.T) {
 
 // Leftovers go although the command finds nothing to write.
 func TestSweepWithNothingToDo(t *testing.T) {
-	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID(t)
+	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID
 	now := skillMD("beta", "v2")
 	seed := func(s *sandbox) {
 		gitSandbox(s, rewrite)
@@ -310,18 +310,12 @@ func TestFullDiskIsNamed(t *testing.T) {
 	}
 }
 
-// deadPID is a process that has just ended.
-func deadPID(t *testing.T) int {
-	cmd := exec.Command(goBin, "--version")
-	_ = cmd.Run() // its exit code does not matter
-	if cmd.Process == nil {
-		t.Fatal("it did not start")
-	}
-	return cmd.Process.Pid
-}
+// deadPID is the id of no process: Windows soon gives that of one that ended to
+// another.
+const deadPID = 1<<31 - 4
 
 func TestSweepAfterKilledRuns(t *testing.T) {
-	dead, live := deadPID(t), os.Getpid()
+	dead, live := deadPID, os.Getpid()
 	at := func(format string, pid int) string { return fmt.Sprintf(format, pid) }
 	ours := []string{
 		at("home/.aghub/.aghub-stage-%d-3/SKILL.md", dead),
@@ -392,7 +386,7 @@ func TestSweepAfterKilledRuns(t *testing.T) {
 func TestReadingSweepsNothing(t *testing.T) {
 	s := newSandbox(t, tempBase(t), "g")
 	defer s.wipe()
-	left := fmt.Sprintf("home/.aghub/.aghub-stage-%d-3/x", deadPID(t))
+	left := fmt.Sprintf("home/.aghub/.aghub-stage-%d-3/x", deadPID)
 	put(left, "x")(s)
 	if r := s.exec(goBin, "get", "skills"); r.code != 0 || !s.has(left) {
 		t.Errorf("%+v", r)

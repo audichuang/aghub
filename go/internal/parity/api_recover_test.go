@@ -58,7 +58,7 @@ func TestAPICreateOverAnExistingName(t *testing.T) {
 }
 
 func TestAPIUpdateKilledInTheSwap(t *testing.T) {
-	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID(t)
+	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID
 	for _, c := range []apiCall{
 		send("POST /skills/apply-update", `{"name":"beta","scope":"global","confirm":true}`, tokens()),
 		send("POST /skills/apply-updates", `{"names":["beta"],"source":"https://fixture.invalid/o/r.git","scope":"global","confirm":true}`, tokens()),

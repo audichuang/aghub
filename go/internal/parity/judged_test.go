@@ -223,6 +223,29 @@ func TestGuardRenamePreviewLooksAtTheContent(t *testing.T) {
 	})
 }
 
+// A new name that the source does not have is refused before --yes too, whatever
+// else was said yes to.
+func TestGuardRenamePreviewOfANameTheSourceDoesNotHave(t *testing.T) {
+	fixedDefect(t, guarded(guardUpstream(t), []string{"one"}), func(s *sandbox, bin string) string {
+		before := tree(s)
+		flags := []string{"", " --json"}
+		if bin == goBin { // the Rust build has no such flag
+			flags = append(flags, " --accept-findings", " --overwrite-edits --accept-findings --json")
+		}
+		for _, more := range flags {
+			args := "source accept-rename one renamed-typo -g" + more
+			dry, wet := s.exec(bin, line(args)...), s.exec(bin, line(args+" --yes")...)
+			if dry.code != 1 || dry != wet || missing(dry.stdout+dry.stderr, "not found") != "" {
+				return fmt.Sprintf("%q: %+v\n--yes: %+v", more, dry, wet)
+			}
+		}
+		if after := tree(s); after != before {
+			return "it wrote something\n" + lineDiff(before, after)
+		}
+		return ""
+	})
+}
+
 // A rename whose last step fails puts folders back that no copy was made of.
 func TestRenameRollsBackAnUnreadableSkill(t *testing.T) {
 	s := newSandbox(t, tempBase(t), "g")

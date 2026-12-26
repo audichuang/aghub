@@ -61,9 +61,9 @@ func PlanRename(old, renamed string, scope model.WriteScope) (*RenameSource, err
 }
 
 // PreviewRename is PlanRename and the refusals of a skill nobody has, of one the
-// user edited and of the content under its new name. Where the source cannot be
-// had only the last is left out, with a warning, unless the source has to tell
-// about an edit.
+// user edited, of a new name the source does not have and of the content under it.
+// Where the source cannot be had the last two are left out, with a warning, unless
+// it has to tell about an edit.
 func (d Deps) PreviewRename(m skills.Mutation, old, renamed string, ref *string, scan func() []skills.Holder) error {
 	source, err := PlanRename(old, renamed, m.Scope)
 	if err != nil {
@@ -84,19 +84,16 @@ func (d Deps) PreviewRename(m skills.Mutation, old, renamed string, ref *string,
 		}
 	}
 	unproven := edited && !proven
-	if m.AcceptFindings && !unproven {
-		return nil
-	}
 	found, err := d.fetchRenamed(source, renamed, ref)
 	if err != nil {
-		if unproven {
+		if unproven || errors.Is(err, ErrNewNotFound) || errors.Is(err, ErrCatalogScan) {
 			return err
 		}
 		reason := err.Error()
 		if fetch := (*FetchError)(nil); errors.As(err, &fetch) {
 			reason = RedactedDetail(fetch)
 		}
-		m.Log.Warnf("this preview does not cover the check for known warning signs: %s", reason)
+		m.Log.Warnf("this preview does not cover whether the source has the new name, or its known warning signs: %s", reason)
 		return nil
 	}
 	defer found.tree.Remove()
