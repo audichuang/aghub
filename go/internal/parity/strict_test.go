@@ -441,7 +441,7 @@ func fill(t *testing.T, path string, free int) (release func()) {
 	}
 }
 
-var strictDiskFull = regexp.MustCompile(`os error (28|112)\b|disk is full|disk I/O error|unable to open database file|Routes tried`)
+var strictDiskFull = regexp.MustCompile(`os error (28|112)\b|disk is full|disk I/O error|unable to open database file`)
 
 // TestStrictDiskFull leaves each command a little more room until it succeeds.
 // On Windows the home cannot be on the small volume, so only the commands whose

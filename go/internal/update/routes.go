@@ -121,6 +121,9 @@ func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials,
 
 // everyRouteFailed says what was tried and how to get the skills anyway.
 func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zipErr error) error {
+	if diskFull(zipErr) {
+		return errDiskFull
+	}
 	var b strings.Builder
 	blocked := &git.Blocked{Source: git.RedactURLUserinfo(strings.TrimSuffix(source.URL, ".git"))}
 	if source.Ref != nil {

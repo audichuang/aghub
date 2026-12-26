@@ -54,6 +54,25 @@ func TempDir() (string, error) {
 	}
 }
 
+// noRoom is a line for the error of a git that failed while the temp directory's
+// disk is full, else "". Git may name only the setting or file it could not
+// write, and has removed its own files by now, hence more than one block.
+func noRoom() string {
+	f, err := os.CreateTemp("", ".tmp")
+	if err == nil {
+		defer os.Remove(f.Name())
+		_, err = f.Write(make([]byte, 1<<20))
+		if err == nil {
+			err = f.Sync() // some file systems only notice here
+		}
+		f.Close()
+	}
+	if err == nil {
+		return ""
+	}
+	return "\n" + model.IOMessage(err)
+}
+
 // FetchRefToTemp makes a bare depth-1 clone of ref (nil = default branch) and
 // returns its directory, which the caller removes, and the tip commit. A zero
 // timeout means none.
@@ -93,7 +112,7 @@ func fetchRefToTemp(ctx context.Context, url string, ref *string, creds *Credent
 		fetch = func() error { return fetchDetached(ctx, remoteFor(url), *ref, dir, plumbing) }
 	}
 	if e := fetch(); e != nil {
-		err = cloneFailed("Fetch failed: " + e.Error())
+		err = cloneFailed("Fetch failed: " + e.Error() + noRoom())
 		return
 	}
 	oid, e := revParse(dir, "HEAD^{commit}")

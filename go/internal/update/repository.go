@@ -48,23 +48,25 @@ func (e *FetchError) Error() string {
 
 func networkError(detail string) error { return &FetchError{Detail: detail} }
 
+var errDiskFull = &FetchError{Detail: "the disk is full", DiskFull: true}
+
 // diskFull reads the words, because git's own errors are only text.
 func diskFull(err error) bool {
 	text := strings.ToLower(err.Error())
 	return errors.Is(err, syscall.ENOSPC) || strings.Contains(text, "no space left on device") ||
-		strings.Contains(text, "not enough space on the disk")
+		strings.Contains(text, "not enough space on the disk") || strings.Contains(text, "out of diskspace")
 }
 
 // git quotes the URL and temp directory in its errors.
 var quotedByGit = regexp.MustCompile(`'[^']*'`)
 
 func mapGitError(err error) error {
+	if diskFull(err) {
+		return errDiskFull
+	}
 	var archive *git.ArchiveError
 	if errors.As(err, &archive) {
 		return networkError(archive.Msg)
-	}
-	if diskFull(err) {
-		return &FetchError{Detail: "the disk is full", DiskFull: true}
 	}
 	msg := err.Error()
 	// Unlike the Rust build, which has git built in.
