@@ -32,17 +32,24 @@ func TestMain(m *testing.M) {
 
 // fakeApp records what the package asks of the app and keeps its listeners.
 type fakeApp struct {
-	running, atLogin, openAtLogin bool
-	quits                         int
-	logs                          string
-	languages, schemes            []string
-	menu                          *mygo.Menu
-	second                        func([]string, string)
-	openURL                       func(string)
-	activate                      func(bool)
+	running            bool
+	quits              int
+	paths              map[mygo.PathName]string
+	logs               string
+	languages, schemes []string
+	menu               *mygo.Menu
+	second             func([]string, string)
+	openURL            func(string)
+	activate           func(bool)
 }
 
 func (a *fakeApp) SetName(string) {}
+func (a *fakeApp) SetPath(p mygo.PathName, path string) {
+	if a.paths == nil {
+		a.paths = map[mygo.PathName]string{}
+	}
+	a.paths[p] = path
+}
 func (a *fakeApp) Path(mygo.PathName) (string, error) {
 	return a.logs, nil
 }
@@ -57,8 +64,6 @@ func (a *fakeApp) RegisterURLScheme(s string) error {
 	a.schemes = append(a.schemes, s)
 	return nil
 }
-func (a *fakeApp) WasOpenedAtLogin() bool       { return a.atLogin }
-func (a *fakeApp) SetOpenAtLogin(on bool) error { a.openAtLogin = on; return nil }
 func (a *fakeApp) PreferredLanguages() []string { return a.languages }
 func (a *fakeApp) SetMenu(m *mygo.Menu)         { a.menu = m }
 func (a *fakeApp) Quit()                        { a.quits++ }
@@ -186,41 +191,56 @@ func TestURLScheme(t *testing.T) {
 
 func TestStartHidden(t *testing.T) {
 	for _, c := range []struct {
-		system             string
-		minimized, atLogin bool
-		want               bool
-	}{
-		{"windows", false, false, false},
-		{"windows", true, false, true},
-		{"windows", false, true, true},
-		{"darwin", true, true, false},
-		{"linux", true, true, false},
-	} {
-		a, _ := standIn(t, c.system)
-		a.atLogin = c.atLogin
+		system          string
+		minimized, want bool
+	}{{"windows", false, false}, {"windows", true, true}, {"darwin", true, false}, {"linux", true, false}} {
+		standIn(t, c.system)
 		if got := StartHidden(c.minimized); got != c.want {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
 }
 
-func TestAutostart(t *testing.T) {
-	a, _ := standIn(t, "windows")
-	for _, c := range []struct {
-		value string
-		on    bool
-	}{{"on", true}, {"off", false}} {
-		if err := SetAutostart(c.value); err != nil || a.openAtLogin != c.on {
-			t.Errorf("%q: on %v, %v", c.value, a.openAtLogin, err)
+func TestAutostartTakesOnAndOffOnWindows(t *testing.T) {
+	standIn(t, "windows")
+	if err := SetAutostart("yes"); err == nil {
+		t.Error("takes \"yes\"")
+	}
+	standIn(t, "darwin")
+	if err := SetAutostart("on"); err == nil {
+		t.Error("darwin has the setting")
+	}
+	if _, supported := Autostart(); supported {
+		t.Error("darwin shows the setting")
+	}
+}
+
+// The released app and the Tauri build keep their files in one place.
+func TestReleasedAppUsesTheTauriDirectories(t *testing.T) {
+	old := name
+	t.Cleanup(func() { name = old })
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+		t.Setenv(k, home)
+	}
+	prefs, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for system, logs := range map[string]string{
+		"windows": filepath.Join(home, "com.akrc.aghub", "logs"),
+		"darwin":  filepath.Join(filepath.Dir(prefs), "../../Logs/com.akrc.aghub"),
+	} {
+		a, _ := standIn(t, system)
+		name = "aghub-go-dev"
+		if identify(); len(a.paths) != 0 {
+			t.Errorf("the development build shares %v", a.paths)
 		}
-	}
-	a.openAtLogin = true
-	if err := SetAutostart("yes"); err == nil || !a.openAtLogin {
-		t.Errorf("\"yes\": on %v, %v", a.openAtLogin, err)
-	}
-	a, _ = standIn(t, "darwin")
-	if err := SetAutostart("on"); err == nil || a.openAtLogin {
-		t.Errorf("darwin: on %v, %v", a.openAtLogin, err)
+		name = released
+		identify()
+		if a.paths[mygo.PathUserData] != filepath.Dir(prefs) || a.paths[mygo.PathLogs] != logs {
+			t.Errorf("%s: %v", system, a.paths)
+		}
 	}
 }
 

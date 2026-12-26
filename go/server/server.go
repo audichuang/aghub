@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/api"
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/keyring"
 	"github.com/audichuang/aghub/go/internal/model"
 )
@@ -125,6 +126,11 @@ type ResolvedToken = api.ResolvedToken
 func ResolveGitToken(source string) (ResolvedToken, bool) {
 	return api.ResolveGitToken(nil, source)
 }
+
+// ThroughProxy makes t get through company proxies as the server's own requests
+// do, signing in as the logged-in Windows user included. It replaces t.Proxy; an
+// app that picks the proxy another way sets that again before the first request.
+func ThroughProxy(t *http.Transport) http.RoundTripper { return git.ThroughProxy(t) }
 
 // ── the aghub-api binary ────────────────────────────────────────────────────
 

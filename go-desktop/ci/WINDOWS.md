@@ -17,7 +17,7 @@ artifact `go-desktop-windows`（留 14 天）：`smoke.txt`（逐項 ok／FAIL�
 | `aghub://` | 寫在 `HKCU\Software\Classes`；開連結送到執行中的 app；沒在跑時由 shell 啟動，連結寫進記錄檔        |
 | 無效連結   | 開回視窗並跳 toast                                                                                 |
 | 開機啟動   | `-autostart on/off` 改 Run 值；Tauri 版的 `aghub` 項目移除（別處安裝的保留、工作管理員關掉的不開） |
-| 啟動參數   | `--mygo-opened-at-login` 與 `--minimized` 啟動時只在系統匣                                         |
+| 啟動參數   | `--minimized` 啟動時只在系統匣                                                                     |
 | 視窗還原   | 最小化進系統匣後退出，下次回到同一位置大小；最大化經系統匣與重啟都保持                             |
 | 系統匣退出 | 程序結束、結束碼 0                                                                                 |
 | 主題與語言 | 沿用 Tauri 版 `store.json` 的深色與繁中                                                            |

@@ -55,7 +55,7 @@ React 基準圖用 verify-desktop-ui 腳本在 headless Chromium 拍（不是 WK
 最小化進系統匣；單一實例；`aghub://`（Windows／Linux 每次啟動登錄）；Windows 開機啟動到系統匣；視窗大小位置還原；
 淺深色跟隨系統（MyGo 內建）。
 
-開發版的識別是 `aghub-go-dev`（資料夾、單一實例、Run 登錄值），打包時要換。**scheme 仍是 `aghub`**：在裝了 Tauri
+開發版的識別是 `aghub-go-dev`（資料夾、單一實例、Run 登錄值），`ci/release` 打包時換成正式版的。**scheme 仍是 `aghub`**：在裝了 Tauri
 版的 Windows 上跑開發版會接走深層連結，下次開 Tauri 版才搶回去。Windows 的行為由 `go-desktop.yml` 用真的 exe 驗
 （`ci/windows-smoke.ps1`）。macOS 只開窗一次：系統語言的選單列、第二個實例直接結束、SIGTERM 正常退出。
 
@@ -65,9 +65,9 @@ MyGo 沒有的，與因此和現在不同的地方：
 - 系統匣沒有雙擊事件：500 毫秒內兩次左鍵單擊算雙擊，不讀使用者的雙擊速度。
 - 分不出最小化是按鈕還是 Win+D／Win+M／工作列：Windows 上全部收進系統匣（Tauri 版只有自繪的最小化鈕會）。
 - macOS 的深層連結靠 .app 的宣告，`go build` 的執行檔收不到。打包設定在 `ci/macos/mygo.json`，指令見 `go-desktop.yml`；產出的
-  `Info.plist` 有 `aghub`。**沒有實際登錄、點過連結**：開啟 .app 就會登錄 scheme。正式的識別碼、簽章與 dmg 留給打包。
-- 開機啟動的 Run 登錄值名稱與格式是 MyGo 的，和 Tauri 版的 `aghub` 不同名；兩個並存時設定會顯示關閉，關掉也還是會自動啟動。所以每次啟動先把
-  舊項目換成 MyGo 的（只換指向這個執行檔的；在工作管理員關掉的維持關閉）。Tauri 版以系統管理員身分執行時會寫進 HKLM，那種沒處理。
+  `Info.plist` 有 `aghub`。開啟 .app 就會登錄 scheme；正式識別碼的版本在 CI 實際點過連結（見「從 Tauri 版更新」）。
+- 開機啟動不用 MyGo 的：它的 Run 登錄值以識別碼命名，更新、裝回舊版、解除安裝就各找到不同的項目。自己寫 Tauri 版的那一個（值名 `aghub`）；
+  指到的 exe 不在了（MSI 版更新後換了位置）就改指自己。Tauri 版以系統管理員身分執行時會寫進 HKLM，那種沒處理：照樣自動啟動，但設定顯示關閉。
 - Tauri 版沒有 window-state 外掛，不記視窗位置；原生版會記。
 
 無效的深層連結開回視窗並跳錯誤 toast（冷啟動也是）。
@@ -111,8 +111,7 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 - **SSH 遠端連線**：畫面移植了，但 `connections.Backend` 只有 `Unavailable`。缺的是 Go 版的 `Backend`（`crates/remote` 的連線、
   部署、通道、`list_remote_directories`、斷線通知）。所以專案頁的遠端資料夾「瀏覽」按鈕隱藏
   （`project.ListRemoteDirectories` 是 nil），git 憑證轉送（`Forward`）也是 nil：更新檢查、套用、掃描送出的轉送 token 是空的。
-- **更新檢查與安裝、定期 skill 檢查的排程、安裝 aghub-cli**：設定頁顯示「不可用」（`settings/host.go` 的 `desktop`）。
-- 打包、簽章、正式的識別碼。
+- **定期 skill 檢查的排程、安裝 aghub-cli**：設定頁顯示「不可用」（`settings/host.go` 的 `desktop`）。
 
 ## 刻意與 React 版不同
 
@@ -366,3 +365,57 @@ MyGo 的坑（改元件前看）：
 **`kill -9` 寫入中（已修 `../go`）**：原本直接複製進 `~/.aghub/<名稱>`，中斷後留下沒有 `SKILL.md` 的半份 Master，之後
 每次匯入都回 `does not parse`。現在先複製到 store 裡的 `.aghub-stage-*` 再 rename；中斷只留下不列出的暫存資料夾（不自動清）。
 修完只重跑 `kill-during-write`（通過）。`crates/core` 照讀碼仍直接寫進 Master，沒實跑也沒改。
+
+## 從 Tauri 版更新（`internal/updater`、`ci/release`、`ci/upgrade`）
+
+`go-desktop-upgrade.yml` 在 macOS arm64 與 Windows x64 實跑：用 `crates/desktop` 建 2.44.3（另加測試金鑰與本機更新網址），照使用者的方式安裝、設定主題
+語言收藏標籤專案，按「檢查更新」換成 Go 版 2.45.0，再由 Go 版更新到 2.45.1，最後裝回舊版。Windows 另跑從 MSI 更新與解除安裝。
+
+### Tauri 更新器（plugin-updater 2.14.1）要求什麼
+
+- `latest.json`：先找 `darwin-aarch64-app`／`windows-x86_64-nsis`／`windows-x86_64-msi`，再找不帶後綴的。現在的 `windows-x86_64` 是 MSI；Go 版沒有
+  MSI，三個 Windows 鍵都指到 setup.exe（更新器看檔頭 `MZ` 決定怎麼跑，不看鍵名）。
+- 簽章是 minisign 預雜湊（`ED`）文字檔再 base64；trusted comment 裡的 `version:` 要等於公告的版本。所以簽章時一定要帶 `--app-version`。
+- macOS：`.app.tar.gz`，最上層一個資料夾（名稱不拘），整包換掉現在的 .app。沒有權限就跳管理員密碼。
+- Windows：以 `/P /UPDATE /R /ARGS …` 執行安裝程式，自己立刻結束。`installer.nsi` 沿用 Tauri NSIS 的位置（`%LOCALAPPDATA%\aghub`）、
+  `HKCU\Software\akrc\aghub`、解除安裝鍵 `aghub`、捷徑與 AppUserModelID，所以只留一份、雙向都能覆蓋。MyGo 自己的安裝程式用別的位置，不能用。
+- MSI 裝的（Program Files，所有使用者）：Go 的安裝程式先移除它（會跳 UAC，和現在每次更新一樣），再裝到使用者自己的資料夾。同一台的其他使用者要各自安裝。
+
+### Go 版的更新器
+
+MyGo 的更新器有自己的清單與簽章格式，不能共用同一份 `latest.json`，所以另寫。公鑰與網址由 `ci/release` 從 `tauri.conf.json` 讀出來編進去，只有一個來源；
+`go build` 的開發版沒有，按鈕停用。和 Tauri 版不同：
+
+- 簽章沒有 `version:` 就拒絕（Tauri 版接受）；下載寫進暫存檔，不整包放記憶體。
+- 免安裝版不提供更新：安裝程式會多裝一份。
+- macOS 更新後，換下來的 .app 留到下次啟動才刪。立刻刪（Tauri 版的做法）會讓系統查不到執行中的 App 是誰，到重開前 VoiceOver 等輔助使用程式讀不到視窗。
+- proxy 位址由 MyGo 的 `netproxy` 選（環境變數、系統設定、PAC），連線走 `../go/server` 的 `ThroughProxy`，和內建伺服器同一套：407 重試一次；Windows 上要
+  NTLM／Kerberos 登入的 proxy 用登入中的使用者登入（Tauri 版過不了）。`ci/upgrade/proxy.ps1` 在 CI 經這種 proxy 下載並驗證真的發布檔。
+
+### 發布
+
+`go run ./ci/release -version "$TAG" -out dist`，說明在檔頭。沒有金鑰就不簽、不產生 `latest-<系統>.json`。Go 1.27.3 要真的裝在機器上
+（`setup-go`）：`go build -overlay` 不接受 GOTOOLCHAIN 下載在 module cache 裡的。
+
+| 檔案           | v2.44.3 | Go 版   |
+| -------------- | ------- | ------- |
+| `.dmg`         | 31.0 MB | 10.5 MB |
+| `.app.tar.gz`  | 31.0 MB | 13.8 MB |
+| `setup.exe`    | 19.6 MB | 11.1 MB |
+| `.msi`         | 29.1 MB | 沒有    |
+| `portable.zip` | 沒有    | 15.1 MB |
+
+### 上線前要決定或處理
+
+- **macOS 12 以下**：Go 1.27 最低 macOS 13，Tauri 版是 10.13，`latest.json` 沒有最低系統版本的欄位，那些機器會更新成打不開的 App。選項：接受並公告；或先發一版
+  Tauri 橋接版，在舊系統上不再檢查更新，隔一段時間才公告 Go 版。
+- **Linux**：`latest.json` 拿掉 Linux 的鍵，已安裝的 Linux 版檢查更新會顯示錯誤；要繼續發 Tauri 的 Linux 版，或留著舊項目的鍵。
+- `scripts/verify-release.sh` 要求 MSI 存在，換版時要改；兩個系統的 `latest-*.json` 要在 release.yml 合併成一份。
+- **正式簽章與公證沒跑過**（票裡不能用密鑰）。要用同一個 Developer ID（team `37HFR5V2JJ`）與識別碼 `com.akrc.aghub`：鑰匙圈項目的存取權綁簽章身分，相同就照舊讀得到
+  provider 金鑰；臨時簽章每次更新都會變，會跳出要求允許的視窗。這是推論，CI 的 macOS 沒有碰鑰匙圈。
+- Go 版不再附 `aghub-api` 執行檔，伺服器在 App 裡。dmg 用 MyGo 的版面，不是 Tauri 版的背景圖。
+
+### 裝回舊版
+
+兩個系統都能啟動，主題、語言、收藏、標籤、專案都在（Windows 連 provider 金鑰）。舊版讀自己 webview 裡的主題與語言，所以是**更新前**的值，在 Go 版改的不會帶回去；
+其餘在共用的 `store.json`。之後再更新到 Go 版，用的是 `store.json` 裡已搬過的主題與語言。

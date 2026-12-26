@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -18,12 +20,13 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 )
 
-const (
-	// name keeps this build's data, login item and single instance apart from
-	// the installed app's.
-	name   = "aghub-go-dev"
-	scheme = "aghub"
-)
+const scheme = "aghub"
+
+// name keeps this build's data, login item and single instance apart from the
+// installed app's. ci/release links in released, the installed app itself.
+var name = "aghub-go-dev"
+
+const released = "aghub"
 
 // The tray shows the Tauri build's window icon (icons/32x32.png).
 //
@@ -36,14 +39,13 @@ var window *mygo.Window
 // outside MyGo nothing can activate the app or hand it another launch.
 type desktop interface {
 	SetName(string)
+	SetPath(mygo.PathName, string)
 	Path(mygo.PathName) (string, error)
 	RequestSingleInstanceLock() bool
 	OnSecondInstance(func(args []string, workingDir string)) (off func())
 	OnOpenURL(func(url string)) (off func())
 	OnActivate(func(hasVisibleWindows bool)) (off func())
 	RegisterURLScheme(string) error
-	WasOpenedAtLogin() bool
-	SetOpenAtLogin(bool) error
 	PreferredLanguages() []string
 	SetMenu(*mygo.Menu)
 	Quit()
@@ -63,7 +65,7 @@ var (
 // handed its command line over and must exit. logs limits the log file; link gets what ParseDeepLink says
 // of each URL the app is opened with.
 func Prepare(logs store.LogConfig, link func(intent *logic.DeepLinkIntent, errKey string)) bool {
-	app.SetName(name)
+	identify()
 	if !app.RequestSingleInstanceLock() {
 		return false
 	}
@@ -83,8 +85,8 @@ func Prepare(logs store.LogConfig, link func(intent *logic.DeepLinkIntent, errKe
 			restore()
 		}
 	})
-	if err := adoptLogin(); err != nil {
-		slog.Warn("start at login not taken over", "error", err)
+	if err := repairLogin(); err != nil {
+		slog.Warn("start at login not checked", "error", err)
 	}
 	// At every launch, as the Tauri build. macOS takes the scheme from the
 	// bundle's configuration instead.
@@ -96,11 +98,38 @@ func Prepare(logs store.LogConfig, link func(intent *logic.DeepLinkIntent, errKe
 	return true
 }
 
+// identify names the app to the system and has it keep its files where the
+// Tauri build does: MyGo would name the directories after the app, and "aghub"
+// is the server's data root.
+func identify() {
+	app.SetName(name)
+	if name != released {
+		return
+	}
+	prefs, err := store.DefaultPath()
+	if err != nil {
+		return // and nothing else finds its place either
+	}
+	data := filepath.Dir(prefs)
+	logs := filepath.Join(os.Getenv("LOCALAPPDATA"), filepath.Base(data), "logs")
+	if goos == "darwin" {
+		logs = filepath.Join(filepath.Dir(filepath.Dir(data)), "Logs", filepath.Base(data))
+	}
+	app.SetPath(mygo.PathUserData, data)
+	app.SetPath(mygo.PathLogs, logs)
+}
+
 // StartHidden reports that the window starts in the tray: a login start on
-// Windows. minimized is the Tauri build's --minimized, which its Run entry
-// still passes after an upgrade in place.
-func StartHidden(minimized bool) bool {
-	return goos == "windows" && (minimized || app.WasOpenedAtLogin())
+// Windows, whose Run entry passes --minimized.
+func StartHidden(minimized bool) bool { return goos == "windows" && minimized }
+
+// Autostart reports whether the app starts at login; only Windows has the
+// setting.
+func Autostart() (on, supported bool) {
+	if goos != "windows" {
+		return false, false
+	}
+	return loginEntry(), true
 }
 
 // SetAutostart turns the login item "on" or "off"; call it instead of Prepare.
@@ -111,11 +140,7 @@ func SetAutostart(value string) error {
 	if value != "on" && value != "off" {
 		return errors.New("-autostart takes on or off")
 	}
-	app.SetName(name)
-	if err := adoptLogin(); err != nil {
-		return err
-	}
-	return app.SetOpenAtLogin(value == "on")
+	return setLoginEntry(value == "on")
 }
 
 // Attach gives the main window what its system adds: on Windows the tray, and
