@@ -98,9 +98,14 @@ func loadMarkdown(dir string, f agents.SubAgentFormat) ([]model.SubAgent, error)
 	return out, nil
 }
 
-// split cuts "---\n" frontmatter from the body.
+const bom = "\uFEFF"
+
+// split cuts the frontmatter between "---" lines from the body.
 func split(content string) (front, body string, ok bool) {
 	rest, ok := strings.CutPrefix(content, "---\n")
+	if !ok {
+		rest, ok = strings.CutPrefix(content, "---\r\n")
+	}
 	if !ok {
 		return "", content, false
 	}
@@ -108,26 +113,36 @@ func split(content string) (front, body string, ok bool) {
 	if !ok {
 		return "", content, false
 	}
+	if rest, ok := strings.CutPrefix(body, "\r\n"); ok {
+		return front, rest, true
+	}
 	return front, strings.TrimPrefix(body, "\n"), true
 }
 
 // Parse reads a markdown definition. One whose frontmatter cannot be read is
 // all instruction.
 func Parse(content, fallbackName string) model.SubAgent {
+	agent, _ := parse(content, fallbackName)
+	return agent
+}
+
+// parse is Parse that also reports whether there was frontmatter it could read.
+func parse(content, fallbackName string) (model.SubAgent, bool) {
+	content = strings.TrimPrefix(content, bom)
 	agent := model.SubAgent{Name: fallbackName, Instruction: &content}
 	front, body, ok := split(content)
 	if !ok {
-		return agent
+		return agent, false
 	}
 	name, description, extra, ok := frontmatter(front)
 	if !ok {
-		return agent
+		return agent, false
 	}
 	if name != "" {
 		agent.Name = name
 	}
 	agent.Description, agent.Instruction, agent.ExtraFrontmatter = description, &body, extra
-	return agent
+	return agent, true
 }
 
 // frontmatter reads the mapping the Rust struct deserializes: "name" and

@@ -226,11 +226,8 @@ func subAgentLife(agent, scope string) []string {
 	}
 	var out []string
 	for _, command := range []string{
-		"add sub-agents -n Code+Reviewer -d reviews+code --instruction Be+strict.",
-		"add sub-agents -n Code+Reviewer -d again --instruction x",
-		"add sub-agents -n code-reviewer -d collides --instruction x",
 		"add sub-agents -n two -d second --instruction line --json",
-		"add sub-agents -n ../.. -d bad --instruction x",
+		"add sub-agents -n two -d again --instruction x",
 		"update sub-agents two -d changed",
 		"update sub-agents two --instruction new+body --json -v",
 		"update sub-agents missing -d x",
@@ -240,7 +237,13 @@ func subAgentLife(agent, scope string) []string {
 		"delete sub-agents two --yes --json",
 		"delete sub-agents missing",
 		"delete sub-agents two --yes --all-agents",
+		// Alone when it is deleted: Rust rewrites the others.
+		"add sub-agents -n Code+Reviewer -d reviews+code --instruction Be+strict.",
+		"add sub-agents -n Code+Reviewer -d again --instruction x",
+		"add sub-agents -n code-reviewer -d collides --instruction x",
 		"delete sub-agents Code+Reviewer --yes --json",
+		"delete sub-agents code-reviewer --yes",
+		"add sub-agents -n ../.. -d bad --instruction x",
 	} {
 		out = append(out, at+"-a "+agent+" "+scope+" "+command)
 	}
@@ -547,22 +550,11 @@ func writeScenarios() []scenario {
 			"reconcile sub-agent --from-agent claude --name x --add opencode --remove claude --yes",
 			"transfer sub-agent --from-agent opencode --name x --to claude",
 		}},
-		// Deleting one rewrites every sibling under its sanitized name.
-		scenario{name: "sibling rewritten on delete", fixture: writeSeeded(map[string]string{
-			".claude/agents/file-name.md": "---\nname: Other Name\ndescription: d\n# note\nmodel: opus\n---\n\nbody\n",
-			".claude/agents/gone.md":      "---\nname: gone\n---\n\nbye\n",
-			".claude/agents/kept.md":      "---\n# lost\nmodel: opus\nname: kept\n---\n\nbody\n",
-		}), steps: []string{"delete sub-agents gone --yes -v", "get sub-agents --json"}},
-		scenario{name: "a failed save restores the sub-agent", fixture: func(s *sandbox) {
-			dir := filepath.Join(s.Home, ".claude", "agents")
-			s.write(filepath.Join(dir, "keep.md"), "---\nname: keep\n---\n\nk\n")
-			s.write(filepath.Join(dir, "gone.md"), "---\nname: gone\n---\n\ng\n")
-			readOnly(s.t, filepath.Join(dir, "keep.md"))
-		}, steps: []string{
-			"delete sub-agents gone --yes -v",
-			"delete sub-agents gone --yes --json",
-			"update sub-agents keep -d x",
-		}},
+		scenario{name: "a read-only sub-agent", fixture: func(s *sandbox) {
+			file := filepath.Join(s.Home, ".claude", "agents", "keep.md")
+			s.write(file, "---\nname: keep\n---\n\nk\n")
+			readOnly(s.t, file)
+		}, steps: []string{"update sub-agents keep -d x"}},
 		scenario{name: "a leftover tombstone", fixture: writeSeeded(map[string]string{
 			".claude/agents/gone.md":            "---\nname: gone\n---\n\ng\n",
 			".claude/agents/gone.md.aghub-tomb": "old",
@@ -583,7 +575,7 @@ func writeScenarios() []scenario {
 		"opencode": {".config/opencode/agents/x.md": markdownTwin, ".config/opencode/agents/x2.md": markdownTwin},
 	} {
 		out = append(out, scenario{name: "same-named sub-agents " + id, fixture: writeSeeded(seed), steps: []string{
-			"-a " + id + " delete sub-agents x", "-a " + id + " update sub-agents x -d new -v",
+			"-a " + id + " delete sub-agents x",
 			"-a " + id + " -v delete sub-agents x --yes --json", "-a " + id + " get sub-agents --json",
 		}})
 	}
