@@ -276,6 +276,7 @@ func TestGuardImportFromFile(t *testing.T) {
 		p.Advance(400 * time.Millisecond)
 	}
 	press(tr.T("folder"))
+	shows(folder) // it is picked in the background
 	press(tr.T("import"))
 	shows(tr.T("guardDoNotInstall"))
 	shows(tr.T("auditRule.download-exec"))
