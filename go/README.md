@@ -242,9 +242,12 @@ What differs from Rust:
 - Connecting twice joins the attempt under way. `Disconnect` ends one too.
 - A connection edited to lead elsewhere is made anew, not served by the old tunnel.
 - The new binary goes over ssh's own input, not scp. It is run before it replaces the old one.
-- The only sources of an install are `$AGHUB_REMOTE_API_BINARY` for machines like this one, the release's
-  Linux package, and `cargo install` from the release's tag (`$AGHUB_REMOTE_INSTALL_GIT_URL`, `_TAG`,
-  `_BRANCH`). Rust also takes the git remote and branch of the folder the app was started in.
+- An install comes from `$AGHUB_REMOTE_API_BINARY` for machines like this one, else from the release:
+  `aghub-api-<triple>.tar.gz` for macOS arm64 and Linux amd64 and arm64, where Rust unpacks the `.deb` for
+  Linux amd64 and has cargo build for the others. An app without a version stamped in asks for 2.44.3, which has
+  the archive of Linux amd64 only. Any other machine (an Intel Mac) still needs `cargo install` of the Rust
+  server from the release's tag (`$AGHUB_REMOTE_INSTALL_GIT_URL`, `_TAG`, `_BRANCH`), which ends when
+  `crates/` leaves the repository. Rust also takes the git remote and branch of the folder the app was started in.
 - `Include` in an included ssh configuration starts at `~/.ssh`, as ssh has it.
 
 `vm_test.go` runs a real sshd, unprivileged, with its own port, keys and home, and the user's ssh with

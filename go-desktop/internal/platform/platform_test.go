@@ -248,6 +248,7 @@ func TestReleasedAppUsesTheTauriDirectories(t *testing.T) {
 	for system, logs := range map[string]string{
 		"windows": filepath.Join(home, "com.akrc.aghub", "logs"),
 		"darwin":  filepath.Join(filepath.Dir(prefs), "../../Logs/com.akrc.aghub"),
+		"linux":   filepath.Join(filepath.Dir(prefs), "logs"),
 	} {
 		a, _ := standIn(t, system)
 		name = "aghub-go-dev"

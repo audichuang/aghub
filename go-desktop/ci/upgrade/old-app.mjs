@@ -98,8 +98,8 @@ const steps = {
 	update: `
 		await about();
 		await click(t.checkForUpdates);
-		await text(t.updateAvailable.replace("{{version}}", "2.45.0"));
-		const offered = document.body.innerText.includes("2.45.0");
+		await text(t.updateAvailable.replace("{{version}}", served));
+		const offered = document.body.innerText.includes(served);
 		// Windows ends the app while this waits, so the click comes after the answer.
 		setTimeout(() => click(t.downloadAndInstall).then(() => text(t.updateReadyRestart)).then(() => click(t.restartNow)), 300);
 		return offered;`,
@@ -107,9 +107,11 @@ const steps = {
 
 const step = steps[process.argv[2]];
 if (!step) throw new Error(`no step ${process.argv[2]}`);
+const feed = await fetch("http://127.0.0.1:8421/latest.json");
+const served = `const served = ${JSON.stringify((await feed.json()).version)};`;
 const res = await fetch("http://127.0.0.1:8421/run", {
 	method: "POST",
-	body: words + step,
+	body: words + served + step,
 	signal: AbortSignal.timeout(180_000),
 });
 const { value, error } = await res.json();

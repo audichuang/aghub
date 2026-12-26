@@ -1,18 +1,23 @@
-// Command release makes what a release offers for the system it runs on, from the
-// tag's version, into -out:
+// Command release makes the desktop app's part of a release for the system it runs
+// on, from the tag's version, into -out:
 //
 //	go run ./ci/release -version "$TAG" -out dist
 //
 //	macOS    aghub.app, aghub_aarch64.app.tar.gz, aghub_<version>_aarch64.dmg
 //	Windows  aghub_<version>_x64-setup.exe, aghub_<version>_x64-portable.zip
-//	both     latest-<system>.json, this system's part of latest.json
+//	Linux    aghub_<version>_amd64.AppImage and .deb, aghub-<version>-1.x86_64.rpm
+//	all      latest-<system>.json, this system's part of latest.json
+//
+// With -finish it builds nothing: it signs what all the systems left in -out,
+// writes the one latest.json and adds the names without a version that the README
+// links to. README.md has the way from a commit to a release.
 //
 // The names are those of the Tauri releases. Secrets come from the environment
 // and are optional: TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD) signs the updates,
-// without which there is no latest-<system>.json; APPLE_SIGNING_IDENTITY, a
-// certificate in the keychain, signs the app, which is else signed ad hoc;
-// NOTARIZE=1 has Apple notarize it, with the
-// credentials "notarytool store-credentials aghub-release" keeps.
+// without which there is no feed; APPLE_SIGNING_IDENTITY, a certificate in the
+// keychain, signs the app, which is else signed ad hoc; NOTARIZE=1 has Apple
+// notarize it, with the credentials "notarytool store-credentials aghub-release"
+// keeps.
 package main
 
 import (
@@ -55,12 +60,20 @@ func main() {
 	out := flag.String("out", "dist", "directory for the artifacts")
 	config := flag.String("config", "", "JSON file laid over the updater settings of the Tauri configuration, for tests")
 	base := flag.String("url", "https://github.com/audichuang/aghub/releases/download/v{version}", "where the artifacts will be served")
+	last := flag.Bool("finish", false, "sign what every system built and write latest.json")
 	flag.Parse()
 	v := strings.TrimPrefix(*version, "v")
 	if v == "" {
 		log.Fatal("release: -version is missing")
 	}
-	if err := release(v, *out, *config, strings.ReplaceAll(*base, "{version}", v)); err != nil {
+	*base = strings.ReplaceAll(*base, "{version}", v)
+	var err error
+	if *last {
+		err = finish(*out, v, *base)
+	} else {
+		err = release(v, *out, *config, *base)
+	}
+	if err != nil {
 		log.Fatal("release: ", err)
 	}
 }
@@ -90,19 +103,13 @@ func release(version, out, config, base string) error {
 	if err := build(root, work, version, key, endpoint); err != nil {
 		return err
 	}
-	// The artifact of the updater, and the names the feed has it under.
-	var update string
-	var keys []string
 	switch runtime.GOOS {
 	case "darwin":
-		update, err = packMac(filepath.Join(work, "darwin-arm64"), out, version)
-		keys = []string{"darwin-aarch64", "darwin-aarch64-app"}
+		err = packMac(filepath.Join(work, "darwin-arm64"), out, version)
 	case "windows":
-		update, err = packWindows(root, filepath.Join(work, "windows-amd64"), out, version)
-		// The MSI is no more: an app it installed takes the setup, which removes it.
-		keys = []string{"windows-x86_64", "windows-x86_64-nsis", "windows-x86_64-msi"}
+		err = packWindows(root, filepath.Join(work, "windows-amd64"), out, version)
 	default:
-		err = errors.ErrUnsupported
+		err = packLinux(filepath.Join(work, "linux-amd64"), out, version)
 	}
 	if err != nil {
 		return err
@@ -111,7 +118,43 @@ func release(version, out, config, base string) error {
 		log.Print("TAURI_SIGNING_PRIVATE_KEY is not set: the update is not signed and gets no feed")
 		return nil
 	}
-	return writeFeed(out, update, version, base, keys)
+	return writeFeed(out, "latest-"+runtime.GOOS+".json", version, base)
+}
+
+// finish turns what the systems built into the files of the release.
+func finish(out, version, base string) error {
+	for file, name := range map[string]string{
+		"aghub_" + version + "_aarch64.dmg":    "aghub_mac_arm.dmg",
+		"aghub_" + version + "_x64-setup.exe":  "aghub-windows-setup.exe",
+		"aghub_" + version + "_amd64.AppImage": "aghub-linux.AppImage",
+	} {
+		b, err := os.ReadFile(filepath.Join(out, file))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(out, name), b, 0o755); err != nil {
+			return err
+		}
+	}
+	return writeFeed(out, "latest.json", version, base)
+}
+
+// update is an artifact that installed apps fetch, and the names the feed has it
+// under.
+type update struct {
+	file string
+	keys []string
+}
+
+func updates(version string) []update {
+	return []update{
+		{name + "_aarch64.app.tar.gz", []string{"darwin-aarch64", "darwin-aarch64-app"}},
+		// The MSI is no more: an app it installed takes the setup, which removes it.
+		{name + "_" + version + "_x64-setup.exe", []string{"windows-x86_64", "windows-x86_64-nsis", "windows-x86_64-msi"}},
+		{name + "_" + version + "_amd64.AppImage", []string{"linux-x86_64", "linux-x86_64-appimage"}},
+		{name + "_" + version + "_amd64.deb", []string{"linux-x86_64-deb"}},
+		{name + "-" + version + "-1.x86_64.rpm", []string{"linux-x86_64-rpm"}},
+	}
 }
 
 // updaterSettings reads the public key and the feed's address from the Tauri
@@ -157,7 +200,7 @@ func build(root, work, version, key, endpoint string) error {
 		return err
 	}
 	defer os.RemoveAll(filepath.Dir(overlay))
-	platform := map[string]string{"darwin": "darwin/arm64", "windows": "windows/amd64"}[runtime.GOOS]
+	platform := map[string]string{"darwin": "darwin/arm64", "windows": "windows/amd64", "linux": "linux/amd64"}[runtime.GOOS]
 	list := exec.Command("go", "list", "-m", "-f", "{{.Version}}", "github.com/egoist/mygo")
 	list.Dir = desktop
 	mygo, err := output(list)
@@ -177,50 +220,60 @@ func build(root, work, version, key, endpoint string) error {
 	cmd.Dir = desktop
 	const module = "github.com/audichuang/aghub/go-desktop/internal/"
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=-overlay="+overlay,
-		"MYGO_LDFLAGS=-X "+module+"platform.name="+name+" -X "+module+"updater.publicKey="+key+" -X "+module+"updater.endpoint="+endpoint)
+		"MYGO_LDFLAGS=-X "+module+"platform.name="+name+" -X "+module+"platform.remoteVersion="+version+" -X "+module+"updater.publicKey="+key+" -X "+module+"updater.endpoint="+endpoint)
 	return run(cmd)
 }
 
-func packMac(work, out, version string) (update string, err error) {
-	bundle := filepath.Join(out, name+".app")
-	if err := os.RemoveAll(bundle); err != nil {
-		return "", err
+// move puts the one file in dir that matches pattern at to.
+func move(dir, pattern, to string) error {
+	found, err := filepath.Glob(filepath.Join(dir, pattern))
+	if err != nil || len(found) != 1 {
+		return fmt.Errorf("mygo build made %d %s: %v", len(found), pattern, err)
 	}
-	if err := os.Rename(filepath.Join(work, name+".app"), bundle); err != nil {
-		return "", err
-	}
-	images, err := filepath.Glob(filepath.Join(work, "*.dmg"))
-	if err != nil || len(images) != 1 {
-		return "", fmt.Errorf("mygo build made %d disk images: %v", len(images), err)
-	}
-	if err := os.Rename(images[0], filepath.Join(out, name+"_"+version+"_aarch64.dmg")); err != nil {
-		return "", err
-	}
-	update = filepath.Join(out, name+"_aarch64.app.tar.gz")
-	tar := exec.Command("/usr/bin/tar", "-czf", update, "-C", out, name+".app")
-	tar.Env = append(os.Environ(), "COPYFILE_DISABLE=1") // no ._ files, which would break the signature
-	return update, run(tar)
+	return os.Rename(found[0], to)
 }
 
-func packWindows(root, work, out, version string) (update string, err error) {
+func packLinux(work, out, version string) error {
+	return errors.Join(
+		move(work, "*.AppImage", filepath.Join(out, name+"_"+version+"_amd64.AppImage")),
+		move(work, "*.deb", filepath.Join(out, name+"_"+version+"_amd64.deb")),
+		move(work, "*.rpm", filepath.Join(out, name+"-"+version+"-1.x86_64.rpm")))
+}
+
+func packMac(work, out, version string) error {
+	bundle := filepath.Join(out, name+".app")
+	if err := os.RemoveAll(bundle); err != nil {
+		return err
+	}
+	if err := os.Rename(filepath.Join(work, name+".app"), bundle); err != nil {
+		return err
+	}
+	if err := move(work, "*.dmg", filepath.Join(out, name+"_"+version+"_aarch64.dmg")); err != nil {
+		return err
+	}
+	tar := exec.Command("/usr/bin/tar", "-czf", filepath.Join(out, name+"_aarch64.app.tar.gz"), "-C", out, name+".app")
+	tar.Env = append(os.Environ(), "COPYFILE_DISABLE=1") // no ._ files, which would break the signature
+	return run(tar)
+}
+
+func packWindows(root, work, out, version string) error {
 	exe := filepath.Join(work, name+".exe")
 	stem := filepath.Join(out, name+"_"+version+"_x64")
 	if err := portable(exe, stem+"-portable.zip"); err != nil {
-		return "", err
+		return err
 	}
 	nsis, err := makensis()
 	if err != nil {
-		return "", err
+		return err
 	}
 	script := filepath.Join(work, "installer.nsi")
 	if err := os.WriteFile(script, installer, 0o644); err != nil {
-		return "", err
+		return err
 	}
 	numbers, _, _ := strings.Cut(version, "-")
-	update = stem + "-setup.exe"
-	return update, run(exec.Command(nsis, "-V2", "-WX", "-INPUTCHARSET", "UTF8",
+	return run(exec.Command(nsis, "-V2", "-WX", "-INPUTCHARSET", "UTF8",
 		"-DVERSION="+version, "-DFILEVERSION="+numbers+".0", "-DPUBLISHER="+publisher, "-DIDENTIFIER="+identifier,
-		"-DEXE="+exe, "-DICON="+filepath.Join(root, tauriDir, "icons", "icon.ico"), "-DOUT="+update, script))
+		"-DEXE="+exe, "-DICON="+filepath.Join(root, tauriDir, "icons", "icon.ico"), "-DOUT="+stem+"-setup.exe", script))
 }
 
 func portable(exe, file string) error {
@@ -270,26 +323,33 @@ func makensis() (string, error) {
 	return "", errors.New("makensis not found")
 }
 
-// writeFeed signs the update and describes it as latest.json does.
-func writeFeed(out, update, version, base string, keys []string) error {
-	sign := []string{tauriCLI, "signer", "sign", "--app-version", version}
-	if os.Getenv("TAURI_SIGNING_PRIVATE_KEY_PASSWORD") == "" {
-		sign = append(sign, "--password=") // or it asks for one
-	}
-	if err := run(exec.Command("bunx", append(sign, update)...)); err != nil {
-		return err
-	}
-	signature, err := os.ReadFile(update + ".sig")
-	if err != nil {
-		return err
-	}
+// writeFeed signs the updates in out and describes them in file as Tauri's
+// latest.json does.
+func writeFeed(out, file, version, base string) error {
 	type artifact struct {
 		Signature string `json:"signature"`
 		URL       string `json:"url"`
 	}
 	platforms := map[string]artifact{}
-	for _, key := range keys {
-		platforms[key] = artifact{strings.TrimSpace(string(signature)), base + "/" + filepath.Base(update)}
+	for _, u := range updates(version) {
+		path := filepath.Join(out, u.file)
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			continue // another system's
+		}
+		sign := []string{tauriCLI, "signer", "sign", "--app-version", version}
+		if os.Getenv("TAURI_SIGNING_PRIVATE_KEY_PASSWORD") == "" {
+			sign = append(sign, "--password=") // or it asks for one
+		}
+		if err := run(exec.Command("bunx", append(sign, path)...)); err != nil {
+			return err
+		}
+		signature, err := os.ReadFile(path + ".sig")
+		if err != nil {
+			return err
+		}
+		for _, key := range u.keys {
+			platforms[key] = artifact{strings.TrimSpace(string(signature)), base + "/" + u.file}
+		}
 	}
 	b, err := json.MarshalIndent(map[string]any{
 		"version": version, "notes": "", "pub_date": time.Now().UTC().Format(time.RFC3339), "platforms": platforms,
@@ -297,7 +357,7 @@ func writeFeed(out, update, version, base string, keys []string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(out, "latest-"+runtime.GOOS+".json"), append(b, '\n'), 0o644)
+	return os.WriteFile(filepath.Join(out, file), append(b, '\n'), 0o644)
 }
 
 func output(cmd *exec.Cmd) (string, error) {

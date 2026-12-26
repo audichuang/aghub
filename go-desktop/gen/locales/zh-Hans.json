@@ -128,5 +128,8 @@
 	"auditRule.preapproved-tools": "它预先允许所有 shell 命令，执行前不会再问你。",
 	"auditRule.runs-on-load": "技能一加载就会执行命令，你和 agent 都还没看到内容。",
 	"auditRule.skill-hooks": "它会安装 hook，自动执行命令。",
-	"auditRule.vendored-code": "技能里夹带了第三方代码，只看 SKILL.md 看不到。"
+	"auditRule.vendored-code": "技能里夹带了第三方代码，只看 SKILL.md 看不到。",
+	"connIncompatibleVersions": "{{name}} 运行的是 aghub-api {{remote}}，但此桌面需要 {{version}}。",
+	"connNoApiForPlatform": "没有适合这种机器的 aghub-api 可以安装，请在 VM 上手动安装。",
+	"connRedeployBody": "这会用此桌面需要的版本覆盖远程的 aghub-api（包含你自己的 fork），然后重新启动并重新连接。要继续吗？"
 }

@@ -113,8 +113,11 @@ func identify() {
 		return // and nothing else finds its place either
 	}
 	data := filepath.Dir(prefs)
-	logs := filepath.Join(os.Getenv("LOCALAPPDATA"), filepath.Base(data), "logs")
-	if goos == "darwin" {
+	logs := filepath.Join(data, "logs")
+	switch goos {
+	case "windows":
+		logs = filepath.Join(os.Getenv("LOCALAPPDATA"), filepath.Base(data), "logs")
+	case "darwin":
 		logs = filepath.Join(filepath.Dir(filepath.Dir(data)), "Logs", filepath.Base(data))
 	}
 	app.SetPath(mygo.PathUserData, data)

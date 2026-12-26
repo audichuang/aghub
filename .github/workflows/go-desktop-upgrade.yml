@@ -17,9 +17,17 @@ on:
             - "go-desktop/internal/store/webview*.go"
             - "go-desktop/go.mod"
     workflow_dispatch:
+    # go-release.yml, with the files of its own run: they are the second version
+    # then, signed again with the key the old app of this test trusts.
+    workflow_call:
+        inputs:
+            version:
+                required: true
+                type: string
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
+    # Not github.workflow, which is the caller's name in a call: it would cancel it.
+    group: go-desktop-upgrade-${{ inputs.version }}-${{ github.ref }}
     cancel-in-progress: true
 
 permissions:
@@ -38,6 +46,8 @@ jobs:
             CARGO_NET_GIT_FETCH_WITH_CLI: "true"
             CARGO_TERM_COLOR: always
             MACOSX_DEPLOYMENT_TARGET: "10.13"
+            # Both newer than the old app's 2.44.3.
+            FIRST: ${{ inputs.version && '2.44.4' || '2.45.0' }}
         defaults:
             run:
                 shell: bash
@@ -54,12 +64,18 @@ jobs:
                       go-desktop/go.sum
                       go/go.sum
 
+            - name: The versions to test
+              env:
+                  VERSION: ${{ inputs.version || '2.45.1' }}
+              run: echo "NEXT=${VERSION#v}" >> "$GITHUB_ENV"
+
             - name: Tests of this system
+              if: "!inputs.version"
               working-directory: go-desktop
               run: go test ./internal/updater ./internal/platform ./internal/store
 
             - name: Updater behind a proxy that wants a sign-in
-              if: runner.os == 'Windows'
+              if: runner.os == 'Windows' && !inputs.version
               working-directory: go-desktop
               shell: pwsh
               run: ./ci/upgrade/proxy.ps1
@@ -82,13 +98,24 @@ jobs:
                   path: old
                   key: ${{ steps.old.outputs.cache-primary-key }}
 
-            - name: Build two releases of the Go app
+            - uses: actions/download-artifact@v8
+              if: inputs.version
+              with:
+                  name: release-assets
+                  path: go-desktop/releases/${{ env.NEXT }}
+            - name: Two releases of the Go app
               working-directory: go-desktop
               run: |
-                  export TAURI_SIGNING_PRIVATE_KEY="$(cat ../old/test.key)"
-                  for v in 2.45.0 2.45.1; do
-                      MACOSX_DEPLOYMENT_TARGET= go run ./ci/release -version "v$v" -out "releases/$v" -config ../old/config.json -url "http://127.0.0.1:8421/$v"
-                  done
+                  TAURI_SIGNING_PRIVATE_KEY=$(cat ../old/test.key)
+                  export TAURI_SIGNING_PRIVATE_KEY
+                  release() { MACOSX_DEPLOYMENT_TARGET='' go run ./ci/release -version "$1" -out "releases/$1" -url "http://127.0.0.1:8421/$1" "${@:2}"; }
+                  release "$FIRST" -config ../old/config.json
+                  if [ -d "releases/$NEXT" ]; then
+                      release "$NEXT" -finish
+                      cp "releases/$NEXT/latest.json" "releases/$NEXT/latest-$(go env GOOS).json"
+                  else
+                      release "$NEXT" -config ../old/config.json
+                  fi
                   ls -l releases/* ../old
 
             - name: Upgrade

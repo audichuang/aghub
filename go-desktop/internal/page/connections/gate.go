@@ -3,6 +3,7 @@ package connections
 // components/connection-gate.tsx and the screens of providers/connection.tsx.
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -196,15 +197,14 @@ func (m *Manager) askVersions() {
 	}()
 }
 
-// The React app has these only in English, outside the locale files.
+// The React app has these only in English, outside the locale files. Those that
+// say what gets installed are in ours: React's promise a bundled binary.
 const (
 	incompatibleTitle   = "Remote aghub-api is incompatible"
 	incompatibleUnknown = "unknown"
 	noSourceText        = "Auto-deploy isn't available in this build — install aghub-api on the VM manually."
-	crossPlatformText   = "The remote platform differs from this desktop, so its bundled binary cannot run there. Install aghub-api on the VM manually."
 	redeployText        = "Force redeploy"
 	redeployTitle       = "Force redeploy?"
-	redeployBody        = "This overwrites the remote aghub-api (including your own fork) with the desktop's bundled build, then restarts and reconnects. Continue?"
 	redeployCancel      = "Cancel"
 	redeployConfirm     = "Redeploy"
 	redeployRunning     = "Redeploying…"
@@ -224,18 +224,16 @@ func (m *Manager) incompatibleScreen() {
 				if p.RemoteVersion != nil {
 					remote = *p.RemoteVersion
 				}
-				bundled := m.version
-				if bundled == "" {
-					bundled = "…"
-				}
 				kit.Text(incompatibleTitle, kit.TextLg, kit.LineLg, kit.Foreground).
 					Style(s.FontWeight(s.Semibold), s.TextAlign(s.Center))
 				ui.RichText(func() {
-					ui.Text(m.label(m.Active()) + " is running aghub-api ")
+					text, rest, _ := strings.Cut(m.e.T.T("connIncompatibleVersions", "name", m.label(m.Active()), "remote", "{{remote}}", "version", "{{version}}"), "{{remote}}")
+					between, end, _ := strings.Cut(rest, "{{version}}")
+					ui.Text(text)
 					ui.Text(remote).Style(s.Font("monospace"))
-					ui.Text(", but this desktop bundles ")
-					ui.Text(bundled).Style(s.Font("monospace"))
-					ui.Text(".")
+					ui.Text(between)
+					ui.Text(cmp.Or(m.version, "…")).Style(s.Font("monospace"))
+					ui.Text(end)
 				}).Style(
 					s.FontSize(kit.TextSm), s.FixedLineHeight(kit.LineSm), s.TextColor(kit.Muted), s.TextAlign(s.Center),
 					s.MarginTop(-kit.Space2),
@@ -245,7 +243,7 @@ func (m *Manager) incompatibleScreen() {
 				m.e.Version()
 				switch refused := payload(m.redeployErr); {
 				case refused != nil && refused.Kind == "crossPlatformRedeploy":
-					hint := crossPlatformText
+					hint := m.e.T.T("connNoApiForPlatform")
 					if refused.Hint != nil {
 						hint = *refused.Hint
 					}
@@ -272,12 +270,12 @@ func (m *Manager) confirmRedeploy() {
 		return redeployConfirm
 	}
 	kit.IconAlertDialog(m.confirm, "", label, kit.AlertOptions{
-		Title: redeployTitle, Body: redeployBody, Width: 420, Cancel: redeployCancel, Close: m.e.T.T("menu.close"),
+		Title: redeployTitle, Body: m.e.T.T("connRedeployBody"), Width: 420, Cancel: redeployCancel, Close: m.e.T.T("menu.close"),
 		Pending: pending, OnConfirm: m.redeploy,
 	})
 }
 
-// redeploy overwrites the remote's aghub-api with the bundled one.
+// redeploy overwrites the remote's aghub-api with the one this app needs.
 func (m *Manager) redeploy() {
 	c, seq := m.Active(), m.seq
 	m.redeploying, m.redeployErr = true, nil

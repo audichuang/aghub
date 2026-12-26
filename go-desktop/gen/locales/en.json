@@ -128,5 +128,8 @@
 	"auditRule.preapproved-tools": "It approves every shell command in advance, so none of them asks you first.",
 	"auditRule.runs-on-load": "A command runs as soon as the skill is loaded, before you or the agent read it.",
 	"auditRule.skill-hooks": "It installs hooks that run commands on their own.",
-	"auditRule.vendored-code": "It ships third-party code inside the skill, which SKILL.md does not show."
+	"auditRule.vendored-code": "It ships third-party code inside the skill, which SKILL.md does not show.",
+	"connIncompatibleVersions": "{{name}} is running aghub-api {{remote}}, but this desktop needs {{version}}.",
+	"connNoApiForPlatform": "There is no aghub-api to install on this kind of machine. Install it on the VM manually.",
+	"connRedeployBody": "This overwrites the remote aghub-api (including your own fork) with the version this desktop needs, then restarts and reconnects. Continue?"
 }
