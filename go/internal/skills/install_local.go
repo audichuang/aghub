@@ -241,12 +241,8 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 		if hash == "" {
 			hash, err = skill.FolderHash(hashed)
 		}
-		switch {
-		case err != nil:
-		case m.Scope.ProjectRoot == "":
-			_, err = skill.WriteGlobalInstallLockHashed(name, source, record.SkillPath, hash, record.RefCommit)
-		default:
-			_, err = skill.WriteProjectInstallLockHashed(name, source, record.SkillPath, hash, m.Scope.ProjectRoot, record.RefCommit)
+		if err == nil {
+			_, err = skill.WriteInstallLockHashed(lock.For(m.Scope.ProjectRoot), name, source, record.SkillPath, hash, record.RefCommit)
 		}
 		if err == nil && record.UpstreamName != "" {
 			err = recordUpstreamName(name, record.UpstreamName, m.Scope)

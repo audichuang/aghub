@@ -274,30 +274,12 @@ func refuseConflictingCopy(name string, scope model.WriteScope, holders []Holder
 // being the hash of what was written when it is not that of the source. A nil
 // refCommit clears the recorded one, which no longer describes the content.
 func updateLockHash(name string, scope model.WriteScope, hash, installed string, refCommit *string) error {
-	label, found := "global", false
-	var err error
-	if scope.ProjectRoot == "" {
-		err = lock.ModifyGlobal(func(f *lock.GlobalFile) {
-			var e lock.GlobalEntry
-			if e, found = f.Skills[name]; found {
-				e.ApplyContentHash(hash, lock.Now())
-				e.RefCommit = refCommit
-				e.Extra = withInstalledHash(e.Extra, hash, installed)
-				f.Skills[name] = e
-			}
-		})
-	} else {
-		label = "project"
-		err = lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) {
-			var e lock.LocalEntry
-			if e, found = f.Skills[name]; found {
-				e.ApplyComputedHash(hash)
-				e.RefCommit = refCommit
-				e.Extra = withInstalledHash(e.Extra, hash, installed)
-				f.Skills[name] = e
-			}
-		})
-	}
+	found, err := lock.Update(lock.For(scope.ProjectRoot), name, func(e *lock.Entry) {
+		e.ApplyHash(hash, lock.Now())
+		e.RefCommit = refCommit
+		e.Extra = withInstalledHash(e.Extra, hash, installed)
+	})
+	label := scope.Kind().Label()
 	switch {
 	case err != nil:
 		return errors.New("Failed to update " + label + " lock: " + err.Error())

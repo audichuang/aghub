@@ -173,11 +173,7 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 	defer os.RemoveAll(snapshot.dir)
 	oldEntry, locked := lockedEntry(r.Old, m.Scope)
 	if !locked {
-		label := "global"
-		if m.Scope.ProjectRoot != "" {
-			label = "project"
-		}
-		return "", nil, renameError("'" + r.Old + "' is not in the " + label + " lock; refusing to rename a skill that is not lock-managed")
+		return "", nil, renameError("'" + r.Old + "' is not in the " + m.Scope.Kind().Label() + " lock; refusing to rename a skill that is not lock-managed")
 	}
 	if err := r.Unchanged(); err != nil {
 		return "", nil, &RenameError{Code: CodeSourceChanged, Message: err.Error()}
@@ -215,7 +211,7 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 		case report.CreatedLock:
 			_ = removeEntry(r.New, m.Scope)
 		case report.WroteLock:
-			_ = putEntry(r.New, m.Scope, lockEntry{report.ReplacedGlobal, report.ReplacedLocal})
+			_ = putEntry(r.New, m.Scope, *report.Replaced)
 		}
 	}
 
@@ -267,41 +263,21 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 	return report.Hash, installed, nil
 }
 
-type lockEntry struct {
-	global *lock.GlobalEntry
-	local  *lock.LocalEntry
-}
-
-func lockedEntry(name string, scope model.WriteScope) (lockEntry, bool) {
-	if scope.ProjectRoot == "" {
-		e, ok := lock.ReadGlobal().Skills[name]
-		return lockEntry{global: &e}, ok
-	}
-	e, ok := lock.ReadLocal(scope.ProjectRoot).Skills[name]
-	return lockEntry{local: &e}, ok
+func lockedEntry(name string, scope model.WriteScope) (lock.Entry, bool) {
+	e, ok := lock.Read(lock.For(scope.ProjectRoot))[name]
+	return e, ok
 }
 
 func removeEntry(name string, scope model.WriteScope) error {
-	if scope.ProjectRoot == "" {
-		if err := lock.ModifyGlobal(func(f *lock.GlobalFile) { delete(f.Skills, name) }); err != nil {
-			return errors.New("global lock write failed: " + err.Error())
-		}
-		return nil
-	}
-	if err := lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) { delete(f.Skills, name) }); err != nil {
-		return errors.New("project lock write failed: " + err.Error())
+	err := lock.Modify(lock.For(scope.ProjectRoot), func(entries map[string]lock.Entry) { delete(entries, name) })
+	if err != nil {
+		return errors.New(scope.Kind().Label() + " lock write failed: " + err.Error())
 	}
 	return nil
 }
 
-func putEntry(name string, scope model.WriteScope, entry lockEntry) error {
-	switch {
-	case scope.ProjectRoot == "" && entry.global != nil:
-		return lock.ModifyGlobal(func(f *lock.GlobalFile) { f.Skills[name] = *entry.global })
-	case scope.ProjectRoot != "" && entry.local != nil:
-		return lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) { f.Skills[name] = *entry.local })
-	}
-	return nil
+func putEntry(name string, scope model.WriteScope, entry lock.Entry) error {
+	return lock.Modify(lock.For(scope.ProjectRoot), func(entries map[string]lock.Entry) { entries[name] = entry })
 }
 
 // snapshot is what puts back every location a rename removes: a copy of links

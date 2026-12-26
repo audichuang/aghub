@@ -79,9 +79,9 @@ func TestInstallLockWriters(t *testing.T) {
 	ref, commit := "main", "deadbeefcafef00d"
 	from := LockSource{Source: "owner/repo", SourceType: "github", SourceURL: "https://github.com/owner/repo.git", Ref: &ref}
 	path := LockSkillFilePath("skills/my-skill")
-	_, err := WriteGlobalInstallLock("t", from, &path, source, &commit)
+	_, err := WriteInstallLock(lock.Global, "t", from, &path, source, &commit)
 	must(t, err)
-	_, err = WriteProjectInstallLock("t", from, &path, source, project, &commit)
+	_, err = WriteInstallLock(lock.Project(project), "t", from, &path, source, &commit)
 	must(t, err)
 	hash := folderHash(t, source)
 
@@ -95,7 +95,7 @@ func TestInstallLockWriters(t *testing.T) {
 		t.Errorf("%+v", local)
 	}
 	for kind, url := range map[string]string{"github": " ", "Local": "file:///tmp/x"} {
-		_, err := WriteProjectInstallLock(kind, LockSource{Source: "o/r", SourceType: kind, SourceURL: url}, nil, source, project, nil)
+		_, err := WriteInstallLock(lock.Project(project), kind, LockSource{Source: "o/r", SourceType: kind, SourceURL: url}, nil, source, nil)
 		must(t, err)
 		if got := lock.ReadLocal(project).Skills[kind].SourceURL; got != nil {
 			t.Error(kind, *got)

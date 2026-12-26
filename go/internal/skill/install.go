@@ -104,51 +104,25 @@ type LockSource struct {
 	Ref                           *string
 }
 
-// WriteGlobalInstallLock hashes sourceDir (the source folder, not the installed
-// copy) and records it in the global lock, returning the entry it replaced.
-func WriteGlobalInstallLock(name string, source LockSource, skillPath *string, sourceDir string, refCommit *string) (*lock.GlobalEntry, error) {
+// WriteInstallLock hashes sourceDir (the source folder, not the installed copy)
+// and records it in the scope's lock, returning the entry it replaced.
+func WriteInstallLock(scope lock.Scope, name string, source LockSource, skillPath *string, sourceDir string, refCommit *string) (*lock.Entry, error) {
 	hash, err := FolderHash(sourceDir)
 	if err != nil {
 		return nil, err
 	}
-	return WriteGlobalInstallLockHashed(name, source, skillPath, hash, refCommit)
+	return WriteInstallLockHashed(scope, name, source, skillPath, hash, refCommit)
 }
 
-// WriteGlobalInstallLockHashed is WriteGlobalInstallLock with a known hash.
-func WriteGlobalInstallLockHashed(name string, source LockSource, skillPath *string, contentHash string, refCommit *string) (*lock.GlobalEntry, error) {
-	return lock.AddSkill(name, lock.GlobalEntry{
-		Source:      source.Source,
-		SourceType:  source.SourceType,
-		SourceURL:   source.SourceURL,
-		Ref:         source.Ref,
-		SkillPath:   skillPath,
-		ContentHash: &contentHash, // SkillFolderHash stays empty
-		RefCommit:   refCommit,
+// WriteInstallLockHashed is WriteInstallLock with a known hash.
+func WriteInstallLockHashed(scope lock.Scope, name string, source LockSource, skillPath *string, hash string, refCommit *string) (*lock.Entry, error) {
+	return lock.Record(scope, name, lock.Entry{
+		Source:     source.Source,
+		SourceType: source.SourceType,
+		SourceURL:  &source.SourceURL,
+		Ref:        source.Ref,
+		SkillPath:  skillPath,
+		Hash:       &hash,
+		RefCommit:  refCommit,
 	})
-}
-
-// WriteProjectInstallLock is WriteGlobalInstallLock for the project lock.
-func WriteProjectInstallLock(name string, source LockSource, skillPath *string, sourceDir, root string, refCommit *string) (*lock.LocalEntry, error) {
-	hash, err := FolderHash(sourceDir)
-	if err != nil {
-		return nil, err
-	}
-	return WriteProjectInstallLockHashed(name, source, skillPath, hash, root, refCommit)
-}
-
-// WriteProjectInstallLockHashed is WriteProjectInstallLock with a known hash.
-func WriteProjectInstallLockHashed(name string, source LockSource, skillPath *string, computedHash, root string, refCommit *string) (*lock.LocalEntry, error) {
-	entry := lock.LocalEntry{
-		Source:       source.Source,
-		Ref:          source.Ref,
-		SourceType:   source.SourceType,
-		SkillPath:    skillPath,
-		ComputedHash: computedHash,
-		RefCommit:    refCommit,
-	}
-	// Local sources are never recorded as a URL.
-	if url := strings.TrimSpace(source.SourceURL); url != "" && !strings.EqualFold(source.SourceType, "local") {
-		entry.SourceURL = &url
-	}
-	return lock.AddLocalSkill(name, entry, root)
 }

@@ -293,7 +293,7 @@ func TestRustInstallAndSkillPath(t *testing.T) {
 			want      *string
 		}{{"github", "https://github.com/o/r.git", new("https://github.com/o/r.git")}, {"github", " ", nil}, {"local", "file:///tmp/x", nil}} {
 			project := t.TempDir()
-			_, err := WriteProjectInstallLock("t", LockSource{Source: "o/r", SourceType: c.kind, SourceURL: c.url}, nil, source, project, nil)
+			_, err := WriteInstallLock(lock.Project(project), "t", LockSource{Source: "o/r", SourceType: c.kind, SourceURL: c.url}, nil, source, nil)
 			must(t, err)
 			got := lock.ReadLocal(project).Skills["t"].SourceURL
 			if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {

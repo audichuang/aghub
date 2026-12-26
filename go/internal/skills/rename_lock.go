@@ -70,20 +70,11 @@ func (m Mutation) carryLock(path, name, renamed string, edited bool) (undo func(
 
 // moveEntry renames a lock entry and replaces its extra fields in one write.
 func moveEntry(from, to string, extra map[string]any, scope model.WriteScope) error {
-	if scope.ProjectRoot == "" {
-		return lock.ModifyGlobal(func(f *lock.GlobalFile) {
-			if e, ok := f.Skills[from]; ok {
-				delete(f.Skills, from)
-				e.Extra = extra
-				f.Skills[to] = e
-			}
-		})
-	}
-	return lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) {
-		if e, ok := f.Skills[from]; ok {
-			delete(f.Skills, from)
+	return lock.Modify(lock.For(scope.ProjectRoot), func(entries map[string]lock.Entry) {
+		if e, ok := entries[from]; ok {
+			delete(entries, from)
 			e.Extra = extra
-			f.Skills[to] = e
+			entries[to] = e
 		}
 	})
 }
@@ -91,26 +82,14 @@ func moveEntry(from, to string, extra map[string]any, scope model.WriteScope) er
 // UpstreamName is the source's name for the locked skill name, "" when it is
 // the same.
 func UpstreamName(name string, scope model.WriteScope) string {
-	if scope.ProjectRoot == "" {
-		return lock.UpstreamName(lock.ReadGlobal().Skills[name].Extra)
-	}
-	return lock.UpstreamName(lock.ReadLocal(scope.ProjectRoot).Skills[name].Extra)
+	e, _ := lockedEntry(name, scope)
+	return lock.UpstreamName(e.Extra)
 }
 
 // recordUpstreamName marks the entry of name as one renamed from upstream.
 func recordUpstreamName(name, upstream string, scope model.WriteScope) error {
-	if scope.ProjectRoot == "" {
-		return lock.ModifyGlobal(func(f *lock.GlobalFile) {
-			if e, ok := f.Skills[name]; ok {
-				e.Extra = lock.WithUpstreamName(e.Extra, upstream, name)
-				f.Skills[name] = e
-			}
-		})
-	}
-	return lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) {
-		if e, ok := f.Skills[name]; ok {
-			e.Extra = lock.WithUpstreamName(e.Extra, upstream, name)
-			f.Skills[name] = e
-		}
+	_, err := lock.Update(lock.For(scope.ProjectRoot), name, func(e *lock.Entry) {
+		e.Extra = lock.WithUpstreamName(e.Extra, upstream, name)
 	})
+	return err
 }

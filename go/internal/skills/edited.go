@@ -114,22 +114,9 @@ func (m Mutation) recordInstalledHash(name, hash, installed string) {
 	if installed == "" || installed == hash {
 		return
 	}
-	var err error
-	if m.Scope.ProjectRoot == "" {
-		err = lock.ModifyGlobal(func(f *lock.GlobalFile) {
-			if e, ok := f.Skills[name]; ok {
-				e.Extra = withInstalledHash(e.Extra, hash, installed)
-				f.Skills[name] = e
-			}
-		})
-	} else {
-		err = lock.ModifyLocal(m.Scope.ProjectRoot, func(f *lock.LocalFile) {
-			if e, ok := f.Skills[name]; ok {
-				e.Extra = withInstalledHash(e.Extra, hash, installed)
-				f.Skills[name] = e
-			}
-		})
-	}
+	_, err := lock.Update(lock.For(m.Scope.ProjectRoot), name, func(e *lock.Entry) {
+		e.Extra = withInstalledHash(e.Extra, hash, installed)
+	})
 	if err != nil {
 		m.Log.Warnf("could not record what was installed of '%s': %s", name, err)
 	}
@@ -139,16 +126,11 @@ func (m Mutation) recordInstalledHash(name, hash, installed string) {
 // fields.
 func lockedHash(name string, scope model.WriteScope) (hash string, extra map[string]any) {
 	entry, ok := lockedEntry(name, scope)
-	switch {
-	case !ok:
+	if !ok {
 		return "", nil
-	case entry.local != nil:
-		hash, extra = entry.local.ComputedHash, entry.local.Extra
-	default:
-		extra = entry.global.Extra
-		if entry.global.ContentHash != nil {
-			hash = *entry.global.ContentHash
-		}
+	}
+	if extra = entry.Extra; entry.Hash != nil {
+		hash = *entry.Hash
 	}
 	if skill.LockHashUnknown(&hash) || !sha256Hex.MatchString(hash) {
 		hash = ""

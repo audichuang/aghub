@@ -31,8 +31,7 @@ type Fetched struct {
 type FetchedReport struct {
 	Name                   string
 	WroteLock, CreatedLock bool
-	ReplacedGlobal         *lock.GlobalEntry
-	ReplacedLocal          *lock.LocalEntry
+	Replaced               *lock.Entry
 	Hash                   string
 	Materialized
 }
@@ -166,17 +165,13 @@ func (m Mutation) InstallFetched(f Fetched, targets []model.AgentType) (FetchedR
 		}
 	}
 	path := f.SkillPath
-	if m.Scope.ProjectRoot == "" {
-		report.ReplacedGlobal, err = skill.WriteGlobalInstallLock(name, source, &path, root, commit)
-	} else {
-		report.ReplacedLocal, err = skill.WriteProjectInstallLock(name, source, &path, root, m.Scope.ProjectRoot, commit)
-	}
+	report.Replaced, err = skill.WriteInstallLock(lock.For(m.Scope.ProjectRoot), name, source, &path, root, commit)
 	if err != nil {
 		return undo(ioFailure(err))
 	}
 	m.recordInstalledHash(name, hash, installedHash(paths.Join(MasterStoreDir(m.Scope), safe)))
 	report.WroteLock = true
-	report.CreatedLock = report.ReplacedGlobal == nil && report.ReplacedLocal == nil
+	report.CreatedLock = report.Replaced == nil
 	return report, nil
 }
 
