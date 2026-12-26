@@ -1,0 +1,220 @@
+name: Go release (dry run)
+
+# From a commit to every file a release of the Go build needs, checked and
+# started, as the artifact "release-assets". It publishes nothing and may not:
+# release.yml is still what users get. go-desktop/ci/release/README.md says what
+# changes at the switch.
+
+on:
+    push: # TEMPORARY: proves the workflow before it is on main
+        branches: ["go-release"]
+    # The version of a pull request is the example below.
+    pull_request:
+        branches: ["main"]
+        paths:
+            - ".github/workflows/go-release.yml"
+            - "go-desktop/ci/release/**"
+            - "go/ci/build.sh"
+            - "go/ci/pack.sh"
+            - "go/ci/overlay/**"
+    workflow_dispatch:
+        inputs:
+            version:
+                description: "Version of the files (e.g., 2.45.0)"
+                required: true
+                type: string
+            real_signing:
+                description: "Sign with the real keys and have Apple notarize. Still publishes nothing"
+                required: false
+                type: boolean
+                default: false
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+    contents: read
+
+env:
+    # The one place the version comes from: go/ci/build.sh and ci/release stamp it.
+    VERSION: ${{ inputs.version || '2.45.0' }}
+    # Only a person can ask for the real keys; a pull request never gets them.
+    REAL: ${{ github.event_name == 'workflow_dispatch' && inputs.real_signing }}
+    GO_VERSION: 1.27.5
+
+defaults:
+    run:
+        shell: bash
+
+jobs:
+    # A desktop package can only be made on its own system; the CLI and the API
+    # come from one that is there anyway. macOS makes its own, to sign them.
+    build:
+        name: Build (${{ matrix.os }})
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.real_signing && 90 || 15 }}
+        strategy:
+            matrix:
+                include:
+                    - { os: macos-latest, programs: darwin/arm64 }
+                    - { os: windows-latest }
+                    - {
+                          os: ubuntu-latest,
+                          programs: linux/amd64 linux/arm64 windows/amd64 windows/arm64,
+                      }
+        steps:
+            - run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            # A Go that GOTOOLCHAIN fetched refuses the overlay.
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+
+            - name: The certificate, only when asked for
+              if: env.REAL == 'true' && runner.os == 'macOS'
+              env:
+                  APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+                  APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+              run: go-desktop/ci/release/apple.sh keychain
+            - name: The notary, only when asked for
+              if: env.REAL == 'true' && runner.os == 'macOS'
+              env:
+                  APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+                  APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+                  APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+              run: go-desktop/ci/release/apple.sh notary
+
+            - name: TEMPORARY rehearsal of apple.sh keychain with a certificate made here
+              if: env.REAL != 'true' && runner.os == 'macOS'
+              run: |
+                  set -x
+                  cd "$RUNNER_TEMP" && mkdir reh && cd reh
+                  cat >c.cnf <<'E'
+                  [req]
+                  distinguished_name=d
+                  x509_extensions=x
+                  prompt=no
+                  [d]
+                  CN=Developer ID Application: Yung Chun Chuang (37HFR5V2JJ)
+                  OU=37HFR5V2JJ
+                  [x]
+                  keyUsage=critical,digitalSignature
+                  extendedKeyUsage=critical,codeSigning
+                  E
+                  export P="a b'\"\$ü"
+                  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config c.cnf -keyout k.pem -out c.pem
+                  /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -passout env:P -out c.p12
+                  APPLE_CERTIFICATE="$(base64 -i c.p12)" APPLE_CERTIFICATE_PASSWORD="$P" GITHUB_ENV="$PWD/env" "$GITHUB_WORKSPACE/go-desktop/ci/release/apple.sh" keychain
+                  cat env; security find-identity -p codesigning
+                  cp /bin/ls prog
+                  codesign --force --options runtime --timestamp --identifier aghub-cli -s "$(cut -d= -f2 env)" prog && codesign -dvv prog || true
+                  ls "$RUNNER_TEMP"
+            - name: CLI and API
+              if: matrix.programs
+              env:
+                  PROGRAMS: ${{ matrix.programs }}
+              run: |
+                  read -ra targets <<<"$PROGRAMS"
+                  bash go/ci/build.sh "${targets[@]}"
+                  if [ "$REAL" = true ] && [ "$RUNNER_OS" = macOS ]; then
+                      go-desktop/ci/release/apple.sh sign go/dist/*
+                  fi
+                  go/ci/pack.sh dist
+            - name: Desktop app
+              working-directory: go-desktop
+              run: |
+                  go run ./ci/release -version "$VERSION" -out ../dist
+                  if [ "$REAL" = true ] && [ "$RUNNER_OS" = macOS ]; then
+                      ci/release/apple.sh verify ../dist/aghub.app ../dist/*.dmg
+                  fi
+                  rm -rf ../dist/aghub.app # it is in the .app.tar.gz
+                  ls -l ../dist
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: part-${{ matrix.os }}
+                  path: dist
+                  if-no-files-found: error
+                  retention-days: 1
+
+    assets:
+        name: Sign and check the set
+        needs: build
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        outputs:
+            version: ${{ env.VERSION }}
+        steps:
+            - uses: actions/checkout@v6
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.3.14
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: ${{ env.GO_VERSION }}
+                  cache: false
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: part-*
+                  path: dist
+                  merge-multiple: true
+            - name: Sign the updates, write latest.json
+              working-directory: go-desktop
+              env:
+                  TAURI_SIGNING_PRIVATE_KEY: ${{ env.REAL == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.REAL == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+              run: |
+                  if [ "$REAL" != true ]; then
+                      bunx @tauri-apps/cli@2.12.4 signer generate --ci -w "$RUNNER_TEMP/throwaway.key" >/dev/null
+                      TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/throwaway.key")
+                  fi
+                  [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "TAURI_SIGNING_PRIVATE_KEY is not set" >&2; exit 1; }
+                  go run ./ci/release -finish -version "$VERSION" -out ../dist
+            # The runner's own 7-Zip does not open an AppImage.
+            - name: Check the set
+              working-directory: go-desktop
+              run: |
+                  /home/linuxbrew/.linuxbrew/bin/brew install --quiet sevenzip
+                  export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin
+                  key=()
+                  [ "$REAL" = true ] || key=(-pubkey "$RUNNER_TEMP/throwaway.key.pub")
+                  go run ./ci/release/check -version "$VERSION" -dir ../dist "${key[@]}"
+                  ls -l ../dist
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: release-assets
+                  path: dist
+                  if-no-files-found: error
+                  retention-days: 7
+
+    # One of each system and CPU that has a file, as nothing else can start it.
+    smoke:
+        name: Start them (${{ matrix.os }})
+        needs: assets
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 10
+        strategy:
+            fail-fast: false
+            matrix:
+                os:
+                    - macos-latest
+                    - ubuntu-latest
+                    - ubuntu-24.04-arm
+                    - windows-latest
+                    - windows-11-arm
+        steps:
+            - run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - uses: actions/download-artifact@v8
+              with:
+                  name: release-assets
+                  path: dist
+            - run: go-desktop/ci/release/smoke.sh dist "$VERSION"
+
+    upgrade:
+        name: From 2.44.3 to them
+        needs: assets
+        uses: ./.github/workflows/go-desktop-upgrade.yml
+        with:
+            version: ${{ needs.assets.outputs.version }}
