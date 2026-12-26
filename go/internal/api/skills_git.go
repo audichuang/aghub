@@ -280,9 +280,17 @@ func (r *request) withSession(id string, f func(*pinnedSession) (any, error)) (a
 		s.repo, s.pinned = repo, pinned
 	}
 	out, err := f(s)
+	if errors.Is(err, errKeepScan) {
+		return out, nil
+	}
 	done = err == nil
 	return out, err
 }
+
+// errKeepScan answers a request normally and keeps its session: a skill refused
+// for its content can only be installed anyway, as it was seen, out of the same
+// scan.
+var errKeepScan = errors.New("keep the scan")
 
 type installRow struct {
 	Name    string  `json:"name"`
@@ -367,7 +375,21 @@ func installScanned(r *request) (any, error) {
 		}
 		m, _ := r.writer(scope)
 		m = consent(m, nil, boolPtr(body, "accept_findings"))
-		return resultsReply{r.installRows("skills/git/install", plan.Install(m, agents, installFailure))}, nil
+		// A refusal of the content has to show even when no agent asks for a link.
+		linked := len(agents.IDs) > 0
+		if !linked {
+			agents.IDs = []string{""}
+		}
+		rows := plan.Install(m, agents, installFailure)
+		refused := func(row update.InstallRow) bool { return row.Refused != nil }
+		if !linked {
+			rows = slices.DeleteFunc(rows, func(row update.InstallRow) bool { return !refused(row) })
+		}
+		reply := resultsReply{r.installRows("skills/git/install", rows)}
+		if slices.ContainsFunc(rows, refused) {
+			return reply, errKeepScan
+		}
+		return reply, nil
 	})
 }
 
