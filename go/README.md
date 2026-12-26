@@ -150,7 +150,31 @@ would stay a copy, so for plugins and `doctor --network` the check is patient: a
 run as before; only one still running after 2 s is watched this way and ended when git does not get
 through, so a git that works costs no extra request. A hang is remembered for 10 minutes, per host,
 in the process and in `<app data>/cache/git-hangs.json` (ignored when unreadable), and forgotten
-when git answers. A refusal comes at once and is asked for every time.
+when git answers.
+
+Other failures are remembered for one run (`update.Repositories`: a command, or a request to the
+server), per host with its port, and only those of the network itself: no name, no connection, a proxy
+that refuses, no answer in time. What the server answers, such as a 403, is about that repository alone;
+so is a fetch that runs out of time at a host that lists its refs.
+
+When no route works the error ends with the `source sync --archive` command that does what was asked:
+`--update` for an update, with `--skill` when one skill was named, `--install-missing` only for an install
+(`update.ByHand`).
+
+**Stopping.** Whatever waits for the network runs under `git.Life()`, and `git.Stop()` ends it, so that
+its temp folders are removed the usual way. Ctrl-C, SIGTERM and SIGHUP do that in the commands that fetch
+(`internal/cli/signals.go`); a write under way is finished, then the program dies of the signal. The
+server does it for requests that still run 5 s after it was told to stop. Two things may finish first: a
+plugin install by claude, which would leave the plugin enabled without its files, and local git commands.
+`kill -9` still leaves both git and its folder.
+
+| Situation                                                      | Rust                                         | Go                                                                |
+| -------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
+| Ctrl-C or SIGTERM during a fetch                               | the clone folder stays in the temp directory | it is removed, no git stays                                       |
+| The server is told to stop during a fetch                      | waits until the remote answers               | ends the fetch after 5 s, answers the request, removes the folder |
+| An update check that runs out of time                          | the fetch goes on behind it                  | the fetch is ended                                                |
+| A new pin of an external plugin in a marketplace held as a ZIP | (no ZIP route)                               | the plugin's next ZIP is judged by the new pin                    |
+| A ZIP with prerelease rc.2 of a plugin installed as rc.10      | (no ZIP route)                               | refused as older, by the rules of SemVer                          |
 
 **Plugins** (`internal/plugins`, `Installer.Apply`, the one way in for both surfaces). claude only
 installs through git, so for a GitHub source git cannot reach, the repository ZIP is downloaded into

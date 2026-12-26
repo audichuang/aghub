@@ -895,10 +895,10 @@ func updatePluginMarket(r *request) (any, error) {
 		err   error
 	}
 	done := make(chan refreshed, 1)
-	go func() {
+	r.server.running.Go(func() {
 		names, err := installer.UpdateMarketplaces()
 		done <- refreshed{names, err}
-	}()
+	})
 	select {
 	case got := <-done:
 		if got.err != nil {
