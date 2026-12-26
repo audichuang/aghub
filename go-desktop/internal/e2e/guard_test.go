@@ -345,3 +345,37 @@ func TestGuardSourcePanel(t *testing.T) {
 		t.Error("another edited skill was written")
 	}
 }
+
+// Update all asks once about everything stopped; the harmless one goes on.
+func TestGuardUpdateAllWithWarningSigns(t *testing.T) {
+	source := newGitSource(t)
+	names := []string{"all-a", "all-b", "all-clean"}
+	for _, n := range names {
+		source.publish(n, "first version")
+	}
+	w := open(t)
+	w.remove(names...)
+	w.scanSource()
+	w.until("the skills installed", func() bool { return exists(master(names[0])) && exists(master(names[1])) && exists(master(names[2])) })
+	source.harm("all-a")
+	source.harm("all-b")
+	for _, n := range names {
+		source.publish(n, "second version")
+	}
+	w.go_("/skills")
+	w.click(tr.T("refreshSkills"))
+	w.wait(tr.T("sourceUpdateAll"), ui.RoleButton)
+	w.Advance(time.Minute)
+	w.button(tr.T("sourceUpdateAll"))
+	w.wait(tr.T("guardDoNotInstall"), ui.RoleButton)
+	w.sees(tr.T("guardStoppedMany", "count", 2), "all-a", "all-b")
+	w.quiet()
+	w.until("the clean one", func() bool { return holds("all-clean", "second version") })
+	if !holds("all-a", "first version") || !holds("all-b", "first version") {
+		t.Fatal("a stopped skill was written")
+	}
+	w.button(tr.T("guardInstallAnyway"))
+	w.until("the accepted updates", func() bool {
+		return exists(master("all-a", "install.sh")) && exists(master("all-b", "install.sh"))
+	})
+}
