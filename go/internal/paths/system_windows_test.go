@@ -9,6 +9,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestDeviceNamesDoNotExist(t *testing.T) {
@@ -69,5 +72,34 @@ func TestReadFile(t *testing.T) {
 	}
 	if _, err := ReadFile(filepath.Join(dir, "gone")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a missing file: %v", err)
+	}
+}
+
+// A scanner holds the target for a moment. However the target is spelled, the
+// rename waits for it.
+func TestRenameWaitsForAHeldTarget(t *testing.T) {
+	dir := t.TempDir()
+	for _, spelling := range []string{"out", "out/", "out/.", "out/./"} {
+		from, to := filepath.Join(dir, "new"), filepath.Join(dir, "out")
+		for path, content := range map[string]string{from: spelling, to: "old"} {
+			if err := os.WriteFile(path, []byte(content), 0o666); err != nil {
+				t.Fatal(err)
+			}
+		}
+		name, err := windows.UTF16PtrFromString(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(300*time.Millisecond, func() { windows.CloseHandle(held) })
+		if err := Rename(from, dir+"/"+spelling); err != nil {
+			t.Fatalf("%s: %v", spelling, err)
+		}
+		if got, err := os.ReadFile(to); err != nil || string(got) != spelling {
+			t.Errorf("%s: %q %v", spelling, got, err)
+		}
 	}
 }

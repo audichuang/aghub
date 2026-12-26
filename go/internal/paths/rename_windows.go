@@ -3,6 +3,7 @@ package paths
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unsafe"
@@ -19,6 +20,9 @@ const Patience = 2 * time.Second
 // each other. Where the POSIX form is not available, or is refused too, the
 // error is os.Rename's.
 func Rename(from, to string) error {
+	// With a separator at its end, a held target is "invalid parameter" to
+	// os.Rename and would not be waited for.
+	to = filepath.Clean(to)
 	for deadline := time.Now().Add(Patience); ; time.Sleep(50 * time.Millisecond) {
 		if posixRename(from, to) == nil {
 			return nil
