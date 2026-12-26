@@ -1,6 +1,7 @@
 package app
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -25,13 +26,32 @@ type actions struct {
 	t   *testing.T
 }
 
+// tokensGoAlong checks that every request which reads a source carries the
+// token of that source, which here is the source itself.
+type tokensGoAlong struct {
+	http.RoundTripper
+	t *testing.T
+}
+
+func (n tokensGoAlong) RoundTrip(r *http.Request) (*http.Response, error) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/skills/")
+	switch path {
+	case "git/scan", "sources/diff", "apply-update", "apply-updates", "accept-rename", "check-updates":
+		if got := r.Header.Get(api.ForwardTokensHeader); !strings.Contains(got, "https://github.com/") {
+			n.t.Errorf("%s %s went with the token of %q", r.Method, path, got)
+		}
+	}
+	return n.RoundTripper.RoundTrip(r)
+}
+
 func openActions(t *testing.T, prepare func(*Model), rules ...stub.SubagentsRule) actions {
 	t.Helper()
 	server := httptest.NewServer(stub.New(stub.Options{}))
 	t.Cleanup(server.Close)
 	net := stub.NewSubagentsNet(nil, rules...)
 	client := api.New(server.URL + "/api/v1")
-	client.HTTP.Transport = net
+	client.HTTP.Transport = tokensGoAlong{net, t}
+	client.GitTokens = func(sources []string) (string, error) { return strings.Join(sources, " "), nil }
 	m := New(client, zh, "", tempStore(t))
 	if prepare != nil {
 		prepare(m)

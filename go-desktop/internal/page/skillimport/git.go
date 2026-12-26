@@ -24,8 +24,7 @@ type GitOptions struct {
 	// InitialURL fills the address, as when installing from a known source.
 	InitialURL string
 	// OnDone leaves the panel.
-	OnDone  func()
-	Forward Forward
+	OnDone func()
 }
 
 // The steps of the panel, in order: a card opens once its step was reached.
@@ -225,13 +224,13 @@ func isHTTPS(address string) bool {
 
 // scanRequest sends one scan, with the token a remote connection forwards.
 func (g *gitPanel) scanRequest(body api.GitScanRequest, done func(api.GitScanResponse, error)) {
-	generation := g.generation
+	generation, client := g.generation, g.e.API
 	async(g.e, func(ctx context.Context) (api.GitScanResponse, error) {
-		header, err := g.o.Forward.header(ctx, body.URL)
+		header, err := logic.ForwardForSource(client, body.URL)
 		if err != nil {
 			return api.GitScanResponse{}, err
 		}
-		return g.e.API.GitScan(g.via.Context(ctx), body, header)
+		return client.GitScan(g.via.Context(ctx), body, header)
 	}, func(res api.GitScanResponse, err error) {
 		if generation == g.generation {
 			done(res, err)

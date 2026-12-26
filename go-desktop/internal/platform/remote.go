@@ -2,7 +2,9 @@ package platform
 
 import (
 	"github.com/audichuang/aghub/go/remote"
+	"github.com/audichuang/aghub/go/server"
 
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page/connections"
 	"github.com/audichuang/aghub/go-desktop/internal/page/project"
 )
@@ -20,4 +22,26 @@ func connectOverSSH() {
 	connections.DefaultBackend = backend
 	project.ListRemoteDirectories = backend.ListDirectories
 	app.OnQuit(m.Close)
+}
+
+// GitToken is the token in this machine's keyring for source, a
+// connections.GitToken.
+func GitToken(source string) (*logic.ForwardedToken, error) {
+	t, ok := server.ResolveGitToken(source)
+	if !ok {
+		return nil, nil
+	}
+	return forwarded(t), nil
+}
+
+func forwarded(t server.ResolvedToken) *logic.ForwardedToken {
+	out := &logic.ForwardedToken{Token: t.Token}
+	if t.Host != "" {
+		out.Origin = &logic.ResolvedOrigin{Scheme: t.Scheme, Host: t.Host}
+		if t.Port != nil {
+			port := int(*t.Port)
+			out.Origin.Port = &port
+		}
+	}
+	return out
 }

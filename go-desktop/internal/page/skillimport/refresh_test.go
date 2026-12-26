@@ -91,7 +91,7 @@ func TestWritesRefresh(t *testing.T) {
 				page.Use(e, query.GlobalSkillLock(e.API))
 				page.Use(e, query.SkillSources(e.API, "global", ""))
 				page.Use(e, query.Credentials(e.API))
-				page.Use(e, query.UpdateChecks(e.API, "global", "", false, nil))
+				page.Use(e, query.UpdateChecks(e.API, "global", "", false))
 				c.view(e)
 			}, nil)
 			c.run(p)

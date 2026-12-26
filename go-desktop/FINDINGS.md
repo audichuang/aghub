@@ -102,15 +102,16 @@ API 伺服器在 app 裡面（`go/server`，隨機 port、只聽 loopback），�
 `internal/e2e` 用內建伺服器、暫存的 HOME 無頭跑整個 app：技能新增／編輯／刪除／授權、git 匯入與更新、MCP、子代理、停用代理、
 專案、缺 claude 與鑰匙圈時的訊息、所有頁面走五輪；每步對照磁碟與 Go CLI。
 
+SSH 遠端連線用 `go/remote`（系統的 `ssh`；與 Rust 版的差異寫在 `go/README.md`），由 `platform.connectOverSSH` 接給連線頁與專案頁的
+遠端資料夾選擇。遠端宣告支援時，`connections.Manager` 把這台鑰匙圈的 git token 掛在那條連線自己的 `api.Client.GitTokens` 上：掃描、
+更新檢查、來源比對、套用、接受改名都帶 `X-Aghub-Git-Tokens`，本機與不支援的遠端沒有這個函式，所以送不出去。`-no-keyring` 不轉送。
+
 還沒移植（使用者看得到的缺口）：
 
 - 各頁自己的測試用的是照 `crates/api` DTO 寫的 stub（`cmd/stubapi`），只有 `internal/e2e` 接內建伺服器。
   stub 描述同一台機器：每條路由只登記一次（再登記就 panic），各頁拿到同一份代理、技能與伺服器；要不同的回答只能靠請求內容分
   （`inProject`、`about`）。`Options.Page` 只決定 `Fail`／`Delay` 影響哪頁的路由。測試要別種機器或失敗時，自己在前面放
   `SubagentsNet`。接線票以前的 React 基準是各頁自己的資料，要比對請用現在的 stub 重拍。
-- **SSH 遠端連線**：畫面移植了，但 `connections.Backend` 只有 `Unavailable`。缺的是 Go 版的 `Backend`（`crates/remote` 的連線、
-  部署、通道、`list_remote_directories`、斷線通知）。所以專案頁的遠端資料夾「瀏覽」按鈕隱藏
-  （`project.ListRemoteDirectories` 是 nil），git 憑證轉送（`Forward`）也是 nil：更新檢查、套用、掃描送出的轉送 token 是空的。
 - **更新檢查與安裝、定期 skill 檢查的排程、安裝 aghub-cli**：設定頁顯示「不可用」（`settings/host.go` 的 `desktop`）。
 - 打包、簽章、正式的識別碼。
 - Tauri 版啟動時對舊版推理供應商資料庫位置的提示（`start_server` 裡）沒有移植。

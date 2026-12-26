@@ -143,7 +143,7 @@ func (m *Model) refreshSkills() {
 	k, queries, client := m.scope, m.env.Queries, m.api
 	go func() {
 		queries.SkillsRefreshed()
-		rows, err := query.FetchFresh(context.Background(), queries, query.UpdateChecks(client, k.scope, k.path, false, nil))
+		rows, err := query.FetchFresh(context.Background(), queries, query.UpdateChecks(client, k.scope, k.path, false))
 		m.update(func() {
 			m.refreshing = false
 			m.env.Toast(m.checkToast(rows, err))
@@ -242,7 +242,11 @@ func (m *Model) updateAll() {
 	go func() {
 		var via api.ZIPNote
 		out, _ := logic.ApplyAll(via.Context(context.Background()), pending.Batches, func(ctx context.Context, req api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
-			res, err := client.ApplySkillUpdates(ctx, req, "")
+			header, err := logic.ForwardForSource(client, req.Source)
+			if err != nil {
+				return api.ApplySkillUpdatesResponse{}, err
+			}
+			res, err := client.ApplySkillUpdates(ctx, req, header)
 			queries.SkillBatchApplied()
 			return res, err
 		})

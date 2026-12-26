@@ -92,7 +92,7 @@ func (m *Model) bind(k scopeKey) {
 		lock.Disabled = !k.ready()
 		q.project = page.Use(e, lock)
 	}
-	checks := query.UpdateChecks(a, k.scope, k.path, false, nil)
+	checks := query.UpdateChecks(a, k.scope, k.path, false)
 	checks.Disabled = !k.ready()
 	q.updates = page.Use(e, checks)
 	q.stars = page.Use(e, query.StarredSkills(e.Store))

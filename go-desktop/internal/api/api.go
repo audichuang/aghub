@@ -20,6 +20,10 @@ type Client struct {
 	// user chose, "" for none. It is called off the UI thread and waits for the
 	// answer; nil never asks.
 	AskZIP func(context.Context, Blocked) (path string)
+	// GitTokens is the ForwardTokensHeader value holding this machine's tokens
+	// for sources, "" for none. It belongs to one server, so that no token
+	// reaches another: only a remote that takes them has it.
+	GitTokens func(sources []string) (string, error)
 
 	zips       *zipState     // shared by the copies of a client
 	retryDelay time.Duration // tests shorten it

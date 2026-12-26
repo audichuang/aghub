@@ -18,29 +18,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
-	"github.com/audichuang/aghub/go-desktop/internal/api/query"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
-
-// Forward is the X-Aghub-Git-Tokens header for requests about source. A local
-// connection sends none, which a nil Forward does.
-type Forward func(ctx context.Context, source string) (string, error)
-
-func (f Forward) header(ctx context.Context, source string) (string, error) {
-	if f == nil {
-		return "", nil
-	}
-	return f(ctx, source)
-}
-
-func (f Forward) bind(source string) query.Forward {
-	if f == nil {
-		return nil
-	}
-	return func(ctx context.Context) (string, error) { return f(ctx, source) }
-}
 
 // async runs call off the UI thread, and then on it.
 func async[T any](e *page.Env, call func(context.Context) (T, error), then func(T, error)) {

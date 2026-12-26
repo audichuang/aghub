@@ -186,7 +186,7 @@ func open(t *testing.T) *window {
 	return openWith(t, func() (server.Keyring, error) { return ring, nil })
 }
 
-func openWith(t *testing.T, keyring func() (server.Keyring, error)) *window {
+func openWith(t *testing.T, keyring func() (server.Keyring, error), remotes ...logic.Connection) *window {
 	t.Helper()
 	s, base, err := platform.StartServer(server.Options{Keyring: keyring})
 	if err != nil {
@@ -203,6 +203,11 @@ func openWith(t *testing.T, keyring func() (server.Keyring, error)) *window {
 	}
 	if err := prefs.SaveOnboardingProgress(logic.OnboardingProgress{HasSeenWelcome: true}); err != nil {
 		t.Fatal(err)
+	}
+	for _, c := range remotes {
+		if _, err := prefs.AddConnection(c); err != nil {
+			t.Fatal(err)
+		}
 	}
 	m := app.New(api.New(base), tr, "", prefs)
 	tt := ui.NewTester(m.View, 1200, 800)

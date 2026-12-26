@@ -25,6 +25,10 @@ const local = logic.LocalConnectionID
 // DefaultBackend is what Mount talks to.
 var DefaultBackend Backend = Unavailable{}
 
+// GitToken finds the git tokens of this machine that a remote is sent; nil
+// sends none.
+var GitToken logic.TokenResolver
+
 var managers sync.Map // *page.Env -> *Manager
 
 // Manager holds which host the app reads from. It is used on the UI thread.
@@ -213,7 +217,11 @@ func (m *Manager) connect() {
 
 func (m *Manager) connected(res logic.ConnectResult) {
 	m.result, m.err = &res, nil
-	m.serve(api.New(logic.BaseURLFromPort(res.Port)))
+	client := api.New(logic.BaseURLFromPort(res.Port))
+	if GitToken != nil && m.SupportsCredentialForwarding() {
+		client.GitTokens = logic.GitTokens(GitToken)
+	}
+	m.serve(client)
 }
 
 // Disconnect closes the active remote's tunnel and goes back to this machine.

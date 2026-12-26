@@ -32,7 +32,6 @@ type SourceOptions struct {
 	Row SourceRow
 	// OnImport opens the git panel on Row.SourceURL.
 	OnImport func()
-	Forward  Forward
 }
 
 type sourceView struct {
@@ -72,7 +71,7 @@ func SourceDetail(e *page.Env, o SourceOptions) {
 	if o.Row.Scope == "project" {
 		v.root = o.Row.ProjectRoot
 	}
-	v.diff = page.Use(e, query.SourceDiff(e.API, v.coordinate, o.Row.Scope, v.root, "", o.Forward.bind(v.coordinate)))
+	v.diff = page.Use(e, query.SourceDiff(e.API, v.coordinate, o.Row.Scope, v.root, ""))
 	v.coverage = page.Use(e, query.SkillCoverage(e.API, o.Row.Scope, v.root))
 
 	ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
@@ -529,12 +528,13 @@ func (v *sourceView) update(skill api.SourceSkillDiff) {
 	body := api.ApplySkillUpdateRequest{Name: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes}
 	v.updating.Set(append(slices.Clone(v.updating.Peek()), skill.Name))
 	var via api.ZIPNote
+	client := e.API
 	async(e, func(ctx context.Context) (api.ApplySkillUpdateResponse, error) {
-		header, err := v.o.Forward.header(ctx, v.coordinate)
+		header, err := logic.ForwardForSource(client, v.coordinate)
 		if err != nil {
 			return api.ApplySkillUpdateResponse{}, err
 		}
-		return e.API.ApplySkillUpdate(via.Context(ctx), body, header)
+		return client.ApplySkillUpdate(via.Context(ctx), body, header)
 	}, func(res api.ApplySkillUpdateResponse, err error) {
 		v.updating.Set(without(v.updating.Peek(), skill.Name))
 		e.Queries.SkillFilesRewritten()
@@ -568,13 +568,14 @@ func (v *sourceView) updateAll(skills []api.SourceSkillDiff) {
 	}
 	v.applyingAll.Set(true)
 	var via api.ZIPNote
+	client := e.API
 	async(e, func(ctx context.Context) (logic.ApplyAllOutcome, error) {
 		outcome, _ := logic.ApplyAll(via.Context(ctx), []logic.SourceUpdateBatch{batch}, func(ctx context.Context, body api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
-			header, err := v.o.Forward.header(ctx, body.Source)
+			header, err := logic.ForwardForSource(client, body.Source)
 			if err != nil {
 				return api.ApplySkillUpdatesResponse{}, err
 			}
-			res, err := e.API.ApplySkillUpdates(ctx, body, header)
+			res, err := client.ApplySkillUpdates(ctx, body, header)
 			if err == nil {
 				e.Post(e.Queries.SkillBatchApplied)
 			}
@@ -620,12 +621,13 @@ func (v *sourceView) rename(skill api.SourceSkillDiff) {
 	body := api.AcceptRenameRequest{OldName: *skill.PreviousName, NewName: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes}
 	v.renaming.Set(skill.Name)
 	var via api.ZIPNote
+	client := e.API
 	async(e, func(ctx context.Context) (api.AcceptRenameResponse, error) {
-		header, err := v.o.Forward.header(ctx, v.coordinate)
+		header, err := logic.ForwardForSource(client, v.coordinate)
 		if err != nil {
 			return api.AcceptRenameResponse{}, err
 		}
-		return e.API.AcceptSkillRename(via.Context(ctx), body, header)
+		return client.AcceptSkillRename(via.Context(ctx), body, header)
 	}, func(res api.AcceptRenameResponse, err error) {
 		v.renaming.Set("")
 		e.Queries.SkillFilesRewritten()
@@ -974,13 +976,14 @@ func (v *sourceView) install(p *pendingInstall, agents []string) {
 		written bool
 	}
 	var via api.ZIPNote
+	client := e.API
 	async(e, func(ctx context.Context) (outcome, error) {
-		header, err := v.o.Forward.header(ctx, address)
+		header, err := logic.ForwardForSource(client, address)
 		if err != nil {
 			return outcome{}, err
 		}
 		ctx = via.Context(ctx)
-		scan, err := e.API.GitScan(ctx, api.GitScanRequest{URL: address, Branch: p.gitRef}, header)
+		scan, err := client.GitScan(ctx, api.GitScanRequest{URL: address, Branch: p.gitRef}, header)
 		if err != nil {
 			return outcome{}, err
 		}
@@ -995,7 +998,7 @@ func (v *sourceView) install(p *pendingInstall, agents []string) {
 			}
 			paths = append(paths, path)
 		}
-		res, err := e.API.GitInstall(ctx, api.GitInstallRequest{
+		res, err := client.GitInstall(ctx, api.GitInstallRequest{
 			SessionID: scan.SessionID, SkillPaths: paths, Agents: agents, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root),
 		})
 		return outcome{res, len(paths), true}, err

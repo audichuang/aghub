@@ -10,23 +10,13 @@ import (
 	"time"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
 )
 
 const (
 	listStale = 30 * time.Second
 	bodyStale = 60 * time.Second
 )
-
-// Forward supplies the git token header of a remote connection, "" for none.
-// It runs inside the fetch, so a token never reaches a key or the cache.
-type Forward func(context.Context) (string, error)
-
-func (f Forward) header(ctx context.Context) (string, error) {
-	if f == nil {
-		return "", nil
-	}
-	return f(ctx)
-}
 
 func simple[T any](key Key, stale time.Duration, fetch func(context.Context) (T, error)) Options[T] {
 	return Options[T]{Key: key, StaleTime: stale, Fetch: fetch}
@@ -91,9 +81,9 @@ func SkillTree(a *api.Client, path, scope, root string) Options[api.SkillTreeNod
 }
 
 // UpdateChecks is kept ten minutes: every check clones or asks each source.
-func UpdateChecks(a *api.Client, scope, root string, offline bool, forward Forward) Options[[]api.SkillUpdateResponse] {
+func UpdateChecks(a *api.Client, scope, root string, offline bool) Options[[]api.SkillUpdateResponse] {
 	return simple(Key{"skills", "check-updates", scope, root}, 10*time.Minute, func(ctx context.Context) ([]api.SkillUpdateResponse, error) {
-		header, err := forward.header(ctx)
+		header, err := logic.ForwardForCheck(ctx, a, scope, root)
 		if err != nil {
 			return nil, err
 		}
@@ -136,9 +126,9 @@ func SkillSources(a *api.Client, scope, root string) Options[api.SourcesListResp
 	})
 }
 
-func SourceDiff(a *api.Client, source, scope, root, ref string, forward Forward) Options[api.SourceDiffResponse] {
+func SourceDiff(a *api.Client, source, scope, root, ref string) Options[api.SourceDiffResponse] {
 	o := simple(Key{"skills", "sources", "diff", source, scope, root, ref}, bodyStale, func(ctx context.Context) (api.SourceDiffResponse, error) {
-		header, err := forward.header(ctx)
+		header, err := logic.ForwardForSource(a, source)
 		if err != nil {
 			return api.SourceDiffResponse{}, err
 		}
