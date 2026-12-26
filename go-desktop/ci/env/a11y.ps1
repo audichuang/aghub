@@ -76,6 +76,12 @@ function TabWalk($app, [string]$where, $inside) {
     foreach ($n in 1..250) {
         KeyTap 0x09 350
         $f = Focused
+        if ($n -eq 1 -and $f -and $f.Current.ProcessId -ne $app.p.Id -and [Env.Win]::GetForegroundWindow() -ne $hwnd) {
+            # Windows Search opened in between and took the key.
+            Front $hwnd
+            KeyTap 0x09 350
+            $f = Focused
+        }
         $now = Grab (FrameRect $hwnd)
         if (-not $f) { $problems.Add("Tab $n focused nothing"); break }
         if ($f.Current.ProcessId -ne $app.p.Id) { $problems.Add("Tab $n left the app: $(Label $f)"); break }

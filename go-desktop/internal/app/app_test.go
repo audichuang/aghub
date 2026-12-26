@@ -19,6 +19,7 @@ import (
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/i18n"
 	"github.com/audichuang/aghub/go-desktop/internal/logic"
+	"github.com/audichuang/aghub/go-desktop/internal/page/settings"
 	"github.com/audichuang/aghub/go-desktop/internal/store"
 	"github.com/audichuang/aghub/go-desktop/internal/stub"
 )
@@ -66,9 +67,15 @@ func TestAgainstReact(t *testing.T) {
 	}
 }
 
+// noLoginItems: on Windows the switch asks the running app, and none runs here.
+type noLoginItems struct{ settings.Host }
+
+func (noLoginItems) Autostart() (bool, bool) { return false, false }
+
 // Every model of a test has a preferences file of its own, and the home
 // directory is a temporary one for a model that is given none.
 func TestMain(m *testing.M) {
+	settings.Default = noLoginItems{settings.Default}
 	home, err := os.MkdirTemp("", "aghub-app-test-")
 	if err != nil {
 		panic(err)
