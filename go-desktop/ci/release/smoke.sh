@@ -59,7 +59,7 @@ if [ "$RUNNER_OS" = macOS ]; then
 	hdiutil attach -quiet -nobrowse -readonly -mountpoint disk "$assets/aghub_mac_arm.dmg"
 	codesign --verify --deep --strict disk/aghub.app
 	says "$version" /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' disk/aghub.app/Contents/Info.plist
-	hdiutil detach -quiet -force disk # Spotlight may be at it
+	hdiutil detach -quiet -force "$work/disk" # it takes "disk" for a device
 fi
 
 [ "$RUNNER_OS-$RUNNER_ARCH" = Linux-X64 ] || exit 0
