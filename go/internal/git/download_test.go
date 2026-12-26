@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/http"
 	"net/http/cgi"
@@ -22,6 +23,11 @@ func breakingServer(t *testing.T, mode string) (url string) {
 	t.Helper()
 	root := t.TempDir()
 	writeT(t, root+"/work/skills/a/SKILL.md", skillBody)
+	if mode == "throttle" {
+		noise := make([]byte, 60<<10) // does not compress
+		rand.Read(noise)
+		writeT(t, root+"/work/noise", string(noise))
+	}
 	gitT(t, root, "init", "-q", "-b", "main", "work")
 	gitT(t, root+"/work", "add", "-A")
 	gitT(t, root+"/work", "commit", "-q", "-m", "init")
@@ -63,6 +69,16 @@ func TestDownloadTellsASlowNetworkFromABrokenOne(t *testing.T) {
 	DownloadTimeout = 3 * time.Second
 	err := Download(context.Background(), nil, url)
 	if !errors.Is(err, ErrTooSlow) || strings.Contains(err.Error(), "RPC failed") {
+		t.Fatal(err)
+	}
+}
+
+// Above the low speed limit for longer than the low speed time.
+func TestDownloadOnAThrottledLineIsSlowNotStalled(t *testing.T) {
+	url := breakingServer(t, "throttle")
+	defer func(d time.Duration) { DownloadTimeout = d }(DownloadTimeout)
+	DownloadTimeout = 20 * time.Second
+	if err := Download(context.Background(), nil, url); !errors.Is(err, ErrTooSlow) {
 		t.Fatal(err)
 	}
 }

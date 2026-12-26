@@ -225,7 +225,7 @@ func (p *proxy) intercepted(fake http.Handler) http.Handler {
 			serve = upstream
 		}
 		switch now.Git {
-		case "nofetch", "cut", "cutheader":
+		case "nofetch", "cut", "cutheader", "throttle":
 			// The note shows the checks that a download was in fact broken.
 			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
 				broke := true // and stays so when Break ends in a panic

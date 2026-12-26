@@ -90,6 +90,10 @@ windows internal/parity TestSkillWritesDiskFull/update # no file size limit to f
 windows internal/parity TestSkillWritesDiskFull/update_json # no file size limit to fake a full disk with
 windows internal/parity TestSkillWritesDiskFull/prune # no file size limit to fake a full disk with
 #
+# Unit tests of the git download probe.
+windows internal/git TestDownloadWorksWithAnOlderGit # the git in the middle is a shell script
+windows internal/git TestDownloadOnAFullDiskBlamesTheDisk # the git in the middle is a shell script
+#
 # Unit tests of the skill removal, transfer and reconcile.
 windows internal/skills TestPruneAbortsOnAnInaccessibleDir # a path through a file is only "not found" there, see parity "prune lock with a file for an agent folder"
 windows internal/skills TestPlanKeepsTheMasterWhenAReferrerCannotBeInspected # a path through a file is only "not found" there, see parity "a holder's link through a file"

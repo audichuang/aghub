@@ -211,7 +211,8 @@ func (g *Server) api(w http.ResponseWriter, r *http.Request, parts []string) {
 // Break fails git's download of a pack, and nothing else, so that listing the
 // refs keeps working. mode is "nofetch" (403), "cut" (the connection ends in the
 // pack), "cutheader" (it ends after the 200), "stall" (nothing more arrives, the
-// connection stays), "trickle" (all of it, very slowly) or "503". It reports
+// connection stays), "trickle" (all of it, very slowly), "throttle" (all of it at
+// 2000 bytes a second, which is no stall) or "503". It reports
 // whether r was dealt with.
 func Break(w http.ResponseWriter, r *http.Request, mode string, next http.Handler) bool {
 	if mode == "" || r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
@@ -235,7 +236,7 @@ func Break(w http.ResponseWriter, r *http.Request, mode string, next http.Handle
 	case "503":
 		http.Error(w, "unicorn", http.StatusServiceUnavailable)
 		return true
-	case "stall", "trickle":
+	case "stall", "trickle", "throttle":
 		all := httptest.NewRecorder()
 		next.ServeHTTP(all, r)
 		maps.Copy(w.Header(), all.Header())
@@ -247,7 +248,11 @@ func Break(w http.ResponseWriter, r *http.Request, mode string, next http.Handle
 			<-r.Context().Done()
 			return true
 		}
-		for part := range slices.Chunk(data, 5) {
+		size := 5
+		if mode == "throttle" {
+			size = 200
+		}
+		for part := range slices.Chunk(data, size) {
 			if _, err := w.Write(part); err != nil {
 				break
 			}

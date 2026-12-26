@@ -384,6 +384,14 @@ $second = Save-Commit
 Invoke-Git 'clone', '-q', '--bare', $source, "$work\fake\o\r.git" | Out-Null
 # The repository "doctor --network" downloads.
 Invoke-Git 'clone', '-q', '--bare', $source, "$work\fake\audichuang\aghub.git" | Out-Null
+# Larger than a throttled line carries in the 30 s of the test download.
+Invoke-Git 'clone', '-q', $source, "$work\probe" | Out-Null
+$noise = [byte[]]::new(100000)
+[Random]::new(1).NextBytes($noise)
+[IO.File]::WriteAllBytes("$work\probe\noise", $noise)
+Invoke-Git '-C', "$work\probe", 'add', '--all' | Out-Null
+Invoke-Git '-C', "$work\probe", 'commit', '-q', '-m', 'noise' | Out-Null
+Invoke-Git '-C', "$work\probe", 'push', '-q', "$work\fake\audichuang\aghub.git", 'HEAD:main' | Out-Null
 
 # A marketplace with a plugin of its own, and one from the repository o/tool.
 foreach ($repo in 'market', 'tool') { Invoke-Git 'init', '-q', '-b', 'main', "$work\$repo" | Out-Null }
@@ -487,6 +495,14 @@ try {
             $r = Invoke-Aghub 'source sync o/r -g --install-missing --yes --json'
             Assert-Text $r.Text 'note: fetched o/r as a ZIP, because git did not get through: ', '"zipBecause"'
         }
+    }
+
+    # Only slow: not the broken download that makes a marketplace a copy.
+    Test-Scenario 'git is throttled, not broken' {
+        Set-Policy @{ Block = @('api.github.com'); Git = 'throttle' }
+        $r = Invoke-Aghub 'doctor --network'
+        Assert-Text $r.Out 'git is too slow for the test download: not done in 30 s', 'which works for small repositories'
+        Assert (-not $r.Out.Contains('downloads break')) "doctor calls a slow git broken: $($r.Out)"
     }
 
     Test-Scenario 'Git refused at once, API works' {
