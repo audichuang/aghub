@@ -215,9 +215,9 @@ func (s stalled) Close() error {
 // returned, not followed: it already says which commit the ref is at.
 // A zero deadline is none.
 func webDo(deadline time.Time, method, address string, auth *Credentials, etag string, stopAtSHA bool) (*http.Response, error) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(Life())
 	if !deadline.IsZero() {
-		ctx, cancel = context.WithDeadline(context.Background(), deadline)
+		ctx, cancel = context.WithDeadline(Life(), deadline)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {

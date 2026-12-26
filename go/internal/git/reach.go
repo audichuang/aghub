@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/atomicfile"
@@ -162,13 +163,25 @@ var WebAnswers = func(address string) bool {
 	return true
 }
 
+// ButAnswers ends the error of a git that ran out of time at a host that lists
+// its refs: a repository too large for the time, not a network that blocks git.
+const ButAnswers = ", though the host answers git"
+
+// hostAnswers is where watch leaves for runPlumbing that Reach got through.
+type hostAnswers struct{}
+
 // watch is the context for a git command to address. It ends with a Hang when git
 // turns out not to get through; a command that ends soon costs nothing extra. The
-// caller then has another way to fetch, or comes back with Unhurried.
+// caller then has another way to fetch, or comes back with Unhurried. The cancel
+// waits for the git Reach started, or this program could end before it does.
 func watch(ctx context.Context, address string) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancelCause(ctx)
-	if strings.HasPrefix(address, "https://") {
+	answers, done := new(atomic.Bool), make(chan struct{})
+	ctx, cancel := context.WithCancelCause(context.WithValue(ctx, hostAnswers{}, answers))
+	if !strings.HasPrefix(address, "https://") {
+		close(done)
+	} else {
 		go func() {
+			defer close(done)
 			select {
 			case <-ctx.Done():
 				return
@@ -178,12 +191,17 @@ func watch(ctx context.Context, address string) (context.Context, context.Cancel
 				return
 			}
 			var hang Hang
-			if errors.As(Reach(ctx, false, address), &hang) {
+			if err := Reach(ctx, false, address); errors.As(err, &hang) {
 				cancel(hang)
+			} else if err == nil && ctx.Err() == nil {
+				answers.Store(true)
 			}
 		}()
 	}
-	return ctx, func() { cancel(nil) }
+	return ctx, func() {
+		cancel(nil)
+		<-done
+	}
 }
 
 // ── hosts where git hung ──

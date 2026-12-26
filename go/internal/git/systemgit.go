@@ -76,7 +76,7 @@ func CredentialFillPassword(url string) (string, bool) {
 	if hang.After > 0 {
 		timeout = min(timeout, HungHelperTimeout)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(Life(), timeout)
 	defer cancel()
 	cmd := systemCommand(ctx, []string{"GCM_INTERACTIVE=Never"},
 		"-c", "credential.interactive=false", "credential", "fill")
@@ -109,7 +109,7 @@ func SystemGitAvailable() bool {
 // CloneToTempSystemGit makes a depth-1 clone with the system helpers (branch nil =
 // default). The caller removes the directory.
 func CloneToTempSystemGit(url string, branch *string) (string, error) {
-	return cloneToTempSystemGit(context.Background(), url, branch)
+	return cloneToTempSystemGit(Life(), url, branch)
 }
 
 func cloneToTempSystemGit(ctx context.Context, url string, branch *string) (string, error) {

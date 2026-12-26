@@ -4,6 +4,7 @@ package git
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -68,15 +69,18 @@ func ProxyAuthSchemes(proxy *url.URL, target string) []string {
 		port = "80"
 	}
 	address := net.JoinHostPort(proxy.Hostname(), port)
-	conn, err := net.DialTimeout("tcp", address, StallTimeout)
+	conn, err := (&net.Dialer{Timeout: StallTimeout}).DialContext(Life(), "tcp", address)
 	if err != nil {
 		return nil
 	}
 	defer conn.Close()
+	defer context.AfterFunc(Life(), func() { conn.SetDeadline(time.Now()) })()
 	if proxy.Scheme == "https" {
 		conn = tls.Client(conn, &tls.Config{ServerName: proxy.Hostname()})
 	}
-	conn.SetDeadline(time.Now().Add(StallTimeout))
+	if Life().Err() == nil {
+		conn.SetDeadline(time.Now().Add(StallTimeout))
+	}
 	request := "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\nUser-Agent: aghub\r\n"
 	if proxy.User != nil {
 		password, _ := proxy.User.Password()

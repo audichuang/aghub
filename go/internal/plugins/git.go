@@ -55,11 +55,12 @@ const gitTimeout = 60 * time.Second
 
 // Run runs git.
 func (SystemGit) Run(dir string, args ...string) (GitResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	ctx, cancel := context.WithTimeout(git.Life(), gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Env = dir, append(git.Env(), git.GitProxyEnv()...)
 	cmd.WaitDelay = time.Second
+	git.KillDescendants(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

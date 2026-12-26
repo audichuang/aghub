@@ -193,9 +193,9 @@ func (g *GitShallow) Close() error {
 // bounded is the context of the remote commands to url.
 func (g *GitShallow) bounded(url string) (context.Context, context.CancelFunc) {
 	if g.Deadline.IsZero() {
-		return watch(context.Background(), url)
+		return watch(Life(), url)
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), g.Deadline)
+	ctx, cancel := context.WithDeadline(Life(), g.Deadline)
 	ctx, stop := watch(ctx, url)
 	return ctx, func() { stop(); cancel() }
 }

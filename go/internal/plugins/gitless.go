@@ -117,15 +117,20 @@ func hangs(ctx context.Context, r repo, ask bool) error {
 
 // throughGit has claude take a step for which it needs git to reach r. why is set
 // when git is what stopped it. A git that hangs is noticed beside claude, which
-// is then ended.
-func throughGit(cli *CLI, r repo, step func(*CLI) error) (why, err error) {
+// is then ended; so it is when ctx ends.
+func throughGit(ctx context.Context, cli *CLI, r repo, step func(*CLI) error) (why, err error) {
 	wait := git.WatchAfter
 	if hang, _ := git.Hangs(r.source().URL); hang.After > 0 {
 		wait = knownHangTimeout
 	}
-	ctx, cancel := context.WithCancelCause(context.Background())
-	defer cancel(nil)
+	ctx, cancel := context.WithCancelCause(ctx)
+	watched := make(chan struct{})
+	defer func() { // or this program could end before the git beside claude does
+		cancel(nil)
+		<-watched
+	}()
 	go func() {
+		defer close(watched)
 		select {
 		case <-ctx.Done():
 			return
@@ -135,9 +140,9 @@ func throughGit(cli *CLI, r repo, step func(*CLI) error) (why, err error) {
 			cancel(why)
 		}
 	}()
-	watched := *cli
-	watched.ctx = ctx
-	err = step(&watched)
+	ending := *cli
+	ending.ctx = ctx
+	err = step(&ending)
 	if err == nil {
 		return nil, nil
 	}
@@ -147,7 +152,7 @@ func throughGit(cli *CLI, r repo, step func(*CLI) error) (why, err error) {
 	if !blamesGit(err) {
 		return nil, err
 	}
-	return reach(context.Background(), r), err
+	return reach(git.Life(), r), err
 }
 
 // blamesGit reports that claude failed on something it needs git for; whether git
@@ -215,10 +220,14 @@ func (in *Installer) Apply(req Request) (Result, error) {
 	// An install that is cut short leaves the plugin enabled, and every later
 	// claude command then tries to clone it: this one is not started.
 	if req.Op == OpInstall || zips && hang.After > 0 {
-		why = hangs(context.Background(), need, !zips)
+		why = hangs(git.Life(), need, !zips)
 	}
 	if why == nil {
-		why, err = throughGit(cli, need, func(cli *CLI) (err error) {
+		life := git.Life()
+		if req.Op == OpInstall { // cut short it would leave that plugin, so it may finish
+			life = context.Background()
+		}
+		why, err = throughGit(life, cli, need, func(cli *CLI) (err error) {
 			out, err = in.claudeStep(cli, req)
 			return err
 		})
@@ -302,10 +311,10 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 	var why, err error
 	if len(zips) > 0 {
 		if hang, _ := git.Hangs(repoOf(zips[0]).source().URL); hang.After > 0 {
-			why = hangs(context.Background(), repoOf(zips[0]), false)
+			why = hangs(git.Life(), repoOf(zips[0]), false)
 		}
 		if why == nil {
-			if why, err = throughGit(cli, repoOf(zips[0]), update); err == nil {
+			if why, err = throughGit(git.Life(), cli, repoOf(zips[0]), update); err == nil {
 				return out, first
 			}
 		}
@@ -316,7 +325,7 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 		converted := false
 		for _, name := range zips {
 			if !hung && name != zips[0] {
-				why = reach(context.Background(), repoOf(name))
+				why = reach(git.Life(), repoOf(name))
 			}
 			if why != nil {
 				refresh(name, markets, why)
@@ -330,7 +339,7 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 	if len(gitOnly) == 0 {
 		return out, cmp.Or(first, update(cli))
 	}
-	if why, err = throughGit(cli, repoOf(gitOnly[0]), update); errors.As(why, new(git.Hang)) {
+	if why, err = throughGit(git.Life(), cli, repoOf(gitOnly[0]), update); errors.As(why, new(git.Hang)) {
 		err = noWay(repoOf(gitOnly[0]), why)
 	}
 	return out, cmp.Or(first, err)
