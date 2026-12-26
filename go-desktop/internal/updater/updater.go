@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/audichuang/aghub/go/server"
 	"github.com/egoist/mygo/netproxy"
 	"golang.org/x/crypto/blake2b"
 )
@@ -185,7 +186,7 @@ func secure(u *url.URL) error {
 }
 
 var client = &http.Client{
-	Transport: retry407{netproxy.Transport()},
+	Transport: throughProxy(netproxy.Proxy),
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return errors.New("too many redirects")
@@ -194,23 +195,13 @@ var client = &http.Client{
 	},
 }
 
-// retry407 asks a second time after a 407, which some company proxies answer now
-// and then; the server's own requests do the same.
-// shortcut: a proxy that wants the Windows user's NTLM or Kerberos sign-in every
-// time still refuses, as it did the Tauri updater. go/internal/git.ThroughProxy
-// can do that; use it here once go/server exports it.
-type retry407 struct{ http.RoundTripper }
-
-func (t retry407) RoundTrip(req *http.Request) (*http.Response, error) {
-	res, err := t.RoundTripper.RoundTrip(req)
-	switch {
-	case err == nil && res.StatusCode == http.StatusProxyAuthRequired:
-		res.Body.Close()
-	case err != nil && strings.Contains(err.Error(), http.StatusText(http.StatusProxyAuthRequired)): // on CONNECT
-	default:
-		return res, err
-	}
-	return t.RoundTripper.RoundTrip(req)
+// throughProxy is the server's way through company proxies. pick stays MyGo's:
+// it also follows PAC scripts on macOS, which the server does not.
+func throughProxy(pick func(*http.Request) (*url.URL, error)) http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	through := server.ThroughProxy(t)
+	t.Proxy = pick
+	return through
 }
 
 // compare orders two semantic versions.

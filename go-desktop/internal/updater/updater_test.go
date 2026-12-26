@@ -6,16 +6,16 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/netproxy"
 	"golang.org/x/crypto/blake2b"
 )
 
@@ -173,45 +173,69 @@ func TestPlainHTTPIsRefused(t *testing.T) {
 	}
 }
 
-type roundTrips []func() (*http.Response, error)
-
-func (r *roundTrips) RoundTrip(*http.Request) (*http.Response, error) {
-	next := (*r)[0]
-	*r = (*r)[1:]
-	return next()
-}
-
 func TestAProxyThatAsksOnceIsAskedAgain(t *testing.T) {
-	answer := func(status int) func() (*http.Response, error) {
-		return func() (*http.Response, error) {
-			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(""))}, nil
+	asked := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if asked++; asked == 1 {
+			w.Header().Set("Proxy-Authenticate", "Basic")
+			w.WriteHeader(http.StatusProxyAuthRequired)
 		}
-	}
-	refused := func() (*http.Response, error) { return nil, errors.New("Proxy Authentication Required") }
-	for _, first := range []func() (*http.Response, error){answer(407), refused} {
-		res, err := retry407{&roundTrips{first, answer(200)}}.RoundTrip(&http.Request{})
-		if err != nil || res.StatusCode != 200 {
-			t.Errorf("%v %v", res, err)
-		}
-	}
-	if res, err := (retry407{&roundTrips{answer(500)}}).RoundTrip(&http.Request{}); err != nil || res.StatusCode != 500 {
-		t.Errorf("%v %v", res, err)
+	}))
+	defer proxy.Close()
+	at, _ := url.Parse(proxy.URL)
+	res, err := (&http.Client{Transport: throughProxy(http.ProxyURL(at))}).Get("http://x.example/")
+	if err != nil || res.StatusCode != 200 || asked != 2 {
+		t.Errorf("%v %v, asked %d times", res, err, asked)
 	}
 }
 
-// The app is only updated by a build that names a key the updater can read.
-func TestReadsTheShippedKey(t *testing.T) {
+// ci/upgrade/proxy.ps1 runs this behind a proxy that wants the Windows user's
+// sign-in: the published release is found, downloaded and verified.
+func TestThroughASignInProxy(t *testing.T) {
+	if os.Getenv("AGHUB_SIGN_IN_PROXY") == "" {
+		t.Skip("needs the proxy of ci/upgrade/proxy.ps1")
+	}
+	endpoint, key := shipped(t)
+	if res, err := (&http.Client{Transport: netproxy.Transport()}).Get(endpoint); err == nil || !strings.Contains(err.Error(), "Proxy Authentication Required") {
+		t.Fatalf("the proxy asks for no sign-in: %v %v", res, err)
+	}
+	u, err := check(t.Context(), endpoint, "0.0.1", platformKeys("windows", "amd64"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	path, err := u.download(t.Context(), t.TempDir(), key, func(percent int) { last = percent })
+	if err != nil || last != 100 {
+		t.Fatalf("%d%%, %v", last, err)
+	}
+	t.Logf("version %s verified: %s", u.Version, filepath.Base(path))
+}
+
+// shipped is the endpoint and key of the Tauri configuration.
+func shipped(t *testing.T) (endpoint, key string) {
+	t.Helper()
 	b, err := os.ReadFile(filepath.FromSlash("../../../crates/desktop/src-tauri/tauri.conf.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var c struct {
-		Plugins struct{ Updater struct{ Pubkey string } }
+		Plugins struct {
+			Updater struct {
+				Pubkey    string
+				Endpoints []string
+			}
+		}
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
 		t.Fatal(err)
 	}
-	lines, err := decodeLines(c.Plugins.Updater.Pubkey)
+	return c.Plugins.Updater.Endpoints[0], c.Plugins.Updater.Pubkey
+}
+
+// The app is only updated by a build that names a key the updater can read.
+func TestReadsTheShippedKey(t *testing.T) {
+	_, key := shipped(t)
+	lines, err := decodeLines(key)
 	if err != nil {
 		t.Fatal(err)
 	}
