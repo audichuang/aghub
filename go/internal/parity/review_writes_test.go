@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -244,7 +245,7 @@ func TestDeletedSkillStaysDeleted(t *testing.T) {
 		t.Run(dir, func(t *testing.T) {
 			s := newSandbox(t, tempBase(t), "g")
 			defer s.wipe()
-			defer testhome.Unrestrict(s.Home)
+			defer testhome.Unrestrict(s.at(path.Dir(dir)))
 			seed := guarded(guardUpstream(t), []string{"one"})
 			if dir != "home/.aghub/one" {
 				seed = realCopy(guardUpstream(t))
@@ -255,7 +256,7 @@ func TestDeletedSkillStaysDeleted(t *testing.T) {
 			if r := s.exec(goBin, line("apply-update skills one -g --yes --overwrite-edits")...); r.code != 0 || s.text(dir+"/SKILL.md") != skillMD("one", "v2") {
 				t.Fatalf("%+v", r)
 			}
-			if left, _ := filepath.Glob(s.at(filepath.Dir(dir) + "/.aghub-*")); len(left) == 0 {
+			if left, _ := filepath.Glob(s.at(path.Dir(dir) + "/.aghub-*")); len(left) == 0 {
 				t.Fatal("the old copy went, so this shows nothing")
 			}
 			for _, args := range []string{"delete skills one --all-agents -g --yes", "-g -a claude add skills --name zed --description d", "delete skills zed -g --yes"} {
