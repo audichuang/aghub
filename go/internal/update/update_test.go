@@ -58,10 +58,18 @@ func TestGitErrorClassification(t *testing.T) {
 
 // The stderr is what git 2.x printed cloning onto a full volume.
 func TestGitFullDiskIsNamed(t *testing.T) {
-	msg := "Fetch failed: Cloning into bare repository '/tmp/.tmp1'...\nfatal: write error: No space left on device\nfatal: fetch-pack: invalid index-pack output"
-	var got *FetchError
-	if !errors.As(mapGitError(errors.New(msg)), &got) || !got.DiskFull || got.Detail != "the disk is full" {
-		t.Errorf("%+v", got)
+	for _, err := range []error{
+		errors.New("Fetch failed: Cloning into bare repository '/tmp/.tmp1'...\nfatal: write error: No space left on device\nfatal: fetch-pack: invalid index-pack output"),
+		errors.New("Fetch failed: fatal: sha1 file '/tmp/.tmp1/objects/pack/tmp_idx_1' write error. Out of diskspace"),
+		&git.ArchiveError{Msg: "download failed: write /tmp/aghub-archive1.zip: no space left on device"},
+	} {
+		var got *FetchError
+		if !errors.As(mapGitError(err), &got) || !got.DiskFull || got.Detail != "the disk is full" {
+			t.Errorf("%v: %+v", err, got)
+		}
+		if err := (&Repository{}).everyRouteFailed(git.SourceRef{}, nil, errors.New("fatal: unable to access"), err); !errors.As(err, &got) || !got.DiskFull {
+			t.Errorf("%v", err)
+		}
 	}
 }
 

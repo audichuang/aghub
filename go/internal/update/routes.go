@@ -89,6 +89,9 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 
 // everyRouteFailed says what was tried and how to get the skills anyway.
 func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zipErr error) error {
+	if diskFull(zipErr) {
+		return errDiskFull
+	}
 	var b strings.Builder
 	b.WriteString("could not fetch the source. Routes tried:")
 	if restErr != nil {
