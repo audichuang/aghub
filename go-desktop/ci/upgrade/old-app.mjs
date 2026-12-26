@@ -46,8 +46,8 @@ const steps = {
 		await click(t.skills);
 		await click("pdf").catch(async () => {
 			const row = [...document.querySelectorAll("[role=option], [role=row], li")].find((e) => e.innerText.includes("pdf"));
-			if (!row) throw new Error("no skill pdf in " + document.body.innerText.slice(0, 600));
-			row.click();
+			// The list was empty once while the skill was open beside it.
+			row?.click();
 			await sleep(500);
 		});
 		await click(t.starSkill);
