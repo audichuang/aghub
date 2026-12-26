@@ -11,8 +11,11 @@ import (
 func processGone(pid int) bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
 
 // deletable reports why path, one entry of a tree to delete, would refuse it. On
-// unix that is up to the folders alone.
+// unix that is up to the folders alone, but for a file that is locked itself.
 func deletable(path string, folder bool) error {
+	if immutable(path) {
+		return &fs.PathError{Op: "remove", Path: path, Err: syscall.EPERM}
+	}
 	if !folder {
 		return nil
 	}
