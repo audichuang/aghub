@@ -138,11 +138,18 @@ func upToDate(local, remote string) bool {
 
 const defaultGitURL = "https://github.com/audichuang/aghub.git"
 
-// releases is where the Linux package holding aghub-api is, for the tests to move.
+// releases is where the archives of aghub-api are, for the tests to move.
 var releases = "https://github.com/audichuang/aghub/releases/download"
 
+// triples names the release's archive of aghub-api for a platform. go/ci/pack.sh
+// makes them; the releases of the Rust build have the one of linux/amd64 only.
+var triples = map[string]string{
+	"darwin/arm64": "aarch64-apple-darwin", "linux/amd64": "x86_64-unknown-linux-gnu", "linux/arm64": "aarch64-unknown-linux-gnu",
+}
+
 // install puts this app's version of aghub-api on the machine: the binary at
-// hand where it runs there, else the release package, else a build with cargo.
+// hand where it runs there, else the release's, else, as for an Intel Mac, a
+// build of the Rust one with cargo.
 // What is there stays until the new one has run.
 func (m *Manager) install(ctx context.Context, c Connection, platform string) *Error {
 	binary := cmp.Or(m.o.Binary, strings.TrimSpace(os.Getenv("AGHUB_REMOTE_API_BINARY")))
@@ -156,18 +163,15 @@ func (m *Manager) install(ctx context.Context, c Connection, platform string) *E
 		_, e := c.run(ctx, "remote install", c.replaceAPI("", fmt.Sprintf(`cat >"$stage"
 if [ "$(wc -c <"$stage")" -ne %d ]; then echo 'the upload was cut short' >&2; exit 1; fi`, len(data))), data)
 		return e
-	case platform == "linux/amd64":
+	case triples[platform] != "":
 		slog.Info("remote: installing aghub-api from the release", "connection", c.ID, "version", m.o.Version)
-		url := fmt.Sprintf("%s/v%[2]s/aghub_%[2]s_amd64.deb", releases, m.o.Version)
-		_, e := c.run(ctx, "remote install", c.replaceAPI(`command -v dpkg-deb >/dev/null || { echo 'dpkg-deb not found' >&2; exit 127; }
-tmp="$(mktemp -d)"
+		url := fmt.Sprintf("%s/v%s/aghub-api-%s.tar.gz", releases, m.o.Version, triples[platform])
+		_, e := c.run(ctx, "remote install", c.replaceAPI(`tmp="$(mktemp -d)"
 url=`+quote(url)+`
-if command -v curl >/dev/null; then curl -fsSL --connect-timeout 10 --max-time 120 -o "$tmp/deb" "$url"
-elif command -v wget >/dev/null; then wget -nv -T 120 -O "$tmp/deb" "$url"
+if command -v curl >/dev/null; then curl -fsSL --connect-timeout 10 --max-time 120 -o "$tmp/archive" "$url"
+elif command -v wget >/dev/null; then wget -nv -T 120 -O "$tmp/archive" "$url"
 else echo 'curl or wget not found' >&2; exit 127; fi
-dpkg-deb -x "$tmp/deb" "$tmp/root"
-bin="$(find "$tmp/root" -type f -name aghub-api | head -n 1)"
-if [ -z "$bin" ]; then echo 'aghub-api not found in the release package' >&2; exit 1; fi`, `cp -- "$bin" "$stage"`), nil)
+tar -xzf "$tmp/archive" -C "$tmp" aghub-api`, `cp -- "$tmp/aghub-api" "$stage"`), nil)
 		return e
 	}
 	// cargo writes to its own folder only, where the look afterwards would not
