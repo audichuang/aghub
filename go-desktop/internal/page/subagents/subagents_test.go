@@ -97,14 +97,14 @@ func (s screen) disabled(name string) bool {
 func (s screen) pick(name string) {
 	s.t.Helper()
 	var found *ui.AccessInfo
-	for _, n := range s.AccessAll() {
-		if (n.Role == ui.RoleListItem || n.Role == ui.RoleCheckBox) && n.Name == name && n.Bounds.W > 0 {
-			found = &n
+	s.wait("the agent "+name, func() bool { // the list waits for an answer
+		for _, n := range s.AccessAll() {
+			if (n.Role == ui.RoleListItem || n.Role == ui.RoleCheckBox) && n.Name == name && n.Bounds.W > 0 {
+				found = &n
+			}
 		}
-	}
-	if found == nil {
-		s.t.Fatalf("no agent %q: %+v", name, s.AccessAll())
-	}
+		return found != nil
+	})
 	s.ClickAt(found.Bounds.Center())
 	s.Advance(500 * time.Millisecond)
 }
