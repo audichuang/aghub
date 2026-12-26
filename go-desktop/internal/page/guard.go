@@ -199,15 +199,16 @@ func (e *Env) WordRefusals(rows []api.GitInstallResultEntry) {
 }
 
 // AskRows asks once about the skills of an install that were kept out; again
-// gets the names its request listed them by.
-func (e *Env) AskRows(rows []api.GitInstallResultEntry, again func(labels []string)) {
+// gets the names its request listed them by, and the content they are about.
+func (e *Env) AskRows(rows []api.GitInstallResultEntry, again func(labels []string, judged map[string]string)) {
 	stopped, labels := logic.StoppedInstalls(rows)
-	e.AskFindings(stopped, func() { again(labels) })
+	e.AskFindings(stopped, func() { again(labels, logic.JudgedInstalls(rows)) })
 }
 
 // Resolve asks what a refused write of one skill needs, and calls again with the
 // answer. It is false when code is no refusal, or the answer was already given.
-func (e *Env) Resolve(name, code string, findings []api.Finding, c logic.Consent, again func(logic.Consent)) bool {
+func (e *Env) Resolve(name, code string, findings []api.Finding, judged map[string]string, c logic.Consent, again func(logic.Consent)) bool {
+	c.Judged = judged
 	switch {
 	case code == logic.CodeLocallyEdited && !c.Overwrite:
 		e.AskEdited(name, func() {
@@ -229,7 +230,7 @@ func (e *Env) Resolve(name, code string, findings []api.Finding, c logic.Consent
 // a refusal, whose words name CLI flags.
 func (e *Env) Why(code, message string) string {
 	if refusal := logic.RefusalKey(code); refusal != "" {
-		return e.T.T(refusal) //keys: guardKeptLine guardBlockedLine guardUncheckedLine
+		return e.T.T(refusal) //keys: guardKeptLine guardBlockedLine guardUncheckedLine guardChangedLine
 	}
 	return message
 }
@@ -237,7 +238,7 @@ func (e *Env) Why(code, message string) string {
 // ResolveError is Resolve for a route that answers a refusal with an error.
 func (e *Env) ResolveError(name string, err error, c logic.Consent, again func(logic.Consent)) bool {
 	body := api.ErrorBodyOf(err)
-	return body != nil && e.Resolve(name, body.Code, body.Findings, c, again)
+	return body != nil && e.Resolve(name, body.Code, body.Findings, body.Judged, c, again)
 }
 
 // UpdateRun is one "update all".
@@ -250,6 +251,17 @@ type UpdateRun struct {
 	Shown func(string) string
 	// After follows a first run whose answer arrived.
 	After func()
+	// judged is the content the refusals of the run before are about, per request:
+	// two scopes can hold the same name.
+	judged map[string]map[string]string
+}
+
+func judgedKey(req api.ApplySkillUpdatesRequest) string {
+	root := ""
+	if req.ProjectRoot != nil {
+		root = *req.ProjectRoot
+	}
+	return strings.Join([]string{req.Source, req.Scope, root}, "\x00")
 }
 
 // ApplyAll updates every batch of run and says what came of it. A skill the user
@@ -262,18 +274,24 @@ func (e *Env) applyAll(run UpdateRun, c logic.Consent) {
 	queries := e.Queries
 	go func() {
 		var via api.ZIPNote
+		judged := map[string]map[string]string{}
 		out, _ := logic.ApplyAll(via.Context(context.Background()), run.Batches, func(ctx context.Context, req api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
 			header, err := logic.ForwardForSource(run.Client, req.Source)
 			if err != nil {
 				return api.ApplySkillUpdatesResponse{}, err
 			}
-			req.OverwriteEdits, req.AcceptFindings = c.Overwrite, c.Accept
+			key := judgedKey(req)
+			req.OverwriteEdits, req.AcceptFindings, req.Judged = c.Overwrite, c.Accept, run.judged[key]
 			res, err := run.Client.ApplySkillUpdates(ctx, req, header)
+			for _, row := range res.Results {
+				judged[key] = logic.MergeJudged(judged[key], row.Judged)
+			}
 			if err == nil {
 				e.Post(queries.SkillBatchApplied)
 			}
 			return res, err
 		})
+		run.judged = judged
 		e.Post(func() {
 			run.Busy(false)
 			queries.AllUpdatesApplied(out.Unconfirmed || len(out.Failures)+out.DefiniteFailureCount > 0)

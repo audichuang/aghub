@@ -287,6 +287,18 @@ func TestGuardImportFromFile(t *testing.T) {
 	}
 	press(tr.T("import"))
 	shows(tr.T("guardInstallAnyway"))
+	// The folder changes while the question is open.
+	script := filepath.Join(folder, "install.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+pipeToShell+" # more\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	press(tr.T("guardInstallAnyway"))
+	shows(tr.T("guardChangedLine"))
+	if exists(master("warn-local")) {
+		t.Fatal("installed something else than what was shown")
+	}
+	press(tr.T("import"))
+	shows(tr.T("guardInstallAnyway"))
 	press(tr.T("guardInstallAnyway"))
 	w.until("the accepted import", func() bool { return exists(master("warn-local", "install.sh")) })
 }
@@ -338,9 +350,21 @@ func TestGuardSourcePanel(t *testing.T) {
 	if exists(master("ren-new")) || !holds("ren-old", "my own note") {
 		t.Fatal("renamed although kept")
 	}
+	// The source moves on while the question is open.
+	w.button(tr.T("sourceRenamedAccept"))
+	w.wait(tr.T("guardOverwrite"), ui.RoleButton)
+	if err := os.WriteFile(filepath.Join(source.repo, "skills", "ren-old", "SKILL.md"), []byte(strings.Replace(text, "second", "third", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	source.publish("ren-kept", "third version")
+	w.button(tr.T("guardOverwrite"))
+	w.sees(tr.T("guardChangedLine"))
+	if exists(master("ren-new")) || !holds("ren-old", "my own note") {
+		t.Fatal("renamed to something else than what was asked about")
+	}
 	w.button(tr.T("sourceRenamedAccept"))
 	w.button(tr.T("guardOverwrite"))
-	w.until("the rename", func() bool { return holds("ren-new", "second version") })
+	w.until("the rename", func() bool { return holds("ren-new", "third version") })
 	if !holds("ren-kept", "my own note") {
 		t.Error("another edited skill was written")
 	}

@@ -233,8 +233,8 @@ func (d *dialog) install() {
 				e.Post(func() {
 					e.WordRefusals(response.Agents)
 					if !body.AcceptFindings {
-						e.AskRows(response.Agents, func([]string) {
-							body.AcceptFindings = true
+						e.AskRows(response.Agents, func(_ []string, judged map[string]string) {
+							body.AcceptFindings, body.Judged = true, judged
 							x.results.Set(pending)
 							go send(context.Background())
 						})

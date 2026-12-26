@@ -1330,6 +1330,7 @@
 	"guardKeptLine": "Kept: you edited this skill",
 	"guardBlockedLine": "Not installed: warning signs were found",
 	"guardUncheckedLine": "Not installed: it could not be checked",
+	"guardChangedLine": "Nothing was written: the content changed after you were asked. Try again to see what is there now",
 	"guardEditedMark": "Edited here",
 	"guardEditedTooltip": "You edited this skill. Updating would replace your changes.",
 	"guardEditedTitle": "{{name}} was changed on this computer",

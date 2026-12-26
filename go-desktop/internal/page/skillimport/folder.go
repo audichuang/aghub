@@ -65,10 +65,10 @@ func ImportFolderPanel(e *page.Env, o FolderOptions) {
 			}
 		})
 	}
-	var send func(accept bool)
-	send = func(accept bool) {
+	var send func(accept bool, judged map[string]string)
+	send = func(accept bool, judged map[string]string) {
 		f.submitted.Set(true)
-		body := api.ImportSkillRequest{Path: strings.TrimSpace(path.Peek()), AcceptFindings: accept}
+		body := api.ImportSkillRequest{Path: strings.TrimSpace(path.Peek()), AcceptFindings: accept, Judged: judged}
 		if body.Path == "" {
 			return
 		}
@@ -77,7 +77,7 @@ func ImportFolderPanel(e *page.Env, o FolderOptions) {
 		f.settled = func() {
 			if r := refused.Load(); r != nil && !accept {
 				e.AskFindings([]logic.Stopped{{Skill: cmp.Or(r.Skill, filepath.Base(body.Path)), Code: r.Code, Findings: r.Findings}},
-					func() { send(true) })
+					func() { send(true, r.Judged) })
 			}
 		}
 		f.send("importError", func(ctx context.Context, agent string) error {
@@ -88,7 +88,7 @@ func ImportFolderPanel(e *page.Env, o FolderOptions) {
 			return err
 		}, o.OnDone)
 	}
-	submit := func() { send(false) }
+	submit := func() { send(false, nil) }
 
 	scroller(func() {
 		errorAlert(f.failure.Get)

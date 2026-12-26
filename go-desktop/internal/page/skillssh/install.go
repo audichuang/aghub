@@ -100,9 +100,9 @@ func (in *installer) send(x *install, body api.InstallSkillRequest, pending []lo
 			settled := logic.SettleInstalls(pending, response, err, failed)
 			x.results.Set(settled)
 			if !body.AcceptFindings {
-				e.AskRows(response.Agents, func(labels []string) {
+				e.AskRows(response.Agents, func(labels []string, judged map[string]string) {
 					all := false
-					body.Skills, body.InstallAll, body.AcceptFindings = labels, &all, true
+					body.Skills, body.InstallAll, body.AcceptFindings, body.Judged = labels, &all, true, judged
 					x.results.Set(pending)
 					in.send(x, body, pending, response.Agents)
 				})

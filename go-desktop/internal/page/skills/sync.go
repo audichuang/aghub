@@ -95,7 +95,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 			req := api.GitSyncRequest{
 				SessionID: res.SessionID, Name: name, Scope: scope, ProjectRoot: ptr(projectPath),
 				SkillPath: m.Path, SourcePaths: paths,
-				OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept,
+				OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept, Judged: c.Judged,
 			}
 			syncing.Set(true)
 			failure.Set("")

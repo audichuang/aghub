@@ -6,26 +6,28 @@ package api
 const MaxBatchNames = 256
 
 type AcceptRenameRequest struct {
-	OldName        string  `json:"oldName"`
-	NewName        string  `json:"newName"`
-	Scope          string  `json:"scope"`
-	ProjectRoot    *string `json:"projectRoot"`
-	Confirm        *bool   `json:"confirm"`
-	OverwriteEdits bool    `json:"overwriteEdits,omitzero"`
-	AcceptFindings bool    `json:"acceptFindings,omitzero"`
+	OldName        string            `json:"oldName"`
+	NewName        string            `json:"newName"`
+	Scope          string            `json:"scope"`
+	ProjectRoot    *string           `json:"projectRoot"`
+	Confirm        *bool             `json:"confirm"`
+	OverwriteEdits bool              `json:"overwriteEdits,omitzero"`
+	AcceptFindings bool              `json:"acceptFindings,omitzero"`
+	Judged         map[string]string `json:"judged,omitzero"`
 }
 
 type AcceptRenameResponse struct {
-	Success       bool      `json:"success"`
-	OldName       string    `json:"oldName"`
-	NewName       string    `json:"newName"`
-	Scope         string    `json:"scope"`
-	InstalledHash *string   `json:"installedHash,omitzero"`
-	Paths         []string  `json:"paths"`
-	Error         *string   `json:"error,omitzero"`
-	Code          *string   `json:"code,omitzero"`
-	Skill         string    `json:"skill,omitzero"`
-	Findings      []Finding `json:"findings,omitzero"`
+	Success       bool              `json:"success"`
+	OldName       string            `json:"oldName"`
+	NewName       string            `json:"newName"`
+	Scope         string            `json:"scope"`
+	InstalledHash *string           `json:"installedHash,omitzero"`
+	Paths         []string          `json:"paths"`
+	Error         *string           `json:"error,omitzero"`
+	Code          *string           `json:"code,omitzero"`
+	Skill         string            `json:"skill,omitzero"`
+	Findings      []Finding         `json:"findings,omitzero"`
+	Judged        map[string]string `json:"judged,omitzero"`
 }
 
 type AgentAvailabilityDto struct {
@@ -104,25 +106,27 @@ type AgentSkillCoverageDto struct {
 }
 
 type ApplySkillUpdateRequest struct {
-	Name           string  `json:"name"`
-	Scope          string  `json:"scope"`
-	ProjectRoot    *string `json:"projectRoot"`
-	Confirm        *bool   `json:"confirm"`
-	JudgedCommit   *string `json:"judgedCommit,omitzero"`
-	OverwriteEdits bool    `json:"overwriteEdits,omitzero"`
-	AcceptFindings bool    `json:"acceptFindings,omitzero"`
+	Name           string            `json:"name"`
+	Scope          string            `json:"scope"`
+	ProjectRoot    *string           `json:"projectRoot"`
+	Confirm        *bool             `json:"confirm"`
+	JudgedCommit   *string           `json:"judgedCommit,omitzero"`
+	OverwriteEdits bool              `json:"overwriteEdits,omitzero"`
+	AcceptFindings bool              `json:"acceptFindings,omitzero"`
+	Judged         map[string]string `json:"judged,omitzero"`
 }
 
 type ApplySkillUpdateResponse struct {
-	Success     bool      `json:"success"`
-	Name        string    `json:"name"`
-	Scope       string    `json:"scope"`
-	UpdatedHash *string   `json:"updatedHash"`
-	Paths       []string  `json:"paths"`
-	Error       *string   `json:"error"`
-	Code        *string   `json:"code,omitzero"`
-	Skill       string    `json:"skill,omitzero"`
-	Findings    []Finding `json:"findings,omitzero"`
+	Success     bool              `json:"success"`
+	Name        string            `json:"name"`
+	Scope       string            `json:"scope"`
+	UpdatedHash *string           `json:"updatedHash"`
+	Paths       []string          `json:"paths"`
+	Error       *string           `json:"error"`
+	Code        *string           `json:"code,omitzero"`
+	Skill       string            `json:"skill,omitzero"`
+	Findings    []Finding         `json:"findings,omitzero"`
+	Judged      map[string]string `json:"judged,omitzero"`
 }
 
 type ApplySkillUpdatesRequest struct {
@@ -134,6 +138,7 @@ type ApplySkillUpdatesRequest struct {
 	JudgedCommits  map[string]string `json:"judgedCommits,omitzero"`
 	OverwriteEdits bool              `json:"overwriteEdits,omitzero"`
 	AcceptFindings bool              `json:"acceptFindings,omitzero"`
+	Judged         map[string]string `json:"judged,omitzero"`
 }
 
 type ApplySkillUpdatesResponse struct {
@@ -587,12 +592,13 @@ type GitCredentialStatusResponse struct {
 }
 
 type GitInstallRequest struct {
-	SessionID      string   `json:"session_id"`
-	SkillPaths     []string `json:"skill_paths"`
-	Agents         []string `json:"agents"`
-	Scope          string   `json:"scope"`
-	ProjectRoot    *string  `json:"project_root"`
-	AcceptFindings bool     `json:"accept_findings,omitzero"`
+	SessionID      string            `json:"session_id"`
+	SkillPaths     []string          `json:"skill_paths"`
+	Agents         []string          `json:"agents"`
+	Scope          string            `json:"scope"`
+	ProjectRoot    *string           `json:"project_root"`
+	AcceptFindings bool              `json:"accept_findings,omitzero"`
+	Judged         map[string]string `json:"judged,omitzero"`
 }
 
 type GitInstallResponse struct {
@@ -600,13 +606,14 @@ type GitInstallResponse struct {
 }
 
 type GitInstallResultEntry struct {
-	Name     string    `json:"name"`
-	Agent    string    `json:"agent"`
-	Success  bool      `json:"success"`
-	Error    *string   `json:"error"`
-	Code     string    `json:"code,omitzero"`
-	Skill    string    `json:"skill,omitzero"`
-	Findings []Finding `json:"findings,omitzero"`
+	Name     string            `json:"name"`
+	Agent    string            `json:"agent"`
+	Success  bool              `json:"success"`
+	Error    *string           `json:"error"`
+	Code     string            `json:"code,omitzero"`
+	Skill    string            `json:"skill,omitzero"`
+	Findings []Finding         `json:"findings,omitzero"`
+	Judged   map[string]string `json:"judged,omitzero"`
 }
 
 type GitScanRequest struct {
@@ -632,14 +639,15 @@ type GitScanSkillEntry struct {
 }
 
 type GitSyncRequest struct {
-	SessionID      string   `json:"session_id"`
-	Name           string   `json:"name"`
-	Scope          string   `json:"scope"`
-	ProjectRoot    *string  `json:"project_root"`
-	SkillPath      string   `json:"skill_path"`
-	SourcePaths    []string `json:"source_paths"`
-	OverwriteEdits bool     `json:"overwrite_edits,omitzero"`
-	AcceptFindings bool     `json:"accept_findings,omitzero"`
+	SessionID      string            `json:"session_id"`
+	Name           string            `json:"name"`
+	Scope          string            `json:"scope"`
+	ProjectRoot    *string           `json:"project_root"`
+	SkillPath      string            `json:"skill_path"`
+	SourcePaths    []string          `json:"source_paths"`
+	OverwriteEdits bool              `json:"overwrite_edits,omitzero"`
+	AcceptFindings bool              `json:"accept_findings,omitzero"`
+	Judged         map[string]string `json:"judged,omitzero"`
 }
 
 type GitSyncResponse struct {
@@ -656,9 +664,10 @@ type GlobalSkillLockResponse struct {
 }
 
 type ImportSkillRequest struct {
-	Path           string  `json:"path"`
-	Name           *string `json:"name,omitzero"`
-	AcceptFindings bool    `json:"accept_findings,omitzero"`
+	Path           string            `json:"path"`
+	Name           *string           `json:"name,omitzero"`
+	AcceptFindings bool              `json:"accept_findings,omitzero"`
+	Judged         map[string]string `json:"judged,omitzero"`
 }
 
 type InferenceProviderFormatDto string
@@ -704,13 +713,14 @@ const (
 )
 
 type InstallSkillRequest struct {
-	Source         string   `json:"source"`
-	Agents         []string `json:"agents"`
-	Skills         []string `json:"skills"`
-	Scope          string   `json:"scope"`
-	ProjectPath    *string  `json:"project_path"`
-	InstallAll     *bool    `json:"install_all"`
-	AcceptFindings bool     `json:"accept_findings,omitzero"`
+	Source         string            `json:"source"`
+	Agents         []string          `json:"agents"`
+	Skills         []string          `json:"skills"`
+	Scope          string            `json:"scope"`
+	ProjectPath    *string           `json:"project_path"`
+	InstallAll     *bool             `json:"install_all"`
+	AcceptFindings bool              `json:"accept_findings,omitzero"`
+	Judged         map[string]string `json:"judged,omitzero"`
 }
 
 type InstallSkillResponse struct {

@@ -745,8 +745,8 @@ func (g *gitPanel) send(body api.GitInstallRequest, before []api.GitInstallResul
 		e.WordRefusals(res.Results)
 		if err == nil && !body.AcceptFindings {
 			// The server keeps the scan, so a yes installs what was looked at.
-			e.AskRows(res.Results, func(labels []string) {
-				body.SkillPaths, body.AcceptFindings = labels, true
+			e.AskRows(res.Results, func(labels []string, judged map[string]string) {
+				body.SkillPaths, body.AcceptFindings, body.Judged = labels, true, judged
 				g.send(body, res.Results)
 			})
 		}

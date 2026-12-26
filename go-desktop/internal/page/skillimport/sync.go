@@ -141,7 +141,7 @@ func (d *syncDialog) send(c logic.Consent) {
 	body := api.GitSyncRequest{
 		SessionID: res.SessionID, Name: item.Name, Scope: scope, ProjectRoot: projectRoot(d.o.ProjectPath),
 		SkillPath: skill.Path, SourcePaths: paths,
-		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept,
+		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept, Judged: c.Judged,
 	}
 	d.syncing.Set(true)
 	d.syncError.Set("")

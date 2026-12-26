@@ -4,6 +4,7 @@ package logic
 // and warning signs"). The React app and the Rust server have none of it.
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
@@ -13,6 +14,8 @@ const (
 	CodeLocallyEdited = "SKILL_LOCALLY_EDITED"
 	CodeAuditBlocked  = "SKILL_AUDIT_BLOCKED"
 	CodeAuditFailed   = "SKILL_AUDIT_FAILED"
+	// The content is not what the user said yes to.
+	CodeContentChanged = "SKILL_CONTENT_CHANGED"
 )
 
 // IsAuditCode reports content kept out by the warning-sign check.
@@ -36,6 +39,8 @@ func RefusalKey(code string) string {
 		key = "guardBlockedLine"
 	case CodeAuditFailed:
 		key = "guardUncheckedLine"
+	case CodeContentChanged:
+		key = "guardChangedLine"
 	}
 	return key
 }
@@ -60,8 +65,11 @@ func AuditRuleKey(rule string) string {
 }
 
 // Consent is what the user said yes to. It only grows, so the same question is
-// never asked twice.
-type Consent struct{ Overwrite, Accept bool }
+// never asked twice. Judged is the content it is about, as the refusal gave it.
+type Consent struct {
+	Overwrite, Accept bool
+	Judged            map[string]string
+}
 
 // Stopped is a skill the warning-sign check kept out.
 type Stopped struct {
@@ -102,6 +110,24 @@ func OnlyNames(batches []SourceUpdateBatch, names []string) []SourceUpdateBatch 
 func MergeInstall(rows, again []api.GitInstallResultEntry, labels []string) []api.GitInstallResultEntry {
 	kept := filter(rows, func(r api.GitInstallResultEntry) bool { return !slices.Contains(labels, r.Name) })
 	return append(kept, again...)
+}
+
+// JudgedInstalls is the content that the refused rows are about.
+func JudgedInstalls(rows []api.GitInstallResultEntry) map[string]string {
+	var out map[string]string
+	for _, r := range rows {
+		out = MergeJudged(out, r.Judged)
+	}
+	return out
+}
+
+// MergeJudged adds more to judged, which stays nil for a server without it.
+func MergeJudged(judged, more map[string]string) map[string]string {
+	if judged == nil && more != nil {
+		judged = map[string]string{}
+	}
+	maps.Copy(judged, more)
+	return judged
 }
 
 // StoppedInstalls is the skills of an install that the warning-sign check kept

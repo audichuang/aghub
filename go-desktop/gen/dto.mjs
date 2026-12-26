@@ -28,19 +28,24 @@ for (const file of readdirSync(dir).sort()) {
 // What only the Go server reads and answers (go/README.md, "Edited skills and
 // warning signs"): the Rust DTOs, which the React app is checked against, have
 // none of it.
-const consent = { overwriteEdits: "bool", acceptFindings: "bool" };
-const refusal = { skill: "string", findings: "[]Finding" };
+const judged = { judged: "map[string]string" };
+const consent = { overwriteEdits: "bool", acceptFindings: "bool", ...judged };
+const refusal = { skill: "string", findings: "[]Finding", ...judged };
 const goOnly = {
 	AcceptRenameRequest: consent,
 	AcceptRenameResponse: refusal,
 	ApplySkillUpdateRequest: consent,
 	ApplySkillUpdateResponse: refusal,
 	ApplySkillUpdatesRequest: consent,
-	GitInstallRequest: { accept_findings: "bool" },
+	GitInstallRequest: { accept_findings: "bool", ...judged },
 	GitInstallResultEntry: { code: "string", ...refusal },
-	GitSyncRequest: { overwrite_edits: "bool", accept_findings: "bool" },
-	ImportSkillRequest: { accept_findings: "bool" },
-	InstallSkillRequest: { accept_findings: "bool" },
+	GitSyncRequest: {
+		overwrite_edits: "bool",
+		accept_findings: "bool",
+		...judged,
+	},
+	ImportSkillRequest: { accept_findings: "bool", ...judged },
+	InstallSkillRequest: { accept_findings: "bool", ...judged },
 	SkillUpdateResponse: { edited: "bool" },
 	SourceSkillDiff: { edited: "bool" },
 };

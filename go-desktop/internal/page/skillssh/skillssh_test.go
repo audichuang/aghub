@@ -525,7 +525,7 @@ func TestInstalledKeys(t *testing.T) {
 
 // A refused skill is asked about; only a yes sends it again, with the field.
 func TestInstallWithWarningSigns(t *testing.T) {
-	refused := `{"success":false,"agents":[{"name":"pptx","agent":"claude","success":false,"error":"run --accept-findings","code":"SKILL_AUDIT_BLOCKED","skill":"pptx","findings":[{"rule":"download-exec","severity":"block","file":"install.sh","line":2,"excerpt":"x"}]}]}`
+	refused := `{"success":false,"agents":[{"name":"pptx","agent":"claude","success":false,"error":"run --accept-findings","code":"SKILL_AUDIT_BLOCKED","skill":"pptx","judged":{"pptx":"h1"},"findings":[{"rule":"download-exec","severity":"block","file":"install.sh","line":2,"excerpt":"x"}]}]}`
 	for _, accept := range []bool{false, true} {
 		p, s := open(t, "/skills-sh", stub.Options{}, nil)
 		s.set(func(s *spy) {
@@ -558,7 +558,7 @@ func TestInstallWithWarningSigns(t *testing.T) {
 			}
 			continue
 		}
-		if len(sent) != 2 || !strings.Contains(sent[1], `"skills":["pptx"]`) || !strings.Contains(sent[1], `"accept_findings":true`) {
+		if len(sent) != 2 || !strings.Contains(sent[1], `"skills":["pptx"]`) || !strings.Contains(sent[1], `"judged":{"pptx":"h1"}`) || !strings.Contains(sent[1], `"accept_findings":true`) {
 			t.Errorf("sent %q", sent)
 		}
 	}

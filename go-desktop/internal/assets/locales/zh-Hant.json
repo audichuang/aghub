@@ -1330,6 +1330,7 @@
 	"guardKeptLine": "已保留：你改過這個技能",
 	"guardBlockedLine": "沒有安裝：發現可疑跡象",
 	"guardUncheckedLine": "沒有安裝：無法完成檢查",
+	"guardChangedLine": "沒有寫入：詢問之後內容已經改變，請再試一次以確認現在的內容",
 	"guardEditedMark": "本機改過",
 	"guardEditedTooltip": "你改過這個技能，更新會蓋掉你的修改。",
 	"guardEditedTitle": "{{name}} 在這台電腦上改過",

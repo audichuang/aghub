@@ -82,6 +82,7 @@
 	"guardKeptLine": "已保留：你修改过这个技能",
 	"guardBlockedLine": "未安装：发现可疑迹象",
 	"guardUncheckedLine": "未安装：无法完成检查",
+	"guardChangedLine": "未写入：询问之后内容已改变，请重试以确认现在的内容",
 	"guardEditedMark": "本机已修改",
 	"guardEditedTooltip": "你修改过这个技能，更新会覆盖你的修改。",
 	"guardEditedTitle": "{{name}} 在这台电脑上修改过",

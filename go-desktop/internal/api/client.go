@@ -54,9 +54,11 @@ type ErrorBody struct {
 	Error           string           `json:"error,omitzero"`
 	Code            string           `json:"code,omitzero"`
 	RejectedTargets []RejectedTarget `json:"rejected_targets,omitzero"`
-	// Skill and Findings are why content was not installed (SKILL_AUDIT_*).
-	Skill    string    `json:"skill,omitzero"`
-	Findings []Finding `json:"findings,omitzero"`
+	// Skill and Findings are why content was not installed (SKILL_AUDIT_*), Judged
+	// the content that is about, for the request that says yes to send back.
+	Skill    string            `json:"skill,omitzero"`
+	Findings []Finding         `json:"findings,omitzero"`
+	Judged   map[string]string `json:"judged,omitzero"`
 }
 
 // Finding is one warning sign the Go server found. Its text is from a skill:

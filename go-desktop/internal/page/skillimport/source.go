@@ -528,7 +528,7 @@ func (v *sourceView) apply(skill api.SourceSkillDiff, c logic.Consent) {
 	e, t := v.e, v.e.T
 	yes := true
 	body := api.ApplySkillUpdateRequest{Name: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes,
-		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept}
+		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept, Judged: c.Judged}
 	v.updating.Set(append(slices.Clone(v.updating.Peek()), skill.Name))
 	var via api.ZIPNote
 	client := e.API
@@ -546,7 +546,7 @@ func (v *sourceView) apply(skill api.SourceSkillDiff, c logic.Consent) {
 		case err != nil:
 			_, description := logic.DescribeRequestFailure(err)
 			v.fail(t.T("skillUpdateApplyError"), said(description))
-		case !res.Success && res.Code != nil && e.Resolve(skill.Name, *res.Code, res.Findings, c, func(c logic.Consent) { v.apply(skill, c) }):
+		case !res.Success && res.Code != nil && e.Resolve(skill.Name, *res.Code, res.Findings, res.Judged, c, func(c logic.Consent) { v.apply(skill, c) }):
 		case !res.Success && res.Error != nil:
 			v.fail(said(e.Why(deref(res.Code), *res.Error)), "")
 		case !res.Success:
@@ -595,7 +595,7 @@ func (v *sourceView) accept(skill api.SourceSkillDiff, c logic.Consent) {
 	}
 	yes := true
 	body := api.AcceptRenameRequest{OldName: *skill.PreviousName, NewName: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes,
-		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept}
+		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept, Judged: c.Judged}
 	v.renaming.Set(skill.Name)
 	var via api.ZIPNote
 	client := e.API
@@ -613,7 +613,7 @@ func (v *sourceView) accept(skill api.SourceSkillDiff, c logic.Consent) {
 		case err != nil:
 			_, description := logic.DescribeRequestFailure(err)
 			v.fail(t.T("skillUpdateApplyError"), said(description))
-		case !res.Success && res.Code != nil && e.Resolve(body.OldName, *res.Code, res.Findings, c, func(c logic.Consent) { v.accept(skill, c) }):
+		case !res.Success && res.Code != nil && e.Resolve(body.OldName, *res.Code, res.Findings, res.Judged, c, func(c logic.Consent) { v.accept(skill, c) }):
 		case !res.Success && res.Error != nil:
 			v.fail(said(e.Why(deref(res.Code), *res.Error)), "")
 		case !res.Success:
@@ -1001,9 +1001,9 @@ func (v *sourceView) installScanned(req api.GitInstallRequest, via *api.ZIPNote)
 		if !req.AcceptFindings {
 			_, asked = logic.StoppedInstalls(res.Results)
 			// The server keeps the scan, so a yes installs what was looked at.
-			e.AskRows(res.Results, func(labels []string) {
+			e.AskRows(res.Results, func(labels []string, judged map[string]string) {
 				again := req
-				again.SkillPaths, again.AcceptFindings = labels, true
+				again.SkillPaths, again.AcceptFindings, again.Judged = labels, true, judged
 				v.installing.Set("all")
 				v.installScanned(again, via)
 			})

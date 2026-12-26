@@ -219,7 +219,7 @@ func TestLinkArrivingWhileRunning(t *testing.T) {
 
 func TestSkillImportWithWarningSigns(t *testing.T) {
 	h := open(t, skillLink)
-	h.b.refused = `{"success":false,"agents":[{"name":"pdf","agent":"claude","success":false,"error":"run --accept-findings","code":"SKILL_AUDIT_BLOCKED","skill":"pdf","findings":[{"rule":"download-exec","severity":"block","file":"install.sh","line":2,"excerpt":"x"}]}]}`
+	h.b.refused = `{"success":false,"agents":[{"name":"pdf","agent":"claude","success":false,"error":"run --accept-findings","code":"SKILL_AUDIT_BLOCKED","skill":"pdf","judged":{"pdf":"h1"},"findings":[{"rule":"download-exec","severity":"block","file":"install.sh","line":2,"excerpt":"x"}]}]}`
 	h.click(t, "Claude Code")
 	h.click(t, "安裝")
 	h.see(t, "install.sh:2", "沒有安裝：發現可疑跡象")
@@ -231,7 +231,7 @@ func TestSkillImportWithWarningSigns(t *testing.T) {
 		h.Advance(50 * time.Millisecond)
 		time.Sleep(10 * time.Millisecond)
 	}
-	if sent := h.b.lines(); len(sent) != 2 || !strings.Contains(sent[1], `"accept_findings":true`) || h.HasText("沒有安裝：發現可疑跡象") {
+	if sent := h.b.lines(); len(sent) != 2 || !strings.Contains(sent[1], `"accept_findings":true`) || !strings.Contains(sent[1], `"judged":{"pdf":"h1"}`) || h.HasText("沒有安裝：發現可疑跡象") {
 		t.Errorf("sent %q, shown %q", sent, h.Texts())
 	}
 }

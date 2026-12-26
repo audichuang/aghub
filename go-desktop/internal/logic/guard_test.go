@@ -90,6 +90,13 @@ func TestRefusalsAreNoFailures(t *testing.T) {
 	if len(stopped) != 1 || stopped[0].Skill != "a" || !slices.Equal(labels, []string{"skills/a"}) {
 		t.Fatalf("stopped %+v, labels %v", stopped, labels)
 	}
+	if JudgedInstalls(rows) != nil {
+		t.Error("a server that names no content gets one back")
+	}
+	rows[0].Judged, rows[1].Judged = map[string]string{"a": "h"}, map[string]string{"b": "i"}
+	if j := JudgedInstalls(rows); len(j) != 2 || j["a"] != "h" || j["b"] != "i" {
+		t.Errorf("judged %v", j)
+	}
 	got := MergeInstall(rows, []api.GitInstallResultEntry{{Name: "a", Agent: "claude", Success: true}}, labels)
 	if len(got) != 2 || got[0].Name != "b" || got[1].Name != "a" {
 		t.Errorf("merged %+v", got)
