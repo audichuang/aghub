@@ -15,31 +15,59 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// CleanUp has nothing to do here: Install removes what it made.
-func CleanUp() {}
+// CleanUp removes the bundles that earlier updates replaced. Install leaves them:
+// once the executable of a running app is deleted, macOS refuses VoiceOver and
+// every other accessibility client of it, until the restart.
+func CleanUp() {
+	places := []string{filepath.Join(os.TempDir(), staging+"*")}
+	if app, err := bundle(); err == nil {
+		places = append(places, filepath.Join(filepath.Dir(app), "."+staging+"*"))
+	}
+	for _, place := range places {
+		dirs, _ := filepath.Glob(place)
+		for _, dir := range dirs {
+			_ = os.RemoveAll(dir)
+		}
+	}
+}
 
-func install(archive string) error {
+const staging = "aghub-update-"
+
+// bundle is the .app this runs from.
+func bundle() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
-		return err
+		return "", err
 	}
 	app := filepath.Dir(filepath.Dir(filepath.Dir(exe)))
 	if !strings.HasSuffix(app, ".app") {
-		return errors.New("only an app bundle can update itself")
+		return "", errors.New("only an app bundle can update itself")
+	}
+	return app, nil
+}
+
+func install(archive string) error {
+	app, err := bundle()
+	if err != nil {
+		return err
 	}
 	return replace(app, archive)
 }
 
 // replace swaps the bundle at app for the one in the .app.tar.gz.
-func replace(app, archive string) error {
+func replace(app, archive string) (err error) {
 	stage, err := stagingDir(app)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	defer func() {
+		if err != nil {
+			os.RemoveAll(stage)
+		}
+	}()
 	fresh := filepath.Join(stage, "new.app")
 	if err := os.Mkdir(fresh, 0o755); err != nil {
 		return err
@@ -67,9 +95,9 @@ func stagingDir(app string) (string, error) {
 		return "", err
 	}
 	if unix.Stat(os.TempDir(), &temp) == nil && temp.Dev == here.Dev {
-		return os.MkdirTemp("", "aghub-update-")
+		return os.MkdirTemp("", staging)
 	}
-	return os.MkdirTemp(filepath.Dir(app), ".aghub-update-")
+	return os.MkdirTemp(filepath.Dir(app), "."+staging)
 }
 
 func swap(app, fresh, old string) error {

@@ -34,6 +34,8 @@ func TestReplacesTheBundle(t *testing.T) {
 	if err := os.Symlink("MacOS/aghub", filepath.Join(release, "aghub.app/Contents/link")); err != nil {
 		t.Fatal(err)
 	}
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
 	// Under the name the user gave it.
 	folder := t.TempDir()
 	app := filepath.Join(folder, "my 'hub'.app")
@@ -55,6 +57,14 @@ func TestReplacesTheBundle(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(folder); len(left) != 1 {
 		t.Errorf("left beside the app: %v", left)
+	}
+	// The process that made the update still runs from it.
+	if old, _ := filepath.Glob(filepath.Join(temp, "aghub-update-*/*/Contents/Resources/binaries/aghub-api")); len(old) != 1 {
+		t.Errorf("the replaced bundle: %v", old)
+	}
+	CleanUp()
+	if left, _ := os.ReadDir(temp); len(left) != 0 {
+		t.Errorf("left for good: %v", left)
 	}
 }
 

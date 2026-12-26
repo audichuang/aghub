@@ -1,13 +1,21 @@
 name: Go desktop upgrade
 
 # The installed Tauri app updates itself to the Go build of go-desktop/, that one
-# to the next, and back, on both systems: go-desktop/ci/upgrade/README.md. The
+# to the next, and back, on both systems: go-desktop/FINDINGS.md. The
 # old app is built once and cached, with a key and an update server of its own;
 # no secret and no release is touched.
 
 on:
     push:
-        branches: ["go-upgrade"]
+        paths:
+            - ".github/workflows/go-desktop-upgrade.yml"
+            - "go-desktop/ci/release/**"
+            - "go-desktop/ci/upgrade/**"
+            - "go-desktop/internal/updater/**"
+            - "go-desktop/internal/platform/platform.go"
+            - "go-desktop/internal/platform/login_*.go"
+            - "go-desktop/internal/store/webview*.go"
+            - "go-desktop/go.mod"
     workflow_dispatch:
 
 concurrency:
@@ -83,9 +91,6 @@ jobs:
               shell: pwsh
               run: ./ci/upgrade/windows.ps1 -Old ../old -Releases releases -Out out
 
-            - name: Probe
-              if: always() && runner.os == 'macOS'
-              run: bash go-desktop/ci/upgrade/probe.sh
             - uses: actions/upload-artifact@v7
               if: always()
               with:

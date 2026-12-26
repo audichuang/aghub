@@ -36,6 +36,7 @@ until_ok() { # <seconds> <command...>
 pid() { pgrep -f "^$exe" | head -1; }
 running() { [ -n "$(pid)" ]; }
 version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"; }
+another() { local p; p=$(pid) || return 1; [ "$p" != "$1" ]; }
 is_version() { [ "$(version)" = "$1" ] && running; }
 shot() { screencapture -x "$out/$1.png" || true; }
 page() { node "$here/old-app.mjs" "$1"; }
@@ -81,7 +82,7 @@ say "== it updates itself to the Go app"
 before=$(pid)
 page update
 until_ok 90 is_version 2.45.0 || { say "FAIL the update did not finish"; exit 1; }
-until_ok 30 test "$(pid)" != "$before"
+until_ok 30 another "$before"
 sleep 5
 shot updated
 same "the version in the same place" "$(version)" 2.45.0
@@ -122,16 +123,12 @@ press Button "$(word checkAgain)"
 check "the next version is offered" until_ok 20 shows 2.45.1
 shot offered
 before=$(pid)
-place=$("$out/axdrive" dump "$before" | grep "Button.*$(word downloadAndInstall)" | sed 's/.*@//; s/[x,]/ /g' | head -1)
 press Button "$(word downloadAndInstall)"
-until_ok 60 is_version 2.45.1
-sleep 2
-sample "$before" 1 -file "$out/sample.txt" >/dev/null 2>&1 || true
-check "it asks for the restart" shows "$(word restartNow)"
+check "it asks for the restart" until_ok 60 shows "$(word restartNow)"
 shot installed
 same "installed" "$(version)" 2.45.1
-press Button "$(word restartNow)" || { read -r x y w h <<<"$place"; "$out/axdrive" click "$before" $((x + w / 2)) $((y + h / 2)); }
-check "it starts again" until_ok 40 bash -c "p=\$(pgrep -f '^$exe' | head -1); [ -n \"\$p\" ] && [ \"\$p\" != '$before' ]"
+press Button "$(word restartNow)"
+check "it starts again" until_ok 40 another "$before"
 sleep 4
 shot restarted
 press Button "$(word settings)"
@@ -144,6 +141,7 @@ press Button "$(word checkAgain)"
 sleep 3
 check "an older version is not offered" shows "$(word noUpdatesAvailable)"
 same "nothing beside it" "$(ls -A "$apps")" aghub.app
+same "nor in the temporary folder" "$(ls -d "$TMPDIR"/aghub-update-* 2>/dev/null)" ""
 
 say "== the way back"
 quit_app
