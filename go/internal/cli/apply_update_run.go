@@ -142,6 +142,7 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	}
 	judged, refused := map[string]string{}, map[string]string{}
 	deps := updateDeps(c)
+	deps.ByHand.Flags = update.ImportFlags(yes, m)
 	if !yes {
 		var holders []skills.Holder
 		deps.Preflight = func(r update.Result, dir string) error {

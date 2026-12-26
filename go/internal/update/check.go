@@ -225,6 +225,13 @@ func (d Deps) until(limit time.Duration) time.Time {
 // checkGroup judges the entries of one source. The repository and the fetched
 // tree are released before it returns.
 func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *sync.Mutex) []Result {
+	var names []string
+	for _, m := range members {
+		if !slices.Contains(names, m.Name) { // it can be in both scopes
+			names = append(names, m.Name)
+		}
+	}
+	d.ByHand.Action = ImportAction(false, true, names)
 	repo := d.repository()
 	defer repo.Close()
 	all := func(status, reason string) []Result {
@@ -361,7 +368,6 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 // a time. The results are unordered.
 func (d Deps) Check(entries []Entry, offline bool) []Result {
 	d.deadline = time.Now().Add(overallDeadline)
-	d.ByHand.Action = ImportAction(false, true, nil, true)
 	groups := map[SourceRef][]Entry{}
 	for _, e := range entries {
 		groups[e.Source] = append(groups[e.Source], e)

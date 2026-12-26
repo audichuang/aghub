@@ -164,7 +164,7 @@ func syncSource(c *Context, o syncOptions) error {
 	}
 	shown := git.RedactSourceCredentials(o.source)
 	deps := updateDeps(c)
-	deps.ByHand.Action = update.ImportAction(o.install, o.update, o.names, o.do)
+	deps.ByHand.Action, deps.ByHand.Flags = update.ImportAction(o.install, o.update, o.names), update.ImportFlags(o.do, m)
 	if o.archive != nil {
 		deps = deps.FromArchive(*o.archive, false)
 	}

@@ -139,6 +139,7 @@ func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials,
 type ByHand struct {
 	Global string // -g or -p and -a, "" when not known
 	Action string // "" only shows what the ZIP offers
+	Flags  string // what the user said yes to
 	None   bool   // that command cannot do it
 }
 
@@ -151,23 +152,26 @@ func skillFlag(name string) string {
 }
 
 // ImportAction is the Action of a source sync with these flags.
-func ImportAction(install, update bool, names []string, yes bool) string {
-	var b strings.Builder
-	for _, f := range []struct {
-		set  bool
-		flag string
-	}{{install, " --install-missing"}, {update, " --update"}} {
-		if f.set {
-			b.WriteString(f.flag)
+func ImportAction(install, update bool, names []string) string {
+	action := setFlags([]bool{install, update}, " --install-missing", " --update")
+	for _, name := range names {
+		action += skillFlag(name)
+	}
+	return action
+}
+
+// ImportFlags is the Flags of a command that writes if yes, as m.
+func ImportFlags(yes bool, m skills.Mutation) string {
+	return setFlags([]bool{yes, m.OverwriteEdits, m.AcceptFindings}, " --yes", " --overwrite-edits", " --accept-findings")
+}
+
+func setFlags(set []bool, flags ...string) (out string) {
+	for i, flag := range flags {
+		if set[i] {
+			out += flag
 		}
 	}
-	for _, name := range names {
-		b.WriteString(skillFlag(name))
-	}
-	if yes {
-		b.WriteString(" --yes")
-	}
-	return strings.TrimSpace(b.String())
+	return out
 }
 
 // everyRouteFailed says what was tried and how to get the skills anyway.
@@ -215,9 +219,7 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 		if source.Ref != nil {
 			b.WriteString(" --ref " + *source.Ref)
 		}
-		if r.ByHand.Action != "" {
-			b.WriteString(" " + r.ByHand.Action)
-		}
+		b.WriteString(r.ByHand.Action + r.ByHand.Flags)
 	}
 	r.observe(blocked)
 	return &FetchError{Detail: git.RedactURLUserinfo(b.String()), Blocked: blocked, Network: ofTheNetwork(gitErr)}

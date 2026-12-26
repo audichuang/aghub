@@ -228,9 +228,6 @@ func (d Deps) PlanSync(source string, scope model.WriteScope, explicit *string) 
 
 // Fetched is one row of a plan as an install request.
 func (p *Plan) Fetched(row SkillDiff) (skills.Fetched, error) {
-	if err := git.Stopped(); err != nil {
-		return skills.Fetched{}, err
-	}
 	source, err := git.ResolveRemoteSource(p.Source)
 	if err != nil {
 		return skills.Fetched{}, errors.New("invalid source '" + git.RedactSourceCredentials(p.Source) + "': " + err.Error())
@@ -379,11 +376,15 @@ func (d Deps) ApplyLockedFrom(m skills.Mutation, sourceGroup *string, names []st
 		}
 		folders[p.source] = append(folders[p.source], Folder{Path: p.folder})
 	}
-	d.ByHand.Action = ImportAction(false, true, nil, true)
-	if len(names) == 1 {
-		d.ByHand.Action = ImportAction(false, true, names, true)
-	}
+	d.ByHand.Flags = ImportFlags(true, m)
 	for _, sr := range order {
+		var named []string
+		for _, p := range work {
+			if p.source == sr {
+				named = append(named, out[p.row].Name)
+			}
+		}
+		d.ByHand.Action = ImportAction(false, true, named)
 		tree, err := d.open(sr, folders[sr], false)
 		groups[sr] = &group{tree, err}
 		if tree != nil {

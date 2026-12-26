@@ -4,7 +4,6 @@ package update
 // repository standing in for the remote.
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -177,7 +176,7 @@ func TestNoWriteBeginsAfterStop(t *testing.T) {
 	}
 	rows := deps.ApplyLocked(m, []string{"one", "two"}, nil, scanner(scope, nil))
 	content, _ := os.ReadFile(copied)
-	if !errors.Is(rows[0].Err, git.ErrStopped) || rows[1].Err == nil || string(content) != manifestOf("one", "old") {
+	if rows[0].Err == nil || rows[0].Err.Error() != git.ErrStopped.Error() || rows[1].Err == nil || string(content) != manifestOf("one", "old") {
 		t.Errorf("%v, %v\n%s", rows[0].Err, rows[1].Err, content)
 	}
 }
