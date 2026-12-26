@@ -1,10 +1,12 @@
 # The old app, installed by its own setup, takes the Go build through its own
 # updater, the Go build then the next one, and the old setup is put back over it;
 # then the same from the old MSI, and the uninstaller. $Old is build-old.sh's,
-# $Releases has 2.45.0 and 2.45.1 of ci/release. For a throwaway runner.
+# $Releases has $env:FIRST and $env:NEXT of ci/release. For a throwaway runner.
 param([Parameter(Mandatory)][string]$Old, [Parameter(Mandatory)][string]$Releases, [Parameter(Mandatory)][string]$Out)
 if (-not $env:GITHUB_ACTIONS) { throw 'for a throwaway runner only' }
 $Bin = $Releases
+$first = $env:FIRST
+$next = $env:NEXT
 . "$PSScriptRoot/../env/lib.ps1"
 $Old = (Resolve-Path $Old).Path
 $Releases = (Resolve-Path $Releases).Path
@@ -96,7 +98,7 @@ $skill = Join-Path $env:USERPROFILE '.claude\skills\pdf'
 New-Item -ItemType Directory -Force $skill, $served | Out-Null
 Set-Content (Join-Path $skill 'SKILL.md') "---`nname: pdf`ndescription: Reads PDF files.`n---`n`n# pdf`n"
 Copy-Item -Recurse -Force "$Releases\*" $served
-Serve '2.45.0'
+Serve $first
 $server = Start-Process node -ArgumentList "$PSScriptRoot/server.mjs", $served -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $Out 'server.log') -RedirectStandardError (Join-Path $Out 'server.err.log')
 
 Scenario 'the old app, installed by its setup and used' {
@@ -115,10 +117,10 @@ Scenario 'the old app, installed by its setup and used' {
 
 Scenario 'it updates itself to the Go app' {
     $null = Page 'update'
-    $go = GoApp '2.45.0'
+    $go = GoApp $first
     WindowShot 'updated' $go.hwnd
     Shot 'updated-desktop'
-    OneCopy '2.45.0'
+    OneCopy $first
     GoFiles
     Check (@(Get-Process aghub-api, 'aghub-*installer*' -ErrorAction SilentlyContinue).Count -eq 0) 'neither the old server nor the installer still runs'
     DataKept
@@ -142,28 +144,28 @@ Scenario 'the Go app updates itself' {
     $p = Running
     $p.Kill(); $null = $p.WaitForExit(5000)
     Start-Process $startMenu
-    $go = GoApp '2.45.0'
+    $go = GoApp $first
     About $go
-    node "$PSScriptRoot/spoil.mjs" "$Releases\2.45.1\latest-windows.json" "$served\latest.json"
+    node "$PSScriptRoot/spoil.mjs" "$Releases\$next\latest-windows.json" "$served\latest.json"
     Press $go (T 'checkForUpdates')
     Press $go (T 'downloadAndInstall')
     Expect { Shows $go (T 'updateError') } 'a changed signature is refused'
     WindowShot 'refused' $go.hwnd
-    Check ((Version) -eq '2.45.0' -and -not $go.p.HasExited) 'and changes nothing'
-    Serve '2.45.1'
+    Check ((Version) -eq $first -and -not $go.p.HasExited) 'and changes nothing'
+    Serve $next
     Press $go (T 'checkAgain')
-    Expect { Shows $go '2.45.1' } 'the next version is offered'
+    Expect { Shows $go $next } 'the next version is offered'
     WindowShot 'offered' $go.hwnd
     Press $go (T 'downloadAndInstall')
-    $go = GoApp '2.45.1'
-    OneCopy '2.45.1'
+    $go = GoApp $next
+    OneCopy $next
     GoFiles
     DataKept
     About $go
-    Expect { Shows $go '2.45.1' } 'it runs as the new version'
+    Expect { Shows $go $next } 'it runs as the new version'
     Press $go (T 'checkForUpdates')
     Expect { Shows $go (T 'noUpdatesAvailable') } 'and is up to date'
-    Serve '2.45.0'
+    Serve $first
     Press $go (T 'checkAgain')
     Start-Sleep -Seconds 3
     Check (Shows $go (T 'noUpdatesAvailable')) 'an older version is not offered'
@@ -179,7 +181,8 @@ Scenario 'the way back' {
     Shot 'back'
 }
 
-Scenario 'from the MSI, for all users' {
+Scenario 'from the MSI, for all users, to the next version directly' {
+    Serve $next
     Running | Stop-Process -Force
     Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList '/P' -Wait
     Expect { -not (Test-Path $app) } "the old build's uninstaller ran"
@@ -192,8 +195,8 @@ Scenario 'from the MSI, for all users' {
     Start-Process $installed
     AutostartOfAUser
     $null = Page 'update'
-    $go = GoApp '2.45.0'
-    OneCopy '2.45.0'
+    $go = GoApp $next
+    OneCopy $next
     GoFiles
     DataKept
     Check ("$(RunEntry)" -like "*$app*") "start at login follows: $(RunEntry)"

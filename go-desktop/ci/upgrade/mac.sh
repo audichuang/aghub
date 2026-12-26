@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # mac.sh <old> <releases> <out>: the old app in a folder of the user takes the Go
 # build through its own updater, the Go build then the next one, and the old app
-# is put back over it. <old> is build-old.sh's, <releases> has 2.45.0 and 2.45.1
-# of ci/release. For a throwaway runner: it writes into the home folder.
+# is put back over it, and takes the next one directly. <old> is build-old.sh's,
+# <releases> has $FIRST and $NEXT of ci/release. For a throwaway runner: it writes
+# into the home folder.
 set -euo pipefail
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "for a throwaway runner only" >&2; exit 2; }
 old=$(cd "$1" && pwd) releases=$(cd "$2" && pwd)
@@ -14,6 +15,7 @@ app=$apps/aghub.app
 exe=$app/Contents/MacOS/aghub
 prefs="$HOME/Library/Application Support/com.akrc.aghub/store.json"
 log=$HOME/Library/Logs/com.akrc.aghub/aghub.log
+first=${FIRST:?} next=${NEXT:?}
 failed=0
 
 say() { echo "$*" | tee -a "$out/mac.txt"; }
@@ -55,7 +57,7 @@ swiftc -O "$here/../../scripts/axdrive.swift" -o "$out/axdrive"
 served=$RUNNER_TEMP/served
 mkdir -p "$served"
 cp -R "$releases"/* "$served"
-serve 2.45.0
+serve "$first"
 node "$here/server.mjs" "$served" >"$out/server.log" 2>&1 &
 server=$!
 until_ok 15 curl -fs http://127.0.0.1:8421/latest.json
@@ -81,11 +83,11 @@ shot old
 say "== it updates itself to the Go app"
 before=$(pid)
 page update
-until_ok 90 is_version 2.45.0 || { say "FAIL the update did not finish"; exit 1; }
+until_ok 90 is_version "$first" || { say "FAIL the update did not finish"; exit 1; }
 until_ok 30 another "$before"
 sleep 5
 shot updated
-same "the version in the same place" "$(version)" 2.45.0
+same "the version in the same place" "$(version)" "$first"
 check "it runs from there" running
 check "it is the Go build" bash -c "go version -m '$exe' | grep -q egoist/mygo"
 same "the identifier" "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" com.akrc.aghub
@@ -112,31 +114,31 @@ shot link
 say "== it updates itself"
 press Button "$(word settings)"
 press '*' "$(word application)"
-node "$here/spoil.mjs" "$releases/2.45.1/latest-darwin.json" "$served/latest.json"
+node "$here/spoil.mjs" "$releases/$next/latest-darwin.json" "$served/latest.json"
 press Button "$(word checkForUpdates)"
-if until_ok 20 shows 2.45.1; then press Button "$(word downloadAndInstall)"; fi
+if until_ok 20 shows "$next"; then press Button "$(word downloadAndInstall)"; fi
 check "a changed signature is refused" until_ok 40 shows "$(word updateError)"
 shot refused
-same "and changes nothing" "$(version)" 2.45.0
-serve 2.45.1
+same "and changes nothing" "$(version)" "$first"
+serve "$next"
 press Button "$(word checkAgain)"
-check "the next version is offered" until_ok 20 shows 2.45.1
+check "the next version is offered" until_ok 20 shows "$next"
 shot offered
 before=$(pid)
 press Button "$(word downloadAndInstall)"
 check "it asks for the restart" until_ok 60 shows "$(word restartNow)"
 shot installed
-same "installed" "$(version)" 2.45.1
+same "installed" "$(version)" "$next"
 press Button "$(word restartNow)"
 check "it starts again" until_ok 40 another "$before"
 sleep 4
 shot restarted
 press Button "$(word settings)"
 press '*' "$(word application)"
-check "as the new version" until_ok 20 shows 2.45.1
+check "as the new version" until_ok 20 shows "$next"
 press Button "$(word checkForUpdates)"
 check "which is up to date" until_ok 20 shows "$(word noUpdatesAvailable)"
-serve 2.45.0
+serve "$first"
 press Button "$(word checkAgain)"
 sleep 3
 check "an older version is not offered" shows "$(word noUpdatesAvailable)"
@@ -151,4 +153,14 @@ open "$app"
 page read | tee "$out/back.json"
 shot back
 same "the old app has its data" "$(cat "$out/back.json")" "$(cat "$out/old.json")"
+
+say "== and to the next version directly"
+serve "$next"
+page update
+check "it updates to $next" until_ok 90 is_version "$next"
+sleep 5
+check "which runs" running
+check "the signature holds" codesign --verify --deep --strict "$app"
+check "the project is in the window" until_ok 20 shows demo
+shot direct
 exit $failed
