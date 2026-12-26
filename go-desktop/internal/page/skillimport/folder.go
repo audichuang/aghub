@@ -1,8 +1,11 @@
 package skillimport
 
 import (
+	"cmp"
 	"context"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	mygo "github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/audichuang/aghub/go-desktop/internal/api"
 	"github.com/audichuang/aghub/go-desktop/internal/kit"
+	"github.com/audichuang/aghub/go-desktop/internal/logic"
 	"github.com/audichuang/aghub/go-desktop/internal/page"
 )
 
@@ -61,17 +65,30 @@ func ImportFolderPanel(e *page.Env, o FolderOptions) {
 			}
 		})
 	}
-	submit := func() {
+	var send func(accept bool)
+	send = func(accept bool) {
 		f.submitted.Set(true)
-		body := api.ImportSkillRequest{Path: strings.TrimSpace(path.Peek())}
+		body := api.ImportSkillRequest{Path: strings.TrimSpace(path.Peek()), AcceptFindings: accept}
 		if body.Path == "" {
 			return
 		}
+		// Every agent is refused for the same content: ask about it once.
+		var refused atomic.Pointer[api.ErrorBody]
+		f.settled = func() {
+			if r := refused.Load(); r != nil && !accept {
+				e.AskFindings([]logic.Stopped{{Skill: cmp.Or(r.Skill, filepath.Base(body.Path)), Code: r.Code, Findings: r.Findings}},
+					func() { send(true) })
+			}
+		}
 		f.send("importError", func(ctx context.Context, agent string) error {
 			_, err := e.API.ImportSkill(ctx, agent, body, o.ProjectPath)
+			if r := api.ErrorBodyOf(err); r != nil && logic.IsAuditCode(r.Code) {
+				refused.Store(r)
+			}
 			return err
 		}, o.OnDone)
 	}
+	submit := func() { send(false) }
 
 	scroller(func() {
 		errorAlert(f.failure.Get)

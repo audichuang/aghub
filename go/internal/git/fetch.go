@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -57,10 +58,11 @@ func TempDir() (string, error) {
 // returns its directory, which the caller removes, and the tip commit. A zero
 // timeout means none.
 func FetchRefToTemp(url string, ref *string, creds *Credentials, timeout time.Duration) (dir, oid string, err error) {
-	return fetchRefToTemp(context.Background(), url, ref, creds, timeout)
+	return fetchRefToTemp(context.Background(), url, ref, creds, timeout, false)
 }
 
-func fetchRefToTemp(ctx context.Context, url string, ref *string, creds *Credentials, timeout time.Duration) (dir, oid string, err error) {
+// byCommit: ref is a commit, which the server may have under no ref.
+func fetchRefToTemp(ctx context.Context, url string, ref *string, creds *Credentials, timeout time.Duration, byCommit bool) (dir, oid string, err error) {
 	if dir, err = tempDir(); err != nil {
 		return "", "", err
 	}
@@ -86,7 +88,11 @@ func fetchRefToTemp(ctx context.Context, url string, ref *string, creds *Credent
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	if e := fetchBare(ctx, remoteFor(url), ref, dir); e != nil {
+	fetch := func() error { return fetchBare(ctx, remoteFor(url), ref, dir) }
+	if byCommit {
+		fetch = func() error { return fetchDetached(ctx, remoteFor(url), *ref, dir, plumbing) }
+	}
+	if e := fetch(); e != nil {
 		err = cloneFailed("Fetch failed: " + e.Error())
 		return
 	}
@@ -106,7 +112,7 @@ func fetchBare(ctx context.Context, r remote, ref *string, dir string) error {
 		}
 		branch, ok := strings.CutPrefix(full, "refs/heads/")
 		if !ok {
-			return fetchDetached(ctx, r, full, dir)
+			return fetchDetached(ctx, r, full, dir, plumbing)
 		}
 		args = append(args, "--branch="+branch)
 	}
@@ -115,12 +121,12 @@ func fetchBare(ctx context.Context, r remote, ref *string, dir string) error {
 }
 
 // fetchDetached is the bare fetch of a ref that is not a branch: HEAD ends up on
-// the commit itself.
-func fetchDetached(ctx context.Context, r remote, full, dir string) error {
+// the commit itself. command is plumbing or systemRemote.
+func fetchDetached(ctx context.Context, r remote, full, dir string, command func(context.Context, remote, ...string) *exec.Cmd) error {
 	if _, err := run(plumbing(ctx, remote{}, "init", "--quiet", "--bare", dir), nil); err != nil {
 		return err
 	}
-	if _, err := runPlumbing(ctx, plumbing(ctx, r, "--git-dir="+dir, "fetch", "--depth=1", "--no-tags", "--", r.url, full)); err != nil {
+	if _, err := runPlumbing(ctx, command(ctx, r, "--git-dir="+dir, "fetch", "--depth=1", "--no-tags", "--", r.url, full)); err != nil {
 		return err
 	}
 	oid, err := fetchedCommit(dir)

@@ -57,10 +57,10 @@ func TestGitErrorClassification(t *testing.T) {
 }
 
 // The stderr is what git 2.x printed cloning onto a full volume.
-func TestGitFullDiskIsAPackFailure(t *testing.T) {
+func TestGitFullDiskIsNamed(t *testing.T) {
 	msg := "Fetch failed: Cloning into bare repository '/tmp/.tmp1'...\nfatal: write error: No space left on device\nfatal: fetch-pack: invalid index-pack output"
 	var got *FetchError
-	if !errors.As(mapGitError(errors.New(msg)), &got) || got.Detail != "Fetch failed: Failed to consume the pack sent by the remote" {
+	if !errors.As(mapGitError(errors.New(msg)), &got) || !got.DiskFull || got.Detail != "the disk is full" {
 		t.Errorf("%+v", got)
 	}
 }

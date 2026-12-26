@@ -118,7 +118,9 @@ func (d *syncDialog) scanRepo(branch string) {
 	})
 }
 
-func (d *syncDialog) sync() {
+func (d *syncDialog) sync() { d.send(logic.Consent{}) }
+
+func (d *syncDialog) send(c logic.Consent) {
 	res := d.scan.Peek()
 	skill := d.matched(res)
 	if skill == nil || d.syncing.Peek() || d.switching.Peek() {
@@ -139,6 +141,7 @@ func (d *syncDialog) sync() {
 	body := api.GitSyncRequest{
 		SessionID: res.SessionID, Name: item.Name, Scope: scope, ProjectRoot: projectRoot(d.o.ProjectPath),
 		SkillPath: skill.Path, SourcePaths: paths,
+		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept,
 	}
 	d.syncing.Set(true)
 	d.syncError.Set("")
@@ -147,10 +150,15 @@ func (d *syncDialog) sync() {
 	}, func(res api.GitSyncResponse, err error) {
 		// A request that failed may still have written something.
 		e.Queries.SkillFilesRewritten()
+		// The server keeps the scan, so a yes sends what was looked at.
+		if err != nil && e.ResolveError(item.Name, err, c, d.send) {
+			d.syncing.Set(false)
+			return
+		}
 		problem := ""
 		switch {
 		case err != nil:
-			problem = reason(err)
+			problem = e.Why(api.ErrorCode(err), reason(err))
 		case !res.Success:
 			problem = e.T.T("skillUpdateApplyError")
 			if res.Error != nil {

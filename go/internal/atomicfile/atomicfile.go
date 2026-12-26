@@ -46,7 +46,7 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 	var tmp *os.File
 	var name string
 	for {
-		name = dir + string(os.PathSeparator) + ".tmp" + randomSuffix()
+		name = dir + string(os.PathSeparator) + tempPrefix() + randomSuffix()
 		tmp, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 		if !errors.Is(err, fs.ErrExist) {
 			break
@@ -90,6 +90,10 @@ func Replace(path string, content []byte, keep fs.FileInfo, perm fs.FileMode, ch
 	}
 	return paths.Rename(name, path)
 }
+
+// tempPrefix names a file that is never the only copy of anything, and its
+// owner: skills.sweep removes those of processes that are gone.
+func tempPrefix() string { return fmt.Sprintf(".tmp-aghub-%d-", os.Getpid()) }
 
 // randomSuffix is six alphanumerics, the tempfile crate's shape.
 func randomSuffix() string {
@@ -169,7 +173,7 @@ func WriteTarget(path string, content []byte, perm fs.FileMode) error {
 // swapIn renames a copy of target holding content over it. Only a copy carries
 // everything the file has, on Windows its alternate streams for one.
 func swapIn(target string, info fs.FileInfo, content []byte) error {
-	temp, err := beside(target)
+	temp, err := beside(target, tempPrefix())
 	if err != nil {
 		return err
 	}
@@ -197,7 +201,8 @@ func inPlace(target string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	backup, err := beside(target)
+	// Not tempPrefix: while target is being written this is the only whole copy.
+	backup, err := beside(target, ".tmp")
 	switch {
 	case err == nil:
 		if err := overwrite(backup, old); err != nil {
@@ -219,8 +224,8 @@ func inPlace(target string, content []byte) error {
 }
 
 // beside creates an empty private file in target's folder.
-func beside(target string) (string, error) {
-	file, err := os.CreateTemp(filepath.Dir(target), ".tmp*")
+func beside(target, prefix string) (string, error) {
+	file, err := os.CreateTemp(filepath.Dir(target), prefix+"*")
 	if err != nil {
 		return "", err
 	}

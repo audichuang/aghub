@@ -66,6 +66,7 @@ type sourceSkill struct {
 	Reason             string   `json:"reason,omitempty"`
 	InstalledPaths     []string `json:"installedPaths"`
 	UpstreamCommitTime string   `json:"upstreamCommitTime,omitempty"`
+	Edited             bool     `json:"edited,omitempty"` // an update would replace the user's edits
 }
 
 type sourceDiffReply struct {
@@ -136,7 +137,7 @@ func diffSource(r *request) (any, error) {
 	for _, row := range rows {
 		v := sourceSkill{Name: row.Name, SkillPath: row.SkillPath, Description: row.Description, Version: row.Version,
 			Author: row.Author, State: row.State, Reason: row.Reason, InstalledPaths: []string{},
-			UpstreamCommitTime: row.UpstreamCommitTime}
+			UpstreamCommitTime: row.UpstreamCommitTime, Edited: row.Edited}
 		if row.State == update.StateRenamed { // a lock can hold an entry named ""
 			v.PreviousName = &row.PreviousName
 		}

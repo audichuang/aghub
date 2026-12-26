@@ -94,6 +94,9 @@ func TestEveryKeyIsTranslated(t *testing.T) {
 	for _, why := range []string{"auth", "network", "local", "ssh", "unsupportedScheme", "noPath", "notUpstream", "timeout", "ambiguousHost", "other"} {
 		dynamic["UncheckableTooltipKey"] = append(dynamic["UncheckableTooltipKey"], logic.UncheckableTooltipKey(why))
 	}
+	for _, rule := range append([]string{"a rule of a newer server"}, logic.AuditRules...) {
+		dynamic["AuditRuleKey"] = append(dynamic["AuditRuleKey"], logic.AuditRuleKey(rule))
+	}
 	for _, entry := range logic.SidebarEntries {
 		dynamic["item.LabelKey"] = append(dynamic["item.LabelKey"], entry.LabelKey)
 	}

@@ -267,9 +267,10 @@ func refuseConflictingCopy(name string, scope model.WriteScope, holders []Holder
 	return nil
 }
 
-// updateLockHash re-stamps the entry after its content was replaced. A nil
+// updateLockHash re-stamps the entry after its content was replaced, installed
+// being the hash of what was written when it is not that of the source. A nil
 // refCommit clears the recorded one, which no longer describes the content.
-func updateLockHash(name string, scope model.WriteScope, hash string, refCommit *string) error {
+func updateLockHash(name string, scope model.WriteScope, hash, installed string, refCommit *string) error {
 	label, found := "global", false
 	var err error
 	if scope.ProjectRoot == "" {
@@ -278,6 +279,7 @@ func updateLockHash(name string, scope model.WriteScope, hash string, refCommit 
 			if e, found = f.Skills[name]; found {
 				e.ApplyContentHash(hash, lock.Now())
 				e.RefCommit = refCommit
+				e.Extra = withInstalledHash(e.Extra, hash, installed)
 				f.Skills[name] = e
 			}
 		})
@@ -288,6 +290,7 @@ func updateLockHash(name string, scope model.WriteScope, hash string, refCommit 
 			if e, found = f.Skills[name]; found {
 				e.ApplyComputedHash(hash)
 				e.RefCommit = refCommit
+				e.Extra = withInstalledHash(e.Extra, hash, installed)
 				f.Skills[name] = e
 			}
 		})
@@ -310,6 +313,10 @@ type Resync struct {
 	Unchanged func() error
 	// Scan reads what every managed agent holds in the scope.
 	Scan func() []Holder
+	// Recorded is the source's folder at the lock's commit, "" when unknown. With
+	// Ask a skill that only it can tell about is refused with ErrEditUnproven.
+	Recorded string
+	Ask      bool
 }
 
 // Resync swaps the installed copies and the Master for r.SourceDir without
@@ -354,6 +361,18 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 	if err := assertTargets(targets, m.Scope); err != nil {
 		return nil, "", err
 	}
+	if !m.OverwriteEdits {
+		switch edited, proven := Edited(r.Name, m.Scope, targets, r.SourceDir, r.Recorded); {
+		case r.Ask && !proven:
+			return nil, "", ErrEditUnproven
+		case edited:
+			return nil, "", locallyEdited(r.Name, m.Scope)
+		}
+	}
+	// The Master, when there is one: refuseConflictingCopy found the others equal.
+	if err := m.inspect(r.Name, targets[len(targets)-1], r.SourceDir); err != nil {
+		return nil, "", err
+	}
 
 	// Every target is staged before the first rename, and every old directory is
 	// kept until the lock write commits.
@@ -374,12 +393,13 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 			}
 		}
 	}
+	installed := installedHash(swaps[0].staged)
 	for _, s := range swaps {
 		if err := s.commit(); err != nil {
 			return nil, "", swapFailed(undo(s.target + ": " + model.IOMessage(err)))
 		}
 	}
-	if err := updateLockHash(r.Name, m.Scope, hash, r.RefCommit); err != nil {
+	if err := updateLockHash(r.Name, m.Scope, hash, installed, r.RefCommit); err != nil {
 		return nil, "", resyncError("SKILL_LOCK_ERROR", undo(err.Error()))
 	}
 	for _, s := range swaps {
@@ -395,16 +415,23 @@ func setName(path, name string) error {
 	if err != nil {
 		return err
 	}
+	if text, err = renamedMarker(text, name); err != nil {
+		return err
+	}
+	return os.WriteFile(path, text, 0o666)
+}
+
+func renamedMarker(text []byte, name string) ([]byte, error) {
 	front, _, err := skill.ParseFrontmatter(string(text))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	front.Values["name"] = serdeyaml.String(name)
 	yaml, err := marshalSorted(front.Values)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return os.WriteFile(path, []byte("---\n"+yaml+"---"+strings.SplitN(string(text), "---", 3)[2]), 0o666)
+	return []byte("---\n" + yaml + "---" + strings.SplitN(string(text), "---", 3)[2]), nil
 }
 
 func swapFailed(detail string) error {
@@ -438,7 +465,8 @@ func (m Mutation) prepareSwap(source, target string) (*dirSwap, error) {
 		m.cleanup(stageRoot)
 		return nil, err
 	}
-	s.backup = paths.Join(s.backupRoot, "target")
+	// Named for the target, so that sweep knows what a killed run left there.
+	s.backup = paths.Join(s.backupRoot, paths.FileName(target))
 	_, err = os.Lstat(target)
 	s.had = err == nil
 	return s, nil
@@ -478,7 +506,12 @@ func (m Mutation) rollbackSwaps(swaps []*dirSwap) string {
 	for _, s := range slices.Backward(swaps) {
 		var err error
 		if s.moved || s.committed {
-			if err = paths.RemoveDirAll(s.target); err == nil && s.had {
+			// Aside in one step: a target removed halfway would hide from sweep
+			// that the backup is the only whole copy.
+			if s.committed {
+				err = os.Rename(s.target, s.staged)
+			}
+			if err == nil && s.had {
 				err = os.Rename(s.backup, s.target)
 			}
 		}

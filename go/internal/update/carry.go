@@ -54,8 +54,8 @@ func CarryLock(name string, from, to model.WriteScope) skills.CopyLock {
 		hash = *owner.ContentHash
 	}
 	return skills.CopyLock{Source: &source, SkillPath: owner.SkillPath, RefCommit: owner.RefCommit, Hash: hash,
-		UpstreamName: lock.UpstreamName(owner.Extra),
-		Refusal:      oneRefCohort(name, clone, owner.Ref, to)}
+		UpstreamName: lock.UpstreamName(owner.Extra), Installed: skills.InstalledHash(owner.Extra, hash),
+		Refusal: oneRefCohort(name, clone, owner.Ref, to)}
 }
 
 // projectLockURL is the sourceUrl a project entry records: "" for a GitHub

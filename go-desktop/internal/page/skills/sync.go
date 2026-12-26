@@ -86,7 +86,8 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 				})
 			}()
 		}
-		sync := func() {
+		var send func(logic.Consent)
+		send = func(c logic.Consent) {
 			m, res := matched(), found.Peek()
 			if m == nil || syncing.Peek() || scanning.Peek() {
 				return
@@ -94,6 +95,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 			req := api.GitSyncRequest{
 				SessionID: res.SessionID, Name: name, Scope: scope, ProjectRoot: ptr(projectPath),
 				SkillPath: m.Path, SourcePaths: paths,
+				OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept,
 			}
 			syncing.Set(true)
 			failure.Set("")
@@ -111,7 +113,11 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 				e.Post(func() {
 					syncing.Set(false)
 					if err != nil {
-						failure.Set(err.Error())
+						// The server keeps the scan, so a yes sends what was looked at.
+						if e.ResolveError(name, err, c, send) {
+							return
+						}
+						failure.Set(e.Why(api.ErrorCode(err), err.Error()))
 						return
 					}
 					d.toast(kit.StatusSuccess, page.ViaZIP(t, t.T("skillSyncedSuccessfully"), &via))
@@ -119,6 +125,7 @@ func (d *Dialogs) Sync(g page.SkillGroup, sourceURL, skillPath, projectPath stri
 				})
 			}()
 		}
+		sync := func() { send(logic.Consent{}) }
 		idle := func() bool { return found.Get() == nil }
 		// The dialog stays while the files are being replaced.
 		ui.Watch(open.Get, func(on, _ bool) {

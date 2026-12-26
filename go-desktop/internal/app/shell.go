@@ -44,6 +44,7 @@ func (m *Model) View() {
 	m.env.Mount()
 	kit.Toasts(m.t.T("menu.close"))
 	m.env.ZIPDialog()
+	m.env.GuardDialog()
 	// The skills page holds its own client, which follows the connection.
 	connections.Mount(m.env, func(client *api.Client) { m.api, m.offline = client, nil })
 

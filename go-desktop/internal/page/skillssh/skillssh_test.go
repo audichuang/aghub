@@ -522,3 +522,44 @@ func TestInstalledKeys(t *testing.T) {
 		t.Error("a featured source no longer matches its lock entry")
 	}
 }
+
+// A refused skill is asked about; only a yes sends it again, with the field.
+func TestInstallWithWarningSigns(t *testing.T) {
+	refused := `{"success":false,"agents":[{"name":"pptx","agent":"claude","success":false,"error":"run --accept-findings","code":"SKILL_AUDIT_BLOCKED","skill":"pptx","findings":[{"rule":"download-exec","severity":"block","file":"install.sh","line":2,"excerpt":"x"}]}]}`
+	for _, accept := range []bool{false, true} {
+		p, s := open(t, "/skills-sh", stub.Options{}, nil)
+		s.set(func(s *spy) {
+			s.answer = func(r *http.Request) (int, string, bool) {
+				if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "skills/install") {
+					return 0, "", false
+				}
+				if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), `"accept_findings":true`) {
+					return 200, `{"success":true,"agents":[{"name":"pptx","agent":"claude","success":true,"error":null}]}`, true
+				}
+				return 200, refused, true
+			}
+		})
+		show(t, p, "pptx")
+		click(t, p, "Claude Code")
+		click(t, p, "安裝")
+		until(t, p, has(p, "仍要安裝"))
+		shows(t, p, "install.sh:2", "沒有安裝：發現可疑跡象")
+		hides(t, p, "run --accept-findings")
+		if accept {
+			click(t, p, "仍要安裝")
+			until(t, p, has(p, "安裝成功"))
+		} else {
+			click(t, p, "不要安裝")
+		}
+		sent := installs(s)
+		if !accept {
+			if len(sent) != 1 {
+				t.Errorf("sent %q", sent)
+			}
+			continue
+		}
+		if len(sent) != 2 || !strings.Contains(sent[1], `"skills":["pptx"]`) || !strings.Contains(sent[1], `"accept_findings":true`) {
+			t.Errorf("sent %q", sent)
+		}
+	}
+}

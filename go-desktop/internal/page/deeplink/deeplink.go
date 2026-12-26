@@ -227,8 +227,22 @@ func (d *dialog) install() {
 			if root != "" {
 				body.ProjectPath = &root
 			}
-			response, err := client.InstallSkill(x.via.Context(ctx), body)
-			finish(logic.SettleInstalls(pending, response, err, failed))
+			var send func(context.Context)
+			send = func(ctx context.Context) {
+				response, err := client.InstallSkill(x.via.Context(ctx), body)
+				e.Post(func() {
+					e.WordRefusals(response.Agents)
+					if !body.AcceptFindings {
+						e.AskRows(response.Agents, func([]string) {
+							body.AcceptFindings = true
+							x.results.Set(pending)
+							go send(context.Background())
+						})
+					}
+					go finish(logic.SettleInstalls(pending, response, err, failed))
+				})
+			}
+			send(ctx)
 			return
 		}
 		// One request per agent, so each says how it went.

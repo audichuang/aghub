@@ -33,8 +33,10 @@ type Env struct {
 
 	window  *ui.Context
 	version *ui.Signal[int]
-	asking  *zipAsk       // the open question of ZIPDialog
-	open    []func() bool // whether each open query is fetching
+	asking  *zipAsk // the open question of ZIPDialog
+	// questions wait for GuardDialog, the one showing first.
+	questions []*question
+	open      []func() bool // whether each open query is fetching
 
 	roster      *Query[[]api.AgentInfo]
 	detected    *Query[[]api.AgentAvailabilityDto]

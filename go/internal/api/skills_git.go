@@ -280,15 +280,25 @@ func (r *request) withSession(id string, f func(*pinnedSession) (any, error)) (a
 		s.repo, s.pinned = repo, pinned
 	}
 	out, err := f(s)
+	if errors.Is(err, errKeepScan) {
+		return out, nil
+	}
 	done = err == nil
 	return out, err
 }
+
+// errKeepScan answers a request normally and keeps its session: a skill refused
+// for its content can only be installed anyway, as it was seen, out of the same
+// scan.
+var errKeepScan = errors.New("keep the scan")
 
 type installRow struct {
 	Name    string  `json:"name"`
 	Agent   string  `json:"agent"`
 	Success bool    `json:"success"`
 	Error   *string `json:"error"`
+	Code    string  `json:"code,omitempty"` // of refused content only
+	refusal
 }
 
 // installRows also logs the failed rows: HTTP 200 does not say they installed.
@@ -298,6 +308,9 @@ func (r *request) installRows(operation string, rows []update.InstallRow) []inst
 		row := installRow{Name: v.Name, Agent: v.Agent, Success: v.Error == ""}
 		if v.Error != "" {
 			row.Error = &v.Error
+			if v.Refused != nil {
+				row.Code, row.refusal = v.Refused.Code(), refusalOf(v.Refused)
+			}
 			r.server.log.Warnf("skill install failed: operation=%s skill=%q agent=%q reason=%q", operation, v.Name, v.Agent, v.Error)
 		}
 		out = append(out, row)
@@ -323,7 +336,8 @@ type resultsReply struct {
 
 func installScanned(r *request) (any, error) {
 	body, err := r.decode(object("GitInstallRequest", field("session_id", jsonString), field("skill_paths", stringList),
-		field("agents", stringList), field("scope", jsonString), field("project_root", optString)))
+		field("agents", stringList), field("scope", jsonString), field("project_root", optString),
+		field("accept_findings", optBool)))
 	if err != nil {
 		return nil, err
 	}
@@ -360,14 +374,29 @@ func installScanned(r *request) (any, error) {
 			return resultsReply{r.installRows("skills/git/install", rejected.Rows(paths))}, nil
 		}
 		m, _ := r.writer(scope)
-		return resultsReply{r.installRows("skills/git/install", plan.Install(m, agents, installFailure))}, nil
+		m = consent(m, nil, boolPtr(body, "accept_findings"))
+		// A refusal of the content has to show even when no agent asks for a link.
+		linked := len(agents.IDs) > 0
+		if !linked {
+			agents.IDs = []string{""}
+		}
+		rows := plan.Install(m, agents, installFailure)
+		refused := func(row update.InstallRow) bool { return row.Refused != nil }
+		if !linked {
+			rows = slices.DeleteFunc(rows, func(row update.InstallRow) bool { return !refused(row) })
+		}
+		reply := resultsReply{r.installRows("skills/git/install", rows)}
+		if slices.ContainsFunc(rows, refused) {
+			return reply, errKeepScan
+		}
+		return reply, nil
 	})
 }
 
 func syncScanned(r *request) (any, error) {
 	body, err := r.decode(object("GitSyncRequest", field("session_id", jsonString), field("name", jsonString),
 		field("scope", jsonString), field("project_root", optString), field("skill_path", jsonString),
-		field("source_paths", stringList)))
+		field("source_paths", stringList), field("overwrite_edits", optBool), field("accept_findings", optBool)))
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +430,14 @@ func syncScanned(r *request) (any, error) {
 			return nil, fail(http.StatusNotFound, codeEntryNotFound, "Skill '"+name+"' is not present in the lock")
 		}
 		m, scan := r.writer(scope)
-		_, hash, err := update.ResyncFetched(m, tree, name, s.url, skillPath, expected, scan)
+		m = consent(m, boolPtr(body, "overwrite_edits"), boolPtr(body, "accept_findings"))
+		deps := r.updateDeps(func(source string) string {
+			if update.CredentialHost(source) != update.CredentialHost(s.url) {
+				return ""
+			}
+			return s.token
+		}, nil)
+		_, hash, err := deps.ResyncFetched(m, tree, name, s.url, skillPath, expected, scan)
 		var resync *skills.ResyncError
 		switch {
 		case errors.Is(err, update.ErrInvalidSkillPath):
@@ -451,7 +487,7 @@ type installReply struct {
 func installFromSource(r *request) (any, error) {
 	body, err := r.decode(object("InstallSkillRequest", field("source", jsonString), field("agents", stringList),
 		field("skills", stringList), field("scope", jsonString), field("project_path", optString),
-		field("install_all", optBool)))
+		field("install_all", optBool), field("accept_findings", optBool)))
 	if err != nil {
 		return nil, err
 	}
@@ -494,6 +530,7 @@ func installFromSource(r *request) (any, error) {
 	}
 	defer plan.Tree.Remove()
 	m, _ := r.writer(scope)
+	m = consent(m, nil, boolPtr(body, "accept_findings"))
 	rows := r.installRows("skills/install", plan.Install(m, agents, installFailure))
 	success := len(rows) > 0 && !slices.ContainsFunc(rows, func(v installRow) bool { return !v.Success })
 	return installReply{success, rows}, nil

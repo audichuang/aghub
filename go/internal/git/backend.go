@@ -143,6 +143,9 @@ type GitShallow struct {
 	// Deadline, when set, ends every remote git process still running at it,
 	// with the processes it started.
 	Deadline time.Time
+	// ByCommit makes Resolve take a full commit id as Ref, which it otherwise
+	// looks for among the names as the Rust build does.
+	ByCommit bool
 
 	mu    sync.Mutex
 	repos map[string]*shallowRepo // by commit oid
@@ -200,21 +203,33 @@ func (g *GitShallow) bounded(url string) (context.Context, context.CancelFunc) {
 func (g *GitShallow) fetchTip(source SourceRef, auth *Credentials) (shallowRepo, string, error) {
 	ctx, cancel := g.bounded(source.URL)
 	defer cancel()
-	dir, oid, err := fetchRefToTemp(ctx, source.URL, source.Ref, auth, g.timeout)
+	dir, oid, err := fetchRefToTemp(ctx, source.URL, source.Ref, auth, g.timeout, g.ByCommit)
 	if err == nil {
 		return shallowRepo{dir: dir, gitDir: dir}, oid, nil
 	}
 	if !shouldTrySystemGit(source.URL) {
 		return shallowRepo{}, "", err
 	}
-	dir, serr := cloneToTempSystemGit(ctx, source.URL, source.Ref)
+	repo := shallowRepo{}
+	var serr error
+	if g.ByCommit {
+		if repo.dir, serr = tempDir(); serr == nil {
+			repo.gitDir = repo.dir
+			serr = fetchDetached(ctx, remoteFor(source.URL), *source.Ref, repo.dir, systemRemote)
+		}
+	} else {
+		repo.dir, serr = cloneToTempSystemGit(ctx, source.URL, source.Ref)
+		repo.gitDir = filepath.Join(repo.dir, ".git")
+	}
 	if serr != nil {
+		if repo.dir != "" {
+			os.RemoveAll(repo.dir)
+		}
 		return shallowRepo{}, "", err
 	}
-	repo := shallowRepo{dir: dir, gitDir: filepath.Join(dir, ".git")}
 	oid, serr = revParse(repo.gitDir, "HEAD^{commit}")
 	if serr != nil {
-		os.RemoveAll(dir)
+		os.RemoveAll(repo.dir)
 		return shallowRepo{}, "", cloneFailed("Resolving system-git HEAD failed: " + serr.Error())
 	}
 	return repo, oid, nil

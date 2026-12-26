@@ -27,6 +27,7 @@ func (a *app) addCmd() *cobra.Command {
 	mcpFlags(cmd, model.DefaultRemoteTransport)
 	f.Bool("universal", false, "Deprecated no-op")
 	hidden(cmd, "universal")
+	acceptFindingsFlag(cmd)
 	// Where add words it differently from update.
 	for name, usage := range map[string]string{
 		"command":   `For MCP: command to run (e.g., "npx -y @modelcontextprotocol/server-filesystem /path")`,
@@ -148,7 +149,7 @@ func addOne(c *Context, cmd *cobra.Command, m *manage.Manager, kind resource) (o
 		{"transport", flags.transport != nil && *flags.transport != model.DefaultRemoteTransport},
 		{"header", len(flags.headers) > 0}, {"env", len(flags.env) > 0}, {"timeout", flags.timeout != nil},
 		{"from", f.Changed("from")}, {"author", f.Changed("author")}, {"version", f.Changed("version")},
-		{"tools", f.Changed("tools")},
+		{"tools", f.Changed("tools")}, {"accept-findings", f.Changed("accept-findings")},
 	} {
 		if refused.given {
 			return none, errors.New("--" + refused.flag + " is not valid for sub-agents")

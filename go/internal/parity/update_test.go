@@ -265,7 +265,7 @@ var warnedRoutes = regexp.MustCompile(`warning: https://fixture\.invalid/o/r\.gi
 var transportWhy = regexp.MustCompile(`Git clone failed: Fetch failed: [A-Za-z ]+`)
 
 var durations = regexp.MustCompile(`(took|total)=[0-9.]+[^0-9 \n]+`)
-var tempNames = regexp.MustCompile(`\.lock\.\w+`)
+var tempNames = regexp.MustCompile(`\.lock(-aghub-\d+-|\.)\w+`)
 var timestamps = regexp.MustCompile(`"(updatedAt|startedAt|finishedAt)": *"[^"]*"`)
 
 type netCase struct {
@@ -281,6 +281,8 @@ type netCase struct {
 	// routes: the server is unreachable over https, so this build also tries the
 	// ZIP download and reports every route (#120); exactly that block differs.
 	routes bool
+	// added is what only this build prints on stdout, once.
+	added string
 }
 
 // compare is check plus the whole stderr and the files a run leaves behind.
@@ -331,6 +333,12 @@ func compare(t *testing.T, c netCase, rewrite map[string]string) {
 		for _, out := range []*string{&want.stdout, &want.stderr} {
 			*out = transportWhy.ReplaceAllString(*out, "<WHY>")
 		}
+	}
+	if c.added != "" {
+		if strings.Count(got.stdout, c.added) != 1 {
+			t.Errorf("%s: %q is not there once\n%s", c.args, c.added, got.stdout)
+		}
+		got.stdout = strings.Replace(got.stdout, c.added, "", 1)
 	}
 	want.stdout, want.stderr = redacted(want.stdout), redacted(want.stderr)
 	if want.code != c.code {
@@ -439,7 +447,7 @@ func TestUpdateOnline(t *testing.T) {
 		{name: "check two copies", args: "check skills --online --json", fixture: twoCopies},
 		{name: "check master only", args: "-v check skills --online --json", fixture: masterOnly},
 		{name: "check disabled agent", args: "check skills --online --json", fixture: disabled},
-		{name: "check edited copy", args: "-v check skills --online --json", fixture: edited, after: []string{globalLockFile}},
+		{name: "check edited copy", args: "-v check skills --online --json", fixture: edited, after: []string{globalLockFile}, added: ",\n    \"edited\": true"},
 		{name: "check two refs", args: "-v check skills --online --json", fixture: twoRefs, unordered: true, after: []string{globalLockFile}},
 		{name: "diff unnamed entry", args: "source diff o/r --json -g", fixture: unnamed},
 		{name: "check pinned sha", args: "-v check skills --online --json", fixture: sha},

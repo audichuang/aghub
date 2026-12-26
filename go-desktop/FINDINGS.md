@@ -265,6 +265,25 @@ SSH 遠端連線用 `go/remote`（系統的 `ssh`；與 Rust 版的差異寫在 
 - 長錯誤 toast 的折行、長網址與指令的斷行位置、側欄長名稱（原生加「…」，React 直接裁掉）。
 - 切換語言用 `unsafe` 原地換掉字串表（`page/language.go`），切換當下若有背景 goroutine 取字串會競態。
 
+## 更新前的兩道保護（只有 Go 伺服器有，React 版沒有對應畫面）
+
+使用者改過的技能（`SKILL_LOCALLY_EDITED`、`edited`）與可疑跡象（`SKILL_AUDIT_*`）都在視窗層的同一個對話框決定（`internal/page/guard.go`、`internal/kit/decision.go`），
+安全的那個按鈕是預設焦點，Escape／關閉／點外面都等於它。文字全部是 App 自己的：伺服器的訊息帶 CLI 旗標，不顯示。
+
+- 全部更新：其他照常更新，保留下來的用一則非紅色的常駐提示列出名稱，「挑選要覆蓋的」才開對話框。
+- 可疑跡象：同一批的全部合在一個對話框問一次，同意後只重送看過的那幾個。
+- `go/internal/api` 改了一處：`git/install` 有技能因內容被拒時保留掃描 session（裝到的是看過的內容，不是分支後來的），沒有任何代理要連結時也回報被拒的列。
+- 自動的背景檢查只讀，不會開對話框。
+
+限制與缺口：
+
+- 改名（renamed）的列伺服器不給 `edited`，按下接受改名才知道。
+- `apply-updates`、`apply-update`、`accept-rename`、`/skills/install` 同意後會重新抓來源；沒帶 `judgedCommit` 的（來源面板的更新、接受改名、skills.sh 與 deep link 安裝），
+  上游剛好在這之間變了，裝到的內容可能和列出的不同。
+- 從檔案匯入：同意後重讀資料夾，內容在這之間改了同上。
+- 檢查跑不完（`SKILL_AUDIT_FAILED`）伺服器沒有附可翻譯的原因，只說「沒有跑完」。
+- 加一條 audit 規則要在三種語言各加一句 `auditRule.<id>`，`logic.TestEveryAuditRuleHasText` 會擋。
+
 ## 疑似 Rust 問題
 
 `POST skills/open`（`skills/edit` 同樣寫法）回傳 `Result<(), String>`，Rocket 對 `Err` 也回 200、原因放內文，React 版因此當成功。

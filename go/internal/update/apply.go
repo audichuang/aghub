@@ -222,7 +222,7 @@ func (d Deps) PlanSync(source string, scope model.WriteScope, explicit *string) 
 		return nil, &Refusal{Kind: FetchFailed, Detail: err.Error()}
 	}
 	plan.Tree = tree
-	plan.Rows = classifyRepo(tree, d.baseline(scope, source))
+	plan.Rows = d.classifyRepo(tree, d.baseline(scope, source))
 	return plan, nil
 }
 
@@ -259,7 +259,7 @@ var (
 // Resync replaces what is installed of name with the fetched tree's content.
 // expected is nil when there was no entry before the fetch, and then nothing
 // gives this call the right to overwrite one.
-func ResyncFetched(m skills.Mutation, tree *Fetched, name, source, skillPath string, expected *Coordinates,
+func (d Deps) ResyncFetched(m skills.Mutation, tree *Fetched, name, source, skillPath string, expected *Coordinates,
 	scan func() []skills.Holder) (paths []string, hash string, err error) {
 	switch {
 	case expected == nil:
@@ -272,13 +272,18 @@ func ResyncFetched(m skills.Mutation, tree *Fetched, name, source, skillPath str
 		return nil, "", ErrInvalidSkillPath
 	}
 	oid := tree.Snapshot.CommitOID
-	return m.Resync(skills.Resync{
-		Name:      name,
-		SourceDir: file[:len(file)-len("SKILL.md")-1],
-		RefCommit: &oid,
-		Unchanged: func() error { return expected.Unchanged(name, m.Scope) },
-		Scan:      scan,
+	err = d.decided(tree, name, m.Scope, func(recorded string, ask bool) (err error) {
+		paths, hash, err = m.Resync(skills.Resync{
+			Name:      name,
+			SourceDir: file[:len(file)-len("SKILL.md")-1],
+			RefCommit: &oid,
+			Unchanged: func() error { return expected.Unchanged(name, m.Scope) },
+			Scan:      scan,
+			Recorded:  recorded, Ask: ask,
+		})
+		return err
 	})
+	return paths, hash, err
 }
 
 // Applied is the outcome of refreshing one locked skill.
@@ -393,7 +398,7 @@ func (d Deps) ApplyLockedFrom(m skills.Mutation, sourceGroup *string, names []st
 			row.Err = ErrSkillNotFound
 			continue
 		}
-		row.Paths, row.Hash, row.Err = ResyncFetched(m, g.tree, row.Name, p.source.Source, p.path, &p.coordinates, scan)
+		row.Paths, row.Hash, row.Err = d.ResyncFetched(m, g.tree, row.Name, p.source.Source, p.path, &p.coordinates, scan)
 	}
 	return out
 }

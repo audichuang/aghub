@@ -125,7 +125,13 @@ func PendingInstalls(selected []string, agents []api.AgentInfo) []InstallResult 
 func SettleInstalls(pending []InstallResult, response api.InstallSkillResponse, err error, failed string) []InstallResult {
 	return mapped(pending, func(r InstallResult) InstallResult {
 		ok, message := response.Success, failed
-		if i := slices.IndexFunc(response.Agents, func(a api.GitInstallResultEntry) bool { return a.Agent == r.AgentID }); i >= 0 {
+		// An install of a whole source answers one row per skill: a failed one
+		// speaks for the agent.
+		i := slices.IndexFunc(response.Agents, func(a api.GitInstallResultEntry) bool { return a.Agent == r.AgentID && !a.Success })
+		if i < 0 {
+			i = slices.IndexFunc(response.Agents, func(a api.GitInstallResultEntry) bool { return a.Agent == r.AgentID })
+		}
+		if i >= 0 {
 			ok = response.Agents[i].Success
 			if e := response.Agents[i].Error; e != nil {
 				message = *e

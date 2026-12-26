@@ -522,10 +522,13 @@ func (v *sourceView) updateButton(skill api.SourceSkillDiff) {
 	}, func() bool { return v.applyingAll.Get() || running() }, func() { v.update(skill) })
 }
 
-func (v *sourceView) update(skill api.SourceSkillDiff) {
+func (v *sourceView) update(skill api.SourceSkillDiff) { v.apply(skill, logic.Consent{}) }
+
+func (v *sourceView) apply(skill api.SourceSkillDiff, c logic.Consent) {
 	e, t := v.e, v.e.T
 	yes := true
-	body := api.ApplySkillUpdateRequest{Name: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes}
+	body := api.ApplySkillUpdateRequest{Name: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes,
+		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept}
 	v.updating.Set(append(slices.Clone(v.updating.Peek()), skill.Name))
 	var via api.ZIPNote
 	client := e.API
@@ -543,8 +546,9 @@ func (v *sourceView) update(skill api.SourceSkillDiff) {
 		case err != nil:
 			_, description := logic.DescribeRequestFailure(err)
 			v.fail(t.T("skillUpdateApplyError"), said(description))
+		case !res.Success && res.Code != nil && e.Resolve(skill.Name, *res.Code, res.Findings, c, func(c logic.Consent) { v.apply(skill, c) }):
 		case !res.Success && res.Error != nil:
-			v.fail(said(*res.Error), "")
+			v.fail(said(e.Why(deref(res.Code), *res.Error)), "")
 		case !res.Success:
 			v.fail(t.T("skillUpdateApplyError"), "")
 		default:
@@ -566,39 +570,9 @@ func (v *sourceView) updateAll(skills []api.SourceSkillDiff) {
 	for _, skill := range skills {
 		batch.Names = append(batch.Names, skill.Name)
 	}
-	v.applyingAll.Set(true)
-	var via api.ZIPNote
-	client := e.API
-	async(e, func(ctx context.Context) (logic.ApplyAllOutcome, error) {
-		outcome, _ := logic.ApplyAll(via.Context(ctx), []logic.SourceUpdateBatch{batch}, func(ctx context.Context, body api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
-			header, err := logic.ForwardForSource(client, body.Source)
-			if err != nil {
-				return api.ApplySkillUpdatesResponse{}, err
-			}
-			res, err := client.ApplySkillUpdates(ctx, body, header)
-			if err == nil {
-				e.Post(e.Queries.SkillBatchApplied)
-			}
-			return res, err
-		})
-		return outcome, nil
-	}, func(outcome logic.ApplyAllOutcome, _ error) {
-		v.applyingAll.Set(false)
-		e.Queries.AllUpdatesApplied(outcome.Unconfirmed || outcome.DefiniteFailureCount > 0)
-		toast := logic.ApplyAllToast(outcome, func(key string, count *int) string {
-			n := 0
-			if count != nil {
-				n = *count
-			}
-			return e.T.T(key, "count", n) //keys: sourceUpdatesApplied sourceUpdateSomeFailedOne sourceUpdateSomeFailedMany sourceUpdateUnconfirmed sourceUpdatePartialUnconfirmed unknownError
-		})
-		status := kit.StatusSuccess
-		if toast.Kind == "danger" {
-			status = kit.StatusDanger
-		} else {
-			toast.Title = page.ViaZIP(e.T, toast.Title, &via)
-		}
-		e.Toast(kit.ToastOptions{Status: status, Title: toast.Title, Description: said(toast.Description), Persist: toast.Persistent})
+	e.ApplyAll(page.UpdateRun{
+		Client: e.API, Batches: []logic.SourceUpdateBatch{batch}, Shown: said,
+		Busy: v.applyingAll.Set,
 	})
 }
 
@@ -612,13 +586,16 @@ func (v *sourceView) renameButton(skill api.SourceSkillDiff) {
 	}, func() bool { return skill.PreviousName == nil || v.renaming.Get() != "" }, func() { v.rename(skill) })
 }
 
-func (v *sourceView) rename(skill api.SourceSkillDiff) {
+func (v *sourceView) rename(skill api.SourceSkillDiff) { v.accept(skill, logic.Consent{}) }
+
+func (v *sourceView) accept(skill api.SourceSkillDiff, c logic.Consent) {
 	e, t := v.e, v.e.T
 	if skill.PreviousName == nil || v.renaming.Peek() != "" {
 		return
 	}
 	yes := true
-	body := api.AcceptRenameRequest{OldName: *skill.PreviousName, NewName: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes}
+	body := api.AcceptRenameRequest{OldName: *skill.PreviousName, NewName: skill.Name, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root), Confirm: &yes,
+		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept}
 	v.renaming.Set(skill.Name)
 	var via api.ZIPNote
 	client := e.API
@@ -636,8 +613,9 @@ func (v *sourceView) rename(skill api.SourceSkillDiff) {
 		case err != nil:
 			_, description := logic.DescribeRequestFailure(err)
 			v.fail(t.T("skillUpdateApplyError"), said(description))
+		case !res.Success && res.Code != nil && e.Resolve(body.OldName, *res.Code, res.Findings, c, func(c logic.Consent) { v.accept(skill, c) }):
 		case !res.Success && res.Error != nil:
-			v.fail(said(*res.Error), "")
+			v.fail(said(e.Why(deref(res.Code), *res.Error)), "")
 		case !res.Success:
 			v.fail(t.T("sourceRenamedAcceptFailed", "oldName", body.OldName), "")
 		default:
@@ -970,51 +948,69 @@ func (v *sourceView) install(p *pendingInstall, agents []string) {
 	}
 	v.installing.Set(running)
 	address := v.o.Row.SourceURL
-	type outcome struct {
-		res     api.GitInstallResponse
-		count   int
-		written bool
-	}
 	var via api.ZIPNote
 	client := e.API
-	async(e, func(ctx context.Context) (outcome, error) {
+	async(e, func(ctx context.Context) (api.GitInstallRequest, error) {
+		req := api.GitInstallRequest{Agents: agents, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root)}
 		header, err := logic.ForwardForSource(client, address)
 		if err != nil {
-			return outcome{}, err
+			return req, err
 		}
-		ctx = via.Context(ctx)
-		scan, err := client.GitScan(ctx, api.GitScanRequest{URL: address, Branch: p.gitRef}, header)
+		scan, err := client.GitScan(via.Context(ctx), api.GitScanRequest{URL: address, Branch: p.gitRef}, header)
 		if err != nil {
-			return outcome{}, err
+			return req, err
 		}
-		var paths []string
+		req.SessionID = scan.SessionID
 		for _, skill := range p.skills {
 			path := installPath(skill)
-			if slices.Contains(paths, path) {
+			if slices.Contains(req.SkillPaths, path) {
 				continue
 			}
 			if !slices.ContainsFunc(scan.Skills, func(s api.GitScanSkillEntry) bool { return s.Path == path }) {
-				return outcome{}, errMissing(t.T("sourceInstallFailed"))
+				return req, errMissing(t.T("sourceInstallFailed"))
 			}
-			paths = append(paths, path)
+			req.SkillPaths = append(req.SkillPaths, path)
 		}
-		res, err := client.GitInstall(ctx, api.GitInstallRequest{
-			SessionID: scan.SessionID, SkillPaths: paths, Agents: agents, Scope: v.o.Row.Scope, ProjectRoot: projectRoot(v.root),
-		})
-		return outcome{res, len(paths), true}, err
-	}, func(o outcome, err error) {
+		return req, nil
+	}, func(req api.GitInstallRequest, err error) {
+		if err != nil {
+			v.installing.Set("")
+			v.fail(reason(err), "")
+			return
+		}
+		v.installScanned(req, &via)
+	})
+}
+
+// installScanned sends what was picked out of a scan.
+func (v *sourceView) installScanned(req api.GitInstallRequest, via *api.ZIPNote) {
+	e, t := v.e, v.e.T
+	async(e, func(ctx context.Context) (api.GitInstallResponse, error) {
+		return e.API.GitInstall(via.Context(ctx), req)
+	}, func(res api.GitInstallResponse, err error) {
 		v.installing.Set("")
-		if o.written {
-			e.Queries.EverySkillStale()
-			e.Queries.SourcesChanged()
-		}
+		e.Queries.EverySkillStale()
+		e.Queries.SourcesChanged()
 		if err != nil {
 			v.fail(reason(err), "")
 			return
 		}
+		e.WordRefusals(res.Results)
+		// What was stopped is asked about, not reported as a failure.
+		var asked []string
+		if !req.AcceptFindings {
+			_, asked = logic.StoppedInstalls(res.Results)
+			// The server keeps the scan, so a yes installs what was looked at.
+			e.AskRows(res.Results, func(labels []string) {
+				again := req
+				again.SkillPaths, again.AcceptFindings = labels, true
+				v.installing.Set("all")
+				v.installScanned(again, via)
+			})
+		}
 		var failed []logic.BulkFailedItem
-		for _, r := range o.res.Results {
-			if r.Success {
+		for _, r := range res.Results {
+			if r.Success || slices.Contains(asked, r.Name) {
 				continue
 			}
 			message := t.T("sourceInstallFailed")
@@ -1024,10 +1020,13 @@ func (v *sourceView) install(p *pendingInstall, agents []string) {
 			failed = append(failed, logic.BulkFailedItem{Name: r.Name, Agent: r.Agent, Error: message})
 		}
 		_, items := logic.BulkFailureItemsLabel(failed)
+		count := len(req.SkillPaths) - len(asked)
 		switch len(failed) {
 		case 0:
 			v.picked.Set(nil)
-			v.toast(page.ViaZIP(t, t.T("sourceInstalled", "count", o.count), &via))
+			if count > 0 {
+				v.toast(page.ViaZIP(t, t.T("sourceInstalled", "count", count), via))
+			}
 		case 1:
 			v.fail(t.T("sourceInstallSomeFailedOne", "count", 1), items)
 		default:
