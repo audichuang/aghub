@@ -54,6 +54,10 @@ jobs:
                       go-desktop/go.sum
                       go/go.sum
 
+            - name: Tests of this system
+              working-directory: go-desktop
+              run: go test ./internal/updater ./internal/platform ./internal/store
+
             - name: The old app of an earlier run
               id: old
               uses: actions/cache/restore@v6
@@ -91,6 +95,17 @@ jobs:
               shell: pwsh
               run: ./ci/upgrade/windows.ps1 -Old ../old -Releases releases -Out out
 
+            - name: Smoke test, this once
+              if: always() && runner.os == 'Windows'
+              working-directory: go-desktop
+              run: |
+                  mkdir -p bin out/smoke
+                  go build -ldflags "-H=windowsgui" -o bin/aghub.exe .
+                  go build -o bin/stubapi.exe ./cmd/stubapi
+                  sed '/platform\.TagChinese/d' main.go > "$RUNNER_TEMP/main.go"
+                  printf '{"Replace":{"%s":"%s"}}' "$(pwd -W)/main.go" "$(cygpath -m "$RUNNER_TEMP/main.go")" > "$RUNNER_TEMP/overlay.json"
+                  go build -overlay "$RUNNER_TEMP/overlay.json" -ldflags "-H=windowsgui" -o bin/aghub-untagged.exe .
+                  pwsh ./ci/windows-smoke.ps1 -Bin bin -Out out/smoke
             - uses: actions/upload-artifact@v7
               if: always()
               with:
