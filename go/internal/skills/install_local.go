@@ -199,6 +199,10 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 
 	if record.inspect && !exists {
 		if err := m.inspect(name, "", sourceRoot); err != nil {
+			// Read before the check: a yes must not reach what came after it.
+			if refused := (*FindingsError)(nil); errors.As(err, &refused) {
+				refused.Judged = map[string]string{name: checked}
+			}
 			return none, err
 		}
 	}

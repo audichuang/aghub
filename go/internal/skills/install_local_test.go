@@ -2,6 +2,7 @@ package skills
 
 import (
 	"errors"
+	"maps"
 	"path/filepath"
 	"testing"
 
@@ -59,5 +60,32 @@ func TestInstallLocalOfAFolderThatChangesAfterTheCheck(t *testing.T) {
 				t.Error("something was written")
 			}
 		})
+	}
+}
+
+// What came while the folder was being checked was not shown, so the refusal must
+// not offer it for a yes.
+func TestRefusalOfALocalFolderNamesWhatWasThereBeforeTheCheck(t *testing.T) {
+	m, _ := scoped(t)
+	from := filepath.Join(t.TempDir(), "local")
+	writeFile(t, filepath.Join(from, "SKILL.md"), "---\nname: local\ndescription: d\n---\n")
+	writeFile(t, filepath.Join(from, "node_modules", "a.js"), "a\n")
+	want, loads := judged("local", from), 0
+	m.Probe = func(model.AgentType) {}
+	m.Load = func(model.AgentType) ([]model.Skill, error) {
+		if loads++; loads == 2 { // the second is after the folder was read
+			writeFile(t, filepath.Join(from, "late.txt"), "late\n")
+		}
+		return nil, nil
+	}
+	_, err := m.InstallLocal(from, []model.AgentType{"claude"}, nil)
+	var refused *FindingsError
+	if !errors.As(err, &refused) || loads != 2 || !maps.Equal(refused.Judged, want) {
+		t.Fatalf("%v after %d loads", err, loads)
+	}
+	m.AcceptFindings, m.Judged = true, refused.Judged
+	var changed *ResyncError
+	if _, err := m.InstallLocal(from, []model.AgentType{"claude"}, nil); !errors.As(err, &changed) || changed.Code != CodeContentChanged {
+		t.Errorf("a yes to it installs what came later: %v", err)
 	}
 }
