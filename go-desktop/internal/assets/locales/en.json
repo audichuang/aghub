@@ -1325,5 +1325,8 @@
 	"skillCheckScheduleRepair": "The registered check runs {{path}}, which no longer exists, so it does not run. Turn it on to repair it.",
 	"skillCheckScheduleGone": "The registered check runs {{path}}, which no longer exists, so it does not run. Install aghub-cli again or enter its path, or turn this off to remove the check.",
 	"skillCheckScheduleRunFailed": "The last scheduled run failed (exit code {{code}}), so the result below may be old.",
-	"skillCheckScheduleUnread": "The result of the last run could not be read: {{error}}"
+	"skillCheckScheduleUnread": "The result of the last run could not be read: {{error}}",
+	"connIncompatibleVersions": "{{name}} is running aghub-api {{remote}}, but this desktop needs {{version}}.",
+	"connNoApiForPlatform": "There is no aghub-api to install on this kind of machine. Install it on the VM manually.",
+	"connRedeployBody": "This overwrites the remote aghub-api (including your own fork) with the version this desktop needs, then restarts and reconnects. Continue?"
 }

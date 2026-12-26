@@ -1325,5 +1325,8 @@
 	"skillCheckScheduleRepair": "已註冊的排程要執行 {{path}}，但它已經不存在，所以不會執行。打開開關即可修復。",
 	"skillCheckScheduleGone": "已註冊的排程要執行 {{path}}，但它已經不存在，所以不會執行。請重新安裝 aghub-cli 或輸入路徑，或關閉開關移除排程。",
 	"skillCheckScheduleRunFailed": "上次排程執行失敗（結束碼 {{code}}），下面的結果可能是舊的。",
-	"skillCheckScheduleUnread": "讀不到上次執行的結果：{{error}}"
+	"skillCheckScheduleUnread": "讀不到上次執行的結果：{{error}}",
+	"connIncompatibleVersions": "{{name}} 執行的是 aghub-api {{remote}}，但此桌面需要 {{version}}。",
+	"connNoApiForPlatform": "沒有適合這種機器的 aghub-api 可以安裝，請在 VM 上手動安裝。",
+	"connRedeployBody": "這會用此桌面需要的版本覆寫遠端的 aghub-api（包含你自己的 fork），然後重新啟動並重新連線。要繼續嗎？"
 }

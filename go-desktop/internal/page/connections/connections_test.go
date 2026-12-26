@@ -226,14 +226,14 @@ func TestIncompatibleRedeploy(t *testing.T) {
 	}}
 	h := open(t, fake, nil)
 	h.pick(t, vmName)
-	h.see(t, incompatibleTitle, vmName+" is running aghub-api 2.30.0, but this desktop bundles 2.44.3.")
+	h.see(t, incompatibleTitle, vmName+" 執行的是 aghub-api 2.30.0，但此桌面需要 2.44.3。")
 
 	hint := "遠端是 linux/x86_64，這個版本無法部署。"
 	fake.Set(func(f *Fake) {
 		f.Err["force_redeploy_remote"] = &Error{Payload: logic.RemotePayload{Kind: "crossPlatformRedeploy", Hint: &hint}}
 	})
 	h.click(t, redeployText)
-	h.see(t, redeployTitle, redeployBody)
+	h.see(t, redeployTitle, "這會用此桌面需要的版本覆寫遠端的 aghub-api（包含你自己的 fork），然後重新啟動並重新連線。要繼續嗎？")
 	if count(fake.Calls(), "force_redeploy_remote") != 0 {
 		t.Fatal("redeployed before the confirmation")
 	}
