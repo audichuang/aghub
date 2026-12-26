@@ -20,17 +20,27 @@ type errorBody struct {
 }
 
 // refusal is why content was not installed: the warning signs that stopped it.
+// Judged is the content the refusal is about, which a request that says yes to it
+// sends back.
 type refusal struct {
-	Skill    string          `json:"skill,omitempty"`
-	Findings []audit.Finding `json:"findings,omitempty"`
+	Skill    string            `json:"skill,omitempty"`
+	Findings []audit.Finding   `json:"findings,omitempty"`
+	Judged   map[string]string `json:"judged,omitempty"`
 }
 
 func refusalOf(err error) refusal {
 	var refused *skills.FindingsError
-	if !errors.As(err, &refused) {
-		return refusal{}
+	var resync *skills.ResyncError
+	var rename *skills.RenameError
+	switch {
+	case errors.As(err, &refused):
+		return refusal{refused.Name, refused.Findings, refused.Judged}
+	case errors.As(err, &resync):
+		return refusal{Judged: resync.Judged}
+	case errors.As(err, &rename):
+		return refusal{Judged: rename.Judged}
 	}
-	return refusal{refused.Name, refused.Findings}
+	return refusal{}
 }
 
 // apiError is a failure with its HTTP status.
@@ -97,9 +107,13 @@ func errorReply(err error) (int, errorBody) {
 	var bare statusError
 	var known *model.Error
 	var refused *skills.FindingsError
+	var resync *skills.ResyncError
 	switch {
 	case errors.As(err, &own):
 		return own.status, own.body
+	case errors.As(err, &resync):
+		status, message := resyncFailure(resync)
+		return status, errorBody{Error: message, Code: resync.Code, refusal: refusalOf(err)}
 	case errors.As(err, &refused):
 		return http.StatusConflict, errorBody{Error: refused.Error(), Code: refused.Code(), refusal: refusalOf(err)}
 	case errors.As(err, &bare):

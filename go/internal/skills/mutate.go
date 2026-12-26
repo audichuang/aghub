@@ -23,6 +23,9 @@ type Mutation struct {
 	// What the user said yes to: replacing skills they edited, and content with
 	// warning signs.
 	OverwriteEdits, AcceptFindings bool
+	// Judged, when set, is the content that yes is about, per skill, as the
+	// refusals gave it.
+	Judged map[string]string
 }
 
 func lockScope(scope model.WriteScope) lock.Scope {

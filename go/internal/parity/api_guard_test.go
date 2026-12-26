@@ -98,7 +98,7 @@ func TestAPIGuardInstalls(t *testing.T) {
 				if s.skillText("fresh") == "" {
 					return "the other skill did not go on: " + a.body
 				}
-				scan() // the install used the session up
+				// The refused install kept its session.
 			}
 			a = call(send("POST "+c.path, c.body+`,"`+c.accept+`":true}`, tokens()))
 			if a.status != 200 && a.status != 201 || strings.Contains(a.body, `"success":false`) || c.writes != "" && !s.has("home/.aghub/"+c.writes) {

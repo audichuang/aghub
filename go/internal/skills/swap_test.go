@@ -227,8 +227,8 @@ func TestRenameRestoresTheReferrerAndKeepsWhatItFound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := errors.Join(os.Remove(link), os.RemoveAll(old)); err != nil {
-		t.Fatal(err)
+	if err := m.removePaths("", "old-skill", []string{link, old}, []string{claude, store}, &saved); err != nil || present(link) || present(old) {
+		t.Fatal("not removed: ", err)
 	}
 
 	// A Master and a Referrer the install only found stay.

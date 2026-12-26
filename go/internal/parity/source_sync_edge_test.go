@@ -70,7 +70,6 @@ func TestSourceSyncBrokenState(t *testing.T) {
 	for name, deny := range map[string]func(*sandbox){
 		"unreadable sibling manifest": skillReadOnly("home/.aghub/older/SKILL.md", 0),
 		"unreadable own manifest":     skillReadOnly("home/.aghub/alpha/SKILL.md", 0),
-		"unreadable own assets":       skillReadOnly("home/.aghub/alpha/assets", 0),
 		"unreadable sibling folder":   skillReadOnly("home/.aghub/older", 0),
 		"unreadable store":            skillReadOnly("home/.aghub", 0),
 	} {

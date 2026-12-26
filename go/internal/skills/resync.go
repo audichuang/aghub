@@ -47,6 +47,10 @@ type ResyncError struct {
 	Code, Message string
 	// NewName is set for CodeRenamedInSource.
 	NewName string
+	// For CodeLocallyEdited: Uncompared is why nobody can tell, "" for an edit,
+	// and Judged what would have replaced it.
+	Uncompared string
+	Judged     map[string]string
 }
 
 func (e *ResyncError) Error() string { return e.Message }
@@ -239,10 +243,7 @@ func refuseConflictingCopy(name string, scope model.WriteScope, holders []Holder
 		return nil
 	}
 	// Compared as the copier carries it: another copier may keep what ours drops.
-	want, err := skill.ComparisonHash(masters[0])
-	if err != nil {
-		return hashFailed("failed to hash Master: " + err.Error())
-	}
+	want := ""
 	for _, h := range holders {
 		for _, s := range h.Skills {
 			if s.Name != name || s.CanonicalPath != nil || Root(s) == "" {
@@ -254,6 +255,11 @@ func refuseConflictingCopy(name string, scope model.WriteScope, holders []Holder
 			}
 			if root == masters[0] {
 				continue
+			}
+			if want == "" { // only now: a Master alone need not be hashable
+				if want, err = skill.ComparisonHash(masters[0]); err != nil {
+					return hashFailed("failed to hash Master: " + err.Error())
+				}
 			}
 			got, err := skill.ComparisonHash(root)
 			if err != nil {
@@ -361,12 +367,15 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 	if err := assertTargets(targets, m.Scope); err != nil {
 		return nil, "", err
 	}
+	if m, err = m.forContent(r.Name, r.SourceDir); err != nil {
+		return nil, "", err
+	}
 	if !m.OverwriteEdits {
 		switch edited, proven := Edited(r.Name, m.Scope, targets, r.SourceDir, r.Recorded); {
 		case r.Ask && !proven:
 			return nil, "", ErrEditUnproven
 		case edited:
-			return nil, "", locallyEdited(r.Name, m.Scope)
+			return nil, "", locallyEdited(r.Name, m.Scope, targets, r.SourceDir)
 		}
 	}
 	// The Master, when there is one: refuseConflictingCopy found the others equal.

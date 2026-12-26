@@ -112,6 +112,9 @@ func (m Mutation) InstallFetched(f Fetched, targets []model.AgentType) (FetchedR
 	if err != nil {
 		return none, model.InvalidConfig("Failed to hash skill: " + err.Error())
 	}
+	if m, err = m.forContent(name, root); err != nil {
+		return none, err
+	}
 	owner, tracked, err := f.guard(name, m.Scope)
 	if err != nil {
 		return none, err

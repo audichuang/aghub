@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/audichuang/aghub/go/internal/agents"
@@ -21,7 +22,10 @@ import (
 const CodeRenameTargetExists = "RENAME_TARGET_EXISTS"
 
 // RenameError is why a rename did not happen. An empty Code is a plain failure.
-type RenameError struct{ Code, Message string }
+type RenameError struct {
+	Code, Message string
+	Judged        map[string]string // as in ResyncError
+}
 
 func (e *RenameError) Error() string { return e.Message }
 
@@ -42,10 +46,44 @@ func TargetExists(name string) error {
 		"' already exists in this scope (lock entry or on-disk directory); pick a rename target that does not already exist"}
 }
 
-// RenameDropsEdits is the refusal of a rename that would delete the user's edits.
-func RenameDropsEdits(old string) error {
-	return &RenameError{Code: CodeLocallyEdited, Message: "skill '" + old + "' was edited here since it was installed, and the rename " +
+// RenameDropsEdits is the refusal of a rename that would delete the user's edits
+// in drops.
+func RenameDropsEdits(old string, drops []string) error {
+	out := &RenameError{Code: CodeLocallyEdited, Message: "skill '" + old + "' was edited here since it was installed, and the rename " +
 		"would drop those edits, so nothing was written; run the same command with --overwrite-edits to rename it and drop them"}
+	if why := Uncompared(drops); why != "" {
+		out.Message = "skill '" + old + "' could not be compared with what was installed (" + why + "), so it may hold edits of yours, which the " +
+			"rename would drop: nothing was written; run the same command with --overwrite-edits to rename it all the same"
+	}
+	return out
+}
+
+// renamedInstall words why the new name could not be installed.
+func renamedInstall(err error) error {
+	var findings *FindingsError
+	var changed *ResyncError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &findings):
+		return findings
+	case errors.As(err, &changed):
+		return &RenameError{Code: changed.Code, Message: changed.Message}
+	}
+	return renameError("Failed to install renamed skill: " + err.Error())
+}
+
+// PreflightRename is the refusal AcceptRename would give the content of f for
+// itself, without the lock and without writing.
+func (m Mutation) PreflightRename(old string, f Fetched, holders []Holder) error {
+	return renamedInstall(m.PreflightFetched(f.replacing(old, holders)))
+}
+
+func (f Fetched) replacing(old string, holders []Holder) Fetched {
+	if had := installedRoots(holders, old); len(had) > 0 {
+		f.Replaces = had[0]
+	}
+	return f
 }
 
 // NameExists reports a lock entry or an on-disk directory under name.
@@ -140,16 +178,22 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 		return "", nil, &RenameError{Code: CodeSourceChanged, Message: err.Error()}
 	}
 
+	content := paths.Parent(r.Fetched.SkillFile)
+	if m, err = m.forContent(r.New, content); err != nil {
+		return "", nil, renamedInstall(err)
+	}
 	if !m.OverwriteEdits {
 		drops, err := m.RenameDrops(r.Old, holders)
 		if err != nil {
 			return "", nil, renameError(err.Error())
 		}
-		switch edited, proven := Edited(r.Old, m.Scope, drops, paths.Parent(r.Fetched.SkillFile), r.Recorded); {
+		switch edited, proven := Edited(r.Old, m.Scope, drops, content, r.Recorded); {
 		case r.Ask && !proven:
 			return "", nil, ErrEditUnproven
 		case edited:
-			return "", nil, RenameDropsEdits(r.Old)
+			err := RenameDropsEdits(r.Old, drops)
+			err.(*RenameError).Judged = judged(r.New, content)
+			return "", nil, err
 		}
 	}
 
@@ -170,18 +214,12 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 		}
 	}
 
-	wanted := r.Fetched
+	wanted := r.Fetched.replacing(r.Old, holders)
 	wanted.ExpectedName = &r.New
-	if old := installedRoots(holders, r.Old); len(old) > 0 {
-		wanted.Replaces = old[0]
-	}
 	report, err := m.InstallFetched(wanted, targets)
 	if err != nil {
 		undoNew(nil)
-		if findings := (*FindingsError)(nil); errors.As(err, &findings) {
-			return "", nil, findings
-		}
-		return "", nil, renameError("Failed to install renamed skill: " + err.Error())
+		return "", nil, renamedInstall(err)
 	}
 	for _, row := range report.Results {
 		if row.Error != "" {
@@ -211,11 +249,15 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 		_ = putEntry(r.Old, m.Scope, oldEntry)
 		return "", nil, renameError(err.Error())
 	}
-	if err := m.removeOld(r.Old, dirs); err != nil {
+	if err := m.removeOld(r.Old, dirs, &snapshot); err != nil {
 		return undoAll(err)
 	}
 	if err := removeEntry(r.Old, m.Scope); err != nil {
 		return undoAll(errors.New("Failed to remove old lock entry '" + r.Old + "': " + err.Error()))
+	}
+	for _, p := range snapshot.aside {
+		old, _ := retire(p.backup)
+		m.cleanup(old)
 	}
 	return report.Hash, installed, nil
 }
@@ -257,10 +299,13 @@ func putEntry(name string, scope model.WriteScope, entry lockEntry) error {
 	return nil
 }
 
-// snapshot is a copy of every location a rename removes, links kept as links.
+// snapshot is what puts back every location a rename removes: a copy of links
+// and files. Folders are moved aside instead, so that one that cannot be read
+// completely, or is huge, is as safe.
 type snapshot struct {
 	dir   string
 	saved [][2]string // live, backup
+	aside []parked
 }
 
 func (m Mutation) snapshot(name string, dirs []string) (snapshot, error) {
@@ -296,8 +341,11 @@ func (m Mutation) snapshot(name string, dirs []string) (snapshot, error) {
 			os.RemoveAll(tmp)
 			return snapshot{}, errors.New("Failed to stat old skill target before rename: " + model.IOMessage(err))
 		}
+		if info.IsDir() && !isLink(live) {
+			continue
+		}
 		backup := paths.Join(tmp, "snap-"+strconv.Itoa(i))
-		if err := copyKeepingLinks(live, backup, info); err != nil {
+		if err := copyKeepingLink(live, backup); err != nil {
 			os.RemoveAll(tmp)
 			return snapshot{}, errors.New("Failed to snapshot old skill before rename: " + model.IOMessage(err))
 		}
@@ -306,60 +354,39 @@ func (m Mutation) snapshot(name string, dirs []string) (snapshot, error) {
 	return out, nil
 }
 
-// copyKeepingLinks copies from, recreating every link with its stored target.
-func copyKeepingLinks(from, to string, info fs.FileInfo) error {
-	if isLink(from) {
-		target, err := os.Readlink(from)
-		if err != nil {
-			return err
-		}
-		absolute := target
-		if !filepath.IsAbs(target) {
-			absolute = paths.Join(paths.Parent(to), target)
-		}
-		return createLink(target, absolute, to)
-	}
-	if !info.IsDir() {
+// copyKeepingLink copies a file, or recreates a link with its stored target.
+func copyKeepingLink(from, to string) error {
+	if !isLink(from) {
 		return atomicfile.Copy(from, to)
 	}
-	if err := os.MkdirAll(to, 0o777); err != nil {
-		return err
-	}
-	entries, err := paths.ReadDir(from)
+	target, err := os.Readlink(from)
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		source := paths.Join(from, entry.Name())
-		info, err := os.Lstat(source)
-		if err != nil {
-			return err
-		}
-		if err := copyKeepingLinks(source, paths.Join(to, entry.Name()), info); err != nil {
-			return err
-		}
+	absolute := target
+	if !filepath.IsAbs(target) {
+		absolute = paths.Join(paths.Parent(to), target)
 	}
-	return nil
+	return createLink(target, absolute, to)
 }
 
-// restore puts every snapshotted location back, best effort. A link is only
-// ever unlinked: recursing into one would delete the Master.
+// restore puts every removed location back, best effort. A link is only ever
+// unlinked: recursing into one would delete the Master.
 func (m Mutation) restore(s snapshot) {
+	for _, p := range slices.Backward(s.aside) {
+		if err := os.Rename(p.kept, p.real); err != nil {
+			m.Log.Warnf("failed to put back '%s', which is kept at '%s': %s", paths.Native(p.real), paths.Native(p.kept), model.IOMessage(err))
+			continue
+		}
+		_ = os.Remove(p.backup)
+	}
 	for _, pair := range s.saved {
 		live, backup := pair[0], pair[1]
 		if isLink(live) {
 			_ = Unlink(live)
-		} else if info, err := os.Lstat(live); err == nil {
-			if info.IsDir() {
-				_ = paths.RemoveDirAll(live)
-			} else {
-				_ = os.Remove(live)
-			}
+		} else if info, err := os.Lstat(live); err == nil && !info.IsDir() {
+			_ = os.Remove(live)
 		}
-		info, err := os.Lstat(backup)
-		if err != nil {
-			continue
-		}
-		_ = copyKeepingLinks(backup, live, info)
+		_ = copyKeepingLink(backup, live)
 	}
 }

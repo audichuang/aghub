@@ -71,6 +71,9 @@ func anyEntries(dir, safe string) (out []string, incomplete bool) {
 			incomplete = incomplete || !absent(err)
 		}
 		for _, entry := range entries {
+			if leftDir.MatchString(entry.Name()) {
+				continue
+			}
 			path := paths.Join(dir, entry.Name())
 			out = append(out, path)
 			switch info, err := os.Lstat(path); {
@@ -173,8 +176,9 @@ func (m Mutation) RenameDrops(name string, holders []Holder) ([]string, error) {
 	return out, nil
 }
 
-// removeOld removes every copy of name and then its stored Master.
-func (m Mutation) removeOld(name string, dirs []string) error {
+// removeOld takes away every copy of name and then its stored Master, folders
+// into s.
+func (m Mutation) removeOld(name string, dirs []string, s *snapshot) error {
 	safe, root := sanitize.Name(name), m.Scope.ProjectRoot
 	roots := allowedRoots(dirs, root)
 	unmanaged := unmanagedDirs(dirs, root)
@@ -185,7 +189,7 @@ func (m Mutation) removeOld(name string, dirs []string) error {
 	for _, hint := range hints {
 		m.Log.Warnf("%s", hint)
 	}
-	if err := m.removePaths("partial removal failure for old skill", name, plan, roots); err != nil {
+	if err := m.removePaths("partial removal failure for old skill", name, plan, roots, s); err != nil {
 		return err
 	}
 
@@ -245,12 +249,12 @@ func (m Mutation) removeOld(name string, dirs []string) error {
 	if !kept && real != "" && underAny(real, roots) {
 		plan = append(plan, master)
 	}
-	return m.removePaths("old Master removal failed for", name, plan, roots)
+	return m.removePaths("old Master removal failed for", name, plan, roots, s)
 }
 
 // removePaths removes links before what they point at, and keeps whichever half
 // of a pair would be left dangling or unreadable by a failure.
-func (m Mutation) removePaths(warning, name string, plan []string, roots []string) error {
+func (m Mutation) removePaths(warning, name string, plan []string, roots []string, s *snapshot) error {
 	var failures, failedDirs, stuckTargets []string
 	under := func(path string, dirs []string) bool {
 		return slices.ContainsFunc(dirs, func(d string) bool { return paths.Within(path, d) })
@@ -277,10 +281,13 @@ func (m Mutation) removePaths(warning, name string, plan []string, roots []strin
 			if slices.ContainsFunc(stuckTargets, func(t string) bool { return paths.Within(t, resolved) }) || !strictlyContained(path, roots) {
 				continue
 			}
-			if err := paths.RemoveDirAll(path); err != nil {
-				failedDirs = append(failedDirs, paths.ResolveExisting(path))
+			p, err := moveAside(path)
+			if err != nil {
+				failedDirs = append(failedDirs, resolved)
 				fail(path, err)
+				continue
 			}
+			s.aside = append(s.aside, p)
 		default:
 			if err := os.Remove(path); err != nil {
 				fail(path, err)

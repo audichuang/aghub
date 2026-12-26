@@ -102,6 +102,11 @@ func (m Mutation) installLocal(from string, targets []model.AgentType, installNa
 	if record.Refusal != nil {
 		return none, record.Refusal
 	}
+	if record.inspect {
+		if m, err = m.forContent(name, sourceRoot); err != nil {
+			return none, err
+		}
+	}
 
 	shown := strings.ToValidUTF8(expanded, "\uFFFD")
 	source := skill.LockSource{Source: shown, SourceType: "local", SourceURL: shown}

@@ -36,7 +36,7 @@ var (
 		field("enabled", optBool))
 	// name has a serde default, so a list may stop before it.
 	importSkillType = &jsonc.Type{Kind: jsonc.Struct, Name: "ImportSkillRequest",
-		Fields: []jsonc.Field{field("path", jsonString), field("name", optString), field("accept_findings", optBool)}}
+		Fields: []jsonc.Field{field("path", jsonString), field("name", optString), field("accept_findings", optBool), judgedField}}
 )
 
 func (r *request) skillEnv() manage.SkillEnv { return manage.SkillEnv{Log: r.server.log} }
@@ -159,7 +159,7 @@ func importSkill(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := consent(r.skillEnv().Mutation(s.root), nil, boolPtr(body, "accept_findings"))
+	m := consent(r.skillEnv().Mutation(s.root), body, "", "accept_findings")
 	added, err := m.InstallLocal(str(body, "path"), []model.AgentType{r.agent}, strPtr(body, "name"))
 	if err != nil {
 		return nil, err

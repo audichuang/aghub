@@ -310,7 +310,8 @@ func (r *request) installRows(operation string, rows []update.InstallRow) []inst
 		if v.Error != "" {
 			row.Error = &v.Error
 			if v.Refused != nil {
-				row.Code, row.refusal = v.Refused.Code(), refusalOf(v.Refused)
+				_, body := errorReply(v.Refused)
+				row.Code, row.refusal = body.Code, body.refusal
 			}
 			r.server.log.Warnf("skill install failed: operation=%s skill=%q agent=%q reason=%q", operation, v.Name, v.Agent, v.Error)
 		}
@@ -338,7 +339,7 @@ type resultsReply struct {
 func installScanned(r *request) (any, error) {
 	body, err := r.decode(object("GitInstallRequest", field("session_id", jsonString), field("skill_paths", stringList),
 		field("agents", stringList), field("scope", jsonString), field("project_root", optString),
-		field("accept_findings", optBool)))
+		field("accept_findings", optBool), judgedField))
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +376,7 @@ func installScanned(r *request) (any, error) {
 			return resultsReply{r.installRows("skills/git/install", rejected.Rows(paths))}, nil
 		}
 		m, _ := r.writer(scope)
-		m = consent(m, nil, boolPtr(body, "accept_findings"))
+		m = consent(m, body, "", "accept_findings")
 		// A refusal of the content has to show even when no agent asks for a link.
 		linked := len(agents.IDs) > 0
 		if !linked {
@@ -397,7 +398,7 @@ func installScanned(r *request) (any, error) {
 func syncScanned(r *request) (any, error) {
 	body, err := r.decode(object("GitSyncRequest", field("session_id", jsonString), field("name", jsonString),
 		field("scope", jsonString), field("project_root", optString), field("skill_path", jsonString),
-		field("source_paths", stringList), field("overwrite_edits", optBool), field("accept_findings", optBool)))
+		field("source_paths", stringList), field("overwrite_edits", optBool), field("accept_findings", optBool), judgedField))
 	if err != nil {
 		return nil, err
 	}
@@ -431,7 +432,7 @@ func syncScanned(r *request) (any, error) {
 			return nil, fail(http.StatusNotFound, codeEntryNotFound, "Skill '"+name+"' is not present in the lock")
 		}
 		m, scan := r.writer(scope)
-		m = consent(m, boolPtr(body, "overwrite_edits"), boolPtr(body, "accept_findings"))
+		m = consent(m, body, "overwrite_edits", "accept_findings")
 		deps := r.updateDeps(func(source string) string {
 			if update.CredentialHost(source) != update.CredentialHost(s.url) {
 				return ""
@@ -457,7 +458,7 @@ func syncScanned(r *request) (any, error) {
 			case skills.CodeRenamedInSource:
 				message = skills.RenamedMessage(name, resync.NewName)
 			}
-			return nil, fail(status, resync.Code, message)
+			return nil, &apiError{status, errorBody{Error: message, Code: resync.Code, refusal: refusalOf(err)}}
 		case err != nil:
 			return nil, err
 		}
@@ -488,7 +489,7 @@ type installReply struct {
 func installFromSource(r *request) (any, error) {
 	body, err := r.decode(object("InstallSkillRequest", field("source", jsonString), field("agents", stringList),
 		field("skills", stringList), field("scope", jsonString), field("project_path", optString),
-		field("install_all", optBool), field("accept_findings", optBool)))
+		field("install_all", optBool), field("accept_findings", optBool), judgedField))
 	if err != nil {
 		return nil, err
 	}
@@ -531,7 +532,7 @@ func installFromSource(r *request) (any, error) {
 	}
 	defer plan.Tree.Remove()
 	m, _ := r.writer(scope)
-	m = consent(m, nil, boolPtr(body, "accept_findings"))
+	m = consent(m, body, "", "accept_findings")
 	rows := r.installRows("skills/install", plan.Install(m, agents, installFailure))
 	success := len(rows) > 0 && !slices.ContainsFunc(rows, func(v installRow) bool { return !v.Success })
 	return installReply{success, rows}, nil

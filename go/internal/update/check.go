@@ -65,6 +65,8 @@ type Result struct {
 	// Edited: an available update would replace the user's own edits, so it is
 	// refused unless they say so.
 	Edited bool
+	// Uncompared: why nobody can tell whether it is edited, which counts as Edited.
+	Uncompared string
 	// Refused is the answer of Deps.Preflight.
 	Refused error
 }
@@ -341,7 +343,9 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		out[i].JudgedCommit = fetched.Snapshot.CommitOID
 		if out[i].Status == StatusUpdateAvailable {
 			out[i].UpstreamCommitTime = fetched.Snapshot.CommitTime
-			out[i].Edited = p.dir != "" && d.edited(fetched, m.Name, m.scope, m.dirs, p.dir)
+			if p.dir != "" {
+				out[i].Edited, out[i].Uncompared = d.edited(fetched, m.Name, m.scope, m.dirs, p.dir)
+			}
 			if d.Preflight != nil && p.dir != "" {
 				out[i].Refused = d.Preflight(out[i], p.dir)
 			}

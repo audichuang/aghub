@@ -69,13 +69,17 @@ func (d Deps) recorded(f *Fetched, name string, scope model.WriteScope) string {
 	return file[:len(file)-len("SKILL.md")-1]
 }
 
-// edited is skills.Edited for a report on f, whose folder of name is dir.
-func (d Deps) edited(f *Fetched, name string, scope model.WriteScope, dirs []string, dir string) bool {
+// edited is skills.Edited for a report on f, whose folder of name is dir, and
+// skills.Uncompared of those that are.
+func (d Deps) edited(f *Fetched, name string, scope model.WriteScope, dirs []string, dir string) (edited bool, uncompared string) {
 	edited, proven := skills.Edited(name, scope, dirs, dir, "")
 	if !proven {
 		edited, _ = skills.Edited(name, scope, dirs, dir, d.recorded(f, name, scope))
 	}
-	return edited
+	if edited {
+		uncompared = skills.Uncompared(dirs)
+	}
+	return edited, uncompared
 }
 
 // decided runs a write of f that asks first, and again with what the source held

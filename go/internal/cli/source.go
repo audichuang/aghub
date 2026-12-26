@@ -148,6 +148,7 @@ type diffSkillView struct {
 	PreviousName       *string `json:"previousName,omitempty"`
 	UpstreamCommitTime string  `json:"upstreamCommitTime,omitempty"` // installedOutdated only
 	Edited             bool    `json:"edited,omitempty"`             // an update would replace the user's edits
+	Uncompared         string  `json:"uncompared,omitempty"`         // why nobody can tell whether they are
 }
 
 type diffScopeView struct {
@@ -161,7 +162,7 @@ func diffRow(r update.SkillDiff) diffSkillView {
 	if r.State == update.StateRenamed { // a lock can hold an entry named ""
 		previous = &r.PreviousName
 	}
-	return diffSkillView{r.Name, r.State, r.SkillPath, r.Reason, previous, r.UpstreamCommitTime, r.Edited}
+	return diffSkillView{r.Name, r.State, r.SkillPath, r.Reason, previous, r.UpstreamCommitTime, r.Edited, r.Uncompared}
 }
 
 func diffSource(c *Context, source string, ref *string) error {
@@ -190,18 +191,16 @@ func diffSource(c *Context, source string, ref *string) error {
 
 	rows := [][]string{{"STATE", "NAME", "SKILL_PATH", "SCOPE"}}
 	origins := map[string]bool{}
-	var edited []string
+	var kept keptNotes
 	for _, v := range views {
 		origins[v.Origin] = true
 		for _, s := range v.Skills {
 			rows = append(rows, []string{s.State, s.Name, s.SkillPath, v.Scope})
-			if s.Edited {
-				edited = append(edited, s.Name)
-			}
+			kept.add(s.Name, s.Edited, s.Uncompared)
 		}
 	}
 	fmt.Fprintln(c.Stdout, output.Table(rows))
-	fmt.Fprint(c.Stdout, editedNote(edited))
+	fmt.Fprint(c.Stdout, kept)
 	if len(origins) > 1 {
 		fmt.Fprintf(c.Stderr, "note: '%s' resolves to a different repository per scope; each scope was diffed against its own:\n",
 			git.RedactSourceCredentials(source))

@@ -1,13 +1,18 @@
 package skills
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/audichuang/aghub/go/internal/audit"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
 )
 
@@ -23,6 +28,69 @@ type FindingsError struct {
 	Name     string
 	Findings []audit.Finding // the blocking ones
 	Cause    error           // why the check could not run
+	Judged   map[string]string
+}
+
+// CodeContentChanged says that what was said yes to is not what is there now.
+const CodeContentChanged = "SKILL_CONTENT_CHANGED"
+
+// judged is what a refusal of the content in dir says it looked at, for the yes
+// to name it: see Mutation.Judged.
+func judged(name, dir string) map[string]string { return map[string]string{name: contentHash(dir)} }
+
+// contentHash is of every file the copier takes from dir, "" when they cannot be
+// read. The lock's hash will not do: it leaves out node_modules, which is copied.
+func contentHash(dir string) string {
+	h := sha256.New()
+	var walk func(dir, rel string) error
+	walk = func(dir, rel string) error {
+		entries, err := paths.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+		for _, e := range entries {
+			path, rel := paths.Join(dir, e.Name()), rel+"/"+e.Name()
+			switch {
+			case isLink(path) || skill.ExcludedFromMaster(strings.ToValidUTF8(e.Name(), "\uFFFD"), e.IsDir()):
+			case e.IsDir():
+				err = walk(path, rel)
+			case e.Type().IsRegular():
+				var f *os.File
+				if f, err = os.Open(path); err != nil {
+					return err
+				}
+				file := sha256.New()
+				_, err = io.Copy(file, f)
+				f.Close()
+				fmt.Fprintf(h, "%q %x\n", rel, file.Sum(nil))
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if walk(dir, "") != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// forContent is m with what the user said yes to narrowed to the content they were
+// told about, and the refusal of other content under that name.
+func (m Mutation) forContent(name, dir string) (Mutation, error) {
+	if m.Judged == nil {
+		return m, nil
+	}
+	want, ok := m.Judged[name]
+	if !ok {
+		m.OverwriteEdits, m.AcceptFindings = false, false
+	} else if contentHash(dir) != want {
+		return m, resyncError(CodeContentChanged, "the content of skill '"+audit.Printable(name)+
+			"' is no longer what was checked and shown, so nothing of it was written; look at it again first")
+	}
+	return m, nil
 }
 
 // Code is the wire code.
@@ -76,7 +144,7 @@ func (m Mutation) inspect(name, had, fetched string) error {
 		report = diff.Report
 	}
 	if err != nil {
-		return &FindingsError{Name: name, Cause: errors.New(model.IOMessage(err))}
+		return &FindingsError{Name: name, Cause: errors.New(model.IOMessage(err)), Judged: judged(name, fetched)}
 	}
 	var blocking []audit.Finding
 	var lesser []string
@@ -96,7 +164,7 @@ func (m Mutation) inspect(name, had, fetched string) error {
 		}
 	}
 	if len(blocking) > 0 {
-		return &FindingsError{Name: name, Findings: blocking}
+		return &FindingsError{Name: name, Findings: blocking, Judged: judged(name, fetched)}
 	}
 	if len(lesser) > 0 {
 		m.Log.Warnf("skill '%s' has lesser warning signs, which do not stop it: %s (details: aghub-cli audit)",
