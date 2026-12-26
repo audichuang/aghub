@@ -135,6 +135,7 @@ func copySkill(env SkillEnv, name, sourceRoot, root string, target Target) (skil
 
 func TransferSkill(env SkillEnv, source Locator, destinations []Target) (BatchView, error) {
 	var none BatchView
+	skills.Recover(model.WriteScope{ProjectRoot: source.Root})
 	s, err := loadSourceSkill(env, source)
 	if err != nil {
 		return none, err

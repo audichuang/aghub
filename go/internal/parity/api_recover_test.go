@@ -48,6 +48,27 @@ func TestAPICreateOverAnExistingName(t *testing.T) {
 	})
 }
 
+func TestAPIUpdateKilledInTheSwap(t *testing.T) {
+	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID(t)
+	for _, c := range []apiCall{
+		send("POST /skills/apply-update", `{"name":"beta","scope":"global","confirm":true}`, tokens()),
+		send("POST /skills/apply-updates", `{"names":["beta"],"source":"https://fixture.invalid/o/r.git","scope":"global","confirm":true}`, tokens()),
+	} {
+		t.Run(c.request, func(t *testing.T) {
+			seed := func(s *sandbox) {
+				gitSandbox(s, rewrite)
+				killedSwap(t, dead, "home")(s)
+			}
+			fixedAPIDefect(t, seed, func(s *sandbox, call func(apiCall) apiAnswer) string {
+				if a := call(c); !strings.Contains(a.body, `"success":true`) {
+					return fmt.Sprintf("%+v", a)
+				}
+				return clean(s, "home", skillMD("beta", "v2"))
+			})
+		})
+	}
+}
+
 func TestAPIDeleteAMasterThatStays(t *testing.T) {
 	seed := func(s *sandbox) {
 		onlyClaude(s)

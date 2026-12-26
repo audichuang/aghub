@@ -63,6 +63,7 @@ func PlanRename(old, renamed string, scope model.WriteScope) (*RenameSource, err
 // Rename fetches the source once, finds the new name in it and runs the
 // transaction. ref overrides the locked one for both the fetch and the entry.
 func (d Deps) Rename(m skills.Mutation, old, renamed string, ref *string, scan func() []skills.Holder) (string, []string, error) {
+	skills.Recover(m.Scope)
 	source, err := PlanRename(old, renamed, m.Scope)
 	if err != nil {
 		return "", nil, err

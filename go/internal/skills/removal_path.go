@@ -145,6 +145,9 @@ func (r Remover) RemoveAt(source string, request RemovalRequest) (RemovalRespons
 	if err != nil {
 		return none, refuse(err.Error())
 	}
+	if !request.DryRun {
+		Recover(r.Scope)
+	}
 	if !paths.Exists(dir) {
 		var out RemovalResponse
 		for _, agent := range request.Agents {

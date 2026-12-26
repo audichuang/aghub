@@ -28,6 +28,10 @@ func lockScope(scope model.WriteScope) lock.Scope {
 	return lock.Project(scope.ProjectRoot)
 }
 
+// Recover puts back, or clears away, what a killed run left in scope. A write
+// calls it before its first read when that comes before the lock.
+func Recover(scope model.WriteScope) { lock.Recover(lockScope(scope)) }
+
 // guard takes the interprocess mutation lock of the scope, to be held from the
 // first read that decides the write until any rollback is done.
 func (m Mutation) guard(op string) (*lock.Guard, error) {

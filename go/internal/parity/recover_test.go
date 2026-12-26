@@ -93,6 +93,102 @@ func TestRecoverUpdateKilledBeforeTheLock(t *testing.T) {
 	}
 }
 
+// killedSwap is an update killed after it moved the old folder away: the only
+// copy is in the backup, and the agent's link dangles.
+func killedSwap(t *testing.T, dead int, dir string) func(*sandbox) {
+	return func(s *sandbox) {
+		e := entry("beta", "r")
+		e.hash = hashOf(t, skillMD("beta", "v1"))
+		if dir == "home" {
+			lockGlobal(s, e)
+			put("state/skills/.aghub-mutation.lock", "")(s)
+		} else {
+			projectLock(s, e)
+			put("proj/.agents/.aghub-mutation.lock", "")(s)
+		}
+		put(dir+"/.aghub/beta/SKILL.md", skillMD("beta", "v1"))(s)
+		link(dir+"/.aghub/beta", dir+"/.claude/skills/beta")(s)
+		put(fmt.Sprintf("%s/.aghub/.aghub-stage-%d-0/skill/SKILL.md", dir, dead), skillMD("beta", "v2"))(s)
+		backup := s.at(fmt.Sprintf("%s/.aghub/.aghub-backup-%d-1", dir, dead))
+		s.mkdir(backup)
+		if err := os.Rename(s.at(dir+"/.aghub/beta"), filepath.Join(backup, "beta")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// clean is what is wrong with the store after the rerun, "" if nothing.
+func clean(s *sandbox, dir, want string) string {
+	if got := s.text(dir + "/.claude/skills/beta/SKILL.md"); got != want {
+		return fmt.Sprintf("the agent reads %q", got)
+	}
+	entries, _ := os.ReadDir(s.at(dir + "/.aghub"))
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			return "still there: " + e.Name()
+		}
+	}
+	return ""
+}
+
+func TestRecoverUpdateKilledInTheSwap(t *testing.T) {
+	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID(t)
+	for args, want := range map[string]string{
+		"-g apply-update skills --outdated --yes":                       skillMD("beta", "v2"),
+		"-g apply-update skills beta --yes --json":                      skillMD("beta", "v2"),
+		"-p apply-update skills --outdated --yes --json":                skillMD("beta", "v2"),
+		"-p apply-update skills beta --yes":                             skillMD("beta", "v2"),
+		"-g source sync https://fixture.invalid/o/r.git --update --yes": skillMD("beta", "v2"),
+		"-g -a claude update skills beta --description fresh":           "fresh",
+		"-g transfer skill --from-agent claude --name beta --to cursor": "",
+	} {
+		t.Run(args, func(t *testing.T) {
+			dir := "home"
+			if strings.HasPrefix(args, "-p") {
+				dir = "proj"
+			}
+			fixedDefect(t, all(func(s *sandbox) { gitSandbox(s, rewrite) }, killedSwap(t, dead, dir)), func(s *sandbox, bin string) string {
+				if r := s.exec(bin, line(args)...); r.code != 0 {
+					return fmt.Sprintf("%+v", r)
+				}
+				if now := s.text(dir + "/.claude/skills/beta/SKILL.md"); want == "" || strings.Contains(now, want) {
+					want = now
+				}
+				return clean(s, dir, want)
+			})
+		})
+	}
+}
+
+// Leftovers go although the command finds nothing to write.
+func TestSweepWithNothingToDo(t *testing.T) {
+	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID(t)
+	now := skillMD("beta", "v2")
+	seed := func(s *sandbox) {
+		gitSandbox(s, rewrite)
+		killedSwap(t, dead, "home")(s)
+		put("home/.aghub/beta/SKILL.md", now)(s)
+		put("home/.aghub/beta/ref.txt", "reference\n")(s)
+	}
+	for _, args := range []string{
+		"apply-update skills --outdated -g --yes",
+		"source sync https://fixture.invalid/o/r.git -g --update --yes",
+	} {
+		t.Run(args, func(t *testing.T) {
+			fixedDefect(t, seed, func(s *sandbox, bin string) string {
+				// The first run may still record the hash; the second has nothing to do.
+				s.exec(bin, line(args)...)
+				killed := fmt.Sprintf("home/.aghub/.aghub-stage-%d-7/skill/SKILL.md", dead)
+				put(killed, now)(s)
+				if r := s.exec(bin, line(args)...); r.code != 0 || !strings.Contains(r.stdout, "Nothing to") {
+					return fmt.Sprintf("%+v", r)
+				}
+				return clean(s, "home", now)
+			})
+		})
+	}
+}
+
 func TestDeleteAMasterThatStays(t *testing.T) {
 	const lockFile = "state/skills/.skill-lock.json"
 	inside := put("home/.aghub/a/sub/f", "x")
@@ -104,12 +200,28 @@ func TestDeleteAMasterThatStays(t *testing.T) {
 	} else { // Windows deletes a folder by its own right, not its parent's
 		stuck["store"], free["store"] = skillReadOnly("home/.aghub", 0o555), "home/.aghub"
 	}
+	// Linux needs root for the like of it, chattr +i.
+	flags := func(s *sandbox, flag string) {
+		if out, err := exec.Command("chflags", flag, s.at("home/.aghub/a/sub/f")).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		stuck["locked"], free["locked"] = all(inside, func(s *sandbox) {
+			flags(s, "uchg")
+			t.Cleanup(func() { exec.Command("chflags", "nouchg", s.at("home/.aghub/a/sub/f")).Run() })
+		}), "home/.aghub/a/sub/f"
+	}
 	for where, restrict := range stuck {
 		for _, args := range []string{"delete skills a --yes --json", "delete skills a --yes", "delete skills a --all-agents --yes --json"} {
 			t.Run(where+" "+args, func(t *testing.T) {
 				held := strings.Contains(where, "open")
 				fixedDefect(t, all(onlyClaude, restrict), func(s *sandbox, bin string) string {
 					release := func() { testhome.Unrestrict(s.at(free[where])) }
+					if where == "locked" {
+						release = func() { flags(s, "nouchg") }
+						defer func() { exec.Command("chflags", "-R", "nouchg", s.at("home/.aghub")).Run() }() // before the wipe
+					}
 					if held {
 						handle, err := holdFile(s.at(free[where]), false)
 						if err != nil {

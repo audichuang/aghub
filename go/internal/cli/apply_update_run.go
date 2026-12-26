@@ -82,6 +82,9 @@ func lockedResyncError(c *Context, name string, err error) (message, code string
 }
 
 func applyOutdated(c *Context, yes bool) error {
+	if scope, err := c.Scope.WriteScope(); yes && err == nil {
+		skills.Recover(scope)
+	}
 	locks, err := readLocksChecked(c.Scope)
 	if err != nil {
 		return err

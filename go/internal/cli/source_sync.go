@@ -149,6 +149,9 @@ func syncSource(c *Context, o syncOptions) error {
 	if err != nil {
 		return err
 	}
+	if o.do {
+		skills.Recover(m.Scope)
+	}
 	shown := git.RedactSourceCredentials(o.source)
 	deps := updateDeps(c)
 	if o.archive != nil {
