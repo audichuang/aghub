@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -49,6 +50,8 @@ func Save(d *agents.Descriptor, root string, scope model.ResourceScope, a model.
 	return saveMarkdown(dir, f, a, file, original)
 }
 
+var emptyFront = regexp.MustCompile("^" + bom + `?---\r?\n---(\s|$)`)
+
 // Original is the text of the file a was read from, "" when there is none. One
 // whose frontmatter cannot be read is refused: all of it was taken for the
 // instruction, and writing that would bury the user's settings in the body.
@@ -63,6 +66,10 @@ func Original(a model.SubAgent) (string, error) {
 		return "", atPath(*a.SourcePath, err)
 	}
 	if _, ok := parse(content, ""); !ok && strings.HasPrefix(strings.TrimPrefix(content, bom), "---") {
+		if emptyFront.MatchString(content) {
+			return "", model.InvalidConfig("The frontmatter of sub-agent file " + paths.Native(*a.SourcePath) + " is empty, so nothing was written: " +
+				"there is no name and no description between its two \"---\" lines. Add them first, each on its own line (\"name: ...\", \"description: ...\")")
+		}
 		return "", model.InvalidConfig("The frontmatter of sub-agent file " + paths.Native(*a.SourcePath) + " cannot be read, so nothing was written. " +
 			"Correct it first: a value that holds \": \" needs quotes, for example")
 	}
