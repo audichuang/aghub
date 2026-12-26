@@ -85,53 +85,56 @@ exec env -i HOME='%[1]s/home' XDG_RUNTIME_DIR='%[1]s/run' AGHUB_DATA_DIR='%[1]s/
 `, dir), 0o700)
 
 	sshd := "/usr/sbin/sshd"
-	port, err := freePort()
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(dir, "sshd_config"), fmt.Sprintf(`ListenAddress 127.0.0.1:%d
-HostKey "%[2]s/host"
-AuthorizedKeysFile "%[2]s/authorized"
-ForceCommand '%[2]s/login'
+	write(t, filepath.Join(dir, "sshd_config"), fmt.Sprintf(`HostKey "%[1]s/host"
+AuthorizedKeysFile "%[1]s/authorized"
+ForceCommand '%[1]s/login'
 PidFile none
 StrictModes no
 UsePAM no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-`, port, dir), 0o600)
+`, dir), 0o600)
 	log, err := os.Create(filepath.Join(dir, "sshd.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	daemon := exec.Command(sshd, "-D", "-e", "-f", filepath.Join(dir, "sshd_config"))
-	daemon.Stdout, daemon.Stderr = log, log
-	if err := daemon.Start(); err != nil {
+	// One sshd per connection: a daemon would need a port found free beforehand,
+	// which another test can take in between.
+	daemon, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
 		t.Fatal(err)
 	}
-	address := "127.0.0.1:" + strconv.Itoa(port)
+	go func() {
+		for {
+			c, err := daemon.Accept()
+			if err != nil {
+				return
+			}
+			if f, err := c.(*net.TCPConn).File(); err == nil {
+				session := exec.Command(sshd, "-i", "-e", "-f", filepath.Join(dir, "sshd_config"))
+				session.Stdin, session.Stdout, session.Stderr = f, f, log
+				if session.Start() == nil {
+					go session.Wait()
+				}
+				f.Close()
+			}
+			c.Close()
+		}
+	}()
 	relay, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	go v.relay(relay, address)
+	go v.relay(relay, daemon.Addr().String())
 	t.Cleanup(func() {
 		relay.Close()
-		_ = daemon.Process.Kill()
-		_ = daemon.Wait()
+		daemon.Close()
 		log.Close()
 		if t.Failed() {
 			said, _ := os.ReadFile(log.Name())
 			t.Logf("sshd: %s", said)
 		}
 		v.noServers(t)
-	})
-	eventually(t, "sshd listens", func() bool {
-		c, err := net.Dial("tcp4", address)
-		if err != nil {
-			return false
-		}
-		c.Close()
-		return true
 	})
 
 	v.Connection = Connection{ID: "vm-1; rm -rf ~", SSHTarget: "vm"}
