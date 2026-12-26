@@ -2,8 +2,10 @@ package settings
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"os/exec"
+	"io/fs"
+	"os"
 	"runtime"
 
 	mygo "github.com/egoist/mygo"
@@ -19,11 +21,18 @@ import (
 type Schedule struct {
 	// Unavailable: this build cannot register the task.
 	Unavailable bool
-	Enabled     bool
+	// Enabled: the system has the job and will run it.
+	Enabled bool
 	// CLIPath is the aghub-cli found on PATH, "" when none is.
 	CLIPath string
-	// Last is what the latest scheduled run wrote, the zero value when none has.
-	Last logic.LastSkillCheck
+	// Gone is the program the job runs when that file no longer exists.
+	Gone string
+	// LastExit is the status of the job's last run, 0 when it did not fail.
+	LastExit int
+	// Last is what the latest scheduled run wrote, the zero value when none has;
+	// Unread is why it could not be read.
+	Last   logic.LastSkillCheck
+	Unread string
 }
 
 // Host is what the page asks of the desktop beyond the API and the preferences
@@ -123,17 +132,42 @@ func (desktop) InstallUpdate(progress func(percent int)) error {
 
 func (desktop) Restart() { mygo.App.Relaunch() }
 
-// shortcut: the registration of the scheduled check is not ported, so its
-// control is disabled.
-func (desktop) Schedule() (Schedule, error) {
-	path, err := exec.LookPath("aghub-cli")
-	if err != nil {
-		path = ""
-	}
-	return Schedule{Unavailable: true, CLIPath: path}, nil
+func lastCheckPath() string {
+	return logic.LastCheckPath(runtime.GOOS, os.Getenv, os.UserHomeDir)
 }
 
-func (desktop) ResolveCLI(string) (string, error) { return "", errors.ErrUnsupported }
-func (desktop) SetSchedule(bool, string) (Schedule, error) {
-	return Schedule{}, errors.ErrUnsupported
+func (desktop) Schedule() (Schedule, error) {
+	system, err := platform.SystemScheduler()
+	if err != nil {
+		return Schedule{}, err
+	}
+	job, err := system.Job()
+	if err != nil {
+		return Schedule{}, err
+	}
+	out := Schedule{Unavailable: !system.Supported(), Enabled: job.On, Gone: job.Gone, LastExit: job.LastExit}
+	out.CLIPath, _ = platform.ResolveCLI("") // none is what the page then says
+	b, err := os.ReadFile(lastCheckPath())
+	if err == nil {
+		err = json.Unmarshal(b, &out.Last)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		out.Last, out.Unread = logic.LastSkillCheck{}, err.Error()
+	}
+	return out, nil
+}
+
+func (desktop) ResolveCLI(path string) (string, error) { return platform.ResolveCLI(path) }
+
+func (d desktop) SetSchedule(on bool, cliPath string) (Schedule, error) {
+	system, err := platform.SystemScheduler()
+	if err == nil && on {
+		err = system.Enable(cliPath, lastCheckPath())
+	} else if err == nil {
+		err = system.Disable()
+	}
+	if err != nil {
+		return Schedule{}, err
+	}
+	return d.Schedule()
 }

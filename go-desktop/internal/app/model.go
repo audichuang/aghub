@@ -109,7 +109,7 @@ func New(client *api.Client, t i18n.Table, selected string, prefs ...*store.Stor
 	// Only the installed app's window reads the machine's sidecar: a test or a
 	// screenshot, which brings its own preferences, sets the path itself.
 	if len(prefs) == 0 {
-		m.lastCheckFile = lastCheckPath(runtime.GOOS, os.Getenv, os.UserHomeDir)
+		m.lastCheckFile = logic.LastCheckPath(runtime.GOOS, os.Getenv, os.UserHomeDir)
 	}
 	if selected != "" {
 		m.env.Router.Replace("/skills?" + url.Values{"skill": {selected}}.Encode())
