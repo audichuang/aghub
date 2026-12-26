@@ -460,7 +460,8 @@ var sevenZip = func(file, dir, program string) error {
 	if err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"t", file}, {"x", "-y", "-o" + dir, file, "-r", program, "*.tar", "*.tar.*", "*.cpio", "*.cpio.*"}} {
+	// usr/bin/aghub of the Linux packages is a link, which 7-Zip refuses to make.
+	for _, args := range [][]string{{"t", file}, {"x", "-y", "-o" + dir, file, "-r", "-xr!usr", program, "*.tar", "*.tar.*", "*.cpio", "*.cpio.*"}} {
 		if out, err := exec.Command(tool, args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("7-Zip: %w: %s", err, bytes.TrimSpace(out))
 		}

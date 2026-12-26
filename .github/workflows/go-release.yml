@@ -86,31 +86,6 @@ jobs:
                   APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
               run: go-desktop/ci/release/apple.sh notary
 
-            - name: TEMPORARY rehearsal of apple.sh keychain with a certificate made here
-              if: env.REAL != 'true' && runner.os == 'macOS'
-              run: |
-                  set -x
-                  cd "$RUNNER_TEMP" && mkdir reh && cd reh
-                  cat >c.cnf <<'E'
-                  [req]
-                  distinguished_name=d
-                  x509_extensions=x
-                  prompt=no
-                  [d]
-                  CN=Developer ID Application: Yung Chun Chuang (37HFR5V2JJ)
-                  OU=37HFR5V2JJ
-                  [x]
-                  keyUsage=critical,digitalSignature
-                  extendedKeyUsage=critical,codeSigning
-                  E
-                  export P="a b'\"\$ü"
-                  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config c.cnf -keyout k.pem -out c.pem
-                  /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -passout env:P -out c.p12
-                  APPLE_CERTIFICATE="$(base64 -i c.p12)" APPLE_CERTIFICATE_PASSWORD="$P" GITHUB_ENV="$PWD/env" "$GITHUB_WORKSPACE/go-desktop/ci/release/apple.sh" keychain
-                  cat env; security find-identity -p codesigning
-                  cp /bin/ls prog
-                  codesign --force --options runtime --timestamp --identifier aghub-cli -s "$(cut -d= -f2 env)" prog && codesign -dvv prog || true
-                  ls "$RUNNER_TEMP"
             - name: CLI and API
               if: matrix.programs
               env:
