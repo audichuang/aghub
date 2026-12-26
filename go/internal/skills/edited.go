@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"maps"
 	"os"
@@ -25,7 +26,9 @@ const CodeLocallyEdited = "SKILL_LOCALLY_EDITED"
 // installedHashKey is a lock field of this build: "<recorded hash> <hash of what
 // was written>", kept only where the two differ because the copier left files of
 // the source out or the skill was renamed here. Naming the recorded hash is what
-// voids it once another build updates the entry.
+// voids it once another build updates the entry. A third hash is of the content
+// before a rename, LF line ends, where it could not be told whether that was
+// edited.
 const installedHashKey = "installedHash"
 
 // editedMark stands for the second hash of a skill that was already edited when
@@ -61,7 +64,8 @@ func locallyEdited(name string, scope model.WriteScope) error {
 		"to replace your edits with the source's content, run: "+OverwriteCommand(name, scope))
 }
 
-// InstalledHash is the second hash of extra's mark, "" when it has none for hash.
+// InstalledHash is extra's mark without the recorded hash, "" when it has none
+// for hash.
 func InstalledHash(extra map[string]any, hash string) string {
 	mark, _ := extra[installedHashKey].(string)
 	of, installed, _ := strings.Cut(mark, " ")
@@ -134,35 +138,48 @@ func lockedHash(name string, scope model.WriteScope) (hash string, extra map[str
 	return hash, extra
 }
 
+// ErrEditUnproven says that only what the source held at the recorded commit
+// tells whether a skill was edited.
+var ErrEditUnproven = errors.New("whether the skill was edited cannot be told without its recorded commit")
+
 // Edited reports whether one of dirs, the installed copies of the locked skill
-// name, certainly holds something the user changed. fetched is the folder about
-// to replace them, "" when there is none. Whatever cannot be proven is false.
-func Edited(name string, scope model.WriteScope, dirs []string, fetched string) bool {
+// name, holds something the user changed. fetched is the folder about to replace
+// them and recorded the source's folder at the lock's commit, "" when there is
+// none. Without proof the answer is the one that loses the least.
+func Edited(name string, scope model.WriteScope, dirs []string, fetched, recorded string) (edited, proven bool) {
 	hash, extra := lockedHash(name, scope)
 	if hash == "" {
-		return false
+		return false, true
 	}
-	installed := InstalledHash(extra, hash)
-	return slices.ContainsFunc(dirs, func(dir string) bool {
-		return editedCopy(dir, fetched, name, hash, installed, lock.UpstreamName(extra) != "")
-	})
+	mark, renamed := InstalledHash(extra, hash), lock.UpstreamName(extra) != ""
+	proven = true
+	for _, dir := range dirs {
+		e, p := editedCopy(dir, fetched, recorded, name, hash, mark, renamed)
+		if e && p {
+			return true, true
+		}
+		edited, proven = edited || e, proven && p
+	}
+	return edited, proven
 }
 
-func editedCopy(dir, fetched, name, hash, installed string, renamed bool) bool {
+func editedCopy(dir, fetched, recorded, name, hash, mark string, renamed bool) (edited, proven bool) {
 	raw, err := skill.FolderHash(dir)
 	if err != nil || raw == hash {
-		return false
+		return false, true
 	}
 	have, _, err := contents(dir)
 	if err != nil {
-		return false
+		return false, true
 	}
 	var source, left []part
 	if fetched != "" {
 		if source, left, err = contents(fetched); err != nil {
-			return false
+			return false, true
 		}
 	}
+	installed, before, _ := strings.Cut(mark, " ")
+	untouched := false
 	// What the source ships and a copy does not have, and its line ends where
 	// nothing else of a file differs.
 	extras := slices.DeleteFunc(slices.Clone(left), func(p part) bool { return partOf(have, p.rel) != nil })
@@ -176,9 +193,16 @@ func editedCopy(dir, fetched, name, hash, installed string, renamed bool) bool {
 	for _, parts := range [][]part{have, withEOL(have, "\n"), withEOL(have, "\r\n"), mixed} {
 		for _, all := range [][]part{parts, append(slices.Clone(parts), extras...)} {
 			sum, err := hashParts(all)
-			if err != nil || sum == hash || sum == installed {
-				return false
+			if err != nil || sum == hash || sum == installed && before == "" {
+				return false, true
 			}
+			untouched = untouched || sum == installed
+		}
+	}
+	now := before
+	if now == "" {
+		if now, err = hashParts(withEOL(have, "\n")); err != nil {
+			return false, true
 		}
 	}
 	if fetched != "" {
@@ -190,25 +214,56 @@ func editedCopy(dir, fetched, name, hash, installed string, renamed bool) bool {
 				}
 			}
 		}
-		now, err := hashParts(withEOL(have, "\n"))
-		if err != nil {
-			return false
+		current, errHave := hashParts(withEOL(have, "\n"))
+		next, errNext := hashParts(withEOL(source, "\n"))
+		if errHave != nil || errNext != nil || next == current {
+			return false, true
 		}
-		if next, err := hashParts(withEOL(source, "\n")); err != nil || next == now {
-			return false
-		}
-		// The source did not move, so the difference is the user's.
-		if raw, err := skill.FolderHash(fetched); err == nil && raw == hash && !renamed {
-			return true
-		}
-		// Files the copier leaves out are in the recorded hash, so without a mark
-		// it says nothing about the copy. A skill renamed before there were marks
-		// is no different.
-		if installed == "" && (renamed || slices.ContainsFunc(left, func(p part) bool { return !skill.CarriedIntoMaster(p.rel) })) {
-			return false
+		if raw, err := skill.FolderHash(fetched); err == nil && raw == hash {
+			recorded = fetched
 		}
 	}
-	return true
+	switch {
+	case installed != "" && !untouched:
+		return true, true
+	case installed == "" && renamed:
+		// Renamed before there were marks: its new name explains any difference.
+		return false, true
+	}
+	// Files the copier leaves out are in the recorded hash, so by itself it does
+	// not say what the copy was. The recorded commit does.
+	if recorded != "" {
+		if raw, err := skill.FolderHash(recorded); err == nil && raw == hash {
+			if then, err := installedLF(recorded); err == nil {
+				return then != now, true
+			}
+		}
+	}
+	return !slices.ContainsFunc(left, func(p part) bool { return !skill.CarriedIntoMaster(p.rel) }), false
+}
+
+// installedLF is the hash of what is installed of dir, line ends as LF.
+func installedLF(dir string) (string, error) {
+	parts, _, err := contents(dir)
+	if err != nil {
+		return "", err
+	}
+	return hashParts(withEOL(parts, "\n"))
+}
+
+// editsBeforeRename says whether the skill in dir was edited or, where that
+// cannot be told here, the hash of its content, for the mark to keep: once
+// renamed, it no longer compares with any source.
+func (m Mutation) editsBeforeRename(name, dir string) (edited bool, before string) {
+	edited, proven := Edited(name, m.Scope, []string{dir}, "", "")
+	if proven {
+		return edited, ""
+	}
+	hash, extra := lockedHash(name, m.Scope)
+	if _, before, _ = strings.Cut(InstalledHash(extra, hash), " "); before == "" {
+		before, _ = installedLF(dir)
+	}
+	return false, before
 }
 
 // installedHash is the hash of a copy without what desktops and tools drop into

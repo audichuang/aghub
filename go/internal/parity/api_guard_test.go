@@ -3,6 +3,9 @@ package parity
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -124,4 +127,87 @@ func TestAPIGuardAcceptRename(t *testing.T) {
 		}
 		return ""
 	})
+}
+
+// The users there are: installed by the released build from a source with a
+// metadata.json, which no copy has but the recorded hash does. What this build
+// renamed is not edited for that, nor once the source drops the file.
+func TestAPIGuardSkillsInstalledByRust(t *testing.T) {
+	if oracleBin == "" {
+		unavailable(t, "AGHUB_ORACLE is not set")
+	}
+	for _, scope := range []string{"global", "project"} {
+		t.Run(scope, func(t *testing.T) {
+			var work, served string
+			git := func(args ...string) {
+				t.Helper()
+				cmd := exec.Command("git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"}, args...)...)
+				cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v: %s", args, err, out)
+				}
+			}
+			names := []string{"alpha", "beta", "gamma", "delta"}
+			commit := func(s *sandbox, version string) {
+				for _, name := range names {
+					s.write(filepath.Join(work, name, "SKILL.md"), skillMD(name, version))
+				}
+				git("add", "-A")
+				git("commit", "-qm", version)
+			}
+			flag, query, store := "-g", "?scope=global", "home/.aghub/"
+			if scope == "project" {
+				flag, query, store = "-p", "?scope=project&project_root={PROJ}", "proj/.aghub/"
+			}
+			seed := func(s *sandbox) {
+				work, served = t.TempDir(), t.TempDir()
+				gitSandbox(s, map[string]string{"https://fixture.invalid/": serveGit(t, served)})
+				inProjectDir(s)
+				git("init", "-q", "-b", "main")
+				for _, name := range names {
+					s.write(filepath.Join(work, name, "metadata.json"), "{}")
+				}
+				commit(s, "v1")
+				git("clone", "-q", "--bare", work, filepath.Join(served, "o", "g.git"))
+				if r := s.exec(oracleBin, line(guardSync+" --install-missing -a claude --yes "+flag)...); r.code != 0 {
+					t.Fatalf("%+v", r)
+				}
+			}
+			fixedAPIDefect(t, seed, func(s *sandbox, call func(apiCall) apiAnswer) string {
+				text := func(name string) string { return s.text(store + name + "/SKILL.md") }
+				if text("alpha") == "" || s.has(store+"alpha/metadata.json") {
+					t.Fatal("not the installation this is about")
+				}
+				for _, name := range []string{"beta", "delta"} {
+					s.write(s.at(store+name+"/SKILL.md"), skillMD(name, "v1")+myEdit)
+				}
+				for from, to := range map[string]string{"alpha": "renamed", "beta": "mine"} {
+					if a := call(send("PUT /agents/claude/skills/"+from+query, `{"name":"`+to+`"}`)); a.status != 200 {
+						return fmt.Sprintf("%+v", a)
+					}
+				}
+				for _, name := range names {
+					if err := os.Remove(filepath.Join(work, name, "metadata.json")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				commit(s, "v2")
+				git("push", "-q", filepath.Join(served, "o", "g.git"), "main")
+				where := `"scope":"global"`
+				if scope == "project" {
+					where = `"scope":"project","projectRoot":"{PROJ}"`
+				}
+				a := call(send("POST /skills/apply-updates", `{"source":"o/g","names":["renamed","gamma","mine","delta"],`+where+`,"confirm":true}`, tokens()))
+				if strings.Count(a.body, `"success":true`) != 2 || strings.Count(a.body, "SKILL_LOCALLY_EDITED") != 2 {
+					return fmt.Sprintf("%+v", a)
+				}
+				for name, want := range map[string]string{"renamed": "v2", "gamma": "v2", "mine": "my edit", "delta": "my edit"} {
+					if !strings.Contains(text(name), want) {
+						return name + " is " + text(name)
+					}
+				}
+				return ""
+			})
+		})
+	}
 }

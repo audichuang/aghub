@@ -249,7 +249,7 @@ func syncSource(c *Context, o syncOptions) error {
 		if a.action == "install" {
 			applyInstall(m, plan, a.row, targets, &row)
 		} else {
-			applySyncUpdate(m, plan, a.row, scan, &row, len(o.names) == 1)
+			applySyncUpdate(deps, m, plan, a.row, scan, &row, len(o.names) == 1)
 		}
 		view.Actions = append(view.Actions, row)
 	}
@@ -316,12 +316,12 @@ func applyInstall(m skills.Mutation, plan *update.Plan, d update.SkillDiff, targ
 
 // applySyncUpdate refreshes one skill. One the user edited is kept, which only
 // fails a run that names nothing else.
-func applySyncUpdate(m skills.Mutation, plan *update.Plan, d update.SkillDiff, scan func() []skills.Holder, row *syncActionView, alone bool) {
+func applySyncUpdate(deps update.Deps, m skills.Mutation, plan *update.Plan, d update.SkillDiff, scan func() []skills.Holder, row *syncActionView, alone bool) {
 	var expected *update.Coordinates
 	if before, ok := plan.Before[d.Name]; ok {
 		expected = &before
 	}
-	swapped, _, err := update.ResyncFetched(m, plan.Tree, d.Name, plan.Source, d.SkillPath, expected, scan)
+	swapped, _, err := deps.ResyncFetched(m, plan.Tree, d.Name, plan.Source, d.SkillPath, expected, scan)
 	if err == nil {
 		row.Applied = len(swapped) > 0
 		return

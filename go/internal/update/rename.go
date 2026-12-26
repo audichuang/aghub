@@ -96,13 +96,20 @@ func (d Deps) Rename(m skills.Mutation, old, renamed string, ref *string, scan f
 		path := skill.LockSkillFilePath(string(folder))
 		file, _ := skillFile(tree.Root, path)
 		oid := tree.Snapshot.CommitOID
-		return m.AcceptRename(skills.Rename{
-			Old: old, New: renamed,
-			Fetched: fetchedSkill(file, skill.LockSource{Source: source.source, SourceType: source.sourceType,
-				SourceURL: source.url, Ref: ref}, path, oid, &renamed),
-			Unchanged: func() error { return source.coordinates.Unchanged(old, m.Scope) },
-			Scan:      scan,
+		var hash string
+		var installed []string
+		err = d.decided(tree, old, m.Scope, func(recorded string, ask bool) (err error) {
+			hash, installed, err = m.AcceptRename(skills.Rename{
+				Old: old, New: renamed,
+				Fetched: fetchedSkill(file, skill.LockSource{Source: source.source, SourceType: source.sourceType,
+					SourceURL: source.url, Ref: ref}, path, oid, &renamed),
+				Unchanged: func() error { return source.coordinates.Unchanged(old, m.Scope) },
+				Scan:      scan,
+				Recorded:  recorded, Ask: ask,
+			})
+			return err
 		})
+		return hash, installed, err
 	}
 	return "", nil, ErrNewNotFound
 }

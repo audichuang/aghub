@@ -313,6 +313,10 @@ type Resync struct {
 	Unchanged func() error
 	// Scan reads what every managed agent holds in the scope.
 	Scan func() []Holder
+	// Recorded is the source's folder at the lock's commit, "" when unknown. With
+	// Ask a skill that only it can tell about is refused with ErrEditUnproven.
+	Recorded string
+	Ask      bool
 }
 
 // Resync swaps the installed copies and the Master for r.SourceDir without
@@ -357,8 +361,13 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 	if err := assertTargets(targets, m.Scope); err != nil {
 		return nil, "", err
 	}
-	if !m.OverwriteEdits && Edited(r.Name, m.Scope, targets, r.SourceDir) {
-		return nil, "", locallyEdited(r.Name, m.Scope)
+	if !m.OverwriteEdits {
+		switch edited, proven := Edited(r.Name, m.Scope, targets, r.SourceDir, r.Recorded); {
+		case r.Ask && !proven:
+			return nil, "", ErrEditUnproven
+		case edited:
+			return nil, "", locallyEdited(r.Name, m.Scope)
+		}
 	}
 	// The Master, when there is one: refuseConflictingCopy found the others equal.
 	if err := m.inspect(r.Name, targets[len(targets)-1], r.SourceDir); err != nil {

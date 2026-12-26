@@ -15,7 +15,6 @@ import (
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
-	"github.com/audichuang/aghub/go/internal/skills"
 )
 
 // Deps are what a run needs from its caller.
@@ -360,7 +359,7 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 		out[i].JudgedCommit = fetched.Snapshot.CommitOID
 		if out[i].Status == StatusUpdateAvailable {
 			out[i].UpstreamCommitTime = fetched.Snapshot.CommitTime
-			out[i].Edited = p.dir != "" && skills.Edited(m.Name, m.scope, m.dirs, p.dir)
+			out[i].Edited = p.dir != "" && d.edited(fetched, m.Name, m.scope, m.dirs, p.dir)
 		}
 		if m.Scope == "global" && out[i].Status == StatusUpToDate {
 			out[i].HealOID = fetched.Snapshot.CommitOID

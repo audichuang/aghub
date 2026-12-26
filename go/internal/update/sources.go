@@ -14,7 +14,6 @@ import (
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/skill/lock"
-	"github.com/audichuang/aghub/go/internal/skills"
 )
 
 // Summary is one installed source of one scope.
@@ -391,7 +390,7 @@ func (d *Differ) diff(source string, ref *string, scopes []model.WriteScope) (p 
 			return p, nil, &Refusal{Kind: FetchFailed, Detail: err.Error()}
 		}
 		classifyStarted := time.Now()
-		classified := classifyRepo(fetched, cohort)
+		classified := d.classifyRepo(fetched, cohort)
 		d.Log.Debugf("source diff [%s]: cohort %d classify skills=%d took=%v", logged, index, len(classified), time.Since(classifyStarted))
 		for _, row := range classified {
 			if row.Installed {
@@ -417,7 +416,7 @@ func (d *Differ) diff(source string, ref *string, scopes []model.WriteScope) (p 
 }
 
 // classifyRepo judges a fetched tree against the installed skills.
-func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff {
+func (d Deps) classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff {
 	discovered, err := skill.DiscoverRepoSkills(repo.Root, nil, true)
 	if err != nil && !errors.Is(err, skill.ErrNoSkillsFound) {
 		return nil
@@ -425,10 +424,10 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 	var out []SkillDiff
 	seenPaths := map[string]bool{}
 	byName, ambiguous := map[string]int{}, map[string]bool{}
-	for _, d := range discovered {
-		row := SkillDiff{Name: d.Name, SkillPath: skill.LockSkillFilePath(d.RelativeDir), State: StateNotInstalled}
+	for _, found := range discovered {
+		row := SkillDiff{Name: found.Name, SkillPath: skill.LockSkillFilePath(found.RelativeDir), State: StateNotInstalled}
 		seenPaths[row.SkillPath] = true
-		if parsed, err := skill.Parse(d.FullPath); err == nil {
+		if parsed, err := skill.Parse(found.FullPath); err == nil {
 			row.Description, row.Version, row.Author = parsed.Description, parsed.Version, parsed.Author
 		}
 		entry, installed := baseline[row.SkillPath]
@@ -440,13 +439,13 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 			if slices.Contains(strings.Split(row.SkillPath, "/"), "deprecated") {
 				row.State = StateDeprecated
 			}
-		case d.Name != entry.name && d.Name != cmp.Or(entry.upstream, entry.name):
+		case found.Name != entry.name && found.Name != cmp.Or(entry.upstream, entry.name):
 			row.State, row.PreviousName, row.Installed = StateRenamed, entry.name, true
 		default:
 			// The writes a row drives go by the name installed here.
 			row.Installed, row.Name = true, entry.name
 			folder, _ := folderOf(row.SkillPath)
-			raw, comparison, err := repo.FolderHashes(folder, d.FullPath)
+			raw, comparison, err := repo.FolderHashes(folder, found.FullPath)
 			state := uncheckable
 			switch {
 			case err != nil:
@@ -465,7 +464,7 @@ func classifyRepo(repo *Fetched, baseline map[string]baselineEntry) []SkillDiff 
 				row.State = StateInstalledCurrent
 			case updateAvailable:
 				row.State, row.UpstreamCommitTime = StateInstalledOutdated, repo.Snapshot.CommitTime
-				row.Edited = skills.Edited(entry.name, entry.in, entry.dirs, d.FullPath)
+				row.Edited = d.edited(repo, entry.name, entry.in, entry.dirs, found.FullPath)
 			default:
 				row.State, row.Reason = StateUncheckable, ReasonLocal
 			}

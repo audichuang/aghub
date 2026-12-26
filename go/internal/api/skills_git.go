@@ -409,7 +409,13 @@ func syncScanned(r *request) (any, error) {
 		}
 		m, scan := r.writer(scope)
 		m = consent(m, boolPtr(body, "overwrite_edits"), boolPtr(body, "accept_findings"))
-		_, hash, err := update.ResyncFetched(m, tree, name, s.url, skillPath, expected, scan)
+		deps := r.updateDeps(func(source string) string {
+			if update.CredentialHost(source) != update.CredentialHost(s.url) {
+				return ""
+			}
+			return s.token
+		}, nil)
+		_, hash, err := deps.ResyncFetched(m, tree, name, s.url, skillPath, expected, scan)
 		var resync *skills.ResyncError
 		switch {
 		case errors.Is(err, update.ErrInvalidSkillPath):

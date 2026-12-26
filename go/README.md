@@ -349,8 +349,15 @@ on. The recorded hash is of the source folder, so where the copy differs from it
 source has a `metadata.json`, or aghub renamed the skill) the lock entry gets one more field,
 `"installedHash": "<recorded hash> <hash of what was written>"`, or `"<recorded hash> edited"` for a
 skill that was edited before the rename. It counts only while the first half is the recorded hash, so
-an update by the Rust build, which keeps the field, voids it. A skill of that kind installed by the
-Rust build has no such field and is replaced as before until this build updates it once.
+an update by the Rust build, which keeps the field, voids it.
+
+A skill installed by the Rust build has no such field, and then a different hash proves nothing by
+itself: the source may have had such files and dropped them since. The update fetches the source once
+more, at the lock's `refCommit` and before it takes the lock (`internal/update/recorded.go`), and
+compares with that. A rename has no network, so the field gets a third hash, of the content before the
+rename, which the next update compares the same way. Where that commit cannot be had (no `refCommit`,
+history rewritten, only a ZIP at hand) the update goes on if the new source has files that are not
+copied, and else the skill is kept: the wrong answer there costs one `--overwrite-edits`.
 
 An update killed before it recorded its hash, after which the source moved on, looks edited too.
 

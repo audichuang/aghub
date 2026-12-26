@@ -70,6 +70,9 @@ type Rename struct {
 	// the read that chose what was fetched.
 	Unchanged func() error
 	Scan      func() []Holder
+	// As in Resync.
+	Recorded string
+	Ask      bool
 }
 
 // AcceptRename runs the whole rename under one lock. A failure at any step puts
@@ -132,9 +135,14 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 	}
 
 	old := installedRoots(holders, r.Old)
-	if !m.OverwriteEdits && Edited(r.Old, m.Scope, old, paths.Parent(r.Fetched.SkillFile)) {
-		return "", nil, &RenameError{Code: CodeLocallyEdited, Message: "skill '" + r.Old + "' was edited here since it was installed, and the rename " +
-			"would drop those edits, so nothing was written; --overwrite-edits renames it anyway"}
+	if !m.OverwriteEdits {
+		switch edited, proven := Edited(r.Old, m.Scope, old, paths.Parent(r.Fetched.SkillFile), r.Recorded); {
+		case r.Ask && !proven:
+			return "", nil, ErrEditUnproven
+		case edited:
+			return "", nil, &RenameError{Code: CodeLocallyEdited, Message: "skill '" + r.Old + "' was edited here since it was installed, and the rename " +
+				"would drop those edits, so nothing was written; --overwrite-edits renames it anyway"}
+		}
 	}
 
 	// Undoes only what the install made of the new name. Without a report

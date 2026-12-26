@@ -94,10 +94,11 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 	// failed undoes the lock entry's move: until SKILL.md is written the skill
 	// still has its old name, wherever the files are.
 	failed := func() {}
-	edited, moved := false, false
+	edited, moved, before := false, false, ""
 	if next.Name != current.Name {
 		// Before the files: a lock that cannot be written stops the rename untouched.
-		edited = Edited(current.Name, m.Scope, []string{paths.Parent(path)}, "") || !renameOnly(current, next, body)
+		edited, before = m.editsBeforeRename(current.Name, paths.Parent(path))
+		edited = edited || !renameOnly(current, next, body)
 		undo, err := m.carryLock(path, current.Name, next.Name, edited)
 		if err != nil {
 			return none, err
@@ -123,8 +124,8 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 	}
 	if moved && !edited {
 		hash, _ := lockedHash(next.Name, m.Scope)
-		if hash != "" {
-			m.recordInstalledHash(next.Name, hash, installedHash(paths.Parent(path)))
+		if installed := installedHash(paths.Parent(path)); hash != "" && installed != "" {
+			m.recordInstalledHash(next.Name, hash, strings.TrimSpace(installed+" "+before))
 		}
 	}
 	return next, nil

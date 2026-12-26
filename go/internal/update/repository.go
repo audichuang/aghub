@@ -400,10 +400,21 @@ type Fetched struct {
 	proven   map[string]*Manifest
 	handled  map[string]bool
 	borrowed bool // the testhooks fixture, not ours to delete
+	// What Deps.recorded fetched to compare with, removed along.
+	commits map[SourceRef]*commitTree
+	past    []*Fetched
 }
 
 // Remove deletes the tree.
 func (f *Fetched) Remove() {
+	for _, tree := range f.past {
+		tree.Remove()
+	}
+	for _, at := range f.commits {
+		if at.repo != nil {
+			at.repo.Close()
+		}
+	}
 	if !f.borrowed {
 		os.RemoveAll(f.Root)
 	}
