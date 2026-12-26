@@ -50,5 +50,6 @@ func getSkills(c *Context) error {
 		}
 		rows = append(rows, []string{v.Name, string(v.Agent), enabled, truncate(description, 60)})
 	}
+	c.hint(func() string { return skillsHint(c) })
 	return printRows(c, "No skills.", []string{"NAME", "AGENT", "ENABLED", "DESCRIPTION"}, rows, across)
 }

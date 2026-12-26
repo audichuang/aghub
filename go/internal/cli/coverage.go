@@ -25,18 +25,23 @@ func (a *app) coverageCmd() *cobra.Command {
 	}
 }
 
-func logAvailability(c *Context, d *agents.Descriptor) {
-	exists := false
+// availability is whether the agent has left its directory here, and its program.
+func availability(d *agents.Descriptor) (dir, cli bool) {
 	if d.DataDir != nil {
-		if dir := d.DataDir(); dir != "" {
-			_, err := os.Stat(dir)
-			exists = err == nil
+		if path := d.DataDir(); path != "" {
+			_, err := os.Stat(path)
+			dir = err == nil
 		}
 	}
 	// A relative PATH entry counts, as it does for the Rust `which` crate.
 	_, err := exec.LookPath(d.CLIName)
+	return dir, err == nil || errors.Is(err, exec.ErrDot)
+}
+
+func logAvailability(c *Context, d *agents.Descriptor) {
+	dir, cli := availability(d)
 	c.Log().Debugf("availability for agent '%s': has_global_directory=%t, has_cli=%t",
-		d.ID, exists, err == nil || errors.Is(err, exec.ErrDot))
+		d.ID, dir, cli)
 }
 
 // coverage is a static capability matrix: where each agent's skill link would

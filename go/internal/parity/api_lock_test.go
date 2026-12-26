@@ -18,7 +18,7 @@ func TestAPIBusyLock(t *testing.T) {
 	oracle, version := apiOracle(t)
 	base := tempBase(t)
 	const mcp = `{"name":"q","transport":{"type":"stdio","command":"x"}}`
-	calls := []apiCall{ // sent in this order, 300 ms apart
+	calls := []apiCall{ // sent in this order, a second apart: a busy machine reorders closer ones
 		send("POST /agents/cursor/mcps?scope=project&project_root={PROJ}", mcp),
 		send("POST /agents/claude/mcps?scope=project&project_root={PROJ}", mcp),
 		send("POST /agents/cursor/mcps?scope=project&project_root={PROJ}/free", mcp),
@@ -62,7 +62,7 @@ func TestAPIBusyLock(t *testing.T) {
 					x.answers[i] = answer{a, time.Since(began) < 5*time.Second}
 				})
 			}
-			time.Sleep(300 * time.Millisecond)
+			time.Sleep(time.Second)
 		}
 		waiting.Wait()
 	}
