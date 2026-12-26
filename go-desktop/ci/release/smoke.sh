@@ -37,7 +37,7 @@ until_ok() { # <seconds> <command...>
 
 for name in aghub-cli aghub-api; do
 	if [ $pack = zip ]; then
-		unzip -q "$assets/$name-$triple.zip"
+		"$SYSTEMROOT/System32/tar.exe" -xf "$assets/$name-$triple.zip"
 	else
 		tar -xzf "$assets/$name-$triple.tar.gz"
 	fi
@@ -59,19 +59,18 @@ if [ "$RUNNER_OS" = macOS ]; then
 	hdiutil attach -quiet -nobrowse -readonly -mountpoint disk "$assets/aghub_mac_arm.dmg"
 	codesign --verify --deep --strict disk/aghub.app
 	says "$version" /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' disk/aghub.app/Contents/Info.plist
-	hdiutil detach -quiet disk
+	hdiutil detach -quiet -force disk # Spotlight may be at it
 fi
 
 [ "$RUNNER_OS-$RUNNER_ARCH" = Linux-X64 ] || exit 0
 
 # starts <what> <command...>: its window comes up, on a screen of its own.
 window() { xwininfo -root -tree | grep -E '"aghub".* [0-9]{3,}x[0-9]{3,}\+'; }
-export -f until_ok window
 starts() {
 	local what=$1
 	shift
 	HOME=$work XDG_CONFIG_HOME=$work/config XDG_DATA_HOME=$work/share XDG_CACHE_HOME=$work/cache \
-		GDK_BACKEND=x11 GSK_RENDERER=cairo dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" bash -c '
+		GDK_BACKEND=x11 GSK_RENDERER=cairo dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" bash -c "$(declare -f until_ok window)"'
 		"$@" -no-keyring >app.log 2>&1 &
 		app=$!
 		until_ok 90 window && kill -0 $app
