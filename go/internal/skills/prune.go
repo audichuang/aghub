@@ -73,18 +73,11 @@ func diskNames(dirs []string, excluded func(string) bool) (map[string]bool, erro
 
 // lockedKeys are the names in the scope's lock, false when it cannot be read.
 func lockedKeys(scope model.WriteScope) ([]string, bool) {
-	if scope.ProjectRoot == "" {
-		file, err := lock.ReadGlobalChecked()
-		if err != nil {
-			return nil, false
-		}
-		return slices.Sorted(maps.Keys(file.Skills)), true
-	}
-	file, err := lock.ReadLocalChecked(scope.ProjectRoot)
+	entries, err := lock.ReadChecked(lock.For(scope.ProjectRoot))
 	if err != nil {
 		return nil, false
 	}
-	return slices.Sorted(maps.Keys(file.Skills)), true
+	return slices.Sorted(maps.Keys(entries)), true
 }
 
 func absentKeys(keys []string, disk map[string]bool) []string {
@@ -118,7 +111,7 @@ func PreviewPrune(scope model.WriteScope) ([]string, error) {
 // Prune drops the scope's orphaned lock entries and returns their names, under
 // the mutation lock from the scan to the write.
 func Prune(scope model.WriteScope) ([]string, error) {
-	held, err := lock.Acquire("prune lock", lockScope(scope))
+	held, err := lock.Acquire("prune lock", lock.For(scope.ProjectRoot))
 	if err != nil {
 		// Words only: a prune failure carries no wire code.
 		return nil, errors.New(err.Error())
@@ -128,12 +121,7 @@ func Prune(scope model.WriteScope) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var removed []string
-	if scope.ProjectRoot == "" {
-		removed, err = lock.RetainSkills(disk)
-	} else {
-		removed, err = lock.RetainLocalSkills(disk, scope.ProjectRoot)
-	}
+	removed, err := lock.Retain(lock.For(scope.ProjectRoot), disk)
 	if err != nil {
 		// The lock package words its own refusals; model.IOMessage would keep only the errno.
 		return nil, PruneError{"failed to write lock", lock.IOError(err).Msg}

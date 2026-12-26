@@ -64,7 +64,7 @@ func (m Mutation) CopyAcross(from string, target model.AgentType, record CopyLoc
 func LockScopes(op string, scopes ...model.WriteScope) (release func(), err error) {
 	var all []lock.Scope
 	for _, s := range scopes {
-		all = append(all, lockScope(s))
+		all = append(all, lock.For(s.ProjectRoot))
 	}
 	held, err := lock.Acquire(op, all...)
 	if err != nil {

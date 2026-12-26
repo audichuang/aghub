@@ -1131,11 +1131,7 @@ func (r Remover) settle(plan removalPlan, v verdict, executed, allAgents bool, a
 
 // hasLockEntry: the lock still names a skill that is gone from disk.
 func (r Remover) hasLockEntry(name string) bool {
-	if root := r.root(); root != "" {
-		_, ok := lock.ReadLocal(root).Skills[name]
-		return ok
-	}
-	_, ok := lock.ReadGlobal().Skills[name]
+	_, ok := lock.Read(lock.For(r.root()))[name]
 	return ok
 }
 

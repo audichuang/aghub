@@ -428,7 +428,7 @@ func syncScanned(r *request) (any, error) {
 		if !tree.HasSkill(skillPath) {
 			return nil, missing
 		}
-		if !isLocked(name, scope.ProjectRoot) {
+		if _, ok := lock.Read(lock.For(scope.ProjectRoot))[name]; !ok {
 			return nil, fail(http.StatusNotFound, codeEntryNotFound, "Skill '"+name+"' is not present in the lock")
 		}
 		m, scan := r.writer(scope)
@@ -468,16 +468,6 @@ func syncScanned(r *request) (any, error) {
 			UpdatedHash string `json:"updated_hash"`
 		}{true, name, hash}, nil
 	})
-}
-
-func isLocked(name, root string) bool {
-	var ok bool
-	if root == "" {
-		_, ok = lock.ReadGlobal().Skills[name]
-	} else {
-		_, ok = lock.ReadLocal(root).Skills[name]
-	}
-	return ok
 }
 
 type installReply struct {

@@ -24,10 +24,7 @@ func linkedStore(scope model.WriteScope) bool {
 }
 
 func (m Mutation) lockFor(op string) (*lock.Guard, error) {
-	if m.Scope.ProjectRoot != "" {
-		return lock.Acquire(op, lock.Project(m.Scope.ProjectRoot))
-	}
-	return lock.Acquire(op, lock.Global)
+	return lock.Acquire(op, lock.For(m.Scope.ProjectRoot))
 }
 
 // Holder is what one managed agent reads in the scope being written.

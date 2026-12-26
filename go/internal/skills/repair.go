@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,33 +106,15 @@ func (m Mutation) Repair(name *string, dryRun bool) ([]RepairReport, error) {
 	// One lock for the batch, taken before the lock file is read: that read
 	// decides which directory may be adopted as a Master. A preview takes none.
 	if !dryRun {
-		scope := lock.Global
-		if m.Scope.ProjectRoot != "" {
-			scope = lock.Project(m.Scope.ProjectRoot)
-		}
-		held, err := lock.Acquire("skill repair (bulk)", scope)
+		held, err := lock.Acquire("skill repair (bulk)", lock.For(m.Scope.ProjectRoot))
 		if err != nil {
 			return nil, repairError("acquire the mutation lock", err)
 		}
 		defer held.Release()
 	}
-	inLock := map[string]bool{}
-	if root := m.Scope.ProjectRoot; root == "" {
-		file, err := lock.ReadGlobalChecked()
-		if err != nil {
-			return nil, repairError("read the global skill lock", err)
-		}
-		for n := range file.Skills {
-			inLock[n] = true
-		}
-	} else {
-		file, err := lock.ReadLocalChecked(root)
-		if err != nil {
-			return nil, repairError("read the project skill lock", err)
-		}
-		for n := range file.Skills {
-			inLock[n] = true
-		}
+	locked, err := lock.ReadChecked(lock.For(m.Scope.ProjectRoot))
+	if err != nil {
+		return nil, repairError("read the "+m.Scope.Kind().Label()+" skill lock", err)
 	}
 	// A named skill is repaired even when unlocked: the lock only decides
 	// adoption.
@@ -139,14 +122,12 @@ func (m Mutation) Repair(name *string, dryRun bool) ([]RepairReport, error) {
 	if name != nil {
 		work = []string{*name}
 	} else {
-		for n := range inLock {
-			work = append(work, n)
-		}
-		slices.Sort(work)
+		work = slices.Sorted(maps.Keys(locked))
 	}
 	reports := []RepairReport{}
 	for _, n := range work {
-		report, err := m.repairOne(n, inLock[n], dryRun)
+		_, inLock := locked[n]
+		report, err := m.repairOne(n, inLock, dryRun)
 		switch {
 		case err != nil:
 			// No path: that would claim a write landed.

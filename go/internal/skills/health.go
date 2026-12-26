@@ -159,25 +159,13 @@ type locked struct {
 // readLock reads the scope's lock failing closed: an unreadable lock is an
 // error, never "untracked".
 func readLock(scope model.WriteScope) (map[string]locked, error) {
-	out := map[string]locked{}
-	var err error
-	if scope.ProjectRoot == "" {
-		var file *lock.GlobalFile
-		if file, err = lock.ReadGlobalChecked(); err == nil {
-			for name, e := range file.Skills {
-				out[name] = locked{e.Source, e.SourceType, e.SkillPath}
-			}
-		}
-	} else {
-		var file *lock.LocalFile
-		if file, err = lock.ReadLocalChecked(scope.ProjectRoot); err == nil {
-			for name, e := range file.Skills {
-				out[name] = locked{e.Source, e.SourceType, e.SkillPath}
-			}
-		}
-	}
+	entries, err := lock.ReadChecked(lock.For(scope.ProjectRoot))
 	if err != nil {
 		return nil, &model.Error{Code: model.CodeIO, Message: "IO error: " + err.Error()}
+	}
+	out := map[string]locked{}
+	for name, e := range entries {
+		out[name] = locked{e.Source, e.SourceType, e.SkillPath}
 	}
 	return out, nil
 }

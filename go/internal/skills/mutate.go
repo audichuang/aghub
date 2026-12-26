@@ -28,21 +28,14 @@ type Mutation struct {
 	Judged map[string]string
 }
 
-func lockScope(scope model.WriteScope) lock.Scope {
-	if scope.ProjectRoot == "" {
-		return lock.Global
-	}
-	return lock.Project(scope.ProjectRoot)
-}
-
 // Recover puts back, or clears away, what a killed run left in scope. A write
 // calls it before its first read when that comes before the lock.
-func Recover(scope model.WriteScope) { lock.Recover(lockScope(scope)) }
+func Recover(scope model.WriteScope) { lock.Recover(lock.For(scope.ProjectRoot)) }
 
 // guard takes the interprocess mutation lock of the scope, to be held from the
 // first read that decides the write until any rollback is done.
 func (m Mutation) guard(op string) (*lock.Guard, error) {
-	held, err := lock.Acquire(op, lockScope(m.Scope))
+	held, err := lock.Acquire(op, lock.For(m.Scope.ProjectRoot))
 	if err != nil {
 		return nil, ioFailure(err)
 	}
