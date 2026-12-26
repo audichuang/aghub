@@ -53,10 +53,10 @@ func (m *Model) functions(addProject func()) []function {
 	}
 	out = append(out,
 		function{id: "update", icon: "ArrowPath", name: "functionUpdate", run: m.onSkills(m.offerUpdates),
-			words: "upgrade new version latest outdated refresh check 升級 新版 版本 最新 過期 檢查 升级 过期 检查"},
+			words: "upgrade new version latest outdated refresh check sync 同步 升級 新版 版本 最新 過期 檢查 升级 过期 检查"},
 		function{id: "repair", icon: "ExclamationTriangle", name: "functionRepair",
 			run:   m.onSkills(func() { m.dialogs.Migrate(m.scope.scope, m.scope.path) }),
-			words: "fix broken link missing migrate backup restore recover symlink 壞掉 失效 不見 修好 遷移 備份 還原 救回 坏 失效 不见 迁移 备份 还原 恢复"},
+			words: "fix broken not working cannot open link missing migrate backup restore recover symlink 打不開 不能用 看不到 找不到 打不开 坏掉 壞掉 失效 不見 修好 遷移 備份 還原 救回 坏 失效 不见 迁移 备份 还原 恢复"},
 		function{id: "createSkill", icon: "Plus", name: "createSkill", run: panel("create"),
 			words: "new write add own 新增 自己寫 撰寫 新建 自己写 编写"},
 		function{id: "importFile", icon: "Document", name: "importFromFile", run: panel("import"),

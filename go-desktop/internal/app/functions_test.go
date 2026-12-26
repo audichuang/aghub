@@ -109,6 +109,7 @@ func TestFindFunctions(t *testing.T) {
 			"公司": "network importGit importFile", "擋": "network importFile", "挡": "network importFile",
 			"公司網路擋住了": "network", "備份": "repair importFile", "还原": "repair importFile", "刪除": "several", "升級": "update",
 			"dark mode": "appearance", "token": "integrations", "coverage": "coverage", "how to restore": "repair", "links": "repair",
+			"sync": "update", "同步": "update", "打不開": "repair", "不能用": "repair", "看不到技能": "repair", "not working": "repair",
 			"zzz": "", " ": "mcp welcome",
 		} {
 			var got []string
