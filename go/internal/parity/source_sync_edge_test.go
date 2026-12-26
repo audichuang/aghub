@@ -3,8 +3,10 @@ package parity
 import (
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
+	aghubskill "github.com/audichuang/aghub/go/internal/skill"
 	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
@@ -108,17 +110,22 @@ func TestSourceSyncLeftovers(t *testing.T) {
 			one := func(name, bin string) (result, string) {
 				s := newSandbox(t, base, name)
 				gitSandbox(s, rewrite)
-				a := entry("alpha", "r")
-				a.hash = hashOf(t, skillMD("alpha", "v1"))
-				lockGlobal(s, a)
 				s.write(filepath.Join(s.Home, ".aghub", "alpha", "SKILL.md"), skillMD("alpha", "v1"))
 				dirLink(s, filepath.Join(s.Home, ".aghub", "alpha"), filepath.Join(s.Home, ".claude", "skills", "alpha"))
 				s.write(filepath.Join(s.Home, ".aghub", "alpha", "assets", "a"), "x")
+				a := entry("alpha", "r")
+				var err error
+				// Of both files: one the lock does not know would be the user's.
+				if a.hash, err = aghubskill.FolderHash(s.at("home/.aghub/alpha")); err != nil {
+					t.Fatal(err)
+				}
+				lockGlobal(s, a)
 				skillReadOnly("home/.aghub/alpha/assets", 0o500)(s)
 				r := s.exec(bin, line(command)...)
 				clean := func(out string) string { return swapTemp.ReplaceAllString(out, "$1-PID-$2") }
 				r.stdout, r.stderr = clean(s.printed(r.stdout)), clean(s.printed(r.stderr))
-				files := clean(s.normalize(tree(s)))
+				// Go names the backup for the skill, so that a later run can restore it.
+				files := strings.ReplaceAll(clean(s.normalize(tree(s))), "-PID-1/target/", "-PID-1/alpha/")
 				s.wipe() // the next run shares the profile
 				return r, files
 			}

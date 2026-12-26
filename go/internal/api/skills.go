@@ -36,7 +36,7 @@ var (
 		field("enabled", optBool))
 	// name has a serde default, so a list may stop before it.
 	importSkillType = &jsonc.Type{Kind: jsonc.Struct, Name: "ImportSkillRequest",
-		Fields: []jsonc.Field{field("path", jsonString), field("name", optString)}}
+		Fields: []jsonc.Field{field("path", jsonString), field("name", optString), field("accept_findings", optBool)}}
 )
 
 func (r *request) skillEnv() manage.SkillEnv { return manage.SkillEnv{Log: r.server.log} }
@@ -142,10 +142,7 @@ func createSkill(r *request) (any, error) {
 	wanted := model.Skill{Name: str(body, "name"), Enabled: true, Description: strPtr(body, "description"),
 		Author: strPtr(body, "author"), Version: strPtr(body, "version"), Content: strPtr(body, "content"),
 		Tools: strList(body, "tools")}
-	m := r.skillEnv().Mutation(s.root)
-	// Success must mean the text sent is the text kept.
-	m.KeepText = true
-	if _, err := m.Add(r.agent, wanted); err != nil {
+	if _, err := r.skillEnv().Mutation(s.root).Add(r.agent, wanted); err != nil {
 		return nil, err
 	}
 	// The answer is the request, not what is on disk.
@@ -161,7 +158,8 @@ func importSkill(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	added, err := r.skillEnv().Mutation(s.root).InstallLocal(str(body, "path"), []model.AgentType{r.agent}, strPtr(body, "name"))
+	m := consent(r.skillEnv().Mutation(s.root), nil, boolPtr(body, "accept_findings"))
+	added, err := m.InstallLocal(str(body, "path"), []model.AgentType{r.agent}, strPtr(body, "name"))
 	if err != nil {
 		return nil, err
 	}

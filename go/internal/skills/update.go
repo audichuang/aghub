@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"slices"
@@ -93,18 +94,22 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 	// failed undoes the lock entry's move: until SKILL.md is written the skill
 	// still has its old name, wherever the files are.
 	failed := func() {}
+	edited, moved, before := false, false, ""
 	if next.Name != current.Name {
 		// Before the files: a lock that cannot be written stops the rename untouched.
-		undo, err := m.carryLock(path, current.Name, next.Name)
+		edited, before = m.editsBeforeRename(current.Name, paths.Parent(path))
+		edited = edited || !renameOnly(current, next, body)
+		undo, err := m.carryLock(path, current.Name, next.Name, edited)
 		if err != nil {
 			return none, err
 		}
-		moved, err := m.renameFiles(path, current, next.Name)
-		if err != nil {
-			undo()
+		if moved = undo != nil; moved {
+			failed = undo
+		}
+		if path, err = m.renameFiles(path, current, next.Name); err != nil {
+			failed()
 			return none, err
 		}
-		failed, path = undo, moved
 	}
 	content := formatSkill(next, body, preserved)
 	if parent := paths.Parent(path); parent != "" {
@@ -117,7 +122,21 @@ func (m Mutation) Update(agent model.AgentType, current model.Skill, patch Patch
 		failed()
 		return none, ioFailure(err)
 	}
+	if moved && !edited {
+		hash, _ := lockedHash(next.Name, m.Scope)
+		if installed := installedHash(paths.Parent(path)); hash != "" && installed != "" {
+			m.recordInstalledHash(next.Name, hash, strings.TrimSpace(installed+" "+before))
+		}
+	}
 	return next, nil
+}
+
+// renameOnly reports that next has only another name. A client may send every
+// field, changed or not; body is what the file holds now.
+func renameOnly(current, next model.Skill, body *string) bool {
+	same := func(a, b *string) bool { return *cmp.Or(a, new(string)) == *cmp.Or(b, new(string)) }
+	return same(current.Description, next.Description) && same(current.Author, next.Author) && same(current.Version, next.Version) &&
+		slices.Equal(current.Tools, next.Tools) && (next.Content == nil || same(next.Content, current.Content) || same(next.Content, body))
 }
 
 // The frontmatter keys model.Skill owns; every other key is the author's and is

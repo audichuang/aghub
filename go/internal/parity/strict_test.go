@@ -72,18 +72,21 @@ func strictWorld(s *sandbox) {
 type strictWrite struct {
 	args    string // "@" runs it in the project
 	fixture func(*sandbox)
-	// stale is part of the paths that running an interrupted command again leaves
-	// old, in the released Rust build too.
-	stale string
-	// killed is the same after a kill only, refused after a denied access only.
-	killed, refused string
 }
 
 func strictWrites(t *testing.T) []strictWrite {
 	up := newUpstream(t)
+	old := hashOf(t, skillMD("beta", "v1"))
 	fetched := func(s *sandbox) {
 		gitSandbox(s, map[string]string{"https://fixture.invalid/": up.url})
 		everyVerdict(s)
+		// An entry without a hash has nothing a killed update could leave stale.
+		lockFile := filepath.Join(s.Vars["XDG_STATE_HOME"], "skills", ".skill-lock.json")
+		content, err := os.ReadFile(lockFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.write(lockFile, strings.Replace(string(content), `"beta":{`, `"beta":{"contentHash":"`+old+`",`, 1))
 	}
 	var out []strictWrite
 	for _, args := range []string{
@@ -96,16 +99,13 @@ func strictWrites(t *testing.T) []strictWrite {
 		out = append(out, strictWrite{args: args, fixture: strictWorld})
 	}
 	for _, args := range []string{"add skills --from <ROOT>/src/pk", "@add skills -p --from <ROOT>/src/pk"} {
-		// A half copied Master "does not parse" and has to be deleted by hand.
-		out = append(out, strictWrite{args: args, fixture: strictWorld, killed: "pk"})
+		out = append(out, strictWrite{args: args, fixture: strictWorld})
 	}
 	for _, args := range []string{"delete skills gone --yes", "@delete skills gone -p --yes"} {
-		// The link goes first, and then no agent has the skill any more.
-		out = append(out, strictWrite{args: args, fixture: strictWorld, refused: "gone"})
+		out = append(out, strictWrite{args: args, fixture: strictWorld})
 	}
 	for _, args := range []string{"source sync o/r -g --update --yes", "apply-update skills --outdated -g --yes"} {
-		// The skill is current by its content, so nobody records it in the lock.
-		out = append(out, strictWrite{args: args, fixture: fetched, stale: ".skill-lock.json#"})
+		out = append(out, strictWrite{args: args, fixture: fetched})
 	}
 	return out
 }
@@ -177,7 +177,7 @@ func (b *bench) run(args string) (int, string) {
 }
 
 // What an interrupted write may leave beside the files it was writing.
-var strictLeftover = regexp.MustCompile(`\.tmp|\.lock\.\w+$|\.db-|staging|\.aghub-|quarantine|[/\\]tmp[/\\]`)
+var strictLeftover = regexp.MustCompile(`\.tmp|\.lock-aghub-|\.db-|staging|\.aghub-|quarantine|[/\\]tmp[/\\]`)
 
 // files is what an agent or aghub would read in the sandbox, by path. The key
 // file is the tests' own store, which is not written safely.
@@ -241,16 +241,14 @@ func changed(want, got map[string]string) []string {
 	return out
 }
 
-// intact fails for a file that is neither its old nor its new version; new files
-// named by partial may be half written.
-func (b *bench) intact(what, partial string) {
+// intact fails for a file that is neither its old nor its new version.
+func (b *bench) intact(what string) {
 	b.t.Helper()
 	now := b.files()
 	for path, text := range now {
 		old, had := b.before[path]
 		fresh, has := b.after[path]
-		if !(had && text == old || has && text == fresh || strictLeftover.MatchString(path) ||
-			!had && partial != "" && strings.Contains(path, partial)) {
+		if !(had && text == old || has && text == fresh || strictLeftover.MatchString(path)) {
 			b.t.Errorf("%s: %s is neither old nor new: %.200q", what, path, text)
 		}
 	}
@@ -262,23 +260,9 @@ func (b *bench) intact(what, partial string) {
 }
 
 // finishes runs the command again, after a repair if need be.
-func (b *bench) finishes(what string, stale ...string) {
+func (b *bench) finishes(what string) {
 	b.t.Helper()
-	rest := func() []string {
-		return slices.DeleteFunc(changed(b.after, b.files()), func(path string) bool {
-			// Windows makes a link in two steps, an empty folder first. Killed in
-			// between, Rust and Go both leave that folder, for the user to delete.
-			if strings.HasPrefix(b.after[path], "-> ") && runtime.GOOS == "windows" {
-				entries, err := os.ReadDir(strings.ReplaceAll(path, "<ROOT>", b.s.Root))
-				info, statErr := os.Lstat(strings.ReplaceAll(path, "<ROOT>", b.s.Root))
-				if err == nil && statErr == nil && len(entries) == 0 && info.Mode().Type() == fs.ModeDir {
-					b.t.Logf("%s: half made link %s", what, path)
-					return true
-				}
-			}
-			return slices.ContainsFunc(append(stale, b.stale), func(s string) bool { return s != "" && strings.Contains(path, s) })
-		})
-	}
+	rest := func() []string { return changed(b.after, b.files()) }
 	code, said := b.run(b.args)
 	if len(rest()) == 0 {
 		return
@@ -345,8 +329,8 @@ func TestStrictKill(t *testing.T) {
 				continue // it was done before the kill
 			}
 			killed++
-			b.intact("killed", b.killed)
-			b.finishes("killed", b.killed)
+			b.intact("killed")
+			b.finishes("killed")
 		}
 		if killed < kills && !t.Failed() {
 			t.Errorf("only %d of %d runs were killed", killed, kills)
@@ -403,14 +387,14 @@ func TestStrictObstacles(t *testing.T) {
 				if folder := filepath.Dir(restricted); folder != b.s.Home {
 					testhome.Unrestrict(folder) // SQLite gives its side files the same mode
 				}
-				b.intact(what, "")
+				b.intact(what)
 				if code == 0 && len(changed(b.after, b.files())) > 0 && !strings.Contains(said, "failed") && !strings.Contains(said, "warning: ") {
 					t.Errorf("%s: exit 0 but unfinished: %s", what, said)
 				}
 				if code != 0 && strings.TrimSpace(said) == "" {
 					t.Errorf("%s: exit %d without a word", what, code)
 				}
-				b.finishes(what, b.refused)
+				b.finishes(what)
 			}
 		}
 	})
@@ -452,9 +436,7 @@ func fill(t *testing.T, path string, free int) (release func()) {
 	}
 }
 
-// A fetch passes git's own words on, and adding a skill says "already exists" of
-// the copy it could not make, as the Rust build does.
-var strictDiskFull = regexp.MustCompile(`os error (28|112)\b|disk is full|disk I/O error|unable to open database file|Routes tried|\(network\)|already exists: skill`)
+var strictDiskFull = regexp.MustCompile(`os error (28|112)\b|disk is full|disk I/O error|unable to open database file|Routes tried`)
 
 // TestStrictDiskFull leaves each command a little more room until it succeeds.
 // On Windows the home cannot be on the small volume, so only the commands whose
@@ -497,7 +479,7 @@ func TestStrictDiskFull(t *testing.T) {
 				continue // needs no new block
 			}
 			refused++
-			b.intact(what, "")
+			b.intact(what)
 			if !strictDiskFull.MatchString(said) {
 				t.Errorf("%s: exit %d does not name the full disk: %s", what, code, said)
 			}
