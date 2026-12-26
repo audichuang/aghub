@@ -4,6 +4,7 @@ package skills
 // which stay for another reader, and whether that takes anything away.
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -906,6 +907,10 @@ func removeTree(path string) error {
 		if err != nil {
 			return err
 		}
+		// Its marker last: what a failure leaves still names the skill.
+		slices.SortStableFunc(entries, func(a, b os.DirEntry) int {
+			return cmp.Compare(strings.Count(a.Name(), "SKILL.md"), strings.Count(b.Name(), "SKILL.md"))
+		})
 		for _, entry := range entries {
 			if err := removeTree(paths.Join(path, entry.Name())); err != nil {
 				return err
@@ -959,18 +964,24 @@ func park(path string) (parked, error) {
 	return p, err
 }
 
-// drop deletes the folder for good. Its new name says that it is nobody's copy.
-func (p parked) drop() error {
-	stage, err := uniqueTempDir(paths.Parent(p.backup), stagePrefix)
+// beforeDrop is where a test makes a folder undeletable after it was parked.
+var beforeDrop = func(string) {}
+
+// drop deletes the folder for good, or puts what is left of it back at path.
+func (p parked) drop(path string) error {
+	// The new name says that it is nobody's copy.
+	stage := paths.Join(paths.Parent(p.backup), strings.Replace(paths.FileName(p.backup), backupPrefix, stagePrefix, 1))
+	err := os.Rename(p.backup, stage)
 	if err != nil {
-		return err
+		stage = p.backup
+	} else {
+		beforeDrop(stage)
+		err = removeTree(stage)
 	}
-	if err = os.Rename(p.kept, paths.Join(stage, "skill")); err != nil {
+	if err != nil && os.Rename(paths.Join(stage, paths.FileName(p.kept)), path) == nil {
 		_ = os.Remove(stage)
-		return err
 	}
-	_ = os.Remove(p.backup)
-	return removeTree(stage)
+	return err
 }
 
 // executeRemoval deletes what was planned. Folders go aside before the first
@@ -978,12 +989,13 @@ func (p parked) drop() error {
 // its lock entry and the next delete are as before.
 func executeRemoval(planned, roots []string) (removed, skipped []string, failed []removalFailure) {
 	var stuck, held []string // folders and link targets that have to stay
-	aside, leads := map[string]parked{}, map[string]string{}
+	aside, leads, texts := map[string]parked{}, map[string]string{}, map[string]string{}
 	gone, stays := map[string]bool{}, map[string]bool{}
 	fail := func(path string, err error) { failed = append(failed, removalFailure{path, err}) }
 	for _, path := range planned {
 		if isLink(path) {
 			leads[path] = paths.ResolveExisting(path)
+			texts[path], _ = os.Readlink(path)
 		}
 	}
 	for _, path := range planned {
@@ -1040,9 +1052,15 @@ func executeRemoval(planned, roots []string) (removed, skipped []string, failed 
 			if err = os.Rename(p.kept, path); err == nil {
 				_ = os.Remove(p.backup)
 			}
-		} else {
-			err = p.drop()
-			gone[path] = err == nil
+		} else if err = p.drop(path); err == nil {
+			gone[path] = true
+		} else if paths.Exists(path) {
+			// It stays, so its links do too, and the next delete finds it by them.
+			for link, target := range leads {
+				if gone[link] && paths.Within(target, p.real) && createLink(texts[link], target, link) == nil {
+					gone[link], stays[link] = false, true
+				}
+			}
 		}
 		if err != nil {
 			fail(path, err)

@@ -47,6 +47,18 @@ func (s Scope) Root() string { return s.project }
 // process left unfinished there is then nobody's.
 var OnAcquire func(Scope)
 
+// Recover clears up after a killed run before a write reads what is there. A
+// killed run leaves its lock file, so without one there is nothing to do, and a
+// holder that stays busy has cleared up already: the write itself reports it.
+func Recover(s Scope) {
+	if _, err := os.Lstat(s.LockPath()); err != nil {
+		return
+	}
+	if held, err := acquire("recover", time.Second, func(string, ...any) {}, []Scope{s}); err == nil {
+		held.Release()
+	}
+}
+
 // LockPath is the file whose OS lock guards the scope, and the scope's one identity.
 func (s Scope) LockPath() string {
 	if !s.local {

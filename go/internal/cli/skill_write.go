@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -32,12 +33,12 @@ func (a *app) withSkills(cmd *cobra.Command, h func(*Context, *cobra.Command, []
 // mutation loads the agent's config as every single-agent command does and
 // returns what a skill write of it needs.
 func mutation(c *Context, agent model.AgentType) (skills.Mutation, []model.Skill, error) {
-	_, loaded, err := loadAgentFor(c, agent)
-	if err != nil {
-		return skills.Mutation{}, nil, err
+	scope, scopeErr := c.Scope.WriteScope()
+	if scopeErr == nil {
+		skills.Recover(scope)
 	}
-	scope, err := c.Scope.WriteScope()
-	if err != nil {
+	_, loaded, err := loadAgentFor(c, agent)
+	if err = cmp.Or(err, scopeErr); err != nil {
 		return skills.Mutation{}, nil, err
 	}
 	return skillMutation(c, scope.ProjectRoot), loaded.Skills, nil

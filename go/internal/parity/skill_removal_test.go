@@ -178,12 +178,6 @@ func TestSkillRemovals(t *testing.T) {
 		}},
 
 		// The same failures on Windows, which has no mode bits to provoke them with.
-		{name: "master file held open", fixture: onlyClaude, steps: whileOpen("home/.aghub/a/SKILL.md",
-			run("delete skills a --yes --json"), run("delete skills a --all-agents --yes"))},
-		{name: "master file held open from a list", fixture: held, steps: whileOpen("home/.aghub/a/SKILL.md",
-			run("-a claude,cursor delete skills a --yes --json"))},
-		{name: "master half held open", fixture: all(onlyClaude, put("home/.aghub/a/sub/f", "x")), steps: append(whileOpen("home/.aghub/a/sub/f",
-			run("delete skills a --yes --json")), run("delete skills a --all-agents --yes --json"))},
 		{name: "lock held open", fixture: onlyClaude, steps: whileOpen("state/skills/.skill-lock.json", run("delete skills a --yes --json"))},
 		{name: "lock held open in text", fixture: held, steps: whileOpen("state/skills/.skill-lock.json",
 			run("delete skills a --all-agents --yes"))},

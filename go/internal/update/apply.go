@@ -304,6 +304,7 @@ func (d Deps) ApplyLocked(m skills.Mutation, names []string, judged map[string]s
 // entry that no longer belongs to group is refused.
 func (d Deps) ApplyLockedFrom(m skills.Mutation, sourceGroup *string, names []string, judged map[string]string,
 	scan func() []skills.Holder) []Applied {
+	skills.Recover(m.Scope)
 	entries := map[string]lockEntry{}
 	for _, e := range entriesOf(m.Scope) {
 		entries[e.name] = e

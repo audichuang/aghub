@@ -342,7 +342,10 @@ Rust one has to fail it:
 | ---------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `add skills` or `repair` killed while it makes the Master  | half a Master, which refuses every retry               | the Master is made beside its place and renamed; a retry works                                |
 | An update killed between content and lock                  | the lock keeps the old hash, a rerun has nothing to do | the rerun (`source sync --update`, `apply-update --outdated`) records the new hash            |
+| An update killed between its two renames                   | the only copy stays in the backup, "no installed copy" | the next write puts it back first, then updates                                               |
 | `delete skills` when the Master cannot go                  | the link goes, the next delete exits 0                 | nothing goes, it says what stays and exits 1; a later delete finishes                         |
+| `delete skills` when the Master holds a locked file        | the link goes, half the Master may go too              | nothing goes, it says what stays and exits 1                                                  |
+| `delete skills` that fails halfway (`skills/drop_test.go`) | the link and what was deleted by then are gone         | what is left of the Master, and its links, are put back; exit 1, a later delete finishes      |
 | `delete skills` when no agent reads the Master any more    | "nothing to remove", exit 0                            | names the folder and `--all-agents`, exit 1                                                   |
 | `add skills` fails on I/O, such as a full disk             | "Resource already exists"                              | the I/O error                                                                                 |
 | An update check on a full disk                             | "(network)", exit 0                                    | "the disk is full"; `apply-update --outdated` exits 1                                         |
@@ -391,7 +394,9 @@ An update killed before it recorded its hash, after which the source moved on, l
 
 The clean-up knows its own entries by a name that holds the process id (`.aghub-stage-PID-N`,
 `.aghub-backup-PID-N`, `.tmp-aghub-PID-*`, `.lock-aghub-PID-*`) and leaves those of a process that
-still runs. A new kind of temporary entry needs such a name, and a line in `internal/skills/sweep.go`.
+still runs. A write that reads the skills before it takes the lock calls `skills.Recover` first, so
+that it sees what is put back and clears up even when it then has nothing to write. A new kind of
+temporary entry needs such a name, and a line in `internal/skills/sweep.go`.
 
 ## Adding a case
 

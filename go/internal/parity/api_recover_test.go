@@ -2,8 +2,11 @@ package parity
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
 // The API side of recover_test.go, over the same owning packages.
@@ -14,6 +17,7 @@ func fixedAPIDefect(t *testing.T, seed func(*sandbox), check func(s *sandbox, ca
 	one := func(name, bin, as string) string {
 		s := apiSandbox(t, base, name)
 		defer s.wipe()
+		defer testhome.Unrestrict(filepath.Join(s.Home, ".aghub"))
 		seed(s)
 		url, cmd := startAPI(t, s, bin, as)
 		defer cmd.Process.Kill()
@@ -51,6 +55,27 @@ func TestAPICreateOverAnExistingName(t *testing.T) {
 		}
 		return ""
 	})
+}
+
+func TestAPIUpdateKilledInTheSwap(t *testing.T) {
+	rewrite, dead := map[string]string{"https://fixture.invalid/": newUpstream(t).url}, deadPID(t)
+	for _, c := range []apiCall{
+		send("POST /skills/apply-update", `{"name":"beta","scope":"global","confirm":true}`, tokens()),
+		send("POST /skills/apply-updates", `{"names":["beta"],"source":"https://fixture.invalid/o/r.git","scope":"global","confirm":true}`, tokens()),
+	} {
+		t.Run(c.request, func(t *testing.T) {
+			seed := func(s *sandbox) {
+				gitSandbox(s, rewrite)
+				killedSwap(t, dead, "home")(s)
+			}
+			fixedAPIDefect(t, seed, func(s *sandbox, call func(apiCall) apiAnswer) string {
+				if a := call(c); !strings.Contains(a.body, `"success":true`) {
+					return fmt.Sprintf("%+v", a)
+				}
+				return clean(s, "home", skillMD("beta", "v2"))
+			})
+		})
+	}
 }
 
 func TestAPIDeleteAMasterThatStays(t *testing.T) {
