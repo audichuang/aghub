@@ -112,6 +112,18 @@ func Life() context.Context {
 	return life
 }
 
+// ErrStopped is why a write that had not begun when Stop came does not begin.
+var ErrStopped = errors.New("interrupted; nothing was written")
+
+// Stopped is ErrStopped after Stop. A flow that writes what it fetched asks before
+// each write, for the fetch may have ended before Stop.
+func Stopped() error {
+	if Life().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
 // Stop ends all of them, and refuses new ones until resume. Whoever waits for one
 // then fails and removes its temp files.
 func Stop() (resume func()) {

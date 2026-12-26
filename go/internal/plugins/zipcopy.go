@@ -756,6 +756,9 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	}
 
 	// From here on, under the lock: nothing is downloaded any more.
+	if err := git.Stopped(); err != nil {
+		return Result{}, err
+	}
 	guard, err := lockCopies()
 	if err != nil {
 		return Result{}, err

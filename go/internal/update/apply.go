@@ -228,6 +228,9 @@ func (d Deps) PlanSync(source string, scope model.WriteScope, explicit *string) 
 
 // Fetched is one row of a plan as an install request.
 func (p *Plan) Fetched(row SkillDiff) (skills.Fetched, error) {
+	if err := git.Stopped(); err != nil {
+		return skills.Fetched{}, err
+	}
 	source, err := git.ResolveRemoteSource(p.Source)
 	if err != nil {
 		return skills.Fetched{}, errors.New("invalid source '" + git.RedactSourceCredentials(p.Source) + "': " + err.Error())

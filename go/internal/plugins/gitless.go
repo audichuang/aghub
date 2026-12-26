@@ -222,6 +222,9 @@ func (in *Installer) Apply(req Request) (Result, error) {
 	if req.Op == OpInstall || zips && hang.After > 0 {
 		why = hangs(git.Life(), need, !zips)
 	}
+	if err := git.Stopped(); err != nil { // Reach has no answer then, which is no hang
+		return Result{}, err
+	}
 	if why == nil {
 		life := git.Life()
 		if req.Op == OpInstall { // cut short it would leave that plugin, so it may finish
@@ -335,6 +338,9 @@ func (in *Installer) refreshAll(cli *CLI, req Request) (Result, error) {
 		if !converted || first != nil {
 			return out, cmp.Or(first, err)
 		}
+	}
+	if err := git.Stopped(); err != nil {
+		return out, err
 	}
 	if len(gitOnly) == 0 {
 		return out, cmp.Or(first, update(cli))

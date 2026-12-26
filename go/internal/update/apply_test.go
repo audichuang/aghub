@@ -4,6 +4,7 @@ package update
 // repository standing in for the remote.
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -145,6 +146,39 @@ func TestApplyLockedBatch(t *testing.T) {
 		if e := entries[row.Name]; e.RefCommit == nil || *e.RefCommit != tip {
 			t.Errorf("%s records %v, not %s", row.Name, e.RefCommit, tip)
 		}
+	}
+}
+
+// What was fetched before Ctrl-C, while another source still loads, is not written.
+func TestNoWriteBeginsAfterStop(t *testing.T) {
+	scope := isolated(t)
+	remote(t, map[string]string{"skills/one": manifestOf("one", "new"), "skills/two": manifestOf("two", "new")})
+	copied := filepath.Join(scope.ProjectRoot, ".claude", "skills", "one", "SKILL.md")
+	for _, name := range []string{"one", "two"} {
+		lockRemote(t, scope, name, "skills/"+name+"/SKILL.md")
+		writeFile(t, filepath.Join(scope.ProjectRoot, ".claude", "skills", name, "SKILL.md"), manifestOf(name, "old"))
+	}
+	if err := lock.ModifyLocal(scope.ProjectRoot, func(f *lock.LocalFile) {
+		e, elsewhere := f.Skills["two"], fixtureURL+"-slow"
+		e.SourceURL = &elsewhere
+		f.Skills["two"] = e
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deps, m := gitDeps(t, nil), mutation(scope)
+	m.OverwriteEdits = true
+	resume := func() {}
+	defer func() { resume() }()
+	deps.Token = func(source string) string {
+		if source != fixtureURL {
+			resume = git.Stop()
+		}
+		return ""
+	}
+	rows := deps.ApplyLocked(m, []string{"one", "two"}, nil, scanner(scope, nil))
+	content, _ := os.ReadFile(copied)
+	if !errors.Is(rows[0].Err, git.ErrStopped) || rows[1].Err == nil || string(content) != manifestOf("one", "old") {
+		t.Errorf("%v, %v\n%s", rows[0].Err, rows[1].Err, content)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -157,6 +158,9 @@ func runCheck(c *Context, online bool, result string) error {
 	}
 	if result == "" {
 		return nil
+	}
+	if err := git.Stopped(); err != nil { // the views say "network" for what was cut off
+		return err
 	}
 	path := result
 	if path == defaultResult {
