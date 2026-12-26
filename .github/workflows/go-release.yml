@@ -6,8 +6,6 @@ name: Go release (dry run)
 # changes at the switch.
 
 on:
-    push: # TEMPORARY: proves the workflow before it is on main
-        branches: ["go-release"]
     # The version of a pull request is the example below.
     pull_request:
         branches: ["main"]

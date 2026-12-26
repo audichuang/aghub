@@ -431,7 +431,8 @@ MyGo 的更新器有自己的清單與簽章格式，不能共用同一份 `late
 `go run ./ci/release -version "$TAG" -out dist`，說明在檔頭。沒有金鑰就不簽、不產生 `latest-<系統>.json`。Go 1.27.3 要真的裝在機器上
 （`setup-go`）：`go build -overlay` 不接受 GOTOOLCHAIN 下載在 module cache 裡的。
 
-整組檔案（含 CLI、API、Linux 與合併的 `latest.json`）由 `go-release.yml` 產生並驗證，見 `ci/release/README.md`。
+整組檔案（含 CLI、API、Linux 與合併的 `latest.json`）由 `go-release.yml` 產生並驗證，見 `ci/release/README.md`。不算排隊約 11 分鐘；
+2.44.3 的舊 App 不在快取裡時（`crates/**` 或 `Cargo.lock` 改過，或快取被清掉）要先編，Windows 那格會到 25 分鐘以上。
 
 | 檔案           | v2.44.3 | Go 版   |
 | -------------- | ------- | ------- |
@@ -454,7 +455,7 @@ MyGo 的更新器有自己的清單與簽章格式，不能共用同一份 `late
 - `.deb` 的 GTK 要寫成 `Pre-Depends`：只寫 `Depends` 時，2.44.3 的更新器跑 `dpkg -i` 會先換掉檔案才發現缺 GTK，留下打不開的 App。MyGo 沒有這個欄位，
   `mygo.json` 借 `depends` 帶一個換行塞進去；升級 MyGo 時用 `dpkg-deb -I` 確認還在。
 - `scripts/verify-release.sh` 要求 MSI 存在，換版時要改。
-- **正式簽章與公證沒跑過**（票裡不能用密鑰）。要用同一個 Developer ID（team `37HFR5V2JJ`）與識別碼 `com.akrc.aghub`：鑰匙圈項目的存取權綁簽章身分，相同就照舊讀得到
+- **正式簽章與公證沒跑過**（票裡不能用密鑰）。步驟寫在 `ci/release/apple.sh`；憑證進鑰匙圈到 `codesign` 那段在 CI 用自簽憑證試過，公證那段沒有。要用同一個 Developer ID（team `37HFR5V2JJ`）與識別碼 `com.akrc.aghub`：鑰匙圈項目的存取權綁簽章身分，相同就照舊讀得到
   provider 金鑰；臨時簽章每次更新都會變，會跳出要求允許的視窗。這是推論，CI 的 macOS 沒有碰鑰匙圈。
 - Go 版不再附 `aghub-api` 執行檔，伺服器在 App 裡。dmg 用 MyGo 的版面，不是 Tauri 版的背景圖。
 
