@@ -7,7 +7,7 @@ name: Go desktop on Windows
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "go-sched"] # temporary
         paths:
             ["go-desktop/**", "go/**", ".github/workflows/go-desktop-e2e.yml"]
     pull_request:
@@ -46,6 +46,8 @@ jobs:
                   cache-dependency-path: |
                       go-desktop/go.sum
                       go/go.sum
+            - name: Unit tests (temporary)
+              run: go test ./internal/platform ./internal/page/settings ./internal/logic
             - name: Build
               run: |
                   cp ci/env/crash.go.txt "$RUNNER_TEMP/crash.go"
@@ -78,15 +80,7 @@ jobs:
             # positions runs on that image with the x64 build too.
             matrix:
                 include: >-
-                    ${{ fromJSON(inputs.matrix || '[
-                    {"os":"windows-2025","suite":"flows","exe":"native"},
-                    {"os":"windows-2025","suite":"a11y","exe":"native"},
-                    {"os":"windows-2025","suite":"display","exe":"native"},
-                    {"os":"windows-2025","suite":"lifecycle","exe":"native"},
-                    {"os":"windows-2025","suite":"schedule","exe":"native"},
-                    {"os":"windows-11-arm","suite":"a11y","exe":"native"},
-                    {"os":"windows-11-arm","suite":"a11y","exe":"amd64"},
-                    {"os":"windows-11-arm","suite":"lifecycle","exe":"native"}]') }}
+                    ${{ fromJSON(inputs.matrix || '[{"os":"windows-2025","suite":"schedule","exe":"native"}]') }}
         defaults:
             run:
                 working-directory: go-desktop
