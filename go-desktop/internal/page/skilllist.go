@@ -174,6 +174,7 @@ type listRow struct {
 	update   string // the skill's update status worth a badge
 	reason   string // why it cannot be checked, per row or for the whole group
 	starred  bool
+	edited   bool // and the source has something to replace it with
 }
 
 func (r listRow) key() string { return fmt.Sprintf("%d\x00%s\x00%s", r.kind, r.group, r.name) }
@@ -212,7 +213,7 @@ func (l *SkillList) rows() []listRow {
 				r.count = len(sk.Items)
 			}
 			if u := updates[sk.Name]; shared.Kind == "none" && u.Status != "upToDate" {
-				r.update, r.reason = u.Status, u.Reason
+				r.update, r.reason, r.edited = u.Status, u.Reason, u.Edited
 			}
 			out = append(out, r)
 		}
@@ -357,20 +358,33 @@ func (l *SkillList) item(r listRow) {
 			}
 			l.Click(r.name, siblings)
 		}
-		ListItem(r.name, func() bool { return l.Selected(r.name) }, click, func() {
+		item := ListItem(r.name, func() bool { return l.Selected(r.name) }, click, func() {
 			ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Children(func() {
 				if r.starred {
 					kit.Icon("Star", 14, kit.Warning)
 				}
 			})
 			kit.Line(r.name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium), s.Grow(1), s.Basis(s.Px(0)))
+			if r.edited {
+				EditedMark(l.T)
+			}
 			StatusBadge(l.T, r.update, r.reason)
 			if r.count > 0 {
 				kit.Line(fmt.Sprint(r.count), kit.TextXS, kit.LineXS, kit.Muted).
 					Tooltip(l.T.T("skillInstalledAgentCount", "count", r.count))
 			}
 		})
+		// The row goes by its name alone, so the mark is told besides.
+		if r.edited {
+			item.Description(l.T.T("guardEditedTooltip"))
+		}
 	})
+}
+
+// EditedMark says before anything is pressed that an update would replace the
+// user's edits (native app only).
+func EditedMark(t i18n.Table) {
+	kit.Icon("PencilSquare", 14, kit.Muted).Label(t.T("guardEditedMark")).Tooltip(t.T("guardEditedTooltip"))
 }
 
 // StatusBadge is SkillStatusBadge: only what the user can act on shows.

@@ -236,44 +236,23 @@ func (m *Model) updateAll() {
 	if m.applyingAll || logic.BatchedSkillCount(pending.Batches) == 0 {
 		return
 	}
-	m.applyingAll = true
-	m.changed()
-	queries, client, t := m.env.Queries, m.api, m.t
-	go func() {
-		var via api.ZIPNote
-		out, _ := logic.ApplyAll(via.Context(context.Background()), pending.Batches, func(ctx context.Context, req api.ApplySkillUpdatesRequest) (api.ApplySkillUpdatesResponse, error) {
-			res, err := client.ApplySkillUpdates(ctx, req, "")
-			queries.SkillBatchApplied()
-			return res, err
-		})
-		queries.AllUpdatesApplied(out.Unconfirmed || len(out.Failures)+out.DefiniteFailureCount > 0)
-		m.update(func() {
-			m.applyingAll = false
-			view := logic.ApplyAllToast(out, func(id string, count *int) string {
-				if count == nil {
-					return t.T(id) //keys: unknownError sourceUpdateUnconfirmed
-				}
-				return t.T(id, "count", *count) //keys: sourceUpdatePartialUnconfirmed sourceUpdateSomeFailedOne sourceUpdateSomeFailedMany sourceUpdatesApplied
-			})
-			status := kit.StatusSuccess
-			if view.Kind == "danger" {
-				status = kit.StatusDanger
-			} else {
-				view.Title = page.ViaZIP(t, view.Title, &via)
-			}
-			m.env.Toast(kit.ToastOptions{Status: status, Title: view.Title, Description: view.Description, Persist: view.Persistent})
-			if out.Unconfirmed {
-				return
-			}
-			// What the run left alone on purpose, not what it failed at.
+	t := m.t
+	m.env.ApplyAll(page.UpdateRun{
+		Client: m.api, Batches: pending.Batches,
+		Busy: func(busy bool) {
+			m.applyingAll = busy
+			m.changed()
+		},
+		// What the run left alone on purpose, not what it failed at.
+		After: func() {
 			if n := len(pending.Renamed); n > 0 {
 				m.env.Toast(kit.ToastOptions{Status: kit.StatusAccent, Title: t.T("skillUpdateRenamedExcluded", "count", n)})
 			}
 			if n := len(pending.Unresolved); n > 0 {
 				m.env.Toast(kit.ToastOptions{Status: kit.StatusWarning, Title: t.T("skillUpdateUnresolvedSource", "count", n)})
 			}
-		})
-	}()
+		},
+	})
 }
 
 // statusRows are the strip's facts that are not failures: updates, what the

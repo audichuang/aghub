@@ -31,6 +31,8 @@ type agentForm struct {
 	pending   *ui.Signal[bool]
 	failure   *ui.Signal[string]
 	left      func() bool
+	// settled follows each send; may be nil.
+	settled func()
 }
 
 func newAgentForm(e *page.Env) *agentForm {
@@ -75,6 +77,9 @@ func (f *agentForm) send(failedKey string, call func(context.Context, string) er
 	f.failure.Set("")
 	eachAgent(f.e, ids, call, func(failed failures) {
 		f.pending.Set(false)
+		if f.settled != nil {
+			defer f.settled()
+		}
 		if len(failed.ids) == 0 {
 			if !f.left() && onDone != nil {
 				onDone()

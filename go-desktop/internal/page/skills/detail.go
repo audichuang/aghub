@@ -469,6 +469,9 @@ func (d *detail) updateBadge(u api.SkillUpdateResponse, resolve func()) {
 			return
 		}
 	}
+	if u.Edited {
+		page.EditedMark(t)
+	}
 	badge := ui.Row()
 	if hover != "" {
 		badge.Tooltip(hover)
@@ -476,7 +479,9 @@ func (d *detail) updateBadge(u api.SkillUpdateResponse, resolve func()) {
 	badge.Children(func() { page.StatusBadge(t, u.Status, u.Reason) })
 }
 
-func (d *detail) applyUpdate(update api.SkillUpdateResponse) {
+func (d *detail) applyUpdate(update api.SkillUpdateResponse) { d.apply(update, logic.Consent{}) }
+
+func (d *detail) apply(update api.SkillUpdateResponse, c logic.Consent) {
 	if d.applying != "" {
 		return
 	}
@@ -484,7 +489,8 @@ func (d *detail) applyUpdate(update api.SkillUpdateResponse) {
 	d.changed()
 	yes := true
 	// Install the commit the badge was judged against, or refuse.
-	req := api.ApplySkillUpdateRequest{Name: update.Name, Scope: update.Scope, Confirm: &yes, JudgedCommit: update.JudgedCommit}
+	req := api.ApplySkillUpdateRequest{Name: update.Name, Scope: update.Scope, Confirm: &yes, JudgedCommit: update.JudgedCommit,
+		OverwriteEdits: c.Overwrite, AcceptFindings: c.Accept}
 	if root := d.o.ProjectPath; root != "" {
 		req.ProjectRoot = &root
 	}
@@ -500,7 +506,10 @@ func (d *detail) applyUpdate(update api.SkillUpdateResponse) {
 			case err != nil:
 				toast.Description = page.Reason(err)
 			case !res.Success:
-				if why := deref(res.Error); why != "" {
+				if d.e.Resolve(update.Name, deref(res.Code), res.Findings, c, func(c logic.Consent) { d.apply(update, c) }) {
+					return
+				}
+				if why := d.e.Why(deref(res.Code), deref(res.Error)); why != "" {
 					toast.Title = why
 				}
 			default:

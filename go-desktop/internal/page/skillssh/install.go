@@ -82,14 +82,31 @@ func (in *installer) submit(x *install) {
 	}
 	pending := logic.PendingInstalls(chosen, e.Agents().Info)
 	x.results.Set(pending)
+	in.send(x, body, pending, nil)
+}
+
+// send installs body; before is what an earlier send answered for the skills
+// that body does not ask for again.
+func (in *installer) send(x *install, body api.InstallSkillRequest, pending []logic.InstallResult, before []api.GitInstallResultEntry) {
+	e := in.e
 	failed := e.T.T("skillInstallFailed")
 	go func() {
 		response, err := e.API.InstallSkill(x.via.Context(context.Background()), body)
 		e.Post(func() {
 			// A request that failed may still have written something.
 			e.Queries.SkillsWritten()
+			response.Agents = logic.MergeInstall(before, response.Agents, body.Skills)
+			e.WordRefusals(response.Agents)
 			settled := logic.SettleInstalls(pending, response, err, failed)
 			x.results.Set(settled)
+			if !body.AcceptFindings {
+				e.AskRows(response.Agents, func(labels []string) {
+					all := false
+					body.Skills, body.InstallAll, body.AcceptFindings = labels, &all, true
+					x.results.Set(pending)
+					in.send(x, body, pending, response.Agents)
+				})
+			}
 			if !in.gone && in.open.Peek() && in.current.Peek() == x {
 				return
 			}

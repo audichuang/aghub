@@ -93,6 +93,13 @@ func projectRoot(root string) *string {
 	return &root
 }
 
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 func scopeOf(root string) string {
 	if root == "" {
 		return "global"
@@ -218,7 +225,7 @@ func eachAgent(e *page.Env, ids []string, call func(context.Context, string) err
 		var f failures
 		for i, id := range ids {
 			if err := <-errs[i]; err != nil {
-				line := reason(err)
+				line := e.Why(api.ErrorCode(err), reason(err))
 				if len(ids) > 1 {
 					line = names[i] + ": " + line
 				}

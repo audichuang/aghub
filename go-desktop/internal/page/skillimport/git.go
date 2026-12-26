@@ -1,6 +1,7 @@
 package skillimport
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -725,6 +726,13 @@ func (g *gitPanel) install(coverage *page.Query[[]api.AgentSkillCoverageDto]) {
 		SessionID: res.SessionID, SkillPaths: slices.Clone(g.selected.Peek()), Agents: agents,
 		Scope: scopeOf(g.o.ProjectPath), ProjectRoot: projectRoot(g.o.ProjectPath),
 	}
+	g.send(body, nil)
+}
+
+// send installs body; before is what an earlier send answered for the skills
+// that body does not ask for again.
+func (g *gitPanel) send(body api.GitInstallRequest, before []api.GitInstallResultEntry) {
+	e := g.e
 	g.installError.Set("")
 	g.open[1].Set(false)
 	g.open[2].Set(true)
@@ -734,6 +742,15 @@ func (g *gitPanel) install(coverage *page.Query[[]api.AgentSkillCoverageDto]) {
 	}, func(res api.GitInstallResponse, err error) {
 		// A request that failed may still have written something.
 		e.Queries.SkillsWritten()
+		res.Results = logic.MergeInstall(before, res.Results, body.SkillPaths)
+		e.WordRefusals(res.Results)
+		if err == nil && !body.AcceptFindings {
+			// The server keeps the scan, so a yes installs what was looked at.
+			e.AskRows(res.Results, func(labels []string) {
+				body.SkillPaths, body.AcceptFindings = labels, true
+				g.send(body, res.Results)
+			})
+		}
 		if g.left() {
 			g.tellUnseen(res, err)
 			return
@@ -840,11 +857,17 @@ func (g *gitPanel) resultList() {
 		for _, name := range names {
 			var agents []string
 			var failed []api.GitInstallResultEntry
+			title := name
 			for _, r := range results {
 				if r.Name != name {
 					continue
 				}
-				agents = append(agents, r.Agent)
+				// A refused skill goes by the path asked for, and has no agent
+				// when none was to be linked.
+				title = cmp.Or(r.Skill, title)
+				if r.Agent != "" {
+					agents = append(agents, r.Agent)
+				}
 				if !r.Success {
 					failed = append(failed, r)
 				}
@@ -856,7 +879,7 @@ func (g *gitPanel) resultList() {
 					kit.Icon("XCircle", 16, kit.Danger).Style(s.MarginTop(kit.Space0_5), s.AlignSelf(s.Start)).Label(g.e.T.T("installFailed"))
 				}
 				ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinWidth(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-					kit.Text(name, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
+					kit.Text(title, kit.TextSm, kit.LineSm, kit.Foreground).Style(s.FontWeight(s.Medium))
 					kit.Text(strings.Join(agents, ", "), kit.TextXS, kit.LineXS, kit.Muted)
 					for _, r := range failed {
 						kit.Text(r.Agent+": "+g.entryError(r), kit.TextXS, kit.LineXS, kit.Danger)
