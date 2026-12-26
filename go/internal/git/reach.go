@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -77,14 +78,19 @@ func quietSSH() []string {
 	return []string{"GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"}
 }
 
+// ErrTooSlow is a Download that was not done within DownloadTimeout.
+var ErrTooSlow = errors.New("operation timed out")
+
 // DownloadTimeout bounds Download: what aghub gives a fetch of its own.
 var DownloadTimeout = 30 * time.Second
 
 // Download is nil when a real download through git gets through to one of the
 // addresses. Listing refs, as Reach does, can work where every pack breaks. It
-// fetches ref (nil = the default branch) as GitShallow does and throws it away.
-// The error is the first address's; KindTempDirFailed when this machine, not the
-// network, is what failed.
+// fetches ref (nil = the default branch) shallow and bare, as GitShallow does, and
+// throws it away. A connection under 1000 bytes a second for 15 s counts as a
+// stall, which git reports as a failed RPC; one that is only slow ends in
+// ErrTooSlow. The error is the first address's; KindTempDirFailed when this
+// machine, not the network, is what failed.
 func Download(ctx context.Context, ref *string, addresses ...string) error {
 	var first error
 	for _, address := range addresses {
@@ -106,13 +112,37 @@ func download(ctx context.Context, ref *string, address string) error {
 	ctx, cancel := context.WithTimeout(ctx, DownloadTimeout)
 	defer cancel()
 	r := remoteFor(address)
-	r.env = append(r.env, quietSSH()...)
-	if err = fetchBare(ctx, r, ref, dir); err != nil {
-		if full := noRoom(); full != "" {
-			return &Error{Kind: KindTempDirFailed, Msg: err.Error() + full}
-		}
+	r.env = append(append(r.env, quietSSH()...), "GIT_HTTP_LOW_SPEED_LIMIT=1000", "GIT_HTTP_LOW_SPEED_TIME=15")
+	// By fetch, not "clone --no-tags", which git 2.8 to 2.13 refuses.
+	full := "HEAD"
+	if ref != nil {
+		full, err = findRemoteRef(ctx, r, *ref, true)
+	}
+	if err == nil {
+		err = fetchDetached(ctx, r, full, dir, plumbing)
+	}
+	if err == nil {
+		return nil
+	}
+	// Asked too, as git has removed its files and the disk may have room again.
+	if full := noRoom(); full != "" || DiskFull(err) {
+		return &Error{Kind: KindTempDirFailed, Msg: err.Error() + full}
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ErrTooSlow
 	}
 	return err
+}
+
+// HideHome writes ~ for the user's home directory, which git names in errors
+// about its own files, with either slash.
+func HideHome(text string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || len(home) < 2 {
+		return text
+	}
+	slashed := filepath.ToSlash(home)
+	return strings.NewReplacer(home, "~", slashed, "~", strings.ReplaceAll(slashed, "/", `\`), "~").Replace(text)
 }
 
 // Reason is the line of err, git's, that says why, without credentials.
@@ -136,7 +166,7 @@ func Reason(err error) string {
 			break
 		}
 	}
-	return RedactURLUserinfo(strings.TrimSpace(reason))
+	return HideHome(RedactURLUserinfo(strings.TrimSpace(reason)))
 }
 
 // Reach lists the refs of each address at once and returns nil as soon as one

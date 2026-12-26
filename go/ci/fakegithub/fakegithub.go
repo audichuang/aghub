@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -209,7 +210,9 @@ func (g *Server) api(w http.ResponseWriter, r *http.Request, parts []string) {
 
 // Break fails git's download of a pack, and nothing else, so that listing the
 // refs keeps working. mode is "nofetch" (403), "cut" (the connection ends in the
-// pack) or "cutheader" (it ends after the 200). It reports whether r was dealt with.
+// pack), "cutheader" (it ends after the 200), "stall" (nothing more arrives, the
+// connection stays), "trickle" (all of it, very slowly) or "503". It reports
+// whether r was dealt with.
 func Break(w http.ResponseWriter, r *http.Request, mode string, next http.Handler) bool {
 	if mode == "" || r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
 		return false
@@ -229,6 +232,33 @@ func Break(w http.ResponseWriter, r *http.Request, mode string, next http.Handle
 		return false
 	}
 	switch mode {
+	case "503":
+		http.Error(w, "unicorn", http.StatusServiceUnavailable)
+		return true
+	case "stall", "trickle":
+		all := httptest.NewRecorder()
+		next.ServeHTTP(all, r)
+		maps.Copy(w.Header(), all.Header())
+		w.Header().Del("Content-Length")
+		data := all.Body.Bytes()
+		if mode == "stall" {
+			w.Write(data[:len(data)/2])
+			http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+			return true
+		}
+		for part := range slices.Chunk(data, 5) {
+			if _, err := w.Write(part); err != nil {
+				break
+			}
+			http.NewResponseController(w).Flush()
+			select {
+			case <-r.Context().Done():
+				return true
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		return true
 	case "nofetch":
 		http.Error(w, "git downloads are not allowed", http.StatusForbidden)
 		return true

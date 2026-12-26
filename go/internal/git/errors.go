@@ -9,7 +9,11 @@
 //   - the lowercase of U+0130
 package git
 
-import "errors"
+import (
+	"errors"
+	"strings"
+	"syscall"
+)
 
 // ErrorKind mirrors the variants of the Rust GitError enum.
 type ErrorKind int
@@ -81,4 +85,11 @@ func restFallback(msg string) error {
 
 func destinationError(path, reason string) error {
 	return &Error{Kind: KindDestination, Path: path, Msg: RedactURLUserinfo(reason)}
+}
+
+// DiskFull reads the words, because git's own errors are only text.
+func DiskFull(err error) bool {
+	text := strings.ToLower(err.Error())
+	return errors.Is(err, syscall.ENOSPC) || strings.Contains(text, "no space left on device") ||
+		strings.Contains(text, "not enough space on the disk") || strings.Contains(text, "out of diskspace")
 }

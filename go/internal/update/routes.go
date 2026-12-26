@@ -78,7 +78,7 @@ func ofTheNetwork(err error) bool {
 
 // archiveCanHelp: git was stopped by something a plain download gets around.
 func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials, err error) bool {
-	if r.Archive == nil || !strings.HasPrefix(source.URL, "https://") || diskFull(err) {
+	if r.Archive == nil || !strings.HasPrefix(source.URL, "https://") || git.DiskFull(err) {
 		return false
 	}
 	var local *git.Error
@@ -176,7 +176,7 @@ func setFlags(set []bool, flags ...string) (out string) {
 
 // everyRouteFailed says what was tried and how to get the skills anyway.
 func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zipErr error) error {
-	if diskFull(zipErr) {
+	if git.DiskFull(zipErr) {
 		return errDiskFull
 	}
 	var b strings.Builder

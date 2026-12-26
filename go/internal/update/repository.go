@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/git"
@@ -54,18 +53,11 @@ func networkError(detail string) error { return &FetchError{Detail: detail} }
 
 var errDiskFull = &FetchError{Detail: "the disk is full", DiskFull: true}
 
-// diskFull reads the words, because git's own errors are only text.
-func diskFull(err error) bool {
-	text := strings.ToLower(err.Error())
-	return errors.Is(err, syscall.ENOSPC) || strings.Contains(text, "no space left on device") ||
-		strings.Contains(text, "not enough space on the disk") || strings.Contains(text, "out of diskspace")
-}
-
 // git quotes the URL and temp directory in its errors.
 var quotedByGit = regexp.MustCompile(`'[^']*'`)
 
 func mapGitError(err error) error {
-	if diskFull(err) {
+	if git.DiskFull(err) {
 		return errDiskFull
 	}
 	var archive *git.ArchiveError

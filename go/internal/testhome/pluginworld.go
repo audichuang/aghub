@@ -245,12 +245,12 @@ func fakeGit(dir, mode string) {
 		if !strings.Contains(string(asked), line+"\n") {
 			time.Sleep(time.Minute)
 		}
-	// Refs are listed, the download breaks; "gone" says the repository is missing.
-	case "no pack", "gone":
-		if !strings.Contains(line, " ls-remote ") {
-			said := "error: RPC failed; curl 56 Recv failure: Connection reset by peer\nfatal: early EOF"
-			if mode == "gone" {
-				said = "fatal: repository 'https://github.com/acme/market.git/' not found"
+	// Refs are listed, the download breaks; "gone" says the repository is
+	// missing, "pack:" whatever follows, and "pack sleeps" never ends.
+	default:
+		if said, ok := downloadFailure(mode); ok && !strings.Contains(line, " ls-remote ") && !strings.Contains(line, " init ") {
+			if said == "sleep" {
+				time.Sleep(time.Minute)
 			}
 			fmt.Fprintln(os.Stderr, said)
 			os.Exit(128)
@@ -261,6 +261,23 @@ func fakeGit(dir, mode string) {
 	}
 	fmt.Println(strings.Repeat("1", 40) + "\tHEAD")
 	os.Exit(0)
+}
+
+// downloadFailure is what git says of a download in mode, false for a mode
+// whose downloads are not what fails.
+func downloadFailure(mode string) (string, bool) {
+	if said, ok := strings.CutPrefix(mode, "pack:"); ok {
+		return said, true
+	}
+	switch mode {
+	case "no pack":
+		return "error: RPC failed; curl 56 Recv failure: Connection reset by peer\nfatal: early EOF", true
+	case "gone":
+		return "fatal: repository 'https://github.com/acme/market.git/' not found", true
+	case "pack sleeps":
+		return "sleep", true
+	}
+	return "", false
 }
 
 func die(format string, args ...any) {

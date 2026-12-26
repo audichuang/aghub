@@ -148,12 +148,14 @@ func command(ctx context.Context, config, env, args []string) *exec.Cmd {
 		argv = append(argv, "-c", c)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
-	cmd.Env = append(append(Env(), GitProxyEnv()...), env...)
+	cmd.Env = append(Env(), GitProxyEnv()...)
 	// Killing git on a timeout leaves git-remote-https behind; this ends it too
 	// when nothing arrives at all.
 	if os.Getenv("GIT_HTTP_LOW_SPEED_LIMIT") == "" && os.Getenv("GIT_HTTP_LOW_SPEED_TIME") == "" {
 		cmd.Env = append(cmd.Env, "GIT_HTTP_LOW_SPEED_LIMIT=1", "GIT_HTTP_LOW_SPEED_TIME=60")
 	}
+	// Last, as the last value of a name is the one that counts.
+	cmd.Env = append(cmd.Env, env...)
 	cmd.WaitDelay = PipeWait
 	hideWindow(cmd)
 	KillDescendants(cmd)

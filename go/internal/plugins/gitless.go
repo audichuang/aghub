@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -106,8 +107,9 @@ func reach(ctx context.Context, r repo) error {
 }
 
 // through is why claude cannot get r through git: reach, and then a real
-// download, as a git that lists the refs may still break every pack. A download
-// that fails for another reason than the network is nil, like in reach.
+// download, as a git that lists the refs may still break every pack. Only a
+// broken pack counts there: every other failure of the download is nil, which
+// keeps claude's own answer.
 func through(ctx context.Context, r repo) error {
 	if err := reach(ctx, r); err != nil {
 		return err
@@ -118,12 +120,27 @@ func through(ctx context.Context, r repo) error {
 	}
 	url := r.source().URL
 	err := git.Download(ctx, ref, url, "git@github.com:"+r.Slug+".git")
-	var local *git.Error
-	if err == nil || ctx.Err() != nil || errors.As(err, &local) && local.Kind == git.KindTempDirFailed ||
-		!git.Obstructed(url, err, nil) {
+	if err == nil || ctx.Err() != nil || !packBroke(url, err) {
 		return nil
 	}
 	return errors.New(git.Reason(err))
+}
+
+var rpcStatus = regexp.MustCompile(`RPC failed;.*?HTTP (?:code = )?(\d{3})`)
+
+// packBroke reports positive evidence in err, git.Download's, that the network
+// broke the transfer of the pack: git's RPC failed, and not by an answer that a
+// server gives (5xx, 429, 401) or by this machine or git's own checks. A copy is
+// never turned back, so anything else does not count.
+func packBroke(url string, err error) bool {
+	var local *git.Error
+	text := err.Error()
+	if errors.As(err, &local) && local.Kind == git.KindTempDirFailed || !strings.Contains(text, "RPC failed") ||
+		strings.Contains(text, "fsck error") || !git.Obstructed(url, err, nil) {
+		return false
+	}
+	status := rpcStatus.FindStringSubmatch(text)
+	return status == nil || slices.Contains([]string{"200", "403", "407"}, status[1])
 }
 
 // hangs is why git cannot reach r when it hangs. What reach found some minutes

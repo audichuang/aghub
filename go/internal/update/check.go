@@ -253,7 +253,7 @@ func (d Deps) checkGroup(sr SourceRef, members []Entry, token string, fetching *
 			return all(StatusUncheckable, ReasonTimeout)
 		case fetch != nil && fetch.Auth:
 			return all(StatusUncheckable, ReasonAuth)
-		case fetch != nil && fetch.DiskFull || diskFull(err):
+		case fetch != nil && fetch.DiskFull || git.DiskFull(err):
 			return all(StatusUncheckable, ReasonDiskFull)
 		}
 		return all(StatusUncheckable, ReasonNetwork)
