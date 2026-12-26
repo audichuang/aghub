@@ -54,6 +54,19 @@ type ErrorBody struct {
 	Error           string           `json:"error,omitzero"`
 	Code            string           `json:"code,omitzero"`
 	RejectedTargets []RejectedTarget `json:"rejected_targets,omitzero"`
+	// Skill and Findings are why content was not installed (SKILL_AUDIT_*).
+	Skill    string    `json:"skill,omitzero"`
+	Findings []Finding `json:"findings,omitzero"`
+}
+
+// Finding is one warning sign the Go server found. Its text is from a skill:
+// show it as plain text only.
+type Finding struct {
+	Rule     string `json:"rule"`
+	Severity string `json:"severity"`
+	File     string `json:"file"`
+	Line     int    `json:"line"` // 0 is the whole file
+	Excerpt  string `json:"excerpt"`
 }
 
 // HTTPError is an answered failure. Body is nil when the answer carried none.

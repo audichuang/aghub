@@ -25,6 +25,26 @@ for (const file of readdirSync(dir).sort()) {
 	}
 }
 
+// What only the Go server reads and answers (go/README.md, "Edited skills and
+// warning signs"): the Rust DTOs, which the React app is checked against, have
+// none of it.
+const consent = { overwriteEdits: "bool", acceptFindings: "bool" };
+const refusal = { skill: "string", findings: "[]Finding" };
+const goOnly = {
+	AcceptRenameRequest: consent,
+	AcceptRenameResponse: refusal,
+	ApplySkillUpdateRequest: consent,
+	ApplySkillUpdateResponse: refusal,
+	ApplySkillUpdatesRequest: consent,
+	GitInstallRequest: { accept_findings: "bool" },
+	GitInstallResultEntry: { code: "string", ...refusal },
+	GitSyncRequest: { overwrite_edits: "bool", accept_findings: "bool" },
+	ImportSkillRequest: { accept_findings: "bool" },
+	InstallSkillRequest: { accept_findings: "bool" },
+	SkillUpdateResponse: { edited: "bool" },
+	SourceSkillDiff: { edited: "bool" },
+};
+
 const initialisms = {
 	id: "ID",
 	ids: "IDs",
@@ -126,6 +146,9 @@ for (const [name, node] of [...aliases].sort(([a], [b]) => (a < b ? -1 : 1))) {
 		if (f.optional && !/^(\[\]|map\[|any$)/.test(type)) type = "*" + type;
 		const omit = f.optional || f.count < all.length ? ",omitzero" : "";
 		out += `${goName(key)} ${type} \`json:"${key}${omit}"\`\n`;
+	}
+	for (const [key, type] of Object.entries(goOnly[name] ?? {})) {
+		out += `${goName(key)} ${type} \`json:"${key},omitzero"\`\n`;
 	}
 	out += "}\n";
 }
