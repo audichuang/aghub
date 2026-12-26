@@ -69,7 +69,11 @@ func job(t *testing.T, s Scheduler) Job {
 
 func TestLaunchdJob(t *testing.T) {
 	r := record(t, "darwin")
-	cli := cliAt(t, "工具 & <100%>")
+	name := "工具 & <100%>"
+	if runtime.GOOS == "windows" {
+		name = "工具 & 100%" // Windows has no < in a file name
+	}
+	cli := cliAt(t, name)
 	sidecar := filepath.Join(t.TempDir(), "資料 & 50%", "skill-check-last.json")
 	if j := job(t, r.Scheduler); j != (Job{}) || len(r.calls) != 0 {
 		t.Fatalf("an empty home: %+v, %q", j, r.calls)
