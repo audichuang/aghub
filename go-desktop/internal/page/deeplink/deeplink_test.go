@@ -29,6 +29,8 @@ type writes struct {
 	mu    sync.Mutex
 	sent  []string
 	fails map[string]string
+	// refused answers an install that does not accept the warning signs.
+	refused string
 }
 
 func (b *writes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +48,13 @@ func (b *writes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failure = reason
 		}
 	}
+	refused := b.refused
 	b.mu.Unlock()
+	if refused != "" && !strings.Contains(line, `"accept_findings":true`) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, refused)
+		return
+	}
 	if failure != "" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
@@ -207,4 +215,23 @@ func TestLinkArrivingWhileRunning(t *testing.T) {
 	Deliver(*intent)
 	h.Settle(t)
 	h.see(t, "PDF Processing")
+}
+
+func TestSkillImportWithWarningSigns(t *testing.T) {
+	h := open(t, skillLink)
+	h.b.refused = `{"success":false,"agents":[{"name":"pdf","agent":"claude","success":false,"error":"run --accept-findings","code":"SKILL_AUDIT_BLOCKED","skill":"pdf","findings":[{"rule":"download-exec","severity":"block","file":"install.sh","line":2,"excerpt":"x"}]}]}`
+	h.click(t, "Claude Code")
+	h.click(t, "安裝")
+	h.see(t, "install.sh:2", "沒有安裝：發現可疑跡象")
+	if h.HasText("run --accept-findings") {
+		t.Error("the server's text shows")
+	}
+	h.click(t, "仍要安裝")
+	for range 20 {
+		h.Advance(50 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if sent := h.b.lines(); len(sent) != 2 || !strings.Contains(sent[1], `"accept_findings":true`) || h.HasText("沒有安裝：發現可疑跡象") {
+		t.Errorf("sent %q, shown %q", sent, h.Texts())
+	}
 }
