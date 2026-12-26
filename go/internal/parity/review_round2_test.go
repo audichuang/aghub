@@ -248,7 +248,7 @@ func TestSkillWithARustBackupStaysDeleted(t *testing.T) {
 			defer s.wipe()
 			s.write(s.at("home/.claude/settings.json"), "{}")
 			s.write(s.at(c.dir+"/SKILL.md"), skillMD("one", "v2"))
-			left := fmt.Sprintf("%s/.aghub-backup-%d-1", c.backup, deadPID(t))
+			left := fmt.Sprintf("%s/.aghub-backup-%d-1", c.backup, deadPID)
 			s.write(s.at(left+"/target/SKILL.md"), skillMD("one", "v1"))
 			for _, args := range []string{"delete skills one --all-agents -g --yes", "-g -a claude add skills --name zed --description d"} {
 				r := s.exec(goBin, line(args)...)

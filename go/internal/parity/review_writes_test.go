@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/testhome"
 )
 
@@ -272,7 +273,7 @@ func TestDeletedSkillStaysDeleted(t *testing.T) {
 }
 
 func TestRecoverUpdateKilledInTheSwapOfANestedSkill(t *testing.T) {
-	rewrite, dead := guardUpstream(t), deadPID(t)
+	rewrite, dead := guardUpstream(t), deadPID
 	for _, group := range []string{"team/tools", ".hidden/a/b"} {
 		for _, command := range []string{"--outdated", "one"} {
 			t.Run(group+" "+command, func(t *testing.T) {
@@ -421,18 +422,27 @@ func TestDeletePreviewOfAMasterNobodyReads(t *testing.T) {
 	})
 }
 
-// Of two files that declare one name the first is changed, as an update of it
-// says it does; the Rust build then finds the other one in the way.
+// Of two files that declare one name the first the folder lists is changed, and
+// only that one. The Rust build finds the other one in the way, but not in every
+// order, which is the file system's: so it is not asked.
 func TestUpdatingOneOfTwoSubAgentsOfTheSameName(t *testing.T) {
 	file := func(text string) string { return "---\nname: twin\ndescription: " + text + "\n---\nbody\n" }
-	seed := all(put("home/.claude/agents/a.md", file("first")), put("home/.claude/agents/b.md", file("second")))
-	fixedDefect(t, seed, func(s *sandbox, bin string) string {
-		r := s.exec(bin, line("-g -a claude update sub-agents twin -d new --json")...)
-		if r.code != 0 || !strings.Contains(s.text("home/.claude/agents/a.md"), "description: new") || s.text("home/.claude/agents/b.md") != file("second") {
-			return fmt.Sprintf("%+v", r)
-		}
-		return ""
-	})
+	s := newSandbox(t, tempBase(t), "g")
+	defer s.wipe()
+	texts := map[string]string{"a.md": file("first"), "b.md": file("second")}
+	for name, text := range texts {
+		put("home/.claude/agents/"+name, text)(s)
+	}
+	entries, err := paths.ReadDir(s.at("home/.claude/agents"))
+	if err != nil || len(entries) != 2 {
+		t.Fatal(entries, err)
+	}
+	first, other := entries[0].Name(), entries[1].Name()
+	r := s.exec(goBin, line("-g -a claude update sub-agents twin -d new --json")...)
+	if r.code != 0 || !strings.Contains(r.stdout, first) || !strings.Contains(s.text("home/.claude/agents/"+first), "description: new") ||
+		s.text("home/.claude/agents/"+other) != texts[other] {
+		t.Errorf("%s first: %+v", first, r)
+	}
 }
 
 func TestSubAgentWithEmptyFrontmatter(t *testing.T) {
