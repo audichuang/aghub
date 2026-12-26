@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -163,7 +164,9 @@ func skillsHint(c *Context) string {
 			continue
 		}
 		for _, s := range a.Skills {
-			if holders[s.Name] != 1 || !pasteSafe.MatchString(s.Name) {
+			// Codex ships skills of its own in .system: nothing to share.
+			own := s.SourcePath != nil && strings.Contains(filepath.ToSlash(*s.SourcePath), "/.system/")
+			if holders[s.Name] != 1 || own || !pasteSafe.MatchString(s.Name) {
 				continue
 			}
 			project := s.Source != nil && *s.Source == model.SourceProject

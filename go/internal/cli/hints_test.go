@@ -119,6 +119,14 @@ func TestHintsAfterCommands(t *testing.T) {
 	expect("", "-g", "delete", "skills", "pdf")
 	expect("have 'pdf'. List them: `aghub-cli --all -a all get skills`", "-g", "delete", "skills", "pdf", "--yes")
 	expect("", "-g", "delete", "skills", "pdf", "--all-agents", "--yes")
+
+	system := filepath.Join(home, ".codex", "skills", ".system", "imagegen")
+	mkdir(t, system)
+	put(t, filepath.Join(system, "SKILL.md"), "---\nname: imagegen\ndescription: d\n---\n")
+	if _, stdout, _ := runCLI("-g", "-a", "codex", "get", "skills"); !strings.Contains(stdout, "imagegen") {
+		t.Fatalf("the skill Codex ships is not listed: %s", stdout)
+	}
+	expect("", "-g", "-a", "codex", "get", "skills")
 }
 
 func TestHintsForABrokenLink(t *testing.T) {
