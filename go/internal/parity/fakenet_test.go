@@ -48,6 +48,9 @@ func fakeNetworkHooks() {
 		git.StallTimeout, git.LsRemoteTimeout, git.DownloadTimeout, update.FetchTimeout = stall, stall, stall, stall
 		git.PipeWait = time.Second
 	}
+	if seconds, err := strconv.Atoi(os.Getenv("AGHUB_TEST_DOWNLOAD")); err == nil {
+		git.DownloadTimeout = time.Duration(seconds) * time.Second
+	}
 	if os.Getenv("AGHUB_TEST_REACH") != "" {
 		git.ReachTimeout = time.Second
 	}

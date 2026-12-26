@@ -37,6 +37,7 @@ type Route struct {
 	Detail string `json:"detail"`
 
 	interceptor string
+	slow        bool // git's test download was only too slow
 }
 
 type Report struct {
@@ -82,6 +83,21 @@ func httpRoute(route, method, address, token string, detail func(git.Answer) str
 	return row
 }
 
+// downloadFailed words why git's test download ended, and reports a network
+// that is only slow.
+func downloadFailed(err error) (detail string, slow bool) {
+	var local *git.Error
+	switch {
+	case errors.Is(err, git.ErrTooSlow):
+		return fmt.Sprintf("git is too slow for the test download: not done in %.0f s", git.DownloadTimeout.Seconds()), true
+	case git.DiskFull(err):
+		return "the disk is full, so no download could be tested", false
+	case errors.As(err, &local) && local.Kind == git.KindTempDirFailed:
+		return "no download could be tested: " + git.Reason(err), false
+	}
+	return "git lists the branches, but its downloads break: " + git.Reason(err), false
+}
+
 // proxyInUse is the proxy the downloads go through, also unmasked for probing.
 func proxyInUse() (Proxy, *url.URL) {
 	req, _ := http.NewRequest(http.MethodGet, probeRepository, nil)
@@ -115,9 +131,10 @@ func Diagnose() Report {
 			row := Route{Route: "git-https", URL: probeRepository + ".git", OK: true, Detail: "git downloads work"}
 			// Reach ends a git that hangs soon; only a download shows that packs arrive.
 			if err := git.Reach(git.Life(), true, row.URL); err != nil {
-				row.OK, row.Detail = false, git.RedactURLUserinfo(err.Error())
+				row.OK, row.Detail = false, git.HideHome(git.RedactURLUserinfo(err.Error()))
 			} else if err := git.Download(git.Life(), nil, row.URL); err != nil {
-				row.OK, row.Detail = false, "git lists the branches, but its downloads break: "+git.Reason(err)
+				row.OK = false
+				row.Detail, row.slow = downloadFailed(err)
 			}
 			return row
 		},
@@ -160,6 +177,9 @@ func (r *Report) networkAdvice(refused bool) {
 	proxy, routes := r.Proxy, r.Routes
 	api, gitOK, zip := routes[0].OK, routes[1].OK, routes[2].OK
 	switch {
+	case routes[1].slow:
+		r.advise(fmt.Sprintf("git is slow here: aghub keeps using it, which works for small repositories, and takes "+
+			"the ZIP download for a fetch that is not done in %.0f s.", git.DownloadTimeout.Seconds()), "gitSlow")
 	case api && gitOK:
 		r.advise("aghub will use the GitHub API, then git.", "useApiThenGit")
 	case gitOK:

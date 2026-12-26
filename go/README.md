@@ -186,13 +186,18 @@ install by claude, which would leave the plugin enabled without its files, and l
 | A source comes as a ZIP because git broke off                  | (no ZIP route)                               | a `note:` line on stderr, `zipBecause` in `--json`                |
 
 **A git that lists but cannot download.** Some proxies answer `ls-remote` and break every pack, so
-listing refs does not show that git works. `git.Download` does: the shallow fetch aghub itself does,
-at most 30 s, thrown away. `doctor --network` runs it on aghub's own repository (about 7 MB; a
-smaller probe would pass a proxy that only breaks larger transfers), and plugins run it on the
-repository claude failed on, before making a copy. Skills need no probe: their own fetch fails and
-the ZIP takes over, once per source and command (`apply-update` fetches twice, to check and to
-write). It is tried again for the next source of the host: remembering the host would send a private
-repository that only git can read to a ZIP that does not exist.
+listing refs does not show that git works. `git.Download` does: a shallow fetch as aghub's own,
+thrown away, at most 30 s, ended as stalled below 1000 bytes a second for 15 s. It fetches instead of
+cloning, because git 2.8 to 2.13 has no `clone --no-tags`. `doctor --network` runs it on aghub's own
+repository (about 7 MB; a smaller probe would pass a proxy that only breaks larger transfers). A
+probe that is only too slow is said to be that (advice code `gitSlow`), not broken. Plugins run it
+on the repository claude failed on, and make a copy only on positive evidence that the pack broke:
+git's `RPC failed`, with no HTTP status or with 200, 403 or 407. A timeout, a 5xx or 429 of the
+server, a refused object (`fsckObjects`), a full disk and everything else keep claude's answer.
+Skills need no probe: their own fetch fails and the ZIP takes over, once per source and command
+(`apply-update` fetches twice, to check and to write). It is tried again for the next source of the
+host: remembering the host would send a private repository that only git can read to a ZIP that does
+not exist.
 
 **Which route was taken.** Nothing is printed for the API or git; `-v` shows the route on stderr
 (`backend=rest`, `gix`, `ls-refs` or `zip`). Where the ZIP stood in for git, stderr says
@@ -208,8 +213,8 @@ always fails): `marketplace add` and `update` of a GitHub source, and `install`/
 with its own repository, all need git; a plugin that is a folder of an already cloned marketplace
 installs without. With a git that hangs, claude was still waiting after 15 minutes, so aghub watches
 it as above and ends it. claude runs first: a marketplace becomes a copy, which claude cannot turn
-back, only when git is not installed, or failed for claude and again for `git.Reach` or for the
-`git.Download` after it (not for a missing repository, access or ref), or hung for a
+back, only when git is not installed, or failed for claude and again for `git.Reach`, or the pack of
+the `git.Download` after it broke, or hung for a
 patient one. Only `install` of a plugin with its own repository asks git beforehand: a claude
 that is ended there leaves the plugin enabled, and every later claude command then tries to clone it.
 Where a ZIP cannot stand in, the user gets the reason after those checks, or after 20 s where claude

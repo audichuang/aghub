@@ -10,6 +10,7 @@ import (
 func TestEveryLineOfAdviceHasItsCode(t *testing.T) {
 	for _, tc := range []struct {
 		ok      [3]bool
+		slow    bool
 		schemes []string
 		refused bool
 		want    string
@@ -18,12 +19,14 @@ func TestEveryLineOfAdviceHasItsCode(t *testing.T) {
 		{ok: [3]bool{false, true, false}, want: "useGit"},
 		{ok: [3]bool{true, false, true}, want: "useApiAndZip"},
 		{ok: [3]bool{false, false, true}, want: "useZip"},
+		{ok: [3]bool{true, false, true}, slow: true, want: "gitSlow"},
 		{ok: [3]bool{true, false, false}, refused: true, want: "apiOnly importByHand proxyPassword"},
 	} {
 		r := Report{Proxy: Proxy{AuthSchemes: tc.schemes}}
 		for _, ok := range tc.ok {
 			r.Routes = append(r.Routes, Route{OK: ok})
 		}
+		r.Routes[1].slow = tc.slow
 		r.networkAdvice(tc.refused)
 		var codes []string
 		for _, note := range r.Notes {

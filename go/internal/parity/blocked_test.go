@@ -228,6 +228,18 @@ func TestBlockedNetworks(t *testing.T) {
 		expect(t, succeed(s, "doctor --network"), "doctor", "git downloads work")
 	})
 
+	// Only slow is not broken, and doctor says which.
+	t.Run("doctor, git is slow", func(t *testing.T) {
+		s := g.sandbox(t, base, "g", network{git: "works", policy: policy{block: apiBlocked, pack: "trickle"}})
+		defer s.wipe()
+		s.Vars["AGHUB_TEST_DOWNLOAD"] = "3"
+		r := succeed(s, "doctor --network")
+		expect(t, r, "doctor", "git is too slow for the test download: not done in 3 s", "which works for small repositories")
+		if strings.Contains(r.stdout, "downloads break") {
+			t.Error(r.stdout)
+		}
+	})
+
 	// A broken download is tried once per source, whatever it holds.
 	t.Run("ten sources, downloads break", func(t *testing.T) {
 		s := g.sandbox(t, base, "g", network{git: "works", policy: policy{block: apiBlocked, pack: "cut"}})
