@@ -145,6 +145,7 @@ func restoreFolder(parent, backup string) {
 		return
 	}
 	kept, name := paths.Join(backup, entries[0].Name()), entries[0].Name()
+	target := paths.Join(parent, name)
 	// Rust names every one "target", so only its content tells what it was.
 	if name == "target" {
 		parsed, err := skill.Parse(kept)
@@ -152,12 +153,14 @@ func restoreFolder(parent, backup string) {
 			return
 		}
 		found, err := masterSkills(parent) // hidden folders aside: kept is in one
-		if err != nil || find(found, parsed.Name) != nil {
+		if err != nil {
 			return
 		}
-		name = sanitize.Name(parsed.Name)
+		target = paths.Join(parent, sanitize.Name(parsed.Name))
+		if present := find(found, parsed.Name); present != nil {
+			target = Root(*present)
+		}
 	}
-	target := paths.Join(parent, name)
 	switch _, err := os.Lstat(target); {
 	case errors.Is(err, fs.ErrNotExist):
 		if os.Rename(kept, target) == nil {
