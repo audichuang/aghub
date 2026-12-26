@@ -9,6 +9,8 @@ cd "$(dirname "$0")/../dist"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export TZ=UTC COPYFILE_DISABLE=1
+owner=(--owner=0 --group=0 --numeric-owner)
+if [ "$(uname)" = Darwin ]; then owner=(--uid 0 --gid 0 --numeric-owner); fi
 
 for file in aghub-*-*; do
     case "$file" in
@@ -28,6 +30,6 @@ for file in aghub-*-*; do
         rm -f "$out/$name-$triple.zip"
         (cd "$work" && zip -qX9 "$out/$name-$triple.zip" "$name$ext")
     else
-        tar -C "$work" -cf - "$name" | gzip -n9 >"$out/$name-$triple.tar.gz"
+        tar -C "$work" "${owner[@]}" -cf - "$name" | gzip -n9 >"$out/$name-$triple.tar.gz"
     fi
 done
