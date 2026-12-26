@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 	"github.com/audichuang/aghub/go/internal/skill"
@@ -307,7 +306,7 @@ func HealRefCommits(results []Result, identities Identities) error {
 			heals[r.Name] = r.HealOID
 		}
 	}
-	if len(heals) == 0 || git.Stopped() != nil {
+	if len(heals) == 0 {
 		return nil
 	}
 	guard, err := lock.Acquire("auto-heal skill lock", lock.Global)

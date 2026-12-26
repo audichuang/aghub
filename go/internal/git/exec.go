@@ -115,8 +115,8 @@ func Life() context.Context {
 // ErrStopped is why a write that had not begun when Stop came does not begin.
 var ErrStopped = errors.New("interrupted; nothing was written")
 
-// Stopped is ErrStopped after Stop. A flow that writes what it fetched asks before
-// each write, for the fetch may have ended before Stop.
+// Stopped is ErrStopped after Stop. The mutation lock asks it, so no write that
+// needs the lock begins; a flow without that lock asks before it writes.
 func Stopped() error {
 	if Life().Err() != nil {
 		return ErrStopped

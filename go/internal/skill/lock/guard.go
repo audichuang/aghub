@@ -3,6 +3,7 @@ package lock
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/paths"
 )
@@ -130,10 +132,11 @@ func AcquireTimeout(op string, timeout time.Duration, scopes ...Scope) (*Guard, 
 }
 
 // AcquireOptional is Acquire for a write that goes on without the lock where no
-// lock file can be made: only a busy lock is an error, and nothing is warned of.
+// lock file can be made: only a busy lock and a stop are errors, and nothing is
+// warned of.
 func AcquireOptional(op string, scopes ...Scope) (*Guard, error) {
 	guard, err := acquire(op, DefaultTimeout, func(string, ...any) {}, scopes)
-	if err != nil && IOError(err).Kind != KindWouldBlock {
+	if err != nil && IOError(err).Kind != KindWouldBlock && !errors.Is(err, git.ErrStopped) {
 		return &Guard{released: true}, nil
 	}
 	return guard, err
@@ -267,6 +270,11 @@ func lockFile(path, op string, deadline time.Time, warnf func(string, ...any)) (
 		if err != nil {
 			file.Close()
 			return nil, unavailable("this filesystem rejected the lock", err)
+		}
+		// A transaction that has begun finishes or rolls back, so its later locks go on.
+		if stop := git.Stopped(); stop != nil && state.depth == 1 {
+			file.Close()
+			return nil, &Error{Kind: KindOther, Msg: stop.Error(), err: stop}
 		}
 		if ok {
 			return file, nil
