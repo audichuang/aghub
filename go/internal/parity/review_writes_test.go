@@ -419,3 +419,31 @@ func TestDeletePreviewOfAMasterNobodyReads(t *testing.T) {
 		})
 	})
 }
+
+// Of two files that declare one name the first is changed, as an update of it
+// says it does; the Rust build then finds the other one in the way.
+func TestUpdatingOneOfTwoSubAgentsOfTheSameName(t *testing.T) {
+	file := func(text string) string { return "---\nname: twin\ndescription: " + text + "\n---\nbody\n" }
+	seed := all(put("home/.claude/agents/a.md", file("first")), put("home/.claude/agents/b.md", file("second")))
+	fixedDefect(t, seed, func(s *sandbox, bin string) string {
+		r := s.exec(bin, line("-g -a claude update sub-agents twin -d new --json")...)
+		if r.code != 0 || !strings.Contains(s.text("home/.claude/agents/a.md"), "description: new") || s.text("home/.claude/agents/b.md") != file("second") {
+			return fmt.Sprintf("%+v", r)
+		}
+		return ""
+	})
+}
+
+func TestSubAgentWithEmptyFrontmatter(t *testing.T) {
+	for _, text := range []string{"---\n---\nbody\n", "---\r\n---\r\nbody\r\n", "\uFEFF---\n---\nbody\n"} {
+		t.Run(fmt.Sprintf("%q", text), func(t *testing.T) {
+			fixedDefect(t, put("home/.claude/agents/bare.md", text), func(s *sandbox, bin string) string {
+				r := s.exec(bin, line("-g -a claude update sub-agents bare -d new --json")...)
+				if fault := missing(r.stdout+r.stderr, "INVALID_CONFIG", "bare.md", "is empty", "name", "description"); r.code != 1 || fault != "" || s.text("home/.claude/agents/bare.md") != text {
+					return fmt.Sprintf("%s: %+v", fault, r)
+				}
+				return ""
+			})
+		})
+	}
+}
