@@ -484,7 +484,7 @@ func TestLastCheckPath(t *testing.T) {
 		if c.want != "" {
 			want = filepath.Join(c.want, "skill-check-last.json")
 		}
-		if got := lastCheckPath(c.goos, env(c.env), c.home); got != want {
+		if got := logic.LastCheckPath(c.goos, env(c.env), c.home); got != want {
 			t.Errorf("%s %v: %q, want %q", c.goos, c.env, got, want)
 		}
 	}
