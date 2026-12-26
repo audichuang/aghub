@@ -99,7 +99,7 @@ func (netTransport) Execute(r HTTPRequest) (HTTPResponse, error) {
 	if timeout <= 0 {
 		timeout = 30 * time.Second // reqwest's blocking default
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(Life(), timeout)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.URL, nil)
 	if err != nil {
 		cancel()

@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,6 +34,9 @@ type FetchError struct {
 	TooLarge bool
 	// Blocked, when no route got through, is what Detail says in parts.
 	Blocked *git.Blocked
+	// Network, with Blocked: git met the network itself, so asking again at once
+	// only takes the same time again.
+	Network bool
 	// Routes: Detail lists every route tried and how to import by hand.
 	Routes bool
 	// DiskFull: what was fetched could not be stored here.
@@ -127,6 +131,9 @@ type Repository struct {
 	// stood in for git, else what no route got through to. It may be called
 	// from more than one goroutine.
 	Observe func(*git.Blocked)
+	// ByHand is for the error that no route got through.
+	ByHand ByHand
+	failed *sync.Map // see Repositories: route and host -> error
 }
 
 func (r *Repository) observe(blocked *git.Blocked) {
@@ -207,7 +214,7 @@ func NewRepository(cacheDir string, log output.Log) *Repository {
 	rest.Blobs = blobs
 	rest.ETags = git.NewETagStore(filepath.Join(cacheDir, "github-etags"))
 	archive := git.NewArchive(git.NewETagStore(filepath.Join(cacheDir, "archive-etags")))
-	return &Repository{REST: rest, Git: git.NewGitShallow(FetchTimeout), Archive: archive, Blobs: blobs, Log: log}
+	return &Repository{REST: rest, Git: git.NewGitShallow(FetchTimeout), Archive: archive, Blobs: blobs, Log: log, failed: new(sync.Map)}
 }
 
 // Until ends the requests and git processes of what follows at deadline, on top
@@ -301,7 +308,7 @@ func (r *Repository) Resolve(sr SourceRef, token string) (*Pinned, error) {
 			if !git.IsRestFallback(restErr) {
 				return nil, mapGitError(restErr)
 			}
-			r.noteREST(source, restErr)
+			r.block("rest", source, restErr)
 			r.Log.Debugf("skill repo resolve: rest declined after %v, falling back to gix", time.Since(started))
 		}
 		r.noteRestFallback(restErr)
@@ -350,7 +357,7 @@ func (r *Repository) Tip(sr SourceRef, token string) (oid string, pinned *Pinned
 			if !git.IsRestFallback(restErr) {
 				return "", nil, mapGitError(restErr)
 			}
-			r.noteREST(source, restErr)
+			r.block("rest", source, restErr)
 			r.Log.Debugf("skill repo tip: rest declined after %v, falling back to ls-refs", time.Since(started))
 		}
 	}
@@ -459,7 +466,6 @@ func (r *Repository) Fetch(pinned *Pinned, installed []Folder, catalog bool) (*F
 	r.noteRestFallback(err)
 	// REST resolved but declined a later step: git takes over, at the same commit.
 	restErr := err
-	r.noteREST(pinned.source, restErr)
 	r.Log.Debugf("skill repo fetch: rest declined after resolve (%s), re-resolving over gix", restReason(err))
 	started := time.Now()
 	tip, gitErr, err := gitOrZip(r, pinned.source, pinned.auth, restErr,

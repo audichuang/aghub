@@ -4,6 +4,7 @@ package git
 // to another program, and so that a git that hangs costs seconds, once.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/atomicfile"
@@ -54,7 +56,9 @@ var ErrNoGit = errors.New("git is not installed (not on PATH)")
 // Hang is a git that gave no answer within After.
 type Hang struct{ After time.Duration }
 
-func (h Hang) Error() string { return "no answer within " + h.After.Round(time.Second/10).String() }
+const noAnswer = "no answer within "
+
+func (h Hang) Error() string { return noAnswer + h.After.Round(time.Second/10).String() }
 
 var (
 	// ReachTimeout is the least git gets to list the refs of a repository.
@@ -162,13 +166,25 @@ var WebAnswers = func(address string) bool {
 	return true
 }
 
+// ButAnswers ends the error of a git that ran out of time at a host that lists
+// its refs: a repository too large for the time, not a network that blocks git.
+const ButAnswers = ", though the host answers git"
+
+// hostAnswers is where watch leaves for runPlumbing that Reach got through.
+type hostAnswers struct{}
+
 // watch is the context for a git command to address. It ends with a Hang when git
 // turns out not to get through; a command that ends soon costs nothing extra. The
-// caller then has another way to fetch, or comes back with Unhurried.
+// caller then has another way to fetch, or comes back with Unhurried. The cancel
+// waits for the git Reach started, or this program could end before it does.
 func watch(ctx context.Context, address string) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancelCause(ctx)
-	if strings.HasPrefix(address, "https://") {
+	answers, done := new(atomic.Bool), make(chan struct{})
+	ctx, cancel := context.WithCancelCause(context.WithValue(ctx, hostAnswers{}, answers))
+	if !strings.HasPrefix(address, "https://") {
+		close(done)
+	} else {
 		go func() {
+			defer close(done)
 			select {
 			case <-ctx.Done():
 				return
@@ -178,12 +194,17 @@ func watch(ctx context.Context, address string) (context.Context, context.Cancel
 				return
 			}
 			var hang Hang
-			if errors.As(Reach(ctx, false, address), &hang) {
+			if err := Reach(ctx, false, address); errors.As(err, &hang) {
 				cancel(hang)
+			} else if err == nil && ctx.Err() == nil {
+				answers.Store(true)
 			}
 		}()
 	}
-	return ctx, func() { cancel(nil) }
+	return ctx, func() {
+		cancel(nil)
+		<-done
+	}
 }
 
 // ── hosts where git hung ──
@@ -272,7 +293,10 @@ func rememberHang(key string, after time.Duration, sure bool) {
 // gets, so it may just be slow.
 func CutShort(address string, err error) bool {
 	hang, _ := Hangs(address)
-	return hang.After > 0 && hang.After < LsRemoteTimeout && strings.Contains(err.Error(), hang.Error())
+	if hang.After == 0 { // another source of the host is being given all its time
+		return isSlow(address) && strings.Contains(err.Error(), noAnswer)
+	}
+	return hang.After < LsRemoteTimeout && strings.Contains(err.Error(), hang.Error())
 }
 
 // Unhurried runs ask with git given all its time at the host of address. When git
@@ -283,7 +307,7 @@ func Unhurried(address string, ask func() error) error {
 	changeHangs(func(all map[string]hostHang) { all[key] = hostHang{Slow: true, At: time.Now()} })
 	err := ask()
 	if err != nil && Obstructed(address, err, nil) {
-		rememberHang(key, hang.After, sure)
+		rememberHang(key, cmp.Or(hang.After, ReachTimeout), sure)
 	}
 	return err
 }

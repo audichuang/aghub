@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/audichuang/aghub/go/internal/keyring"
@@ -41,6 +42,7 @@ type server struct {
 	// sessions are the source scans waiting for an install.
 	sessions sessionStore
 	archives archiveStore
+	running  sync.WaitGroup // the requests, and what they left running
 }
 
 // Handler serves the API.
@@ -91,6 +93,8 @@ func (w *recorder) WriteHeader(status int) {
 // ServeHTTP logs the method, path and status only: the headers carry git
 // tokens (X-Aghub-Git-Tokens) and a query can name a source with one.
 func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
+	s.running.Add(1)
+	defer s.running.Done()
 	w := &recorder{ResponseWriter: out, status: http.StatusOK}
 	defer func() {
 		if cause := recover(); cause != nil {

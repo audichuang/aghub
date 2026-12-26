@@ -77,7 +77,7 @@ func noRoom() string {
 // returns its directory, which the caller removes, and the tip commit. A zero
 // timeout means none.
 func FetchRefToTemp(url string, ref *string, creds *Credentials, timeout time.Duration) (dir, oid string, err error) {
-	return fetchRefToTemp(context.Background(), url, ref, creds, timeout, false)
+	return fetchRefToTemp(Life(), url, ref, creds, timeout, false)
 }
 
 // byCommit: ref is a commit, which the server may have under no ref.

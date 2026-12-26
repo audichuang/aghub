@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/audichuang/aghub/go/internal/git"
 	"github.com/audichuang/aghub/go/internal/model"
 	"github.com/audichuang/aghub/go/internal/output"
 	"github.com/audichuang/aghub/go/internal/paths"
@@ -64,6 +65,8 @@ type checkView struct {
 	judged string
 	// stale: only the lock is behind, for apply-update.
 	stale bool
+	// refused is why a preview's update would not be written.
+	refused error
 }
 
 type checkSidecar struct {
@@ -95,16 +98,30 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 func updateDeps(c *Context) update.Deps {
 	log := c.Log()
 	log.W = &lockedWriter{w: log.W}
-	cache := paths.Join(paths.AppDataDir(), "cache")
-	return update.Deps{
+	c.app.stopOnSignal()
+	if c.app.repositories == nil {
+		c.app.repositories = update.Repositories(paths.Join(paths.AppDataDir(), "cache"), log)
+	}
+	deps := update.Deps{
 		Token: sourceToken,
 		NewRepository: func() *update.Repository {
-			r := update.NewRepository(cache, log)
+			r := c.app.repositories()
 			r.Observe = c.blockedHint
 			return r
 		},
 		Log: log,
 	}
+	switch c.Scope.Kind() {
+	case model.GlobalOnly:
+		deps.ByHand.Global = "-g"
+	case model.ProjectOnly:
+		deps.ByHand.Global = "-p"
+	}
+	// Whom an install is for; an update is for whoever has the skill.
+	if c.Path == "source sync" && c.app.agent != "claude" {
+		deps.ByHand.Global += " -a " + c.app.agent
+	}
+	return deps
 }
 
 type lockSnapshot struct {
@@ -134,13 +151,16 @@ func runCheck(c *Context, online bool, result string) error {
 		return err
 	}
 	started := lock.Now()
-	views := checkViews(c, locks, online)
+	views := checkViews(c, updateDeps(c), locks, online)
 	c.hint(func() string { return updatesHint(views) })
 	if err := printChecks(c, views, online); err != nil {
 		return err
 	}
 	if result == "" {
 		return nil
+	}
+	if err := git.Stopped(); err != nil { // the views say "network" for what was cut off
+		return err
 	}
 	path := result
 	if path == defaultResult {
@@ -158,8 +178,7 @@ func runCheck(c *Context, online bool, result string) error {
 
 // checkViews judges the locked skills, and on an online run records the fetched
 // tips so the next one can skip the fetch.
-func checkViews(c *Context, locks lockSnapshot, online bool) []checkView {
-	deps := updateDeps(c)
+func checkViews(c *Context, deps update.Deps, locks lockSnapshot, online bool) []checkView {
 	var entries []update.Entry
 	var identities update.Identities
 	if locks.global != nil {
@@ -185,7 +204,7 @@ func checkViews(c *Context, locks lockSnapshot, online bool) []checkView {
 	})
 	views := make([]checkView, len(results))
 	for i, r := range results {
-		view := checkView{Name: r.Name, Scope: r.Scope, Checked: online, Status: r.Status, judged: r.JudgedCommit, stale: r.LockStale, Edited: r.Edited}
+		view := checkView{Name: r.Name, Scope: r.Scope, Checked: online, Status: r.Status, judged: r.JudgedCommit, stale: r.LockStale, Edited: r.Edited, refused: r.Refused}
 		switch r.Status {
 		case update.StatusUpdateAvailable:
 			view.Current, view.Available = &r.Current, &r.Available

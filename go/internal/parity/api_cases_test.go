@@ -198,7 +198,6 @@ func apiCases() []apiCase {
 			get("/agents/claude/sub-agents"),
 			send("PUT /agents/claude/sub-agents/checker", `{"name":"Checker","description":"d","instruction":"i"}`),
 			send("DELETE /agents/claude/sub-agents/Checker", ""),
-			send("DELETE /agents/claude/sub-agents/Checker?confirm=true", ""),
 			send("POST /agents/codex/sub-agents?scope=project&project_root={PROJ}", `{"name":"c","description":"d","instruction":"i"}`),
 			send("PUT /agents/codex/sub-agents/c?scope=project&project_root={PROJ}", `{"name":"c2","description":"e","instruction":"j"}`),
 			send("DELETE /agents/codex/sub-agents/c2?scope=project&project_root={PROJ}&confirm=true", ""),

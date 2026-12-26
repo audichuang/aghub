@@ -54,8 +54,7 @@ func TestEveryHintIsARealCommand(t *testing.T) {
 	for kind := range hintLines {
 		for _, resource := range []string{"skills", "mcps", "sub-agents"} {
 			for _, scope := range []string{"-g", "-p"} {
-				line := hintLine(kind, "scope", scope, "count", "2", "name", "pdf", "from", "claude", "to", "codex",
-					"source", "https://github.com/o/r", "resource", resource)
+				line := hintLine(kind, "scope", scope, "count", "2", "name", "pdf", "from", "claude", "to", "codex", "resource", resource)
 				parse(t, line)
 			}
 		}
@@ -212,7 +211,7 @@ func TestHintsForUpdatesAndABlockedNetwork(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	_, hint, _ := strings.Cut(stderr.String(), "\nhint: ")
-	if !strings.Contains(hint, "doctor --network") || !strings.Contains(hint, "sync https://github.com/o/r ") {
+	if !strings.Contains(hint, "doctor --network") || !strings.Contains(stderr.String(), "aghub-cli -g source sync https://github.com/o/r --archive <file.zip>\n") {
 		t.Errorf("%s", stderr.String())
 	}
 	parse(t, strings.TrimSpace(hint))

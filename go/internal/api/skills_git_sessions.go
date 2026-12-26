@@ -89,8 +89,10 @@ func (s *sessionStore) close() {
 	s.m = nil
 }
 
-// Close frees what the server keeps between requests.
+// Close waits for the requests that outlived their connection, and frees what the
+// server keeps between requests.
 func (s *server) Close() error {
+	s.running.Wait()
 	s.sessions.close()
 	s.archives.close()
 	return nil

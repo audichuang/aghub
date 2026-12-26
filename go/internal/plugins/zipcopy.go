@@ -128,6 +128,8 @@ type origin struct {
 	Plugins map[string]originPlugin `json:"plugins,omitempty"` // those fetched from their own repository
 }
 
+// originPlugin is where the marketplace wants a plugin from, and the commit the
+// copy holds of it, which may be an older one.
 type originPlugin struct {
 	Repo   string `json:"repo"`
 	Ref    string `json:"ref,omitempty"`
@@ -332,7 +334,26 @@ func versionLess(a, b string) bool {
 	if c := slices.Compare(x[:], y[:]); c != 0 {
 		return c < 0
 	}
-	return preX != preY && preX != "" && (preY == "" || preX < preY)
+	if preX == "" || preY == "" {
+		return preX != "" && preY == ""
+	}
+	return slices.CompareFunc(strings.Split(preX, "."), strings.Split(preY, "."), compareIdentifiers) < 0
+}
+
+// compareIdentifiers orders two parts of a prerelease as SemVer does: numbers by
+// value and before words. They may be longer than any integer type.
+func compareIdentifiers(a, b string) int {
+	number := func(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
+	switch x, y := number(a), number(b); {
+	case x && y:
+		a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+		return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+	case x:
+		return -1
+	case y:
+		return 1
+	}
+	return strings.Compare(a, b)
 }
 
 // installedFrom maps the installed plugins of a marketplace to their newest
@@ -735,6 +756,9 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	}
 
 	// From here on, under the lock: nothing is downloaded any more.
+	if err := git.Stopped(); err != nil {
+		return Result{}, err
+	}
 	guard, err := lockCopies()
 	if err != nil {
 		return Result{}, err
@@ -745,7 +769,8 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 	for p, o := range copyOf(name).Plugins {
 		from, to := paths.Join(copyPathOf(name), "_aghub/"+p), paths.Join(tree, "_aghub/"+p)
 		_, done := held[p]
-		if _, _, ok := external(fresh, p, src); done || !ok || !safeName(p) || !paths.IsDir(from) {
+		r, folder, ok := external(fresh, p, src)
+		if done || !ok || !safeName(p) || !paths.IsDir(from) {
 			continue
 		}
 		if !paths.Exists(to) {
@@ -753,7 +778,9 @@ func (in *Installer) viaZip(cli *CLI, req Request, name string, markets map[stri
 				return Result{}, osError(err)
 			}
 		}
-		held[p] = o
+		// The old content, but where the marketplace now wants it from: the next ZIP
+		// is judged by that.
+		held[p] = originPlugin{r.Slug, r.Ref, folder, o.Commit}
 	}
 	if err := pointAtCopy(fresh, src, held); err != nil {
 		return Result{}, err

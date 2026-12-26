@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -95,6 +97,46 @@ func Env() []string {
 		}
 		return strings.HasPrefix(name, "GIT_TRACE")
 	})
+}
+
+var (
+	lifeLock      sync.Mutex
+	life, endLife = context.WithCancel(context.Background())
+)
+
+// Life is what the downloads and remote git commands of this process run under.
+// Work on what was already fetched does not, so that a write can finish.
+func Life() context.Context {
+	lifeLock.Lock()
+	defer lifeLock.Unlock()
+	return life
+}
+
+// ErrStopped is why a write that had not begun when Stop came does not begin.
+var ErrStopped = errors.New("interrupted; nothing was written")
+
+// Stopped is ErrStopped after Stop. A flow that writes what it fetched asks before
+// each write, for the fetch may have ended before Stop.
+func Stopped() error {
+	if Life().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+// Stop ends all of them, and refuses new ones until resume. Whoever waits for one
+// then fails and removes its temp files.
+func Stop() (resume func()) {
+	lifeLock.Lock()
+	defer lifeLock.Unlock()
+	endLife()
+	return func() {
+		lifeLock.Lock()
+		defer lifeLock.Unlock()
+		if life.Err() != nil {
+			life, endLife = context.WithCancel(context.Background())
+		}
+	}
 }
 
 // PipeWait bounds the wait for a child of git that still holds its pipes.
@@ -204,6 +246,9 @@ func runPlumbing(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
 	case errors.As(context.Cause(ctx), &hang):
 		return nil, hang
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		if answers, ok := ctx.Value(hostAnswers{}).(*atomic.Bool); ok && answers.Load() {
+			return nil, errors.New("operation timed out" + ButAnswers)
+		}
 		return nil, errors.New("operation timed out")
 	}
 	for _, s := range []string{"could not read Username", "could not read Password", "terminal prompts disabled"} {

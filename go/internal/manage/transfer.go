@@ -584,6 +584,9 @@ func subAgentFits(t Target, a model.SubAgent, lossless bool) error {
 	if !m.SupportsSubAgents() {
 		return m.unsupported("copy", "sub-agent")
 	}
+	if _, err := subagent.Original(a); err != nil {
+		return err
+	}
 	if lossless && t.Agent == model.Codex && a.ExtraFrontmatter != nil && len(a.ExtraFrontmatter.Content) > 0 {
 		return m.unsupported("copy without losing fields", "sub-agent")
 	}

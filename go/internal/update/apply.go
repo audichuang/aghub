@@ -107,7 +107,7 @@ func (d Deps) open(sr SourceRef, installed []Folder, whole bool) (*Fetched, erro
 		return nil, ErrCredentialsUnavailable
 	}
 	token := d.Token(sr.Source)
-	repo := d.NewRepository()
+	repo := d.repository()
 	defer repo.Close()
 	pinned, err := repo.Resolve(sr, token)
 	if err != nil {
@@ -228,6 +228,9 @@ func (d Deps) PlanSync(source string, scope model.WriteScope, explicit *string) 
 
 // Fetched is one row of a plan as an install request.
 func (p *Plan) Fetched(row SkillDiff) (skills.Fetched, error) {
+	if err := git.Stopped(); err != nil {
+		return skills.Fetched{}, err
+	}
 	source, err := git.ResolveRemoteSource(p.Source)
 	if err != nil {
 		return skills.Fetched{}, errors.New("invalid source '" + git.RedactSourceCredentials(p.Source) + "': " + err.Error())
@@ -375,6 +378,10 @@ func (d Deps) ApplyLockedFrom(m skills.Mutation, sourceGroup *string, names []st
 			order = append(order, p.source)
 		}
 		folders[p.source] = append(folders[p.source], Folder{Path: p.folder})
+	}
+	d.ByHand.Action = ImportAction(false, true, nil, true)
+	if len(names) == 1 {
+		d.ByHand.Action = ImportAction(false, true, names, true)
 	}
 	for _, sr := range order {
 		tree, err := d.open(sr, folders[sr], false)

@@ -3,6 +3,7 @@ package parity
 import (
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	aghubskill "github.com/audichuang/aghub/go/internal/skill"
@@ -127,7 +128,10 @@ func TestSourceSyncLeftovers(t *testing.T) {
 				lockGlobal(s, a)
 				skillReadOnly("home/.aghub/alpha/assets", 0o500)(s)
 				r := s.exec(bin, line(command)...)
-				clean := func(out string) string { return swapTemp.ReplaceAllString(out, "$1-PID-$2") }
+				// Go says by the name that the old copy may go.
+				clean := func(out string) string {
+					return strings.ReplaceAll(swapTemp.ReplaceAllString(out, "$1-PID-$2"), ".aghub-backup-PID-1", ".aghub-stage-PID-1")
+				}
 				r.stdout, r.stderr = clean(s.printed(r.stdout)), clean(s.printed(r.stderr))
 				// Go names the backup for the skill, so that a later run can restore it.
 				files := backupName.ReplaceAllString(clean(s.normalize(tree(s))), "${1}alpha")

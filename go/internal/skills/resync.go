@@ -403,10 +403,21 @@ func (m Mutation) Resync(r Resync) (swapped []string, hash string, err error) {
 		return nil, "", resyncError("SKILL_LOCK_ERROR", undo(err.Error()))
 	}
 	for _, s := range swaps {
-		m.cleanup(s.backupRoot)
+		old, _ := retire(s.backupRoot)
+		m.cleanup(old)
 		m.cleanup(s.stageRoot)
 	}
 	return targets, hash, nil
+}
+
+// PreflightUpdate is the refusal Resync would give the content of fetched for
+// its warning signs, without the lock and without writing.
+func (m Mutation) PreflightUpdate(name, fetched string, holders []Holder) error {
+	targets, err := ResyncTargets(holders, name, m.Scope)
+	if err != nil || len(targets) == 0 {
+		return err
+	}
+	return m.inspect(name, targets[len(targets)-1], fetched)
 }
 
 // setName gives a staged SKILL.md the local name, leaving its body as it is.

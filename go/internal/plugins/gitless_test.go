@@ -413,6 +413,35 @@ func TestZipFailureListsRoutesAndTheHandImport(t *testing.T) {
 	}
 }
 
+// A marketplace that moves a plugin's pinned commit: the held content stays, and
+// the ZIP the note asks for is judged by the new pin.
+func TestNewPinTakesItsZip(t *testing.T) {
+	w := newBlockedWorld(t, "fail")
+	market := func(sha string) map[string]string {
+		return map[string]string{".claude-plugin/marketplace.json": `{"name":"acme","plugins":[
+			{"name":"far","source":{"source":"github","repo":"acme/tool","sha":"` + strings.Repeat(sha, 40) + `"}}]}`}
+	}
+	bring := func(file string) Result { return w.apply(Request{Op: OpRefresh, Target: "acme", Archive: file}) }
+	w.apply(Request{Op: OpAdd, Source: "acme/market", Scope: ScopeGlobal, Archive: w.Zip("acme/market", 'a', market("b"))})
+	bring(w.ZipOf("acme/tool", strings.Repeat("b", 40), 'b', tool("1.0.0")))
+	w.apply(Request{Op: OpInstall, ID: id("far"), Scope: ScopeGlobal})
+	out := bring(w.Zip("acme/market", 'c', market("d")))
+	if want := "acme/tool/archive/" + strings.Repeat("d", 40) + ".zip"; len(out.Notes) != 2 || !strings.Contains(out.Notes[1], want) {
+		t.Fatalf("%q", out.Notes)
+	}
+	if o, _ := readOrigin("acme"); o.Plugins["far"].Commit != strings.Repeat("b", 40) || w.Installed()["far@acme"] != "1.0.0" {
+		t.Fatalf("%+v %v", o, w.Installed())
+	}
+	bring(w.ZipOf("acme/tool", strings.Repeat("d", 40), 'd', tool("1.1.0")))
+	if got := w.Installed()["far@acme"]; got != "1.1.0" {
+		t.Error(got)
+	}
+	// And the same marketplace again asks for nothing.
+	if out := bring(w.Zip("acme/market", 'c', market("d"))); len(out.Notes) != 1 {
+		t.Errorf("%q", out.Notes)
+	}
+}
+
 // The ZIP of a repository with several plugins brings all of them.
 func TestZipOfSeveralPlugins(t *testing.T) {
 	w := newBlockedWorld(t, "fail")
@@ -499,7 +528,9 @@ func TestCrashedSwapIsRecovered(t *testing.T) {
 }
 
 func TestVersionOrder(t *testing.T) {
-	for _, c := range [][2]string{{"1.2.3", "1.2.4"}, {"1.9", "1.10"}, {"1.0.0-rc1", "1.0.0"}, {"0.9.9", "v1.0.0"}} {
+	for _, c := range [][2]string{{"1.2.3", "1.2.4"}, {"1.9", "1.10"}, {"1.0.0-rc1", "1.0.0"}, {"0.9.9", "v1.0.0"},
+		{"1.0.0-rc.2", "1.0.0-rc.10"}, {"1.0.0-alpha", "1.0.0-alpha.1"}, {"1.0.0-alpha.1", "1.0.0-alpha.beta"},
+		{"1.0.0-beta.11", "1.0.0-rc.1"}, {"1.0.0-9", "1.0.0-a"}, {"1.0.0-rc.99999999999999999999", "1.0.0-rc.100000000000000000000"}} {
 		if !versionLess(c[0], c[1]) || versionLess(c[1], c[0]) {
 			t.Error(c)
 		}

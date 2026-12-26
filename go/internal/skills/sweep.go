@@ -49,7 +49,7 @@ func sweep(at lock.Scope) {
 	if at != lock.Global && scope.ProjectRoot == "" {
 		return
 	}
-	var folders, trees []string // trees may hold leftovers one level down too
+	var folders, trees []string // trees may hold leftovers in groups of skills too
 	trees = append(AgentSkillDirs(scope), MasterStoreDir(scope))
 	for _, d := range agents.All {
 		if config := d.MCPPath(scope.ProjectRoot, resourceScope(scope)); config != "" {
@@ -92,12 +92,18 @@ func sweep(at lock.Scope) {
 	}
 }
 
+// subfolders are the folders below dir down to each skill, as discovery walks.
 func subfolders(dir string) []string {
 	var out []string
 	entries, _ := paths.ReadDir(dir)
 	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
-			out = append(out, paths.Join(dir, e.Name()))
+		if !e.IsDir() || leftDir.MatchString(e.Name()) {
+			continue
+		}
+		path := paths.Join(dir, e.Name())
+		out = append(out, path)
+		if rootMarker(path) == markerAbsent {
+			out = append(out, subfolders(path)...)
 		}
 	}
 	return out
@@ -159,8 +165,19 @@ func restoreFolder(parent, backup string) {
 			_ = os.Remove(backup)
 		}
 	case err == nil && RegularMarker(paths.Join(target, "SKILL.md")) == nil:
+		backup, _ = retire(backup)
 		_ = paths.RemoveDirAll(backup)
 	}
+}
+
+// retire renames a backup that is no longer the only copy of anything to say so,
+// and returns its new name: what of it cannot be removed must never be put back.
+func retire(backup string) (string, error) {
+	stage := paths.Join(paths.Parent(backup), strings.Replace(paths.FileName(backup), backupPrefix, stagePrefix, 1))
+	if err := os.Rename(backup, stage); err != nil {
+		return backup, err
+	}
+	return stage, nil
 }
 
 // unearth puts back a sub-agent that a killed removal had parked. One beside

@@ -16,7 +16,6 @@ func TestMissingGitSaysToInstallIt(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	cache := t.TempDir()
-	t.Cleanup(blocked.Clear) // the process remembers that git failed
 	d := Deps{
 		Token:         func(string) string { return "" },
 		NewRepository: func() *Repository { return NewRepository(cache, output.Log{}) },

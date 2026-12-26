@@ -62,8 +62,8 @@ func (m *Manager) lockSubAgents() (*lock.Guard, error) {
 	return guard, nil
 }
 
-func (m *Manager) save(list ...model.SubAgent) error {
-	return subagent.Save(m.D, m.Root, m.Scope(), list)
+func (m *Manager) save(a model.SubAgent, file string) error {
+	return subagent.Save(m.D, m.Root, m.Scope(), a, file)
 }
 
 // AddSubAgent writes a new definition, and only that one.
@@ -77,7 +77,7 @@ func (m *Manager) AddSubAgent(a model.SubAgent) error {
 		return model.ResourceExists("sub_agent", a.Name)
 	}
 	m.Log.Debugf("added sub-agent, saving for agent '%s' in scope %s", m.agent(), scopeDebug(m.Scope()))
-	if err := m.save(a); err != nil {
+	if err := m.save(a, ""); err != nil {
 		return err
 	}
 	m.Res.SubAgents = append(m.Res.SubAgents, a)
@@ -116,7 +116,11 @@ func (m *Manager) PatchSubAgent(name, newName string, description, instruction *
 		a.Instruction = instruction
 	}
 	m.Log.Debugf("updated sub-agent '%s', saving for agent '%s' in scope %s", name, m.agent(), scopeDebug(m.Scope()))
-	if err := m.save(a); err != nil {
+	file := ""
+	if !renamed && a.SourcePath != nil {
+		file = *a.SourcePath // which its name does not have to give
+	}
+	if err := m.save(a, file); err != nil {
 		return none, err
 	}
 	m.Res.SubAgents[i] = a
@@ -200,20 +204,14 @@ func (m *Manager) removeSubAgent(name string, dryRun bool, want *unchanged, chec
 		}
 	}
 
-	// Park the file, save, then drop it: a failed save puts it back, so a
-	// reported failure has changed nothing.
+	// Rust saves the remaining definitions here, which rewrites files nobody
+	// named; its log lines are all that is left of that.
 	tombs, err := m.entomb(out.Paths)
 	if err != nil {
 		return none, err
 	}
-	// Every definition of the name: saving a same-named sibling would write it
-	// over the file just parked.
 	rest := slices.DeleteFunc(slices.Clone(m.Res.SubAgents), func(a model.SubAgent) bool { return a.Name == name })
 	m.Log.Debugf("removed sub-agent '%s', saving for agent '%s' in scope %s", name, m.agent(), scopeDebug(m.Scope()))
-	if err := m.save(rest...); err != nil {
-		m.restore(tombs)
-		return none, err
-	}
 	m.Log.Debugf("saved %d sub-agents for agent '%s' in scope %s", len(rest), m.agent(), scopeDebug(m.Scope()))
 	m.Res.SubAgents = rest
 	for _, t := range tombs {

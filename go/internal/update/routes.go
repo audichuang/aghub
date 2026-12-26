@@ -4,66 +4,77 @@ package update
 // around, what already failed for a host, and what to say when all did.
 
 import (
+	"cmp"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/audichuang/aghub/go/internal/git"
+	"github.com/audichuang/aghub/go/internal/output"
+	"github.com/audichuang/aghub/go/internal/skills"
 )
 
 // FetchTimeout bounds a git fetch.
 var FetchTimeout = 30 * time.Second
 
-// blocked holds, per route and host, the failure of a network that will fail the
-// same way again, so later sources of the run do not wait for it. A server
-// outlives the network it started on, so it counts for blockedFor.
-var blocked sync.Map
-
-const blockedFor = 10 * time.Minute
-
-type blockedRoute struct {
-	why   error
-	since time.Time
+// Repositories opens the repositories of one run: a command or a request. They
+// share what of the network failed, so that later sources do not wait for it
+// again. The next run asks anew: a server outlives an outage.
+func Repositories(cacheDir string, log output.Log) func() *Repository {
+	failed := new(sync.Map)
+	return func() *Repository {
+		r := NewRepository(cacheDir, log)
+		r.failed = failed
+		return r
+	}
 }
 
-func blockKey(route string, source git.SourceRef) string { return route + " " + urlHost(source.URL) }
+// ForgetFailures starts a new run with a repository kept from another.
+func (r *Repository) ForgetFailures() { r.failed = new(sync.Map) }
+
+func failedKey(route string, source git.SourceRef) string {
+	u, err := url.Parse(source.URL)
+	if err != nil {
+		return route + " " + source.URL
+	}
+	return route + " " + strings.ToLower(u.Host)
+}
 
 func (r *Repository) blockedBy(route string, source git.SourceRef) error {
 	if r.Archive == nil {
 		return nil
 	}
-	if b, ok := blocked.Load(blockKey(route, source)); ok && time.Since(b.(blockedRoute).since) < blockedFor {
-		return b.(blockedRoute).why
-	}
-	if route == "git" {
-		if hang, _ := git.Hangs(source.URL); hang.After > 0 {
-			return hang
-		}
-	}
-	return nil
+	why, _ := r.failed.Load(failedKey(route, source))
+	err, _ := why.(error)
+	return err
 }
 
-// block remembers a failure that is the network's, not the repository's.
+// block remembers a failure of the network itself, which every repository of the
+// host would meet and wait for. An answer of the server is about one repository.
 // internal/git remembers a git that hangs.
 func (r *Repository) block(route string, source git.SourceRef, err error) {
-	message := err.Error()
-	for _, marker := range []string{"Failed to run git: ", "timed out", "unable to access", "Could not resolve",
-		"Failed to connect", "Connection ", "CONNECT tunnel", "transport error: "} {
-		if strings.Contains(message, marker) {
-			blocked.Store(blockKey(route, source), blockedRoute{err, time.Now()})
-			return
-		}
+	if ofTheNetwork(err) {
+		r.failed.Store(failedKey(route, source), err)
 	}
 }
 
-// noteREST remembers that the API could not be reached at all; an HTTP status
-// answers fast and may differ per repository.
-func (r *Repository) noteREST(source git.SourceRef, err error) {
-	if r.Archive != nil && strings.Contains(err.Error(), "transport error: ") {
-		r.block("rest", source, err)
+func ofTheNetwork(err error) bool {
+	for line := range strings.Lines(err.Error()) {
+		if strings.HasPrefix(line, "remote:") || strings.Contains(line, "The requested URL returned error") ||
+			strings.Contains(line, git.ButAnswers) {
+			continue
+		}
+		for _, marker := range []string{"Failed to run git: ", "timed out", "Operation too slow", "Could not resolve",
+			"Failed to connect", "CONNECT tunnel", "after CONNECT", "transport error: "} {
+			if strings.Contains(line, marker) {
+				return true
+			}
+		}
 	}
+	return false
 }
 
 // archiveCanHelp: git was stopped by something a plain download gets around.
@@ -87,11 +98,15 @@ func (r *Repository) archiveCanHelp(source git.SourceRef, auth *git.Credentials,
 
 // gitOrZip asks git, and the web's ZIP when git was stopped by something a plain
 // download gets around. A git that was cut short may just be slow: where the ZIP
-// is no help, it gets all its time after all. gitErr is why the ZIP was needed.
+// is no help, it gets all its time after all. So does one that hung in an earlier
+// run and was not asked in this one. gitErr is why the ZIP was needed.
 func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials, restErr error,
 	viaGit, viaZip func() (T, error)) (out T, gitErr, err error) {
+	unasked := false
 	if gitErr = r.blockedBy("git", source); gitErr == nil {
-		if out, gitErr = viaGit(); gitErr == nil {
+		if hang, _ := git.Hangs(source.URL); hang.After > 0 && r.Archive != nil {
+			gitErr, unasked = hang, true
+		} else if out, gitErr = viaGit(); gitErr == nil {
 			return out, nil, nil
 		}
 	}
@@ -102,7 +117,7 @@ func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials,
 			return out, gitErr, nil
 		}
 	}
-	if git.CutShort(source.URL, gitErr) {
+	if unasked || git.CutShort(source.URL, gitErr) {
 		r.Log.Debugf("skill repo: git was cut short and nothing else helps, giving it all its time")
 		if gitErr = git.Unhurried(source.URL, func() (err error) { out, err = viaGit(); return err }); gitErr == nil {
 			return out, nil, nil
@@ -117,6 +132,42 @@ func gitOrZip[T any](r *Repository, source git.SourceRef, auth *git.Credentials,
 		return out, gitErr, mapGitError(gitErr)
 	}
 	return out, gitErr, r.everyRouteFailed(source, restErr, gitErr, zipErr)
+}
+
+// ByHand is what the user wanted, in the words of the command that does it from a
+// ZIP they downloaded: "source sync <url> --archive <file.zip>".
+type ByHand struct {
+	Global string // -g or -p and -a, "" when not known
+	Action string // "" only shows what the ZIP offers
+	None   bool   // that command cannot do it
+}
+
+// skillFlag names one skill in Action.
+func skillFlag(name string) string {
+	if !skills.PasteSafe.MatchString(name) {
+		name = "<NAME>"
+	}
+	return " --skill " + name
+}
+
+// ImportAction is the Action of a source sync with these flags.
+func ImportAction(install, update bool, names []string, yes bool) string {
+	var b strings.Builder
+	for _, f := range []struct {
+		set  bool
+		flag string
+	}{{install, " --install-missing"}, {update, " --update"}} {
+		if f.set {
+			b.WriteString(f.flag)
+		}
+	}
+	for _, name := range names {
+		b.WriteString(skillFlag(name))
+	}
+	if yes {
+		b.WriteString(" --yes")
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // everyRouteFailed says what was tried and how to get the skills anyway.
@@ -156,14 +207,20 @@ func (r *Repository) everyRouteFailed(source git.SourceRef, restErr, gitErr, zip
 	}
 	tried("zip-download", zip)
 	b.WriteString("\n  ZIP download: " + zip)
-	ref := ""
-	if source.Ref != nil {
-		ref = " --ref " + *source.Ref
+	if r.ByHand.None {
+		b.WriteString("\nA downloaded ZIP cannot do this: try again on a network where one of these works.")
+	} else {
+		b.WriteString("\n" + where + ", then run:\n  aghub-cli " + cmp.Or(r.ByHand.Global, "<-g|-p>") + " source sync " +
+			strings.TrimSuffix(source.URL, ".git") + " --archive <file.zip>")
+		if source.Ref != nil {
+			b.WriteString(" --ref " + *source.Ref)
+		}
+		if r.ByHand.Action != "" {
+			b.WriteString(" " + r.ByHand.Action)
+		}
 	}
-	b.WriteString("\n" + where + ", then run:\n  aghub-cli <-g|-p> source sync " +
-		strings.TrimSuffix(source.URL, ".git") + " --archive <file.zip>" + ref + " --install-missing --yes")
 	r.observe(blocked)
-	return &FetchError{Detail: git.RedactURLUserinfo(b.String()), Blocked: blocked}
+	return &FetchError{Detail: git.RedactURLUserinfo(b.String()), Blocked: blocked, Network: ofTheNetwork(gitErr)}
 }
 
 func gitReason(err error) string {

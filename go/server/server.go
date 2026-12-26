@@ -50,7 +50,8 @@ type Server struct {
 	err  error
 }
 
-// grace is how long a shutdown waits for the requests in flight.
+// grace is how long a shutdown waits for the requests in flight before it ends
+// their downloads and git processes. What they write is always finished.
 const grace = 5 * time.Second
 
 // Start binds 127.0.0.1 and serves in the background until ctx ends or Close is
@@ -101,7 +102,8 @@ func (s *Server) Wait() error {
 	return s.err
 }
 
-// Close lets the requests in flight finish, then stops.
+// Close lets the requests in flight finish, without what they still wait for from
+// the network after a few seconds, then stops.
 func (s *Server) Close() error {
 	s.shutdown()
 	return s.Wait()
@@ -111,7 +113,12 @@ func (s *Server) shutdown() {
 	ctx, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
 	if s.http.Shutdown(ctx) != nil {
-		s.http.Close()
+		defer git.Stop()()
+		again, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		if s.http.Shutdown(again) != nil { // a client that sends or reads nothing
+			s.http.Close()
+		}
 	}
 	if c, ok := s.http.Handler.(io.Closer); ok {
 		c.Close()

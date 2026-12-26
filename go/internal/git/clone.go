@@ -1,7 +1,6 @@
 package git
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +55,7 @@ func cloneInto(url, dest string, branch *string) error {
 			return destinationError(dest, "Git clone failed: Invalid branch name '"+*branch+"': "+err.Error())
 		}
 	}
-	ctx := context.Background()
+	ctx := Life()
 	r := remoteFor(url)
 	fetchFailed := func(err error) error { return cloneFailed("Fetch failed: " + err.Error()) }
 	args := []string{"clone"}

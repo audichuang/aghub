@@ -150,12 +150,12 @@ func (r *request) updateDeps(token func(string) string, blocked func(string) boo
 	if log.W != nil {
 		log = output.Log{W: syncWriter{&logLock, log.W}}
 	}
-	cache := paths.Join(paths.AppDataDir(), "cache")
+	open := update.Repositories(paths.Join(paths.AppDataDir(), "cache"), log)
 	deps := update.Deps{
 		Token:       token,
 		Unavailable: blocked,
 		NewRepository: func() *update.Repository {
-			repo := update.NewRepository(cache, log)
+			repo := open()
 			repo.Observe = r.note.observe
 			return repo
 		},

@@ -46,11 +46,8 @@ func discoverRemoteRefs(ctx context.Context, url string, creds *Credentials) ([]
 var LsRemoteTimeout = 30 * time.Second
 
 func lsRemote(ctx context.Context, r remote, env ...string) ([]Ref, error) {
-	if _, bounded := ctx.Deadline(); !bounded {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, LsRemoteTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, LsRemoteTimeout)
+	defer cancel()
 	cmd := plumbing(ctx, r, "ls-remote", "--symref", "--", r.url)
 	// Keeps a surrounding project's .git/config out of the lookup.
 	cmd.Dir = os.TempDir()
@@ -120,7 +117,7 @@ func parseRefAdvertisement(stdout string) []Ref {
 
 // ListRemoteBranches returns the sorted branch names of an HTTPS remote.
 func ListRemoteBranches(url string, creds *Credentials) ([]string, error) {
-	refs, err := discoverRemoteRefs(context.Background(), url, creds)
+	refs, err := discoverRemoteRefs(Life(), url, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +146,7 @@ func SelectRefOID(refs []Ref, wanted *string) (string, bool) {
 
 // ResolveRefOID resolves a tip from a ref advertisement; "" when not advertised.
 func ResolveRefOID(url string, creds *Credentials, wanted *string) (string, error) {
-	refs, err := discoverRemoteRefs(context.Background(), url, creds)
+	refs, err := discoverRemoteRefs(Life(), url, creds)
 	if err != nil {
 		return "", err
 	}
@@ -171,7 +168,7 @@ func DefaultBranchFromRefs(refs []Ref) string {
 
 // ResolveDefaultBranch is the remote default branch name, or "".
 func ResolveDefaultBranch(url string, creds *Credentials) (string, error) {
-	refs, err := discoverRemoteRefs(context.Background(), url, creds)
+	refs, err := discoverRemoteRefs(Life(), url, creds)
 	if err != nil {
 		return "", err
 	}

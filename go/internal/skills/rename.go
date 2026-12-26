@@ -42,6 +42,12 @@ func TargetExists(name string) error {
 		"' already exists in this scope (lock entry or on-disk directory); pick a rename target that does not already exist"}
 }
 
+// RenameDropsEdits is the refusal of a rename that would delete the user's edits.
+func RenameDropsEdits(old string) error {
+	return &RenameError{Code: CodeLocallyEdited, Message: "skill '" + old + "' was edited here since it was installed, and the rename " +
+		"would drop those edits, so nothing was written; run the same command with --overwrite-edits to rename it and drop them"}
+}
+
 // NameExists reports a lock entry or an on-disk directory under name.
 func NameExists(name string, scope model.WriteScope) bool {
 	if _, ok := LockOwner(name, scope); ok {
@@ -134,14 +140,16 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 		return "", nil, &RenameError{Code: CodeSourceChanged, Message: err.Error()}
 	}
 
-	old := installedRoots(holders, r.Old)
 	if !m.OverwriteEdits {
-		switch edited, proven := Edited(r.Old, m.Scope, old, paths.Parent(r.Fetched.SkillFile), r.Recorded); {
+		drops, err := m.RenameDrops(r.Old, holders)
+		if err != nil {
+			return "", nil, renameError(err.Error())
+		}
+		switch edited, proven := Edited(r.Old, m.Scope, drops, paths.Parent(r.Fetched.SkillFile), r.Recorded); {
 		case r.Ask && !proven:
 			return "", nil, ErrEditUnproven
 		case edited:
-			return "", nil, &RenameError{Code: CodeLocallyEdited, Message: "skill '" + r.Old + "' was edited here since it was installed, and the rename " +
-				"would drop those edits, so nothing was written; run the same command with --overwrite-edits to rename it and drop them"}
+			return "", nil, RenameDropsEdits(r.Old)
 		}
 	}
 
@@ -164,7 +172,7 @@ func (m Mutation) AcceptRename(r Rename) (hash string, installed []string, err e
 
 	wanted := r.Fetched
 	wanted.ExpectedName = &r.New
-	if len(old) > 0 {
+	if old := installedRoots(holders, r.Old); len(old) > 0 {
 		wanted.Replaces = old[0]
 	}
 	report, err := m.InstallFetched(wanted, targets)

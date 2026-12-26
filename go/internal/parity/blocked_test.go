@@ -344,6 +344,46 @@ func TestBlockedNetworks(t *testing.T) {
 		}
 	})
 
+	// The command an error ends with does what was asked, and nothing else.
+	t.Run("the import named by the error", func(t *testing.T) {
+		everything := policy{block: map[string]bool{"github.com": true, "api.github.com": true,
+			"codeload.github.com": true, "raw.githubusercontent.com": true}}
+		for args, want := range map[string]string{
+			"apply-update skills alpha --yes -g":                      "alpha v2",
+			"check skills --online -g":                                "alpha v2",
+			"source sync o/r -g --update --yes":                       "alpha v2",
+			"source sync o/r -g --install-missing --skill beta --yes": "alpha v1, beta v1",
+		} {
+			s := g.sandbox(t, base, "g", network{git: "fails", policy: everything})
+			zip := func(commit string) string {
+				file := filepath.Join(s.Root, "r-main.zip")
+				s.write(file, string(g.zip("r", commit, "r-main")))
+				return file
+			}
+			succeed(s, "source sync o/r -g --ref main --install-missing --skill alpha --yes --archive "+zip(first))
+			r := s.exec(goBin, s.line(args)...)
+			_, command, found := strings.Cut(r.stderr, "then run:\n  aghub-cli ")
+			command, _, _ = strings.Cut(command, "\n")
+			if !found || !strings.HasPrefix(command, "-g source sync https://github.com/o/r --archive <file.zip>") {
+				t.Fatalf("%s: %s", args, r.stderr)
+			}
+			succeed(s, strings.Replace(command, "<file.zip>", zip(second), 1))
+			var got []string
+			for _, name := range []string{"alpha", "beta"} {
+				text, err := os.ReadFile(filepath.Join(s.Home, ".aghub", name, "SKILL.md"))
+				for _, version := range []string{"v1", "v2"} {
+					if err == nil && strings.Contains(string(text), version) {
+						got = append(got, name+" "+version)
+					}
+				}
+			}
+			if strings.Join(got, ", ") != want {
+				t.Errorf("%s, then %s: %v, want %s", args, command, got, want)
+			}
+			s.wipe()
+		}
+	})
+
 	// The default branch is v3, and master.zip still serves it: the lock must name
 	// v3, as git does, or it could never be updated once git works again.
 	t.Run("renamed default branch", func(t *testing.T) {

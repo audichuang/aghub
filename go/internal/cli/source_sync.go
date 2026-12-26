@@ -162,6 +162,7 @@ func syncSource(c *Context, o syncOptions) error {
 	}
 	shown := git.RedactSourceCredentials(o.source)
 	deps := updateDeps(c)
+	deps.ByHand.Action = update.ImportAction(o.install, o.update, o.names, o.do)
 	if o.archive != nil {
 		deps = deps.FromArchive(*o.archive, false)
 	}
@@ -239,7 +240,7 @@ func syncSource(c *Context, o syncOptions) error {
 		view.TargetAgents = targets
 	}
 	if !o.do {
-		return printSyncPreview(c, m, plan, actions, view, len(o.names) == 1)
+		return printSyncPreview(c, m, plan, actions, view, scan, len(o.names) == 1)
 	}
 
 	if installs {
@@ -414,10 +415,11 @@ func printSyncResults(c *Context, actions []syncActionView) {
 	}
 }
 
-func printSyncPreview(c *Context, m skills.Mutation, plan *update.Plan, actions []planRow, view syncOutcomeView, alone bool) error {
-	// The refusal --yes would give each install, from the same guard. Advisory:
-	// nothing is locked, and the install checks again.
+func printSyncPreview(c *Context, m skills.Mutation, plan *update.Plan, actions []planRow, view syncOutcomeView, scan func() []skills.Holder, alone bool) error {
+	// The refusal --yes would give each row, from the same guard. Advisory:
+	// nothing is locked, and the write checks again.
 	refused := false
+	var holders []skills.Holder
 	for _, a := range actions {
 		row := syncActionView{Action: a.action, Name: a.row.Name, SkillPath: a.row.SkillPath}
 		if a.action == "install" {
@@ -436,6 +438,14 @@ func printSyncPreview(c *Context, m skills.Mutation, plan *update.Plan, actions 
 		} else if a.row.Edited && !m.OverwriteEdits {
 			row.Edited, row.Overwrite = true, skills.OverwriteCommand(a.row.Name, m.Scope)
 			refused = refused || alone
+		} else if wanted, err := plan.Fetched(a.row); err == nil && wanted.SkillFile != "" {
+			if holders == nil {
+				holders = scan()
+			}
+			if err := m.PreflightUpdate(a.row.Name, paths.Parent(wanted.SkillFile), holders); err != nil {
+				message, code := resyncRowError(a.row.Name, err)
+				row.Error, row.ErrorCode, row.Findings, refused = &message, code, findingsOf(err), true
+			}
 		}
 		view.Actions = append(view.Actions, row)
 	}
@@ -531,13 +541,13 @@ func acceptRename(c *Context, cmd *cobra.Command, old, renamed string) error {
 	if err != nil {
 		return err
 	}
+	m = consent(m, cmd)
 	ref := flagValue(cmd, "ref")
 	yes, _ := cmd.Flags().GetBool("yes")
-	// Refusals come before the preview, so it never passes what --yes refuses.
-	if _, err := update.PlanRename(old, renamed, m.Scope); err != nil {
-		return renameError(renamed, err)
-	}
 	if !yes {
+		if err := updateDeps(c).PreviewRename(m, old, renamed, ref, scan); err != nil {
+			return renameError(renamed, err)
+		}
 		if c.JSON {
 			return output.JSON(c.Stdout, struct {
 				Success bool   `json:"success"`
@@ -552,7 +562,7 @@ func acceptRename(c *Context, cmd *cobra.Command, old, renamed string) error {
 			renamed, old, c.Scope.Label())
 		return err
 	}
-	hash, installed, err := updateDeps(c).Rename(consent(m, cmd), old, renamed, ref, scan)
+	hash, installed, err := updateDeps(c).Rename(m, old, renamed, ref, scan)
 	if err != nil {
 		return renameError(renamed, err)
 	}

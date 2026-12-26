@@ -123,8 +123,36 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	keep := func(name string) {
 		report.Kept = append(report.Kept, kept{name, skills.OverwriteCommand(name, m.Scope)})
 	}
-	judged := map[string]string{}
-	views := checkViews(c, locks, true)
+	type failedRow struct {
+		Name        string  `json:"name"`
+		Success     bool    `json:"success"`
+		UpdatedHash *string `json:"updatedHash"`
+		Error       string  `json:"error"`
+		Code        string  `json:"code"`
+		Retryable   bool    `json:"retryable"`
+		Findings    any     `json:"findings,omitempty"`
+	}
+	refuse := func(name string, err error) (message string) {
+		message, code := lockedResyncError(c, name, err)
+		var resync *skills.ResyncError
+		report.Results = append(report.Results, failedRow{name, false, nil, message, code, errors.As(err, &resync) && resync.Retryable(), findingsOf(err)})
+		return message
+	}
+	judged, refused := map[string]string{}, map[string]string{}
+	deps := updateDeps(c)
+	if !yes {
+		var holders []skills.Holder
+		deps.Preflight = func(r update.Result, dir string) error {
+			if r.Edited && !overwrite {
+				return nil // kept
+			}
+			if holders == nil {
+				holders = scan()
+			}
+			return m.PreflightUpdate(r.Name, dir, holders)
+		}
+	}
+	views := checkViews(c, deps, locks, true)
 	full := 0
 	for _, view := range views {
 		switch {
@@ -132,6 +160,9 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 			keep(view.Name)
 		case view.Status == update.StatusUpdateAvailable, view.stale:
 			report.Skills = append(report.Skills, view.Name)
+			if view.refused != nil {
+				refused[view.Name] = refuse(view.Name, view.refused)
+			}
 			if view.judged != "" {
 				judged[view.Name] = view.judged
 			}
@@ -159,6 +190,10 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 	scope := c.Scope.Label()
 	// Rust answers "network" and exits 0.
 	finish := func() error {
+		if len(refused) > 0 {
+			c.NoteAnswerOnStdout()
+			return fmt.Errorf("%d skill update(s) would fail (see the preview above)", len(refused))
+		}
 		if full == 0 {
 			return nil
 		}
@@ -178,7 +213,11 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 			fmt.Fprintf(c.Stdout, "%d skill(s) can be updated (%s scope; pass --yes to apply — this OVERWRITES local edits to them if you add --overwrite-edits, and keeps edited skills otherwise):\n",
 				len(report.Skills), scope)
 			for _, name := range report.Skills {
-				fmt.Fprintf(c.Stdout, "  would update: %s\n", name)
+				if message, ok := refused[name]; ok {
+					fmt.Fprintf(c.Stdout, "  would update — refused: %s — %s\n", name, message)
+				} else {
+					fmt.Fprintf(c.Stdout, "  would update: %s\n", name)
+				}
 			}
 		case len(report.Kept) > 0:
 			fmt.Fprintf(c.Stdout, "No skill to update (%s scope) but the ones you edited:\n", scope)
@@ -215,17 +254,7 @@ func applyOutdated(c *Context, cmd *cobra.Command, yes bool) error {
 			continue
 		}
 		failed++
-		message, code := lockedResyncError(c, row.Name, row.Err)
-		var resync *skills.ResyncError
-		report.Results = append(report.Results, struct {
-			Name        string  `json:"name"`
-			Success     bool    `json:"success"`
-			UpdatedHash *string `json:"updatedHash"`
-			Error       string  `json:"error"`
-			Code        string  `json:"code"`
-			Retryable   bool    `json:"retryable"`
-			Findings    any     `json:"findings,omitempty"`
-		}{row.Name, false, nil, message, code, errors.As(row.Err, &resync) && resync.Retryable(), findingsOf(row.Err)})
+		message := refuse(row.Name, row.Err)
 		if !c.JSON {
 			fmt.Fprintf(c.Stdout, "failed: %s — %s\n", row.Name, message)
 		}

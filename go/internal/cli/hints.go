@@ -31,11 +31,9 @@ import (
 var hintLines = map[string]string{
 	"updates": "{count} skill(s) have an update. Preview it, then add --yes: `aghub-cli {scope} apply-update skills --outdated`",
 	"links":   "{count} skill(s) have a broken link. Preview the fix, then add --yes: `aghub-cli {scope} repair`",
-	"blocked": "this network seems to block git. See what works: `aghub-cli doctor --network`. " +
-		"Or import a ZIP downloaded in a browser: `aghub-cli {scope} source sync {source} --update --install-missing --archive <file.zip>`",
 	// The error above it already says how to import the ZIP.
-	"blockedPlugin": "this network seems to block git. See what works: `aghub-cli doctor --network`",
-	"copies":        "{count} other agent(s) still have '{name}'. List them: `aghub-cli --all -a all get {resource}`",
+	"blocked": "this network seems to block git. See what works: `aghub-cli doctor --network`",
+	"copies":  "{count} other agent(s) still have '{name}'. List them: `aghub-cli --all -a all get {resource}`",
 	"oneAgent": "only {from} has '{name}'. Give it to another agent: " +
 		"`aghub-cli {scope} transfer skill --from-agent {from} --name {name} --to {to}`",
 }
@@ -58,6 +56,9 @@ func hintLine(kind string, pairs ...string) string {
 }
 
 var isTerminal = func(w io.Writer) bool {
+	if g, ok := w.(gate); ok {
+		w = g.Writer
+	}
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
@@ -76,8 +77,7 @@ func (c *Context) hint(find func() string) { c.app.hint = find }
 // blockedHint is for update.Repository.Observe: every way to a source failed.
 func (c *Context) blockedHint(b *git.Blocked) {
 	if b != nil {
-		line := hintLine("blocked", "scope", scopeFlag(c.Scope.Kind() == model.ProjectOnly), "source", b.Source)
-		c.app.blocked.Store(&line)
+		c.app.blocked.Store(true)
 	}
 }
 
@@ -89,11 +89,9 @@ func (a *app) sayHint(err error) {
 	}
 	line := ""
 	var zip *plugins.ZipError
-	switch blocked := a.blocked.Load(); {
-	case blocked != nil:
-		line = *blocked
-	case errors.As(err, &zip) && zip.Blocked != nil:
-		line = hintLine("blockedPlugin")
+	switch {
+	case a.blocked.Load(), errors.As(err, &zip) && zip.Blocked != nil:
+		line = hintLine("blocked")
 	case a.hint != nil && (err == nil || a.answered):
 		// Whatever there was to warn about, the command has.
 		warnf := lock.Warnf

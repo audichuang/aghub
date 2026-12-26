@@ -17,9 +17,9 @@ import (
 	"github.com/audichuang/aghub/go/internal/skill/unidata"
 )
 
-// Save writes each definition to its own file. Files of agents not listed are
-// left alone.
-func Save(d *agents.Descriptor, root string, scope model.ResourceScope, list []model.SubAgent) error {
+// Save writes a to file, or where its name puts it when file is "", and touches
+// no other definition.
+func Save(d *agents.Descriptor, root string, scope model.ResourceScope, a model.SubAgent, file string) error {
 	if d.SubAgents == nil {
 		return nil
 	}
@@ -39,18 +39,52 @@ func Save(d *agents.Descriptor, root string, scope model.ResourceScope, list []m
 			return err
 		}
 	}
-	for _, a := range list {
-		var err error
-		if f.TOML {
-			err = saveCodex(dir, a)
-		} else {
-			err = saveMarkdown(dir, f, a)
-		}
-		if err != nil {
-			return err
-		}
+	original, err := Original(a)
+	if err != nil {
+		return err
 	}
-	return nil
+	if f.TOML {
+		return saveCodex(dir, a, file, original)
+	}
+	return saveMarkdown(dir, f, a, file, original)
+}
+
+// Original is the text of the file a was read from, "" when there is none. One
+// whose frontmatter cannot be read is refused: all of it was taken for the
+// instruction, and writing that would bury the user's settings in the body.
+func Original(a model.SubAgent) (string, error) {
+	if a.SourcePath == nil {
+		return "", nil
+	}
+	content, err := format.ReadFile(*a.SourcePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", atPath(*a.SourcePath, err)
+	}
+	if _, ok := parse(content, ""); !ok && strings.HasPrefix(strings.TrimPrefix(content, bom), "---") {
+		return "", model.InvalidConfig("The frontmatter of sub-agent file " + paths.Native(*a.SourcePath) + " cannot be read, so nothing was written. " +
+			"Correct it first: a value that holds \": \" needs quotes, for example")
+	}
+	return content, nil
+}
+
+// likeOriginal is the rendered file of a with the byte order mark and the line
+// ends of the one it was read from.
+func likeOriginal(text, original string, a model.SubAgent) string {
+	if first, _, _ := strings.Cut(original, "\n"); strings.HasSuffix(first, "\r") && a.Instruction != nil {
+		crlf := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n") }
+		body := *a.Instruction
+		head := strings.TrimSuffix(text, body)
+		if body != *Parse(original, "").Instruction {
+			body = crlf(body)
+		}
+		text = crlf(head) + body
+	}
+	if strings.HasPrefix(original, bom) {
+		text = bom + text
+	}
+	return text
 }
 
 // ensureWithin refuses a dir that, or whose closest existing ancestor, resolves
@@ -115,22 +149,22 @@ func destination(file string) (fs.FileInfo, error) {
 	return info, nil
 }
 
-func saveMarkdown(dir string, f agents.SubAgentFormat, a model.SubAgent) error {
+func saveMarkdown(dir string, f agents.SubAgentFormat, a model.SubAgent, file, original string) error {
 	if err := safeDir(dir); err != nil {
 		return err
 	}
 	safe := sanitizeFile(a.Name)
-	if safe == "" || safe == "." || safe == ".." {
+	switch {
+	case file != "":
+	case safe == "" || safe == "." || safe == "..":
 		return model.InvalidConfig("Sub-agent name " + jsonc.Quote(a.Name) + " has no usable file name")
-	}
-	var file string
-	if f.NestedFile != "" {
+	case f.NestedFile != "":
 		sub := paths.Join(dir, safe)
 		file = paths.Join(sub, f.NestedFile)
 		if err := safeDir(sub); err != nil {
 			return err
 		}
-	} else {
+	default:
 		file = paths.Join(dir, safe+f.Suffix)
 	}
 	info, err := destination(file)
@@ -164,7 +198,7 @@ func saveMarkdown(dir string, f agents.SubAgentFormat, a model.SubAgent) error {
 	if info != nil && info.Mode().Perm()&0o222 == 0 {
 		return model.IOError(errors.New("Sub-agent file is read-only"))
 	}
-	return format.Replace(file, text, info, func() error {
+	return format.Replace(file, likeOriginal(text, original, a), info, func() error {
 		_, err := destination(file)
 		return err
 	}, true)
@@ -197,7 +231,7 @@ func readCodex(file, dir string) (string, bool, error) {
 	return content, err == nil, err
 }
 
-func saveCodex(dir string, a model.SubAgent) error {
+func saveCodex(dir string, a model.SubAgent, file, source string) error {
 	if err := paths.MkdirAll(dir); err != nil {
 		return model.IOError(err)
 	}
@@ -212,7 +246,9 @@ func saveCodex(dir string, a model.SubAgent) error {
 	if err != nil {
 		return model.IOError(err)
 	}
-	file := paths.Join(dir, sanitizeFile(a.Name)+".toml")
+	if file == "" {
+		file = paths.Join(dir, sanitizeFile(a.Name)+".toml")
+	}
 	original, exists, err := readCodex(file, real)
 	if err != nil {
 		return err
@@ -233,6 +269,8 @@ func saveCodex(dir string, a model.SubAgent) error {
 		if !same {
 			return model.ResourceExists("sub-agent", a.Name)
 		}
+	} else if a.SourcePath != nil && paths.Parent(*a.SourcePath) == dir {
+		original = source // renamed, and its other keys are the user's
 	}
 	return format.Replace(file, RenderCodex(a, original), nil, nil, false)
 }

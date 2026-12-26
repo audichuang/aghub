@@ -90,6 +90,9 @@ func deleteSkill(c *Context, cmd *cobra.Command, args []string) error {
 	}
 	if !payload.Success {
 		c.NoteAnswerOnStdout()
+		if len(payload.Paths) == 0 {
+			return errors.New("nothing was removed — see the report above")
+		}
 		return errors.New("the removal did not complete: some paths could not be deleted — see the report above")
 	}
 	return nil
@@ -126,9 +129,14 @@ func removalReport(name string, a removalAnswer, preview, allAgents bool) string
 		}
 		return out.String()
 	case "partial":
-		out.WriteString("skill '" + name + "' was only PARTIALLY removed — see the warnings above for why each path could not be deleted.\n")
-		if len(a.Paths) > 0 {
+		switch {
+		case len(a.Paths) > 0:
+			out.WriteString("skill '" + name + "' was only PARTIALLY removed — see the warnings above for why each path could not be deleted.\n")
 			list("removed:\n", a.Paths)
+		case preview:
+			out.WriteString("skill '" + name + "' would NOT be removed — see the warnings above for why.\n")
+		default:
+			out.WriteString("skill '" + name + "' was NOT removed: nothing was deleted — see the warnings above for why.\n")
 		}
 		if len(a.Skipped) > 0 {
 			list("still there:\n", a.Skipped)

@@ -150,7 +150,37 @@ would stay a copy, so for plugins and `doctor --network` the check is patient: a
 run as before; only one still running after 2 s is watched this way and ended when git does not get
 through, so a git that works costs no extra request. A hang is remembered for 10 minutes, per host,
 in the process and in `<app data>/cache/git-hangs.json` (ignored when unreadable), and forgotten
-when git answers. A refusal comes at once and is asked for every time.
+when git answers.
+
+Other failures are remembered for one run (`update.Repositories`: a command, or a request to the
+server), per host with its port, and only those of the network itself: no name, no connection, a proxy
+that refuses, no answer in time. What the server answers, such as a 403, is about that repository alone;
+so is a fetch that runs out of time at a host that lists its refs. A check whose listing met the network
+itself does not go on to a fetch, which would wait for the same again (`FetchError.Network`).
+
+When no route works the error ends with the `source sync --archive` command that does what was asked:
+`--update` for an update, with `--skill` when one skill was named, `--install-missing` only for an install
+(`update.ByHand`).
+
+**Stopping.** Whatever waits for the network runs under `git.Life()`, and `git.Stop()` ends it, so that
+its temp folders are removed the usual way. Ctrl-C, SIGTERM and SIGHUP do that in the commands that fetch
+(`internal/cli/signals.go`); a write under way is finished, none is begun (`git.Stopped`, asked before
+each skill), then the program dies of the signal. The server does it for requests that still run 5 s
+after it was told to stop. Two things may finish first: a plugin
+install by claude, which would leave the plugin enabled without its files, and local git commands.
+`kill -9` still leaves both git and its folder.
+
+| Situation                                                      | Rust                                         | Go                                                                |
+| -------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
+| Ctrl-C or SIGTERM during a fetch                               | the clone folder stays in the temp directory | it is removed, no git stays                                       |
+| The server is told to stop during a fetch                      | waits until the remote answers               | ends the fetch after 5 s, answers the request, removes the folder |
+| An update check that runs out of time                          | the fetch goes on behind it                  | the fetch is ended                                                |
+| One repository of a host answers 403 or 500                    | its others are fetched                       | the same                                                          |
+| The next request to the server after an outage                 | asks the host again                          | the same                                                          |
+| A command ends while its git still runs                        | no git stays                                 | the same                                                          |
+| No route to the source works                                   | (no ZIP route)                               | the error names the import that does what was asked, and no more  |
+| A new pin of an external plugin in a marketplace held as a ZIP | (no ZIP route)                               | the plugin's next ZIP is judged by the new pin                    |
+| A ZIP with prerelease rc.2 of a plugin installed as rc.10      | (no ZIP route)                               | refused as older, by the rules of SemVer                          |
 
 **Plugins** (`internal/plugins`, `Installer.Apply`, the one way in for both surfaces). claude only
 installs through git, so for a GitHub source git cannot reach, the repository ZIP is downloaded into
@@ -285,6 +315,19 @@ Adding, changing, enabling, disabling or deleting an MCP server changes that ser
   Rust loses nothing. `TestSerializeKeepsTheRestOfTheFile` generates files; `AGHUB_KEEP_SEEDS=60000`
   runs more of them.
 
+### Sub-agent files
+
+A command writes the file of the sub-agent it names and no other (`internal/parity/review_writes_test.go`).
+Updating one still rewrites that file's own frontmatter: its YAML or TOML comments go, as in Rust.
+
+| Situation                                                                          | Rust                                                                              | Go                                                                                    |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Deleting one sub-agent                                                             | rewrites all others: comments lost, a second file where name and file name differ | the others keep their bytes and times; one that is read-only does not stop the delete |
+| A definition with CRLF line ends or a byte order mark                              | all of it is instruction; an update puts a second frontmatter on top              | read as any other; an update keeps the line ends and the mark                         |
+| Frontmatter that starts with `---` and cannot be read (`description: Use when: x`) | an update, rename or copy puts a second frontmatter on top                        | `INVALID_CONFIG` naming the file, nothing is written; a delete works                  |
+| Updating one whose file is not named after it                                      | the change goes into a second file and does not take effect                       | its own file is changed                                                               |
+| Renaming a Codex sub-agent (API)                                                   | keys aghub does not know (`model`) are gone                                       | kept                                                                                  |
+
 ## Parity
 
     AGHUB_ORACLE=/opt/homebrew/bin/aghub-cli go test ./...
@@ -345,7 +388,7 @@ Rust one has to fail it:
 | ---------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `add skills` or `repair` killed while it makes the Master  | half a Master, which refuses every retry               | the Master is made beside its place and renamed; a retry works                                |
 | An update killed between content and lock                  | the lock keeps the old hash, a rerun has nothing to do | the rerun (`source sync --update`, `apply-update --outdated`) records the new hash            |
-| An update killed between its two renames                   | the only copy stays in the backup, "no installed copy" | the next write puts it back first, then updates                                               |
+| An update killed between its two renames                   | the only copy stays in the backup, "no installed copy" | the next write puts it back first, then updates; also in a group of skills, at any depth      |
 | `delete skills` when the Master cannot go                  | the link goes, the next delete exits 0                 | nothing goes, it says what stays and exits 1; a later delete finishes                         |
 | `delete skills` when the Master holds a locked file        | the link goes, half the Master may go too              | nothing goes, it says what stays and exits 1                                                  |
 | `delete skills` that fails halfway (`skills/drop_test.go`) | the link and what was deleted by then are gone         | what is left of the Master, and its links, are put back; exit 1, a later delete finishes      |
@@ -354,6 +397,8 @@ Rust one has to fail it:
 | An update check on a full disk                             | "(network)", exit 0                                    | "the disk is full"; `apply-update --outdated` exits 1                                         |
 | Temporary entries of a killed run                          | stay for good                                          | the next command that takes the scope's mutation lock removes them, or puts back an only copy |
 | An empty folder where an agent's link belongs              | "Resource already exists"                              | replaced by the link                                                                          |
+| Any backup that cannot be deleted                          | stays under its name                                   | renamed to `.aghub-stage-*` first, so that it never comes back after a delete                 |
+| `delete skills` preview when no agent reads the Master     | "nothing on disk to remove", exit 0                    | the answer and exit code of `--yes`; both say that nothing was removed                        |
 | Creating a skill by hand whose name exists with other text | success, the new text is dropped                       | `RESOURCE_EXISTS` (API 409)                                                                   |
 
 ### Edited skills and warning signs
@@ -363,14 +408,18 @@ lock, before its first write (`edited.go`, `inspect.go`), from two fields of `sk
 commands and routes only set the fields and word the answer. `internal/parity/guard_test.go` and
 `api_guard_test.go` run them on both builds, and the Rust one has to fail.
 
-| Situation                                                              | Rust                 | Go                                                                                                                           |
-| ---------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `apply-update --outdated`, `source sync --update` meet an edited skill | the edits are gone   | the skill is kept and listed with the command that replaces it, the others are updated, exit 0; `--overwrite-edits` replaces |
-| The same for one named skill, or `source accept-rename`                | the edits are gone   | nothing is written, `SKILL_LOCALLY_EDITED`, exit 1                                                                           |
-| `check --online`, `source diff`, previews                              | say nothing of edits | name the edited skills; `"edited": true` in `--json`                                                                         |
-| New or updated content has a block finding of `audit`                  | installed            | that skill is not written, `SKILL_AUDIT_BLOCKED` with the findings, the others go on, exit 1; `--accept-findings` installs   |
-| Its lesser findings                                                    | not mentioned        | one line on stderr per skill                                                                                                 |
-| The check cannot run                                                   | (has none)           | as a block finding, `SKILL_AUDIT_FAILED` with the reason                                                                     |
+| Situation                                                                 | Rust                 | Go                                                                                                                           |
+| ------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `apply-update --outdated`, `source sync --update` meet an edited skill    | the edits are gone   | the skill is kept and listed with the command that replaces it, the others are updated, exit 0; `--overwrite-edits` replaces |
+| The same for one named skill, or `source accept-rename`                   | the edits are gone   | nothing is written, `SKILL_LOCALLY_EDITED`, exit 1                                                                           |
+| `check --online`, `source diff`, previews                                 | say nothing of edits | name the edited skills; `"edited": true` in `--json`                                                                         |
+| `source accept-rename` when another copy, which no agent lists, has edits | that copy is deleted | `SKILL_LOCALLY_EDITED`: every folder the rename would delete is compared                                                     |
+| `source accept-rename` preview of an edited skill                         | "would install"      | the refusal of `--yes`; it uses the network only when the files differ and the source has to say why                         |
+| The installed copy cannot be hashed (10,000 files, 256 MiB, no access)    | overwritten          | counts as edited                                                                                                             |
+| New or updated content has a block finding of `audit`                     | installed            | that skill is not written, `SKILL_AUDIT_BLOCKED` with the findings, the others go on, exit 1; `--accept-findings` installs   |
+| The same in a preview                                                     | "would update"       | that row is refused with its findings, exit 1                                                                                |
+| Its lesser findings                                                       | not mentioned        | one line on stderr per skill                                                                                                 |
+| The check cannot run                                                      | (has none)           | as a block finding, `SKILL_AUDIT_FAILED` with the reason                                                                     |
 
 The check covers `source sync`, `apply-update`, `source accept-rename`, `add skills --from` and the
 routes below; an update is judged only by what it adds to the installed copy. It knows known signs
@@ -378,7 +427,7 @@ and is no proof of safety.
 
 "Edited" means the installed files do not have the hash the lock recorded, and that this proves
 something. Not counted: line ends changed by git, files the hash or the copier leaves out, a copy
-that already is what would be installed. No usable recorded hash means no proof, and the update goes
+that already is what would be installed. A copy that cannot be read completely counts as edited, since nobody can tell. No usable recorded hash means no proof, and the update goes
 on. The recorded hash is of the source folder, so where the copy differs from it by our own doing (the
 source has a `metadata.json`, or aghub renamed the skill) the lock entry gets one more field,
 `"installedHash": "<recorded hash> <hash of what was written>"`, or `"<recorded hash> edited"` for a

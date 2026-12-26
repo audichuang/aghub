@@ -164,18 +164,23 @@ func Edited(name string, scope model.WriteScope, dirs []string, fetched, recorde
 }
 
 func editedCopy(dir, fetched, recorded, name, hash, mark string, renamed bool) (edited, proven bool) {
+	// What cannot be read cannot be told apart from an edit, so it is one: too
+	// many files, too much of them, or one of another user.
 	raw, err := skill.FolderHash(dir)
-	if err != nil || raw == hash {
+	if err != nil {
+		return true, true
+	}
+	if raw == hash {
 		return false, true
 	}
 	have, _, err := contents(dir)
 	if err != nil {
-		return false, true
+		return true, true
 	}
 	var source, left []part
 	if fetched != "" {
 		if source, left, err = contents(fetched); err != nil {
-			return false, true
+			return true, true
 		}
 	}
 	installed, before, _ := strings.Cut(mark, " ")
@@ -193,7 +198,10 @@ func editedCopy(dir, fetched, recorded, name, hash, mark string, renamed bool) (
 	for _, parts := range [][]part{have, withEOL(have, "\n"), withEOL(have, "\r\n"), mixed} {
 		for _, all := range [][]part{parts, append(slices.Clone(parts), extras...)} {
 			sum, err := hashParts(all)
-			if err != nil || sum == hash || sum == installed && before == "" {
+			if err != nil {
+				return true, true
+			}
+			if sum == hash || sum == installed && before == "" {
 				return false, true
 			}
 			untouched = untouched || sum == installed
@@ -202,7 +210,7 @@ func editedCopy(dir, fetched, recorded, name, hash, mark string, renamed bool) (
 	now := before
 	if now == "" {
 		if now, err = hashParts(withEOL(have, "\n")); err != nil {
-			return false, true
+			return true, true
 		}
 	}
 	if fetched != "" {
@@ -216,7 +224,10 @@ func editedCopy(dir, fetched, recorded, name, hash, mark string, renamed bool) (
 		}
 		current, errHave := hashParts(withEOL(have, "\n"))
 		next, errNext := hashParts(withEOL(source, "\n"))
-		if errHave != nil || errNext != nil || next == current {
+		if errHave != nil || errNext != nil {
+			return true, true
+		}
+		if next == current {
 			return false, true
 		}
 		if raw, err := skill.FolderHash(fetched); err == nil && raw == hash {

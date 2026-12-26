@@ -969,12 +969,8 @@ var beforeDrop = func(string) {}
 
 // drop deletes the folder for good, or puts what is left of it back at path.
 func (p parked) drop(path string) error {
-	// The new name says that it is nobody's copy.
-	stage := paths.Join(paths.Parent(p.backup), strings.Replace(paths.FileName(p.backup), backupPrefix, stagePrefix, 1))
-	err := os.Rename(p.backup, stage)
-	if err != nil {
-		stage = p.backup
-	} else {
+	stage, err := retire(p.backup)
+	if err == nil {
 		beforeDrop(stage)
 		err = removeTree(stage)
 	}
