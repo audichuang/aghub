@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/audichuang/aghub/go/internal/audit"
 	"github.com/audichuang/aghub/go/internal/model"
+	"github.com/audichuang/aghub/go/internal/skills"
 )
 
 // errorBody is every error answer.
@@ -14,6 +16,21 @@ type errorBody struct {
 	Error    string                 `json:"error"`
 	Code     string                 `json:"code"`
 	Rejected []model.RejectedTarget `json:"rejected_targets,omitempty"`
+	refusal
+}
+
+// refusal is why content was not installed: the warning signs that stopped it.
+type refusal struct {
+	Skill    string          `json:"skill,omitempty"`
+	Findings []audit.Finding `json:"findings,omitempty"`
+}
+
+func refusalOf(err error) refusal {
+	var refused *skills.FindingsError
+	if !errors.As(err, &refused) {
+		return refusal{}
+	}
+	return refusal{refused.Name, refused.Findings}
 }
 
 // apiError is a failure with its HTTP status.
@@ -79,9 +96,12 @@ func errorReply(err error) (int, errorBody) {
 	var own *apiError
 	var bare statusError
 	var known *model.Error
+	var refused *skills.FindingsError
 	switch {
 	case errors.As(err, &own):
 		return own.status, own.body
+	case errors.As(err, &refused):
+		return http.StatusConflict, errorBody{Error: refused.Error(), Code: refused.Code(), refusal: refusalOf(err)}
 	case errors.As(err, &bare):
 		return int(bare), statusReply(int(bare))
 	case errors.As(err, &known):
@@ -98,7 +118,7 @@ func errorReply(err error) (int, errorBody) {
 				message += " already exists"
 			}
 		}
-		return c.status, errorBody{message, known.Code, known.Rejected}
+		return c.status, errorBody{Error: message, Code: known.Code, Rejected: known.Rejected}
 	}
 	return http.StatusInternalServerError, errorBody{Error: err.Error(), Code: "INTERNAL_ERROR"}
 }
