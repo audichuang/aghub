@@ -393,8 +393,9 @@ func (s Scheduler) unregisterTask() error {
 	return nil
 }
 
-// taskScript prints the last result and the definition of the task. schtasks
-// writes its XML in the console's code page, which loses the Chinese of a path.
+// taskScript prints the last result and the definition of the task: schtasks
+// gives the result only under headings in the system's language. UTF-8, so that
+// no console code page reaches a path.
 const taskScript = "$s=New-Object -ComObject Schedule.Service;$s.Connect();$t=$s.GetFolder('\\').GetTask('" + windowsTask + "');" +
 	"[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);[Console]::Out.Write(''+$t.LastTaskResult+[char]10+$t.Xml)"
 

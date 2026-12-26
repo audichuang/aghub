@@ -190,7 +190,7 @@ func TestRealSchedule(t *testing.T) {
 	gone()
 
 	// Paths too long for the Tauri build's way of registering.
-	long := filepath.Join(root, strings.Repeat("long folder ", 8))
+	long := filepath.Join(root, strings.TrimSpace(strings.Repeat("long folder ", 8)))
 	cli = put(t, built, filepath.Join(long, "aghub-cli.exe"))
 	data = filepath.Join(long, "data")
 	sidecar = filepath.Join(data, "skill-check-last.json")
